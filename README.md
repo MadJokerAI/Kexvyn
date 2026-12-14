@@ -11,6 +11,7 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - `kexvyn/ui/main_window.ui`: layout, text and colours, edited in Designer
 - `kexvyn/app.py`: what the buttons do
 - `kexvyn/widgets.py`: custom widgets, such as the preview
+- `kexvyn/color.py`: brightness, contrast, saturation and warmth
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder

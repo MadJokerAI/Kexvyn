@@ -3,6 +3,7 @@ from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QFrame
 
+from .color import LUMA, apply
 from .text import render
 from .video import Settings, clamp_area, has_text, logo_layer, text_layer
 
@@ -29,6 +30,8 @@ class PreviewWidget(QFrame):
         self.active = "logo"
         self.video_size = (1920, 1080)
         self.duration = 0.0
+        self.luma = LUMA["bt709"]
+        self.graded = (None, QImage())  # what it was made from, and the result
         self.time = None  # seconds while playing, None while stopped
         self.message = "Add a video to see it here"
         self.drag = None  # (layer, what, grab offset or the area's fixed corner)
@@ -42,9 +45,9 @@ class PreviewWidget(QFrame):
         self.active = layer
         self.update()
 
-    def set_video(self, size, message="", duration=0.0):
+    def set_video(self, size, message="", duration=0.0, luma=LUMA["bt709"]):
         """Switch to another video. Its frames arrive through set_frame."""
-        self.video_size, self.message, self.duration = size, message, duration
+        self.video_size, self.message, self.duration, self.luma = size, message, duration, luma
         self.frame, self.time, self.drag = QImage(), None, None
         self.update()
 
@@ -173,6 +176,17 @@ class PreviewWidget(QFrame):
         self.drag = None
 
     # ----- painting
+    def picture(self, size):
+        """The frame with the Color tab applied, at the size it is shown (quicker than the full frame)."""
+        s = self.settings
+        if not s.use_color or s.grade.neutral:
+            return self.frame
+        source = (self.frame.cacheKey(), s.grade, self.luma, size.width(), size.height())
+        if self.graded[0] != source:
+            small = self.frame.scaled(size, mode=Qt.TransformationMode.SmoothTransformation)
+            self.graded = (source, apply(small, s.grade, self.luma))
+        return self.graded[1]
+
     def draw_layer(self, painter, name, layer, x, y, visible=1.0):
         """x, y is the top left of the turned picture, in video pixels."""
         image, opacity = (self.logo, self.settings.opacity) if name == "logo" else (
@@ -218,7 +232,7 @@ class PreviewWidget(QFrame):
             painter.setPen(QColor("#8b93a3"))
             painter.drawText(video, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.message)
         else:
-            painter.drawImage(video, self.frame)
+            painter.drawImage(video, self.picture((video.size() * self.devicePixelRatioF()).toSize()))
         painter.setClipRect(video)
         layers = self.layers()
         for name, layer in layers.items():

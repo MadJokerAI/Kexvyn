@@ -16,6 +16,7 @@ from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
 
 from . import state, video
+from .color import Grade
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
 from .widgets import PreviewWidget
@@ -31,6 +32,10 @@ VOLUME_PRESETS = (0, 50, 100, 150, 200)
 
 def volume_text(percent):
     return "Silent" if percent == 0 else f"{percent}%  ({20 * math.log10(percent / 100):+.1f} dB)"
+
+
+def warmth_text(value):
+    return "Neutral" if value == 0 else f"{'Warm' if value > 0 else 'Cool'} {abs(value)}"
 
 
 def load_window():
@@ -133,6 +138,13 @@ class MainWindow(QObject):
         ui.preview.areaDragged.connect(lambda layer, area: self.motions[layer].set_area(area))
         ui.settingsTabs.currentChanged.connect(self.show_active_layer)
 
+        ui.useColorCheck.toggled.connect(self.refresh)
+        self.color_sliders = {"brightness": ui.brightnessSlider, "contrast": ui.contrastSlider,
+                              "saturation": ui.saturationSlider, "warmth": ui.warmthSlider}
+        for slider in self.color_sliders.values():
+            slider.valueChanged.connect(self.refresh)
+        ui.resetColorsButton.clicked.connect(self.reset_colors)
+
         ui.useTextCheck.toggled.connect(self.refresh)
         ui.useTextCheck.clicked.connect(lambda on: ui.captionEdit.setFocus() if on else None)
         ui.captionEdit.textChanged.connect(self.refresh)
@@ -174,9 +186,10 @@ class MainWindow(QObject):
         sliders = {"size": ui.sizeSlider, "margin": ui.marginSlider, "opacity": ui.opacitySlider,
                    "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider,
                    "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
-                   "box_opacity": ui.boxOpacitySlider,
+                   "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
                    "volume": ui.volumeSlider}
-        checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck}
+        checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
+                  "use_color": ui.useColorCheck}
         choices = {"quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
                                "Small file": ui.qualitySmallButton}}
         return sliders, checks, choices
@@ -253,8 +266,12 @@ class MainWindow(QObject):
             self.colors[key] = color.name()
             self.refresh()
 
+    def reset_colors(self):
+        for name, slider in self.color_sliders.items():
+            slider.setValue(int(getattr(Grade(), name)))
+
     def show_controls(self, s):
-        """Make the Logo and Text tabs match the settings."""
+        """Make the Logo, Text and Color tabs match the settings."""
         ui = self.ui
         self.motions["logo"].show_state(s.use_logo)
         self.motions["text"].show_state(s.use_text)
@@ -263,6 +280,12 @@ class MainWindow(QObject):
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
                        ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
             widget.setEnabled(s.use_text)
+        for widget in (*self.color_sliders.values(), ui.resetColorsButton):
+            widget.setEnabled(s.use_color)
+        ui.brightnessValue.setText(f"{s.grade.brightness:+d}" if s.grade.brightness else "0")
+        ui.contrastValue.setText(f"{s.grade.contrast}%")
+        ui.saturationValue.setText(f"{s.grade.saturation}%")
+        ui.warmthValue.setText(warmth_text(s.grade.warmth))
         ui.sizeValue.setText(f"{s.size_pct}% of width")
         ui.marginValue.setText(f"{s.margin_pct:.1f}%")
         ui.opacityValue.setText(f"{s.opacity}%")
@@ -285,6 +308,8 @@ class MainWindow(QObject):
             size_pct=ui.sizeSlider.value(),
             margin_pct=ui.marginSlider.value() / 10,  # the slider counts in tenths of a percent
             opacity=ui.opacitySlider.value(),
+            use_color=ui.useColorCheck.isChecked(),
+            grade=Grade(**{name: slider.value() for name, slider in self.color_sliders.items()}),
             use_text=ui.useTextCheck.isChecked(),
             text=TextStyle(
                 caption=ui.captionEdit.toPlainText(), font=ui.textFontCombo.currentFont().family(),
@@ -359,7 +384,7 @@ class MainWindow(QObject):
             self.ui.preview.set_video((1920, 1080), "This video could not be read")
             return
         self.still_ms = int(min(1.0, info["duration"] * 0.1) * 1000)
-        self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"])
+        self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"], info["luma"])
         self.loading = True
         self.player.setSource(QUrl.fromLocalFile(self.current))
 

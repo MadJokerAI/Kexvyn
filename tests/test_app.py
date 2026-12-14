@@ -12,12 +12,13 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent
+from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
 from kexvyn import video
+from kexvyn.color import LUMA, Grade, apply
 from kexvyn.text import TextStyle, render, wrap
 
 
@@ -524,6 +525,88 @@ class AppTest(unittest.TestCase):
         self.click(self.ui.startButton)
         self.assertIn("Type some text", self.boxes[0])
         self.assertIsNone(self.window.worker)
+
+    PATCHES = ("#808080", "#202020", "#e0e0e0", "#b04030", "#30a050", "#3050b0", "#c0a080", "#608090")
+
+    def color_chart(self, size, space, full_range=False):
+        """Eight flat patches in a row, tagged with a colour space."""
+        w, h = size
+        chart = QImage(w, h, QImage.Format.Format_RGB32)
+        painter = QPainter(chart)
+        for i, color in enumerate(self.PATCHES):
+            painter.fillRect(i * w // 8, 0, w // 8 + 1, h, QColor(color))
+        painter.end()
+        chart.save(str(self.dir / "chart.png"))
+        path = self.dir / f"chart{w}{space}{full_range}.mp4"
+        out_range = "pc" if full_range else "tv"
+        ffmpeg("-loop", "1", "-t", "1", "-r", "25", "-i", self.dir / "chart.png", "-vf",
+               f"scale=out_color_matrix={space}:out_range={out_range},format=yuv420p", "-colorspace", space,
+               "-color_range", out_range, "-crf", "4", path)
+        return path
+
+    def patches(self, image):
+        return [image.pixelColor(image.width() * (2 * i + 1) // 16, image.height() // 2) for i in range(8)]
+
+    def test_colors_match_between_preview_and_export(self):
+        self.ui.useLogoCheck.setChecked(False)
+        self.ui.useColorCheck.setChecked(True)
+        sliders = self.window.color_sliders
+        looks = ({"brightness": 40}, {"brightness": -60}, {"contrast": 150}, {"contrast": 40}, {"saturation": 0},
+                 {"saturation": 170}, {"warmth": 80}, {"warmth": -80},
+                 {"brightness": 15, "contrast": 120, "saturation": 130, "warmth": 30})
+        for chart in (self.color_chart((1280, 720), "bt709"), self.color_chart((640, 480), "smpte170m"),
+                      self.color_chart((1280, 720), "bt709", full_range=True)):
+            self.click(self.ui.clearButton)
+            self.add(chart)
+            original = self.frame(chart)
+            for look in looks:
+                with self.subTest(chart=chart.name, look=look):
+                    self.window.reset_colors()
+                    for name, value in look.items():
+                        sliders[name].setValue(value)
+                    self.export()
+                    self.assertEqual(self.boxes, [])
+                    preview = self.ui.preview
+                    preview.set_frame(original, 0.0)
+                    shown = self.patches(preview.grab(preview.video_rect().toRect()).toImage())
+                    exported = self.patches(self.frame(self.saved()[0]))
+                    for patch_color, a, b in zip(self.PATCHES, shown, exported):
+                        for x, y in zip(a.getRgb(), b.getRgb()):
+                            self.assertAlmostEqual(x, y, delta=6, msg=f"{patch_color}: {a.name()} {b.name()}")
+
+    def test_color_directions(self):
+        gray = QImage(8, 8, QImage.Format.Format_RGB32)
+        gray.fill(QColor("#906050"))
+        luma = LUMA["bt709"]
+
+        def look(**values):
+            return apply(gray, Grade(**values), luma).pixelColor(4, 4)
+        for a, b in zip(look().getRgb(), gray.pixelColor(4, 4).getRgb()):
+            self.assertAlmostEqual(a, b, delta=1)
+        self.assertGreater(look(brightness=30).lightness(), gray.pixelColor(4, 4).lightness())
+        self.assertGreater(look(warmth=50).red(), 0x90)
+        self.assertLess(look(warmth=50).blue(), 0x50)
+        self.assertEqual(look(saturation=0).saturation(), 0)
+
+    def test_colors_leave_the_logo_alone_and_are_remembered(self):
+        self.add(self.clip(size="320x180"))
+        self.add_logo()
+        self.ui.useColorCheck.setChecked(True)
+        self.ui.saturationSlider.setValue(0)
+        self.ui.warmthSlider.setValue(-10)
+        self.assertEqual(self.ui.warmthValue.text(), "Cool 10")
+        self.export()
+        image, = self.frames(self.saved()[0], [5])
+        x, y, w, h = video.logo_layer(self.window.settings(), 320, 180).box()
+        self.assertGreater(image.pixelColor(x + w // 2, y + h // 2).red(), 200)
+        self.assertLess(image.pixelColor(20, 20).saturation(), 160)
+        before = self.window.settings()
+        self.restart()
+        self.assertEqual(self.window.settings().grade, before.grade)
+        self.assertTrue(self.window.settings().use_color)
+        self.click(self.ui.settingsTabs)
+        self.ui.resetColorsButton.click()
+        self.assertTrue(self.window.settings().grade.neutral)
 
     def test_start_explains_what_is_missing(self):
         self.click(self.ui.startButton)

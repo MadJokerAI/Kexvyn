@@ -12,6 +12,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from .color import Grade, filters, luma_weights
 from .text import TextStyle, render
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -42,6 +43,8 @@ class Settings:
     margin_pct: float = 3.0  # distance from the edge, % of video width
     opacity: float = 100.0
     motion: Motion = Motion()
+    use_color: bool = False
+    grade: Grade = Grade()  # the picture only; the logo and text keep their colors
     use_text: bool = False
     text: TextStyle = TextStyle()
     text_margin_pct: float = 3.0
@@ -112,6 +115,7 @@ def probe(path):
         duration = 0.0
     # H.264 needs even sizes
     return {"width": max(2, w // 2 * 2), "height": max(2, h // 2 * 2), "duration": duration,
+            "luma": luma_weights(video.get("color_space"), h),
             "audio_codec": audio.get("codec_name") if audio else None}
 
 
@@ -277,7 +281,10 @@ def stamp(current, index, name, layer, opacity, duration):
 def build_command(src, dst, s, info, text_file=""):
     vw, vh = info["width"], info["height"]
     cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", str(src)]
-    steps, current = [f"[0:v:0]scale={vw}:{vh},setsar=1[base]"], "base"
+    base = f"[0:v:0]scale={vw}:{vh}"
+    if s.use_color and not s.grade.neutral:
+        base += f":out_range=tv,format=yuv420p,{filters(s.grade, info['luma'])}"
+    steps, current = [f"{base},setsar=1[base]"], "base"
     pictures = []
     if s.use_logo:
         pictures.append((s.logo, "logo", logo_layer(s, vw, vh), s.opacity))
