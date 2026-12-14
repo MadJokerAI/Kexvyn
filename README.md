@@ -1,0 +1,25 @@
+# Kexvyn (Qt)
+
+Rebuild of Kexvyn for Windows, Mac and Linux.
+
+- Install: `py -m pip install -r requirements.txt` (on Mac and Linux use `python3` instead of `py`)
+- Run the app: `py main.py`
+- Edit the layout: `py design.py`, save in Designer, then restart the app
+
+## Files
+
+- `kexvyn/ui/main_window.ui`: layout, text and colours, edited in Designer
+- `kexvyn/app.py`: what the buttons do
+- `kexvyn/widgets.py`: custom widgets, such as the preview
+- `kexvyn/text.py`: draws the text box
+- `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
+- `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder
+
+The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
+Colours are in the `styleSheet` property of `MainWindow`.
+
+## Export and tests
+
+- FFmpeg and FFprobe must be installed (found on PATH, or placed next to `main.py`)
+- `kexvyn/video.py`: reads and exports videos, no interface code
+- Run the tests: `py -m unittest discover tests`

@@ -1,0 +1,544 @@
+"""Loads the Designer layout and connects it to behaviour.
+
+Positions, sizes, text and colours live in ui/main_window.ui. This file finds
+widgets by their objectName, so keep those names when editing the layout.
+"""
+import math
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QFile, QIODevice, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QImageReader, QRegularExpressionValidator
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+from PySide6.QtUiTools import QUiLoader
+from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
+
+from . import state, video
+from .motion_controls import POSITIONS, MotionControls
+from .text import TextStyle
+from .widgets import PreviewWidget
+
+HERE = Path(__file__).resolve().parent
+UI_FILE = HERE / "ui" / "main_window.ui"
+ICON_FILE = HERE / "assets" / "app.ico"
+VIDEO_FILTER = f"Videos ({' '.join('*' + ext for ext in video.VIDEO_EXTS)})"
+IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+PATH_ROLE = Qt.ItemDataRole.UserRole
+VOLUME_PRESETS = (0, 50, 100, 150, 200)
+
+
+def volume_text(percent):
+    return "Silent" if percent == 0 else f"{percent}%  ({20 * math.log10(percent / 100):+.1f} dB)"
+
+
+def load_window():
+    loader = QUiLoader()
+    loader.registerCustomWidget(PreviewWidget)
+    file = QFile(str(UI_FILE))
+    if not file.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise RuntimeError(f"Could not open {UI_FILE}: {file.errorString()}")
+    try:
+        window = loader.load(file)
+    finally:
+        file.close()
+    if window is None:
+        raise RuntimeError(f"Could not load {UI_FILE}: {loader.errorString()}")
+    return window
+
+
+class ExportThread(QThread):
+    progress = Signal(float)  # whole batch, 0..1
+    saved = Signal(str)
+    failed = Signal(str, str)  # file, reason
+
+    def __init__(self, files, sources, settings, parent=None):
+        super().__init__(parent)
+        self.files, self.sources, self.settings = files, sources, settings
+        self.exporter = video.Exporter()
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+        self.exporter.cancel()
+
+    def run(self):
+        taken = list(self.sources)
+        for i, src in enumerate(self.files):
+            try:
+                dst = video.output_path(src, self.settings, taken)
+                self.exporter.export(src, dst, self.settings,
+                                     lambda f, i=i: self.progress.emit((i + f) / len(self.files)))
+            except video.Cancelled:
+                return
+            except Exception as exc:  # noqa: BLE001  one bad file must not stop the rest
+                self.failed.emit(src, str(exc))
+            else:
+                taken.append(dst)
+                self.saved.emit(str(dst))
+            self.progress.emit((i + 1) / len(self.files))
+
+
+class MainWindow(QObject):
+    def __init__(self, state_file=state.STATE_FILE):
+        super().__init__()
+        self.ui = ui = load_window()
+        self.state_file = state_file
+        self.save_timer = QTimer(self, singleShot=True, interval=500)  # one write after a slider drag, not hundreds
+        self.save_timer.timeout.connect(self.save_state)
+        ui.setWindowIcon(QIcon(str(ICON_FILE)))
+        self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
+        self.logo = QImage()
+        self.logo_path = ""  # the file that was chosen
+        self.logo_file = ""  # the PNG copy of it that FFmpeg reads
+        self.logo_count = 0
+        self.worker = None
+        self.failures = []
+        self.current = ""  # the video in the preview
+        self.playing = False
+        self.loading = False
+        self.still_ms = 0
+
+        self.audio = QAudioOutput(self)
+        self.sink = QVideoSink(self)
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.setVideoSink(self.sink)
+        self.sink.videoFrameChanged.connect(self.show_frame)
+        self.player.mediaStatusChanged.connect(self.media_status)
+        self.player.errorOccurred.connect(self.media_error)
+
+        for button, page in ((ui.videoPageButton, ui.videoPage),
+                             (ui.metadataPageButton, ui.metadataPage),
+                             (ui.galleryPageButton, ui.galleryPage)):
+            button.clicked.connect(lambda _=False, p=page: self.show_page(p))
+        ui.pages.setCurrentWidget(ui.videoPage)
+        ui.videoPageButton.setChecked(True)
+        ui.settingsTabs.setCurrentWidget(ui.logoTab)
+
+        ui.addVideoButton.clicked.connect(self.add_videos)
+        ui.clearButton.clicked.connect(self.clear_videos)
+        ui.fileList.currentItemChanged.connect(self.select_video)
+        ui.loadLogoButton.clicked.connect(self.load_logo)
+        ui.deleteLogoButton.clicked.connect(self.delete_logo)
+        ui.useLogoCheck.toggled.connect(self.refresh)
+        for slider in (ui.sizeSlider, ui.marginSlider, ui.opacitySlider):
+            slider.valueChanged.connect(self.refresh)
+        self.motions = {"logo": MotionControls(ui, "", "br", self), "text": MotionControls(ui, "text", "bc", self)}
+        for controls in self.motions.values():
+            controls.changed.connect(self.refresh)
+        ui.preview.placePicked.connect(self.place_picked)
+        ui.preview.placeDragged.connect(lambda layer, place, where: self.motions[layer].set_place(place, where))
+        ui.preview.areaDragged.connect(lambda layer, area: self.motions[layer].set_area(area))
+        ui.settingsTabs.currentChanged.connect(self.show_active_layer)
+
+        ui.useTextCheck.toggled.connect(self.refresh)
+        ui.useTextCheck.clicked.connect(lambda on: ui.captionEdit.setFocus() if on else None)
+        ui.captionEdit.textChanged.connect(self.refresh)
+        ui.textFontCombo.currentFontChanged.connect(self.refresh)
+        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
+                       ui.textOpacitySlider, ui.boxOpacitySlider):
+            slider.valueChanged.connect(self.refresh)
+        self.colors = {"text_color": "#ffffff", "box_color": "#111827"}
+        self.color_buttons = {"text_color": ui.textColorButton, "box_color": ui.boxColorButton}
+        for key, button in self.color_buttons.items():
+            button.clicked.connect(lambda _=False, k=key: self.pick_color(k))
+
+        ui.volumeSlider.valueChanged.connect(self.refresh)
+        ui.muteCheck.toggled.connect(self.refresh)
+        for percent in VOLUME_PRESETS:
+            getattr(ui, f"volume{percent}Button").clicked.connect(
+                lambda _=False, p=percent: ui.volumeSlider.setValue(p))
+        ui.browseFolderButton.clicked.connect(self.pick_folder)
+        # characters that are not allowed in file names on Windows, Mac or Linux
+        ui.suffixEdit.setValidator(QRegularExpressionValidator(QRegularExpression(r'[^<>:"/\\|?*]*'), ui.suffixEdit))
+        ui.suffixEdit.textChanged.connect(self.refresh)
+        ui.outputFolderEdit.textChanged.connect(self.refresh)
+
+        ui.previewButton.clicked.connect(self.toggle_playback)
+        ui.startButton.clicked.connect(self.start)
+        ui.cancelButton.clicked.connect(self.cancel)
+        ui.savedList.itemActivated.connect(self.open_saved)
+        ui.startButton.setEnabled(True)
+        ui.cancelButton.setEnabled(False)
+        ui.progressBar.setRange(0, 1000)
+        ui.progressBar.setValue(0)
+        self.restore_state()
+        self.refresh()
+
+    # ----- remembered settings
+    def remembered(self):
+        """Widgets whose value is kept between sessions, by the name used in the file."""
+        ui = self.ui
+        sliders = {"size": ui.sizeSlider, "margin": ui.marginSlider, "opacity": ui.opacitySlider,
+                   "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider,
+                   "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
+                   "box_opacity": ui.boxOpacitySlider,
+                   "volume": ui.volumeSlider}
+        checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck}
+        choices = {"quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
+                               "Small file": ui.qualitySmallButton}}
+        return sliders, checks, choices
+
+    def save_state(self):
+        self.save_timer.stop()
+        sliders, checks, choices = self.remembered()
+        data = {name: slider.value() for name, slider in sliders.items()}
+        data |= {name: check.isChecked() for name, check in checks.items()}
+        data |= {name: next((key for key, button in buttons.items() if button.isChecked()), "")
+                 for name, buttons in choices.items()}
+        data |= self.motions["logo"].save() | self.motions["text"].save() | self.colors
+        data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
+        data |= {"logo": self.logo_path, "suffix": self.ui.suffixEdit.text(),
+                 "folder": self.ui.outputFolderEdit.text(),
+                 "window": self.ui.saveGeometry().toBase64().toStdString()}
+        state.save(self.state_file, data)
+
+    def restore_state(self):
+        """Anything missing or unusable in the file keeps the value from the layout."""
+        data = state.load(self.state_file)
+        sliders, checks, choices = self.remembered()
+        for name, slider in sliders.items():
+            if type(data.get(name)) is int:
+                slider.setValue(max(slider.minimum(), min(slider.maximum(), data[name])))
+        for name, check in checks.items():
+            if isinstance(data.get(name), bool):
+                check.setChecked(data[name])
+        for name, buttons in choices.items():
+            for key, button in buttons.items():
+                if data.get(name) == key:
+                    button.setChecked(True)
+
+        def text(name):
+            return data[name] if isinstance(data.get(name), str) else None
+
+        for controls in self.motions.values():
+            controls.restore(data)
+        for key in self.colors:
+            if text(key) and re.fullmatch("#[0-9a-f]{6}", text(key)):
+                self.colors[key] = text(key)
+        if text("caption"):
+            self.ui.captionEdit.setPlainText(text("caption"))
+        if text("text_font") and QFontDatabase.hasFamily(text("text_font")):
+            self.ui.textFontCombo.setCurrentFont(QFont(text("text_font")))
+        if text("suffix") is not None:
+            before = self.ui.suffixEdit.text()
+            self.ui.suffixEdit.setText(text("suffix"))
+            if not self.ui.suffixEdit.hasAcceptableInput():
+                self.ui.suffixEdit.setText(before)
+        if text("folder"):
+            self.ui.outputFolderEdit.setText(text("folder"))
+        if text("logo") and not self.set_logo(text("logo")):
+            # keep the path: the logo may be on a drive that is not connected right now
+            self.logo_path = text("logo")
+            self.ui.logoLabel.setText(f"Logo not found: {Path(self.logo_path).name}")
+        if text("window"):
+            self.ui.restoreGeometry(QByteArray.fromBase64(text("window").encode("utf-8")))
+
+    # ----- settings
+    def show_active_layer(self, *_):
+        """The layer whose route and handles the preview shows."""
+        self.ui.preview.set_active("text" if self.ui.settingsTabs.currentWidget() is self.ui.textTab else "logo")
+
+    def place_picked(self, layer, place):
+        if layer != self.ui.preview.active:  # grabbing the text while the Logo tab is open, or the reverse
+            self.ui.settingsTabs.setCurrentWidget(self.ui.textTab if layer == "text" else self.ui.logoTab)
+        self.motions[layer].pick_place(place)
+
+    def pick_color(self, key):
+        title = "Text color" if key == "text_color" else "Box color"
+        color = QColorDialog.getColor(QColor(self.colors[key]), self.ui, title)
+        if color.isValid():
+            self.colors[key] = color.name()
+            self.refresh()
+
+    def show_controls(self, s):
+        """Make the Logo and Text tabs match the settings."""
+        ui = self.ui
+        self.motions["logo"].show_state(s.use_logo)
+        self.motions["text"].show_state(s.use_text)
+        for widget in (ui.loadLogoButton, ui.deleteLogoButton, ui.sizeSlider, ui.marginSlider, ui.opacitySlider):
+            widget.setEnabled(s.use_logo)
+        for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
+                       ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
+            widget.setEnabled(s.use_text)
+        ui.sizeValue.setText(f"{s.size_pct}% of width")
+        ui.marginValue.setText(f"{s.margin_pct:.1f}%")
+        ui.opacityValue.setText(f"{s.opacity}%")
+        ui.textSizeValue.setText(f"{s.text.size_pct:.1f}% of height")
+        ui.textBoxSizeValue.setText(f"{s.text.box_pct}% of width")
+        ui.textMarginValue.setText(f"{s.text_margin_pct:.1f}%")
+        ui.textOpacityValue.setText(f"{s.text.opacity}%")
+        ui.boxOpacityValue.setText(f"{s.text.box_opacity}%")
+        for key, button in self.color_buttons.items():
+            ink = "#000000" if QColor(self.colors[key]).lightnessF() > 0.55 else "#ffffff"
+            button.setText(self.colors[key])
+            button.setStyleSheet(f"background: {self.colors[key]}; color: {ink}; border: 1px solid #8b93a3;")
+
+    def settings(self):
+        ui = self.ui
+        return video.Settings(
+            use_logo=ui.useLogoCheck.isChecked(), logo=self.logo_file,
+            logo_dims=(self.logo.width(), self.logo.height()),
+            motion=self.motions["logo"].motion(),
+            size_pct=ui.sizeSlider.value(),
+            margin_pct=ui.marginSlider.value() / 10,  # the slider counts in tenths of a percent
+            opacity=ui.opacitySlider.value(),
+            use_text=ui.useTextCheck.isChecked(),
+            text=TextStyle(
+                caption=ui.captionEdit.toPlainText(), font=ui.textFontCombo.currentFont().family(),
+                size_pct=ui.textSizeSlider.value() / 10, box_pct=ui.textBoxSizeSlider.value(),
+                color=self.colors["text_color"], box_color=self.colors["box_color"],
+                opacity=ui.textOpacitySlider.value(), box_opacity=ui.boxOpacitySlider.value()),
+            text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
+            volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
+            crf=video.QUALITY["Small file" if ui.qualitySmallButton.isChecked() else
+                              "Balanced" if ui.qualityBalancedButton.isChecked() else "High"],
+            suffix=ui.suffixEdit.text().strip(), outdir=ui.outputFolderEdit.text().strip())
+
+    def refresh(self, *_):
+        self.save_timer.start()
+        s = self.settings()
+        self.show_controls(s)
+        self.ui.preview.set_settings(s, self.logo)
+        self.ui.volumeValue.setText("Removed" if s.mute else volume_text(s.volume))
+        self.ui.volumeHint.setText(
+            "The preview can't play louder than 100%. You'll hear the boost in the finished video."
+            if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
+        self.audio.setVolume(0 if s.mute else min(1.0, s.volume / 100))
+        self.ui.suffixExample.setText(
+            f"Example:  filename.mp4  →  {video.output_path('filename.mp4', s).name}")
+
+    def show_page(self, page):
+        if page is not self.ui.videoPage:
+            self.stop_playback()
+        self.ui.pages.setCurrentWidget(page)
+
+    # ----- videos
+    def items(self):
+        return [self.ui.fileList.item(i) for i in range(self.ui.fileList.count())]
+
+    def add_videos(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add video", "", VIDEO_FILTER)
+        listed = {item.data(PATH_ROLE) for item in self.items()}
+        added = None
+        for path in paths:
+            if path in listed:
+                continue
+            item = QListWidgetItem(Path(path).name)
+            item.setData(PATH_ROLE, path)
+            item.setToolTip(path)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.ui.fileList.addItem(item)
+            added = added or item
+        if added:
+            self.ui.fileList.setCurrentItem(added)
+
+    def clear_videos(self):
+        self.ui.fileList.clear()
+        self.select_video(None)
+
+    def select_video(self, item, _previous=None):
+        self.playing = False
+        self.style_play_button()
+        self.current = item.data(PATH_ROLE) if item else ""
+        self.loading = False
+        self.player.setSource(QUrl())
+        self.ui.previewButton.setEnabled(False)
+        if not self.current:
+            self.ui.preview.set_video((1920, 1080), "Add a video to see it here")
+            return
+        if not video.FFPROBE:
+            self.ui.preview.set_video((1920, 1080), "FFmpeg was not found")
+            return
+        try:
+            info = video.probe(self.current)
+        except Exception:  # noqa: BLE001
+            self.ui.preview.set_video((1920, 1080), "This video could not be read")
+            return
+        self.still_ms = int(min(1.0, info["duration"] * 0.1) * 1000)
+        self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"])
+        self.loading = True
+        self.player.setSource(QUrl.fromLocalFile(self.current))
+
+    # ----- preview
+    def show_frame(self, frame):
+        if self.current and frame.isValid():
+            image = frame.toImage()
+            if not image.isNull():
+                # startTime is in microseconds, and negative when the video doesn't say
+                time = frame.startTime() / 1e6 if frame.startTime() >= 0 else self.player.position() / 1000
+                self.ui.preview.set_frame(image, time if self.playing else None)
+
+    def show_still(self):
+        self.player.pause()
+        self.player.setPosition(self.still_ms)
+
+    def media_status(self, status):
+        if status == QMediaPlayer.MediaStatus.LoadedMedia and self.loading:
+            self.loading = False  # seeking reports LoadedMedia again
+            self.ui.previewButton.setEnabled(self.worker is None)
+            self.show_still()
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
+            self.stop_playback()
+
+    def media_error(self, _error, _text):
+        self.playing = False
+        self.style_play_button()
+        self.ui.previewButton.setEnabled(False)
+        self.ui.preview.set_video(self.ui.preview.video_size, "This video can't be previewed, but it may still export")
+
+    def toggle_playback(self):
+        if self.playing:
+            self.stop_playback()
+            return
+        self.playing = True
+        self.style_play_button()
+        self.player.setPosition(0)
+        self.player.play()
+
+    def stop_playback(self):
+        if self.playing:
+            self.playing = False
+            self.style_play_button()
+            self.ui.preview.set_frame(self.ui.preview.frame)  # back to the editing view
+            self.show_still()
+
+    def style_play_button(self):
+        self.ui.previewButton.setText("Stop" if self.playing else "Preview")
+
+    # ----- logo
+    def load_logo(self):
+        path, _ = QFileDialog.getOpenFileName(self.ui, "Choose a logo", "", IMAGE_FILTER)
+        if path and not self.set_logo(path):
+            QMessageBox.warning(self.ui, "Kexvyn", f"Could not open this image:\n{path}")
+
+    def set_logo(self, path):
+        reader = QImageReader(path)
+        reader.setAutoTransform(True)
+        logo = reader.read()
+        # FFmpeg gets this PNG copy, so the export uses exactly the pixels shown in the preview.
+        # Each logo has its own file: an export may still be reading the previous one.
+        copy = Path(self.temp.name) / f"logo_{self.logo_count + 1}.png"
+        if logo.isNull() or not logo.save(str(copy)):
+            return False
+        self.logo_count += 1
+        self.logo, self.logo_path, self.logo_file = logo, path, str(copy)
+        self.ui.logoLabel.setText(Path(path).name)
+        self.refresh()
+        return True
+
+    def delete_logo(self):
+        self.logo, self.logo_path, self.logo_file = QImage(), "", ""
+        self.ui.logoLabel.setText("No logo chosen")
+        self.refresh()
+
+    # ----- export
+    def pick_folder(self):
+        folder = QFileDialog.getExistingDirectory(self.ui, "Save finished videos to", self.ui.outputFolderEdit.text())
+        if folder:
+            self.ui.outputFolderEdit.setText(folder)
+
+    def start(self):
+        if self.worker is not None:
+            return
+        if not video.FFMPEG or not video.FFPROBE:
+            QMessageBox.critical(self.ui, "Kexvyn", "FFmpeg was not found. Install it, then restart Kexvyn.")
+            return
+        sources = [item.data(PATH_ROLE) for item in self.items()]
+        chosen = [item.data(PATH_ROLE) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+        if not chosen:
+            QMessageBox.information(self.ui, "Kexvyn",
+                                    "Tick at least one video." if sources else "Add a video first.")
+            return
+        settings = self.settings()
+        if settings.use_logo and not settings.logo:
+            QMessageBox.information(self.ui, "Kexvyn", "Load a logo, or switch off 'Add logo to videos'.")
+            return
+        if settings.use_text and not video.has_text(settings):
+            QMessageBox.information(self.ui, "Kexvyn", "Type some text, or switch off 'Add a text box'.")
+            return
+        if settings.outdir:
+            try:
+                if not Path(settings.outdir).is_absolute():
+                    raise OSError("Use Browse to choose a folder.")
+                Path(settings.outdir).mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                QMessageBox.warning(self.ui, "Kexvyn", f"Can't save to this folder:\n{settings.outdir}\n\n{exc}")
+                return
+        self.stop_playback()
+        self.failures = []
+        self.ui.savedList.clear()
+        self.ui.progressBar.setFormat("%p%")
+        self.ui.progressBar.setValue(0)
+        self.worker = ExportThread(chosen, sources, settings, self)
+        self.worker.progress.connect(self.export_progress)
+        self.worker.saved.connect(self.export_saved)
+        self.worker.failed.connect(self.export_failed)
+        self.worker.finished.connect(self.export_finished)
+        self.ui.startButton.setEnabled(False)
+        self.ui.cancelButton.setEnabled(True)
+        self.ui.previewButton.setEnabled(False)
+        self.worker.start()
+
+    def cancel(self):
+        if self.worker is not None:
+            self.ui.cancelButton.setEnabled(False)
+            self.worker.cancel()
+
+    def export_progress(self, fraction):
+        self.ui.progressBar.setValue(round(fraction * 1000))
+
+    def export_saved(self, path):
+        item = QListWidgetItem(Path(path).name)
+        item.setData(PATH_ROLE, path)
+        item.setToolTip(f"{path}\nDouble-click to play")
+        self.ui.savedList.addItem(item)
+
+    def export_failed(self, path, reason):
+        self.failures.append(f"{Path(path).name}: {reason}")
+
+    def export_finished(self):
+        worker, self.worker = self.worker, None
+        cancelled = worker.cancelled
+        worker.deleteLater()
+        self.ui.startButton.setEnabled(True)
+        self.ui.cancelButton.setEnabled(False)
+        loaded = self.player.mediaStatus() not in (QMediaPlayer.MediaStatus.NoMedia,
+                                                   QMediaPlayer.MediaStatus.InvalidMedia)
+        self.ui.previewButton.setEnabled(loaded)
+        if cancelled:
+            self.ui.progressBar.setValue(0)
+            self.ui.progressBar.setFormat("Cancelled")
+        elif self.failures:
+            self.ui.progressBar.setFormat("Finished with errors")
+            QMessageBox.warning(self.ui, "Kexvyn", "Some videos were not saved:\n\n" + "\n\n".join(self.failures))
+        else:
+            self.ui.progressBar.setFormat("Completed")
+
+    def open_saved(self, item):
+        path = item.data(PATH_ROLE)
+        if not Path(path).is_file():
+            QMessageBox.information(self.ui, "Kexvyn", "That saved file is no longer there.")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def shut_down(self):
+        self.save_state()
+        self.player.setSource(QUrl())
+        if self.worker is not None:
+            self.worker.cancel()
+            self.worker.wait()
+        self.temp.cleanup()
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("Kexvyn")
+    app.setStyle("Fusion")  # the same base look on Windows, Mac and Linux
+    window = MainWindow()
+    app.aboutToQuit.connect(window.shut_down)
+    window.ui.show()
+    return app.exec()

@@ -1,0 +1,558 @@
+"""Runs real exports and drives the real window:  py -m unittest discover tests"""
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from kexvyn import app as kexvyn_app
+from kexvyn import video
+from kexvyn.text import TextStyle, render, wrap
+
+
+def ffmpeg(*args):
+    subprocess.run([video.FFMPEG, "-y", "-v", "error", *map(str, args)], check=True)
+
+
+def wait_for(condition, seconds=30):
+    end = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > end:
+            raise AssertionError("timed out")
+        QTest.qWait(20)
+
+
+class AppTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        cls.app.setStyle("Fusion")
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.logo = self.dir / "logo å.png"
+        image = QImage(200, 100, QImage.Format.Format_ARGB32)
+        image.fill(QColor("#ff0000"))
+        image.save(str(self.logo))
+        self.boxes = []
+        for kind in ("information", "warning", "critical"):
+            p = patch.object(kexvyn_app.QMessageBox, kind, lambda *a: self.boxes.append(a[2]))
+            p.start()
+            self.addCleanup(p.stop)
+        self.state_file = self.dir / "state.json"  # never the real one
+        self.open_window()
+
+    def open_window(self):
+        self.window = kexvyn_app.MainWindow(self.state_file)
+        self.addCleanup(self.window.shut_down)
+        self.ui = self.window.ui
+        self.window.audio.setMuted(True)
+        self.ui.show()
+
+    def restart(self):
+        self.window.shut_down()
+        self.ui.close()
+        self.open_window()
+
+    def clip(self, name="clip.mp4", size="640x360", seconds=2, audio=True, extra=()):
+        path = self.dir / name
+        sound = ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-shortest"] if audio else []
+        ffmpeg("-f", "lavfi", "-i", f"color=c=blue:s={size}:r=25:d={seconds}", *sound, *extra, path)
+        return path
+
+    def click(self, button):
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    def add(self, *paths):
+        with patch.object(kexvyn_app.QFileDialog, "getOpenFileNames", lambda *a: ([p.as_posix() for p in paths], "")):
+            self.click(self.ui.addVideoButton)
+
+    def add_logo(self):
+        with patch.object(kexvyn_app.QFileDialog, "getOpenFileName", lambda *a: (str(self.logo), "")):
+            self.click(self.ui.loadLogoButton)
+
+    def export(self):
+        self.click(self.ui.startButton)
+        wait_for(lambda: self.window.worker is None)
+
+    def saved(self):
+        return [Path(self.ui.savedList.item(i).data(kexvyn_app.PATH_ROLE)) for i in range(self.ui.savedList.count())]
+
+    def frame(self, path):
+        out = self.dir / "frame.png"
+        ffmpeg("-ss", "0.5", "-i", path, "-frames:v", "1", out)
+        return QImage(str(out))
+
+    def check_logo(self, image, box):
+        """Red just inside the logo's corners, blue just outside."""
+        x, y, w, h = box
+        for px, py in ((x + 4, y + 4), (x + w - 5, y + h - 5)):
+            color = image.pixelColor(px, py)
+            self.assertGreater(color.red(), color.blue() + 100, f"inside {px},{py} {color.name()}")
+        for px, py in ((x - 5, y + h // 2), (x + w + 4, y + h // 2)):
+            if 0 <= px < image.width():
+                color = image.pixelColor(px, py)
+                self.assertGreater(color.blue(), color.red() + 100, f"outside {px},{py} {color.name()}")
+
+    def test_export_puts_logo_in_every_position(self):
+        self.add(self.clip())
+        self.add_logo()
+        for code in kexvyn_app.POSITIONS:
+            with self.subTest(code):
+                self.click(self.window.motions["logo"].positions[code])
+                self.export()
+                self.assertEqual(self.boxes, [])
+                self.assertEqual(self.ui.progressBar.format(), "Completed")
+                out, = self.saved()
+                self.assertEqual(out.name, "clip_logo.mp4")
+                self.check_logo(self.frame(out), video.logo_layer(self.window.settings(), 640, 360).box())
+                self.assertEqual(video.probe(out)["audio_codec"], "aac")
+
+    def test_preview_matches_export(self):
+        self.add(self.clip())
+        self.add_logo()
+        preview = self.ui.preview
+        wait_for(lambda: not preview.frame.isNull())
+        self.ui.sizeSlider.setValue(40)
+        self.click(self.ui.pos_tc)
+        ratio = preview.devicePixelRatioF()
+        shot = preview.grab().toImage()
+        rect = preview.places("logo")["start"]
+        box = [round(v * ratio) for v in (rect.x(), rect.y(), rect.width(), rect.height())]
+        self.check_logo(shot, box)
+
+    def test_rotated_anamorphic_odd_and_silent(self):
+        turned = self.dir / "turned.mp4"
+        ffmpeg("-display_rotation", "90", "-i", self.clip("flat.mp4"), "-c", "copy", turned)
+        wide = self.clip("wide.mp4", "720x576", extra=("-vf", "setsar=64/45"))
+        odd = self.clip("odd.mkv", "641x361", audio=False, extra=("-pix_fmt", "yuv444p"))
+        self.add_logo()
+        for path, size in ((turned, (360, 640)), (wide, (1024, 576)), (odd, (640, 360))):
+            with self.subTest(path.name):
+                self.click(self.ui.clearButton)
+                self.add(path)
+                self.assertEqual(self.ui.preview.video_size, size)
+                wait_for(lambda: not self.ui.preview.frame.isNull())
+                frame = self.ui.preview.frame
+                if path == turned:
+                    self.assertLess(frame.width(), frame.height())
+                self.export()
+                self.assertEqual(self.boxes, [])
+                image = self.frame(self.saved()[0])
+                self.assertEqual((image.width(), image.height()), size)
+                self.check_logo(image, video.logo_layer(self.window.settings(), *size).box())
+
+    def test_cancel_keeps_earlier_export_and_leaves_nothing_behind(self):
+        self.add(self.clip("long.mp4", "1920x1080", 120))
+        self.add_logo()
+        earlier = self.dir / "long_logo.mp4"
+        earlier.write_bytes(b"earlier")
+        self.click(self.ui.startButton)
+        wait_for(lambda: self.ui.progressBar.value() > 0)
+        self.assertFalse(self.ui.startButton.isEnabled())
+        self.click(self.ui.cancelButton)
+        wait_for(lambda: self.window.worker is None, 5)
+        self.assertEqual(self.ui.progressBar.format(), "Cancelled")
+        self.assertEqual(earlier.read_bytes(), b"earlier")
+        self.assertEqual(list(self.dir.glob("*part*")), [])
+        self.assertTrue(self.ui.startButton.isEnabled())
+
+    def test_bad_file_is_reported_and_the_rest_continue(self):
+        bad = self.dir / "bad.mp4"
+        bad.write_bytes(b"not a video")
+        self.add(bad, self.clip())
+        self.add_logo()
+        self.export()
+        self.assertEqual([p.name for p in self.saved()], ["clip_logo.mp4"])
+        self.assertEqual(len(self.boxes), 1)
+        self.assertIn("bad.mp4", self.boxes[0])
+
+    def test_sources_are_never_overwritten(self):
+        first, second = self.clip("a.mp4"), self.clip("a_logo.mp4")
+        third = self.clip("a.mkv")
+        before = [p.read_bytes() for p in (first, second, third)]
+        self.add(first, second, third)
+        self.add_logo()
+        self.export()
+        self.assertEqual([p.read_bytes() for p in (first, second, third)], before)
+        self.assertEqual([p.name for p in self.saved()], ["a_logo_2.mp4", "a_logo_logo.mp4", "a_logo_3.mp4"])
+
+    def loudness(self, path):
+        r = subprocess.run([video.FFMPEG, "-i", str(path), "-af", "volumedetect", "-vn", "-f", "null", "-"],
+                           capture_output=True, text=True)
+        return [float(re.search(rf"{kind}_volume: (\S+) dB", r.stderr).group(1)) for kind in ("mean", "max")]
+
+    def test_volume_is_applied(self):
+        self.ui.useLogoCheck.setChecked(False)
+        source = self.clip()
+        self.add(source)
+        before = self.loudness(source)[0]
+        for button, change in (("volume50Button", -6), ("volume100Button", 0), ("volume200Button", 6)):
+            with self.subTest(button):
+                self.click(getattr(self.ui, button))
+                self.export()
+                self.assertAlmostEqual(self.loudness(self.saved()[0])[0] - before, change, delta=0.5)
+
+    def test_loud_sound_does_not_clip(self):
+        self.ui.useLogoCheck.setChecked(False)
+        self.add(self.clip(extra=("-af", "volume=7")))
+        self.ui.volumeSlider.setValue(300)
+        self.export()
+        self.assertLess(self.loudness(self.saved()[0])[1], 0)
+
+    def test_sound_can_be_removed(self):
+        self.ui.useLogoCheck.setChecked(False)
+        self.add(self.clip())
+        for control in (self.ui.volume0Button.click, lambda: self.ui.volumeSlider.setValue(150)):
+            control()
+            self.ui.muteCheck.setChecked(self.ui.volumeSlider.value() == 150)
+            self.export()
+            self.assertIsNone(video.probe(self.saved()[0])["audio_codec"])
+
+    def test_preview_volume_follows_the_slider(self):
+        for percent, level in ((50, 0.5), (0, 0), (300, 1), (100, 1)):
+            self.ui.volumeSlider.setValue(percent)
+            self.assertAlmostEqual(self.window.audio.volume(), level, places=3)
+        self.ui.muteCheck.setChecked(True)
+        self.assertEqual(self.window.audio.volume(), 0)
+
+    def test_folder_name_ending_and_quality(self):
+        self.ui.useLogoCheck.setChecked(False)
+        self.add(self.clip(extra=("-vf", "noise=alls=40:allf=t")))
+        target = self.dir / "new folder" / "å"
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(target)):
+            self.click(self.ui.browseFolderButton)
+        self.ui.suffixEdit.clear()
+        QTest.keyClicks(self.ui.suffixEdit, "_a/b:c")
+        self.assertEqual(self.ui.suffixEdit.text(), "_abc")
+        self.assertIn("filename_abc.mp4", self.ui.suffixExample.text())
+        sizes = []
+        for button in (self.ui.qualityHighButton, self.ui.qualityBalancedButton, self.ui.qualitySmallButton):
+            self.click(button)
+            button.click()
+            self.export()
+            self.assertEqual(self.saved(), [target / "clip_abc.mp4"])
+            sizes.append(self.saved()[0].stat().st_size)
+        self.assertEqual(sizes, sorted(sizes, reverse=True))
+        self.assertEqual(len(set(sizes)), 3)
+
+    def test_unusable_folder_is_explained(self):
+        self.ui.useLogoCheck.setChecked(False)
+        clip = self.clip()
+        self.add(clip)
+        for folder in ("videos", str(clip)):
+            self.ui.outputFolderEdit.setText(folder)
+            self.click(self.ui.startButton)
+            self.assertIsNone(self.window.worker)
+        self.assertEqual([b.split(":")[0] for b in self.boxes], ["Can't save to this folder"] * 2)
+
+    def test_settings_survive_a_restart(self):
+        self.add_logo()
+        ui = self.ui
+        for slider, value in ((ui.sizeSlider, 33), (ui.marginSlider, 55), (ui.opacitySlider, 60), (ui.volumeSlider, 140)):
+            slider.setValue(value)
+        self.click(ui.pos_tl)
+        ui.qualitySmallButton.click()
+        ui.muteCheck.setChecked(True)
+        ui.suffixEdit.setText("_å")
+        ui.outputFolderEdit.setText(str(self.dir))
+        ui.resize(1100, 700)
+        before = self.window.settings()
+        self.restart()
+        after = self.window.settings()
+        self.assertTrue(Path(after.logo).is_file())
+        self.assertEqual(replace(after, logo=""), replace(before, logo=""))
+        self.assertEqual((after.size_pct, after.motion.position, after.suffix, after.crf), (33, "tl", "_å", 26))
+        self.assertEqual(self.ui.logoLabel.text(), self.logo.name)
+        self.assertEqual((self.ui.width(), self.ui.height()), (1100, 700))
+        self.click(self.ui.deleteLogoButton)
+        self.ui.useLogoCheck.setChecked(False)
+        self.restart()
+        self.assertEqual(self.window.settings().logo, "")
+        self.assertFalse(self.window.settings().use_logo)
+
+    def test_settings_are_saved_without_closing(self):
+        self.ui.sizeSlider.setValue(44)
+        wait_for(lambda: kexvyn_app.state.load(self.state_file).get("size") == 44, 5)
+
+    def test_missing_logo_comes_back_when_the_file_does(self):
+        self.add_logo()
+        away = self.logo.rename(self.dir / "away.png")
+        self.restart()
+        self.assertIn("not found", self.ui.logoLabel.text())
+        self.add(self.clip())
+        self.click(self.ui.startButton)
+        self.assertIn("Load a logo", self.boxes[0])
+        away.rename(self.logo)
+        self.restart()
+        self.assertEqual(self.ui.logoLabel.text(), self.logo.name)
+
+    def test_damaged_settings_fall_back_to_defaults(self):
+        defaults = self.window.settings()
+        for text in ("{", "[]", "", '{"size": "big", "volume": null, "position": 4, "use_logo": 1, "quality": [], "end": [2, "x"], "area": [0, 0, NaN, 1], "move": 3, "text_color": "red", "caption": 5, "text_font": "No such font", "text_position": [1], "finish": {},'
+                                    ' "suffix": "a/b", "folder": 3, "logo": false, "window": "\u00e5"}'):
+            with self.subTest(text):
+                self.window.shut_down()
+                self.state_file.write_text(text, encoding="utf-8")
+                self.open_window()
+                self.assertEqual(self.window.settings(), defaults)
+
+    def red_box(self, image):
+        """Edges of the red logo on the blue video."""
+        found = [(x, y) for y in range(0, image.height()) for x in range(0, image.width())
+                 if (c := image.pixelColor(x, y)).red() > 128 and c.blue() < 128]
+        xs, ys = [p[0] for p in found], [p[1] for p in found]
+        return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+
+    def frames(self, path, numbers):
+        pattern = self.dir / "f%d.png"
+        ffmpeg("-i", path, "-vf", "select=" + "+".join(f"eq(n\\,{n})" for n in numbers), "-fps_mode", "passthrough", pattern)
+        return [QImage(str(self.dir / f"f{i + 1}.png")) for i in range(len(numbers))]
+
+    def preview_image(self, time):
+        """What the preview draws, at the size of the video."""
+        preview = self.ui.preview
+        blue = QImage(320, 180, QImage.Format.Format_RGB32)
+        blue.fill(QColor("#0000ff"))
+        preview.set_frame(blue, time)
+        shot = preview.grab(preview.video_rect().toRect()).toImage()
+        return shot.scaled(320, 180, mode=Qt.TransformationMode.SmoothTransformation)
+
+    def test_every_movement_matches_between_preview_and_export(self):
+        self.add(self.clip(size="320x180", seconds=3))
+        self.add_logo()
+        wait_for(lambda: not self.ui.preview.frame.isNull())
+        self.window.motions["logo"].set_area((0.1, 0.2, 0.6, 0.7))
+        numbers = (0, 10, 25, 50, 74)
+        for move in video.MOVES:
+            for angle in (0, 30):
+                with self.subTest(move=move, angle=angle):
+                    self.window.motions["logo"].moves[move].click()
+                    self.ui.angleSlider.setValue(angle)
+                    self.export()
+                    self.assertEqual(self.boxes, [])
+                    boxes = []
+                    for number, image in zip(numbers, self.frames(self.saved()[0], numbers)):
+                        exported, shown = self.red_box(image), self.red_box(self.preview_image(number / 25))
+                        boxes.append(exported)
+                        for a, b in zip(exported, shown):
+                            self.assertAlmostEqual(a, b, delta=3, msg=f"frame {number}: {exported} {shown}")
+                    self.assertEqual(len(set(boxes)) > 1, move != "Still")
+
+    def test_slide2_fades_between_the_two_logos(self):
+        self.add(self.clip(size="320x180", seconds=3))
+        self.add_logo()
+        self.ui.moveSlide2Button.click()
+        self.export()
+        image, = self.frames(self.saved()[0], [37])  # the middle of the cross-fade
+        tracks = video.logo_layer(self.window.settings(), 320, 180).tracks(3)
+        self.assertEqual(len(tracks), 2)
+        _x, _y, w, h = video.logo_layer(self.window.settings(), 320, 180).box()
+        for track in tracks:
+            x, y, visible = track.at(37 / 25)
+            self.assertAlmostEqual(visible, 0.5, delta=0.1)
+            color = image.pixelColor(round(x + w / 2), round(y + h / 2))
+            self.assertTrue(60 < color.red() < 200 and 60 < color.blue() < 200, color.name())
+
+    def test_rotation_turns_clockwise_and_keeps_the_size(self):
+        half = QImage(str(self.logo))
+        for x in range(100, 200):
+            for y in range(100):
+                half.setPixelColor(x, y, QColor("#00ff00"))
+        half.save(str(self.logo))
+        self.add(self.clip(size="320x180"))
+        self.add_logo()
+        self.click(self.ui.pos_c)
+        self.ui.angleSlider.setValue(90)
+        self.export()
+        x, y, w, h = video.logo_layer(self.window.settings(), 320, 180).box()
+        self.assertEqual((w, h), (29, 58))  # 58x29 before it was turned
+        for image in (self.frames(self.saved()[0], [0])[0], self.preview_image(0)):
+            top, bottom = image.pixelColor(x + w // 2, y + 8), image.pixelColor(x + w // 2, y + h - 8)
+            self.assertGreater(top.red(), top.green() + 100)
+            self.assertGreater(bottom.green(), bottom.red() + 100)
+
+    def drag_preview(self, start, end):
+        preview = self.ui.preview
+        left = Qt.MouseButton.LeftButton
+        QTest.mousePress(preview, left, pos=start.toPoint())
+        for step in (0.5, 1):
+            pos = start + (end - start) * step
+            event = QMouseEvent(QEvent.Type.MouseMove, pos, preview.mapToGlobal(pos), Qt.MouseButton.NoButton,
+                                left, Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(preview, event)
+        QTest.mouseRelease(preview, left, pos=end.toPoint())
+
+    def test_logos_can_be_dragged(self):
+        self.add_logo()
+        preview = self.ui.preview
+        self.ui.moveSlideButton.click()
+        target = preview.video_rect().center()
+        self.drag_preview(preview.places("logo")["end"].center(), target)
+        self.assertEqual(self.window.settings().motion.position, "br")
+        self.assertIsInstance(self.window.settings().motion.end, tuple)
+        self.assertLess((preview.places("logo")["end"].center() - target).manhattanLength(), 3)
+        self.assertTrue(self.ui.placeEndButton.isChecked())
+        self.assertFalse(any(self.window.motions["logo"].positions[c].isChecked() for c in kexvyn_app.POSITIONS))
+        self.drag_preview(preview.places("logo")["end"].center(), target + QPointF(5000, 5000))
+        self.assertTrue(preview.video_rect().adjusted(-1, -1, 1, 1).contains(preview.places("logo")["end"]))
+        before = self.window.settings()
+        self.restart()
+        self.assertEqual(replace(self.window.settings(), logo=""), replace(before, logo=""))
+        self.click(self.ui.placeEndButton)
+        self.click(self.ui.pos_tc)
+        self.assertEqual(self.window.settings().motion.end, "tc")
+
+    def test_bounce_area_can_be_resized_and_moved(self):
+        self.add_logo()
+        preview = self.ui.preview
+        self.ui.moveBounceButton.click()
+        self.assertFalse(self.ui.positionPicker.isEnabled())
+        center = preview.video_rect().center()
+        self.drag_preview(preview.area_rect("logo").bottomRight() - QPointF(3, 3), center)
+        for value, expected in zip(self.window.motions["logo"].area, (0, 0, 0.5, 0.5)):
+            self.assertAlmostEqual(value, expected, delta=0.01)
+        self.drag_preview(preview.area_rect("logo").center(), center)
+        for value, expected in zip(self.window.motions["logo"].area, (0.25, 0.25, 0.5, 0.5)):
+            self.assertAlmostEqual(value, expected, delta=0.01)
+
+    def add_text(self, caption="HELLO", color="#ff0000", box_color="#ff0000"):
+        self.ui.useLogoCheck.setChecked(False)
+        self.ui.useTextCheck.setChecked(True)
+        self.ui.captionEdit.setPlainText(caption)
+        for button, value in ((self.ui.textColorButton, color), (self.ui.boxColorButton, box_color)):
+            with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *a, v=value: QColor(v)):
+                self.click(button)
+
+    def test_text_matches_between_preview_and_export(self):
+        self.add(self.clip(size="320x180", seconds=3))
+        self.ui.settingsTabs.setCurrentWidget(self.ui.textTab)
+        self.add_text()
+        wait_for(lambda: not self.ui.preview.frame.isNull())
+        text = self.window.motions["text"]
+        text.set_area((0.1, 0.2, 0.8, 0.7))
+        numbers = (0, 25, 50, 74)
+        for move, button in text.moves.items():
+            for angle in (0, -40):
+                with self.subTest(move=move, angle=angle):
+                    button.click()
+                    self.ui.textAngleSlider.setValue(angle)
+                    self.export()
+                    self.assertEqual(self.boxes, [])
+                    boxes = []
+                    for number, image in zip(numbers, self.frames(self.saved()[0], numbers)):
+                        exported, shown = self.red_box(image), self.red_box(self.preview_image(number / 25))
+                        boxes.append(exported)
+                        for a, b in zip(exported, shown):
+                            self.assertAlmostEqual(a, b, delta=3, msg=f"frame {number}: {exported} {shown}")
+                    self.assertEqual(len(set(boxes)) > 1, move != "Still")
+
+    def test_text_is_drawn_over_the_logo(self):
+        self.add(self.clip(size="320x180"))
+        self.add_logo()
+        self.add_text(color="#00ff00", box_color="#00ff00")
+        self.ui.useLogoCheck.setChecked(True)
+        self.ui.sizeSlider.setValue(80)
+        self.click(self.ui.pos_c)
+        self.window.motions["text"].set_place("start", "c")
+        self.export()
+        image, = self.frames(self.saved()[0], [5])
+        self.assertGreater(image.pixelColor(160, 90).green(), 150)
+        self.assertGreater(image.pixelColor(160, 60).red(), 150)
+
+    def test_text_wraps_inside_the_video(self):
+        style = TextStyle(caption="one two three four five\n\n" + "W" * 200, size_pct=14, box_pct=20)
+        for size in ((320, 180), (180, 320), (1920, 1080)):
+            self.assertLessEqual(render(style, *size).width(), size[0] + 1)
+        short = render(TextStyle(caption="å"), 1920, 1080)
+        self.assertEqual(short.width(), round(1920 * 0.4) + 1)
+        self.assertGreater(render(TextStyle(caption="å\nå"), 1920, 1080).height(), short.height())
+        lines = wrap("aa bb cc\n\ndddddddd", len, 5)
+        self.assertEqual(lines, ["aa bb", "cc", "", "ddddd", "ddd"])
+
+    def test_dragging_text_switches_to_its_tab(self):
+        self.add_logo()
+        self.add_text()
+        self.ui.useLogoCheck.setChecked(True)
+        preview = self.ui.preview
+        self.assertEqual(preview.active, "logo")
+        before = self.window.settings().motion
+        self.drag_preview(preview.places("text")["start"].center(), preview.video_rect().center())
+        self.assertIs(self.ui.settingsTabs.currentWidget(), self.ui.textTab)
+        self.assertIsInstance(self.window.settings().text_motion.position, tuple)
+        self.assertEqual(self.window.settings().motion, before)
+        self.drag_preview(preview.places("text")["start"].center(), QPointF(-5000, -5000))
+        x, y = self.window.settings().text_motion.position
+        self.assertTrue(-0.25 < x < 0 and -0.25 < y < 0, (x, y))  # may hang outside, but stays grabbable
+        self.ui.textMoveBounceButton.click()
+        self.drag_preview(preview.places("logo")["start"].center(), preview.video_rect().center())
+        self.assertIs(self.ui.settingsTabs.currentWidget(), self.ui.logoTab)
+
+    def test_text_settings_survive_a_restart(self):
+        self.add_text("Hej å\nline two", "#123456", "#abcdef")
+        ui = self.ui
+        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider, ui.textOpacitySlider,
+                       ui.boxOpacitySlider, ui.textAngleSlider):
+            slider.setValue(slider.value() - 7)
+        ui.textMoveDriftButton.click()
+        self.window.motions["text"].set_place("start", (-0.1, 0.5))
+        ui.textFontCombo.setCurrentFont(QFont(next(
+            ui.textFontCombo.itemText(i) for i in range(ui.textFontCombo.count())
+            if ui.textFontCombo.itemText(i) != ui.textFontCombo.currentText())))
+        before = self.window.settings()
+        self.restart()
+        self.assertEqual(self.window.settings(), before)
+        self.assertEqual(before.text.caption, "Hej å\nline two")
+        self.assertEqual((before.text.color, before.text.box_color), ("#123456", "#abcdef"))
+
+    def test_empty_text_is_explained(self):
+        self.add(self.clip())
+        self.add_text("  ")
+        self.click(self.ui.startButton)
+        self.assertIn("Type some text", self.boxes[0])
+        self.assertIsNone(self.window.worker)
+
+    def test_start_explains_what_is_missing(self):
+        self.click(self.ui.startButton)
+        self.add(self.clip())
+        self.click(self.ui.startButton)
+        self.ui.fileList.item(0).setCheckState(Qt.CheckState.Unchecked)
+        self.click(self.ui.startButton)
+        self.assertEqual([b.split()[0] for b in self.boxes], ["Add", "Load", "Tick"])
+        self.assertIsNone(self.window.worker)
+
+    def test_playback_runs_stops_and_ends(self):
+        self.add(self.clip())
+        button, player = self.ui.previewButton, self.window.player
+        wait_for(lambda: button.isEnabled() and not self.ui.preview.frame.isNull())
+        self.click(button)
+        self.assertEqual(button.text(), "Stop")
+        wait_for(lambda: player.position() > 600)
+        self.click(button)
+        self.assertEqual(button.text(), "Preview")
+        wait_for(lambda: player.position() == self.window.still_ms)
+        self.click(button)
+        wait_for(lambda: player.position() > 600)
+        wait_for(lambda: button.text() == "Preview", 10)
+        self.assertFalse(self.ui.preview.frame.isNull())
+        self.click(self.ui.clearButton)
+        QTest.qWait(200)
+        self.assertTrue(self.ui.preview.frame.isNull())
+        self.assertFalse(button.isEnabled())
+
+
+if __name__ == "__main__":
+    unittest.main()

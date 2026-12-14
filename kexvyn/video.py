@@ -1,0 +1,367 @@
+"""Reading and exporting videos with FFmpeg. No interface code in here."""
+import functools
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+from .text import TextStyle, render
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", ".mpeg", ".flv", ".ts")
+MOVES = ("Still", "Slide", "Slide2", "Drift", "Bounce")
+QUALITY = {"High": 18, "Balanced": 22, "Small file": 26}  # x264 CRF: lower is better and larger
+
+
+@dataclass(frozen=True)
+class Motion:
+    """Where something on the video is, and how it moves. A place is one of
+    tl tc tr ml c mr bl bc br, or the (x, y) of its top left corner as fractions of the video."""
+    position: str | tuple = "br"
+    move: str = "Still"  # one of MOVES
+    end: str | tuple = "tl"  # where Slide ends
+    appear: str | tuple = "bl"  # where the second copy in Slide2 starts and ends
+    finish: str | tuple = "tr"
+    area: tuple = (0.0, 0.0, 1.0, 1.0)  # x, y, width, height that Bounce stays in, as fractions
+    angle: int = 0  # degrees, clockwise
+
+
+@dataclass(frozen=True)
+class Settings:
+    use_logo: bool = True
+    logo: str = ""
+    logo_dims: tuple = (0, 0)
+    size_pct: float = 18.0  # logo width, % of video width
+    margin_pct: float = 3.0  # distance from the edge, % of video width
+    opacity: float = 100.0
+    motion: Motion = Motion()
+    use_text: bool = False
+    text: TextStyle = TextStyle()
+    text_margin_pct: float = 3.0
+    text_motion: Motion = Motion(position="bc")
+    volume: float = 100.0  # percent
+    mute: bool = False
+    crf: int = QUALITY["High"]
+    suffix: str = "_logo"
+    outdir: str = ""
+
+
+def find_tool(name):
+    exe = f"{name}.exe" if sys.platform == "win32" else name
+    folders = []
+    if getattr(sys, "frozen", False):
+        folders += [Path(getattr(sys, "_MEIPASS", "")), Path(sys.executable).resolve().parent]
+    folders.append(Path(__file__).resolve().parent.parent)
+    for folder in folders:
+        if (folder / exe).is_file():
+            return str(folder / exe)
+    found = shutil.which(name)
+    if found:
+        return found
+    # apps started from the desktop do not always get the terminal's PATH
+    if sys.platform == "win32":
+        extra = [Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links"]
+    else:
+        extra = [Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
+    for folder in extra:
+        if (folder / exe).is_file():
+            return str(folder / exe)
+    return None
+
+
+FFMPEG = find_tool("ffmpeg")
+FFPROBE = find_tool("ffprobe")
+
+
+def probe(path):
+    """Size as displayed (after rotation and pixel shape), duration and audio codec."""
+    r = subprocess.run([FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "ffprobe could not read the file")
+    data = json.loads(r.stdout)
+    streams = data.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if not video:
+        raise RuntimeError("no video stream found")
+    w, h = int(video["width"]), int(video["height"])
+    try:
+        num, den = (float(v) for v in (video.get("sample_aspect_ratio") or "1:1").split(":"))
+        if num > 0 and den > 0:
+            w = round(w * num / den)
+    except ValueError:
+        pass
+    rotation = 0
+    for side in video.get("side_data_list", []):
+        if "rotation" in side:
+            rotation = int(float(side["rotation"]))
+    if abs(rotation) % 180 == 90:
+        w, h = h, w
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    try:
+        duration = float(data.get("format", {}).get("duration") or 0)
+    except ValueError:
+        duration = 0.0
+    # H.264 needs even sizes
+    return {"width": max(2, w // 2 * 2), "height": max(2, h // 2 * 2), "duration": duration,
+            "audio_codec": audio.get("codec_name") if audio else None}
+
+
+def rotated_size(w, h, angle):
+    """The space a w*h box needs once it is turned."""
+    turn = math.radians(angle)
+    wide = abs(w * math.cos(turn)) + abs(h * math.sin(turn))
+    tall = abs(w * math.sin(turn)) + abs(h * math.cos(turn))
+    return round(wide), round(tall)
+
+
+def clamp_area(area):
+    """Keep the bounce area inside the video, and large enough to grab."""
+    x, y, w, h = area
+    w, h = max(0.12, min(w, 1)), max(0.12, min(h, 1))
+    return max(0, min(x, 1 - w)), max(0, min(y, 1 - h)), w, h
+
+
+_FUNCTIONS = {"__builtins__": {}, "min": min, "max": max, "abs": abs, "sin": math.sin, "cos": math.cos,
+              "mod": math.fmod}
+
+
+@functools.lru_cache(maxsize=64)
+def _compiled(expression):
+    return compile(expression, "<motion>", "eval")
+
+
+@dataclass(frozen=True)
+class Track:
+    """One picture moving over time. x and y are formulas of t (seconds), written so that
+    FFmpeg and Python both understand them: the preview and the export can't disagree."""
+    x: str
+    y: str
+    fade_in: tuple = ()  # start, length
+    fade_out: tuple = ()
+
+    def at(self, t):
+        x, y = (eval(_compiled(f), _FUNCTIONS, {"t": t}) for f in (self.x, self.y))
+        visible = 1.0
+        if self.fade_in:
+            visible *= max(0.0, min(1.0, (t - self.fade_in[0]) / self.fade_in[1]))
+        if self.fade_out:
+            visible *= 1 - max(0.0, min(1.0, (t - self.fade_out[0]) / self.fade_out[1]))
+        return x, y, visible
+
+
+def _slide(a, b, start, length):
+    progress = f"min(max(t-{start:.3f},0)/{length:.3f},1)"
+    return [f"{p}+({q - p})*{progress}" for p, q in zip(a[:2], b[:2])]
+
+
+@dataclass(frozen=True)
+class Layer:
+    """A picture placed on a video of one particular size: the logo or the text box."""
+    vw: int
+    vh: int
+    w: int  # before it is turned
+    h: int
+    motion: Motion
+    margin: int
+    overhang: float = 0.0  # how much of the video's size it may hang outside the edges
+
+    def box(self, place=None):
+        """x, y, width, height of the turned picture in video pixels."""
+        vw, vh = self.vw, self.vh
+        place = self.motion.position if place is None else place
+        w, h = rotated_size(self.w, self.h, self.motion.angle)
+        if isinstance(place, str):
+            m = self.margin
+            code = "mc" if place == "c" else place
+            x = {"l": m, "c": (vw - w) // 2, "r": vw - w - m}[code[1]]
+            y = {"t": m, "m": (vh - h) // 2, "b": vh - h - m}[code[0]]
+        else:
+            x, y = round(place[0] * vw), round(place[1] * vh)
+        out_x, out_y = int(vw * self.overhang), int(vh * self.overhang)
+        return max(-out_x, min(x, vw - w + out_x)), max(-out_y, min(y, vh - h + out_y)), w, h
+
+    def tracks(self, duration):
+        """How it moves. Slide2 is two copies that cross-fade; everything else is one."""
+        vw, vh, m = self.vw, self.vh, self.motion
+        start = self.box()
+        x, y, w, h = start
+        if m.move == "Still" or duration < 0.05:
+            return [Track(str(x), str(y))]
+        right, bottom = max(0, vw - w), max(0, vh - h)
+        if m.move == "Drift":
+            return [Track(f"max(0,min({right},{x}+{max(2, int(vw * 0.06))}*sin(t*1.0472)))",
+                          f"max(0,min({bottom},{y}+{max(2, int(vh * 0.04))}*cos(t*1.0472)))")]
+        if m.move == "Bounce":
+            ax, ay, aw, ah = clamp_area(m.area)
+
+            def axis(low, length, size, limit, period):
+                high = max(0, min(low + length - size, limit))
+                low = min(low, high)
+                return f"{low:.2f}+{high - low:.2f}*abs(mod(t/{period:.3f},2)-1)"
+            return [Track(axis(ax * vw, aw * vw, w, right, max(duration / 2, 0.05)),
+                          axis(ay * vh, ah * vh, h, bottom, max(duration / 2.7, 0.05)))]
+        end = self.box(m.end)
+        if m.move == "Slide" or duration < 0.35:
+            return [Track(*_slide(start, end, 0, duration))]
+        fade = min(max(0.45, duration * 0.16), duration * 0.24)
+        first = (duration - fade) / 2  # when the cross-fade begins
+        return [Track(*_slide(start, end, 0, first + fade), fade_out=(first, fade)),
+                Track(*_slide(self.box(m.appear), self.box(m.finish), first, first + fade), fade_in=(first, fade))]
+
+
+def logo_layer(s, vw, vh):
+    w = max(4, round(vw * s.size_pct / 100))
+    h = max(2, round(s.logo_dims[1] * w / s.logo_dims[0]))
+    return Layer(vw, vh, w, h, s.motion, round(vw * s.margin_pct / 100))
+
+
+def text_layer(s, vw, vh):
+    image = render(s.text, vw, vh)
+    return Layer(vw, vh, image.width(), image.height(), s.text_motion, round(vw * s.text_margin_pct / 100),
+                 overhang=0.22)
+
+
+def has_text(s):
+    return s.use_text and bool(s.text.caption.strip())
+
+
+def output_path(src, s, taken=()):
+    """Where the finished video goes. Never a path in taken (sources and files saved this run)."""
+    src = Path(src)
+    folder = Path(s.outdir) if s.outdir else src.parent
+    blocked = {os.path.normcase(os.path.abspath(p)) for p in (src, *taken)}
+    number = 1
+    while True:
+        extra = "" if number == 1 else f"_{number}"
+        dst = folder / f"{src.stem}{s.suffix}{extra}.mp4"
+        if os.path.normcase(os.path.abspath(dst)) not in blocked:
+            return dst
+        number += 1
+
+
+def stamp(current, index, name, layer, opacity, duration):
+    """Filters that put picture number index on top of [current]. Returns them and the new label."""
+    # premultiplied while resizing and turning, or see-through edges pick up dark fringes
+    chain = f"[{index}:v]format=gbrap,premultiply=inplace=1,scale={layer.w}:{layer.h}"
+    angle = layer.motion.angle
+    if angle:
+        bw, bh = rotated_size(layer.w, layer.h, angle)
+        chain += f",rotate={math.radians(angle):.6f}:ow={bw}:oh={bh}:c=none"
+    chain += ",unpremultiply=inplace=1,format=rgba"
+    if opacity < 99.5:
+        chain += f",colorchannelmixer=aa={opacity / 100:.3f}"
+    tracks = layer.tracks(duration)
+    if len(tracks) > 1:  # a fade needs a running stream, not a single picture
+        chain += f",fps=25,tpad=stop_mode=clone:stop_duration={duration + 1:.3f}"
+    copies = [f"{name}{i}" for i in range(len(tracks))]
+    steps = [f"{chain},split={len(tracks)}" + "".join(f"[{copy}]" for copy in copies)]
+    for copy, track in zip(copies, tracks):
+        for kind, fade in (("in", track.fade_in), ("out", track.fade_out)):
+            if fade:
+                steps.append(f"[{copy}]fade=t={kind}:st={fade[0]:.3f}:d={fade[1]:.3f}:alpha=1[{copy}f]")
+                copy += "f"
+        steps.append(f"[{current}][{copy}]overlay=x='{track.x}':y='{track.y}':format=auto[{copy}v]")
+        current = f"{copy}v"
+    return steps, current
+
+
+def build_command(src, dst, s, info, text_file=""):
+    vw, vh = info["width"], info["height"]
+    cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", str(src)]
+    steps, current = [f"[0:v:0]scale={vw}:{vh},setsar=1[base]"], "base"
+    pictures = []
+    if s.use_logo:
+        pictures.append((s.logo, "logo", logo_layer(s, vw, vh), s.opacity))
+    if text_file:
+        pictures.append((text_file, "text", text_layer(s, vw, vh), 100))
+    for index, (file, name, layer, opacity) in enumerate(pictures, start=1):
+        cmd += ["-i", str(file)]
+        added, current = stamp(current, index, name, layer, opacity, info["duration"])
+        steps += added
+    graph = ";".join([*steps, f"[{current}]format=yuv420p[v]"])
+    gain = s.volume / 100
+    keep_audio = info["audio_codec"] and not s.mute and gain > 0
+    change_volume = keep_audio and gain != 1
+    if change_volume:
+        graph += f";[0:a:0]volume={gain:.3f}"
+        if gain > 1:
+            graph += ",alimiter=limit=0.97:level=false"  # stops clipping when boosting
+        graph += "[a]"
+    cmd += ["-filter_complex", graph, "-map", "[v]",
+            "-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf), "-pix_fmt", "yuv420p"]
+    if change_volume:
+        cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+    elif keep_audio and info["audio_codec"] in ("aac", "mp3"):
+        cmd += ["-map", "0:a:0", "-c:a", "copy"]
+    elif keep_audio:
+        cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
+    return cmd + ["-movflags", "+faststart", str(dst)]
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Exporter:
+    """Exports one video at a time. cancel() may be called from another thread."""
+
+    def __init__(self):
+        self._cancel = threading.Event()
+        self._proc = None
+
+    def cancel(self):
+        self._cancel.set()
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+
+    def export(self, src, dst, s, on_progress=lambda fraction: None):
+        """Encode to a temporary file, then move it in place, so a failed or
+        cancelled export never damages a video that was already there."""
+        if self._cancel.is_set():
+            raise Cancelled
+        info = probe(src)
+        dst = Path(dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        part = dst.with_name(f"{dst.stem}.kexvyn-part.mp4")
+        try:
+            with tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True) as temp:
+                text_file = ""
+                if has_text(s):
+                    text_file = os.path.join(temp, "text.png")
+                    if not render(s.text, info["width"], info["height"]).save(text_file):
+                        raise RuntimeError("The text box could not be drawn")
+                self._run(build_command(src, part, s, info, text_file), info["duration"], on_progress)
+            os.replace(part, dst)
+        finally:
+            part.unlink(missing_ok=True)
+
+    def _run(self, cmd, duration, on_progress):
+        errors = []
+        with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW) as proc:
+            self._proc = proc
+            if self._cancel.is_set():  # cancelled while FFmpeg was starting
+                proc.terminate()
+            for line in proc.stdout:
+                line = line.strip()
+                if re.match(r"^[a-z_0-9]+=", line):
+                    key, value = line.split("=", 1)
+                    if key == "out_time_us" and duration > 0 and value.isdigit():
+                        on_progress(min(int(value) / 1_000_000 / duration, 1.0))
+                elif line:
+                    errors.append(line)
+        if self._cancel.is_set():
+            raise Cancelled
+        if proc.returncode != 0:
+            raise RuntimeError("\n".join(errors[-8:]) or f"FFmpeg stopped with code {proc.returncode}")
+        on_progress(1.0)
