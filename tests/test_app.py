@@ -12,14 +12,15 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import video
+from kexvyn import gallery_page, video
 from kexvyn.color import LUMA, Grade, apply
+from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
 
 
@@ -848,6 +849,206 @@ class AppTest(unittest.TestCase):
         self.ui.settingsTabs.setCurrentWidget(self.ui.textTab)
         self.drop(self.logo)
         self.assertEqual(self.ui.logoLabel.text(), "new logo.png")
+
+    def open_gallery(self, folder="gallery"):
+        root = self.dir / folder
+        root.mkdir(exist_ok=True)
+        self.click(self.ui.galleryPageButton)
+        with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(root)):
+            self.click(self.ui.galleryFolderButton)
+        self.gallery_idle()
+        return root
+
+    def gallery_idle(self):
+        page = self.window.gallery
+        wait_for(lambda: all(task.isFinished() for task in page.tasks) and not page.waiting)
+        QTest.qWait(50)
+        wait_for(lambda: all(task.isFinished() for task in page.tasks) and not page.waiting)
+
+    def gallery_add(self, *paths, category="", sub="", times=None):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (category, sub, times)):
+            self.window.gallery.add([str(path) for path in paths])
+        self.gallery_idle()
+
+    def rows(self):
+        view = self.ui.galleryList
+        return [view.item(i).text() for i in range(view.count())]
+
+    def tree(self):
+        found, stack = [], [self.ui.galleryTree.invisibleRootItem()]
+        while stack:
+            node = stack.pop()
+            stack += reversed([node.child(i) for i in range(node.childCount())])
+            found.append(node.text(0))
+        return found[1:]
+
+    def choose_category(self, text):
+        node, = self.ui.galleryTree.findItems(text, Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)
+        self.ui.galleryTree.setCurrentItem(node)
+        self.gallery_idle()
+
+    def name(self, text, button):
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: (text, True)):
+            self.click(button)
+        self.gallery_idle()
+
+    def test_gallery_keeps_files_and_prompts(self):
+        ui, root = self.ui, self.open_gallery()
+        picture, clip = self.picture("fox.png", prompt=json.dumps(self.GRAPH)), self.clip()
+        original = picture.read_bytes()
+        self.gallery_add(picture, clip, category="Animals", sub="Foxes")
+        self.assertEqual(self.boxes, [])
+        self.assertEqual(self.rows(), ["0001", "0002 - 2s"])
+        self.assertEqual(self.tree(), ["All (2)", "Animals (2)", "Foxes (2)", "Uncategorized (0)"])
+        for size in (60, 120, 300):
+            ui.gallerySizeSlider.setValue(size)
+            self.gallery_idle()
+            first, second = (ui.galleryList.visualItemRect(ui.galleryList.item(i)) for i in (0, 1))
+            self.assertFalse(first.intersects(second), (size, first, second))
+            self.assertLessEqual(second.right(), ui.galleryList.viewport().width())
+        ui.galleryList.setCurrentRow(0)
+        self.assertEqual(ui.galleryPositiveView.toPlainText(), "a red fox, {snow}")
+        self.assertEqual(ui.galleryNegativeView.toPlainText(), "blurry")
+        self.assertIn("1234567890123", ui.gallerySettingsView.toPlainText())
+        self.assertEqual((root / "0001/fox.png").read_bytes(), original)
+        self.assertEqual(picture.read_bytes(), original)
+        self.assertEqual(sorted(p.name for p in (root / "0002").iterdir()),
+                         ["clip.mp4", "info.json", "thumb.jpg", "thumb_end.jpg", "thumb_mid.jpg"])
+        ui.galleryImagesCheck.setChecked(True)
+        self.assertEqual((self.rows(), self.tree()), (["0001"], ["All (1)", "Animals (1)", "Foxes (1)"]))
+        ui.galleryImagesCheck.setChecked(False)
+        ui.gallerySizeSlider.setValue(160)
+        self.restart()
+        self.click(self.ui.galleryPageButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002 - 2s"])
+        self.assertEqual(self.ui.gallerySizeSlider.value(), 160)
+
+    def test_gallery_remove_and_undo(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")
+        before = json.loads((root / "gallery.json").read_text())
+        for _ in range(2):
+            ui.galleryList.setCurrentRow(1)
+            self.click(ui.galleryRemoveButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001"])
+        self.assertTrue((root / "Trash/0002/b.png").is_file())
+        for _ in range(2):
+            self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002", "0003"])
+        self.assertEqual(json.loads((root / "gallery.json").read_text()), before)
+        self.assertFalse(ui.galleryUndoButton.isVisible())
+        # the number was used again meanwhile
+        ui.galleryList.setCurrentRow(2)
+        self.click(ui.galleryRemoveButton)
+        self.gallery_add(self.picture("d.png"))
+        self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002", "0004", "0003"])
+        self.assertTrue((root / "0004/c.png").is_file() and (root / "0003/d.png").is_file())
+        self.assertEqual(self.boxes, [])
+
+    def test_gallery_categories(self):
+        ui, root = self.ui, self.open_gallery()
+        self.name("Animals", ui.newCategoryButton)
+        self.name("Foxes", ui.newSubcategoryButton)
+        self.gallery_add(self.picture("a.png"), category="animals", sub="foxes")
+        self.assertEqual(self.tree(), ["All (1)", "Animals (1)", "Foxes (1)", "Uncategorized (0)"])
+        self.choose_category("Animals")
+        self.name("Pets", ui.renameCategoryButton)
+        self.assertEqual(Gallery(root).info("0001")["category"], "Pets")
+        self.choose_category("Foxes")
+        self.name("Cats", ui.renameCategoryButton)
+        self.assertEqual(self.tree(), ["All (1)", "Pets (1)", "Cats (1)", "Uncategorized (0)"])
+        self.name("PETS", ui.newCategoryButton)
+        self.assertIn("already exists", self.boxes.pop())
+        yes = gallery_page.QMessageBox.StandardButton.Yes
+        with patch.object(gallery_page.QMessageBox, "question", lambda *a: yes):
+            self.click(ui.deleteCategoryButton)
+            self.assertEqual(self.tree(), ["All (1)", "Pets (1)", "Uncategorized (0)"])
+            self.click(ui.deleteCategoryButton)
+        self.assertEqual(self.tree(), ["All (1)", "Uncategorized (1)"])
+        self.choose_category("Uncategorized")
+        self.assertFalse(ui.deleteCategoryButton.isEnabled())
+        self.assertTrue((root / "0001/a.png").is_file())
+
+    def test_gallery_damaged_list_is_left_alone(self):
+        root = self.dir / "gallery"
+        root.mkdir()
+        for text in ('{"items": [{"id": "00', "[]"):
+            (root / "gallery.json").write_text(text)
+            self.open_gallery()
+            self.assertIn("damaged", self.ui.galleryEmptyLabel.text())
+            self.gallery_add(self.picture("a.png"))
+            self.assertIn("damaged", self.boxes.pop())
+            self.assertEqual((root / "gallery.json").read_text(), text)
+            self.assertEqual([p.name for p in root.iterdir()], ["gallery.json"])
+
+    def test_gallery_from_the_old_app(self):
+        root = self.dir / "gallery"
+        (root / "0007").mkdir(parents=True)
+        self.clip().rename(root / "0007/old.mp4")
+        outside = self.dir / "outside"
+        outside.mkdir()
+        (root / "0007/info.json").write_text(json.dumps({"id": "0007", "file": "old.mp4", "positive": "old prompt",
+                                                         "settings": [["LoRA", "x"], ["Str", "1"]], "thumb_at": [0, 1, 2]}))
+        (root / "gallery.json").write_text(json.dumps({"categories": ["B"], "subcategories": {}, "extra": 1, "items": [
+            {"id": "0007", "file": "old.mp4", "category": "", "note": "kept"}, {"id": "../outside", "file": "x"},
+            {"id": "Trash"}, "junk"]}))
+        self.open_gallery()
+        self.assertEqual(self.rows(), ["0007 - 2s"])  # the missing length and thumbnails were made
+        self.assertTrue((root / "0007/thumb_end.jpg").is_file())
+        self.ui.galleryList.setCurrentRow(0)
+        self.assertEqual(self.ui.galleryPositiveView.toPlainText(), "old prompt")
+        data = json.loads((root / "gallery.json").read_text())
+        self.assertEqual((data["extra"], data["items"][0]["note"]), (1, "kept"))
+        self.assertEqual(Gallery(root).info("0007")["thumb_at"], [0, 1, 2])
+        self.gallery_add(self.picture("new.png"))
+        self.assertEqual(self.rows()[-1], "0008")
+
+    def test_gallery_failed_add_leaves_nothing(self):
+        root = self.open_gallery()
+        with patch.object(Gallery, "_save", side_effect=OSError("disk full")):
+            self.gallery_add(self.picture("a.png"))
+        self.assertIn("disk full", self.boxes.pop())
+        self.assertEqual(list(root.iterdir()), [])
+
+    def test_gallery_add_dialog(self):
+        ui, root = self.ui, self.open_gallery()
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=320x180:d=2", "-f", "lavfi", "-i", "color=blue:s=320x180:d=2",
+               "-filter_complex", "concat=n=2", self.dir / "two.mp4")
+        seen = []
+
+        def fill(dialog):
+            dialog.ui.show()
+            self.assertEqual(dialog.times(), [0.5, 2.0, 3.8])
+            dialog.sliders[0].setValue(35)
+            dialog.ui.categoryCombo.setCurrentText("Colors")
+            wait_for(lambda: all(shot.pixmap() and not shot.pixmap().isNull() for shot in dialog.shots))
+            seen.append(dialog.shots[0].pixmap().toImage().pixelColor(80, 40))
+            QTimer.singleShot(0, dialog.ui.saveButton.click)
+            return real(dialog)
+        real = gallery_page.AddDialog.ask
+        with patch.object(gallery_page.AddDialog, "ask", fill):
+            self.drop(self.dir / "two.mp4")
+            wait_for(lambda: self.window.gallery.tasks and seen)
+        self.gallery_idle()
+        self.assertEqual(self.tree(), ["All (1)", "Colors (1)", "Uncategorized (0)"])
+        self.assertEqual(Gallery(root).info("0001")["thumb_at"], [3.5, 2.0, 3.8])
+        for color in (seen[0], QImage(str(root / "0001/thumb.jpg")).pixelColor(50, 50)):
+            self.assertGreater(color.blue(), 200)
+
+    def test_save_to_gallery_from_the_metadata_page(self):
+        self.open_gallery()
+        self.assertFalse(self.ui.saveToGalleryButton.isEnabled())
+        self.read_prompts(self.picture("fox.png", prompt=json.dumps(self.GRAPH)))
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            self.click(self.ui.saveToGalleryButton)
+        self.gallery_idle()
+        self.assertIs(self.ui.pages.currentWidget(), self.ui.galleryPage)
+        self.assertEqual(self.ui.galleryPositiveView.toPlainText(), "a red fox, {snow}")
 
     def test_start_explains_what_is_missing(self):
         self.click(self.ui.startButton)

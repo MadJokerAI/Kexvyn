@@ -1,0 +1,538 @@
+"""The Gallery page: saved videos and pictures, with the prompts that made them."""
+import base64
+import binascii
+import tempfile
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QTreeWidgetItem
+
+from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, Gallery, default_times, grab_frame, is_image, is_video, same,
+                      seconds_of)
+from .video import VIDEO_EXTS
+from .widgets import load_ui, show_settings
+
+ROLE = Qt.ItemDataRole.UserRole
+FILTER = f"Videos and images ({' '.join('*' + ext for ext in VIDEO_EXTS + IMAGE_EXTS)})"
+
+
+def clock(seconds):
+    return f"{int(seconds) // 60}:{seconds % 60:04.1f}"
+
+
+class Task(QThread):
+    """Runs one function in the background."""
+    done = Signal(object)  # this task
+
+    def __init__(self, work, parent=None):
+        super().__init__(parent)
+        self.work, self.result, self.error = work, None, ""
+
+    def run(self):
+        try:
+            self.result = self.work()
+        except Exception as exc:  # noqa: BLE001  shown to the user
+            self.error = str(exc) or type(exc).__name__
+        self.done.emit(self)
+
+
+class AddDialog(QObject):
+    """Asks for a category, and for one video also which three frames to show."""
+
+    def __init__(self, parent, paths, data, category, subcategory):
+        super().__init__()
+        self.ui = ui = load_ui("gallery_add.ui", parent)
+        self.path, self.data = paths[0], data
+        self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
+        self.tasks = []
+        self.open = True
+        ui.fileLabel.setText(Path(paths[0]).name if len(paths) == 1 else f"{len(paths)} files")
+        ui.categoryCombo.addItems(sorted(data["categories"], key=str.casefold))
+        ui.categoryCombo.currentTextChanged.connect(self.show_subcategories)
+        ui.categoryCombo.setCurrentText(category or NO_CATEGORY)
+        self.show_subcategories()
+        ui.subcategoryCombo.setCurrentText(subcategory)
+        ui.saveButton.clicked.connect(ui.accept)
+        ui.cancelButton.clicked.connect(ui.reject)
+
+        self.shots = [ui.startShot, ui.middleShot, ui.endShot]
+        self.sliders = [ui.startSlider, ui.middleSlider, ui.endSlider]
+        self.clocks = [ui.startClock, ui.middleClock, ui.endClock]
+        seconds = (seconds_of(self.path) or 0) if len(paths) == 1 and is_video(self.path) else 0
+        self.pick_frames = seconds > 0.3
+        ui.framesBox.setVisible(self.pick_frames)
+        self.timers = []
+        if self.pick_frames:
+            for index, at in enumerate(default_times(seconds)):
+                timer = QTimer(self, singleShot=True, interval=200)  # wait until the slider rests
+                timer.timeout.connect(lambda i=index: self.grab(i))
+                self.timers.append(timer)
+                slider = self.sliders[index]
+                slider.setRange(0, int(max(0, seconds - 0.1) * 10))  # tenths of a second
+                slider.setValue(round(at * 10))
+                slider.valueChanged.connect(lambda _value, i=index: self.moved(i))
+                self.moved(index)
+        ui.adjustSize()
+
+    def show_subcategories(self, *_):
+        name = self.ui.categoryCombo.currentText().strip()
+        subs = next((subs for category, subs in self.data["subcategories"].items() if same(category, name)), [])
+        self.ui.subcategoryCombo.clear()
+        self.ui.subcategoryCombo.addItems(["", *sorted(subs, key=str.casefold)])
+
+    def times(self):
+        return [slider.value() / 10 for slider in self.sliders] if self.pick_frames else None
+
+    def moved(self, index):
+        self.clocks[index].setText(clock(self.sliders[index].value() / 10))
+        self.timers[index].start()
+
+    def grab(self, index):
+        at = self.sliders[index].value() / 10
+        dest = Path(self.temp.name) / f"{len(self.tasks)}.jpg"
+        task = Task(lambda: (index, at, QImage(str(dest)) if grab_frame(self.path, dest, at) else QImage()), self)
+        self.tasks.append(task)
+        task.done.connect(self.grabbed)
+        task.start()
+
+    def grabbed(self, task):
+        index, at, image = task.result or (0, -1, QImage())
+        if self.open and at == self.sliders[index].value() / 10 and not image.isNull():  # not moved again meanwhile
+            shot = self.shots[index]
+            shot.setPixmap(QPixmap.fromImage(image).scaled(shot.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                                           Qt.TransformationMode.SmoothTransformation))
+
+    def ask(self):
+        """(category, subcategory, times), or None if cancelled."""
+        accepted = self.ui.exec()
+        answer = (self.ui.categoryCombo.currentText().strip(), self.ui.subcategoryCombo.currentText().strip(), self.times())
+        self.open = False
+        for timer in self.timers:
+            timer.stop()
+        for task in self.tasks:
+            task.wait()
+        self.temp.cleanup()
+        self.ui.deleteLater()
+        return answer if accepted else None
+
+
+class GalleryPage(QObject):
+    changed = Signal()  # something worth remembering
+
+    def __init__(self, ui, parent=None):
+        super().__init__(parent)
+        self.ui = ui
+        self.gallery = None
+        self.data = {"categories": [], "subcategories": {}, "items": []}
+        self.selected = None  # item id
+        self.view = "", ""  # category, subcategory
+        self.removed = []  # for undo
+        self.problem = ""
+        self.tried = set()  # folders that complete() has been through
+        self.tasks = []
+        self.filling = False
+        self.closing = False
+        self.waiting = []  # list rows whose pictures are still to be loaded
+        self.picture_timer = QTimer(self, interval=0)
+        self.picture_timer.timeout.connect(self.load_some_pictures)
+
+        ui.galleryFolderButton.clicked.connect(self.choose_folder)
+        ui.galleryAddButton.clicked.connect(self.browse)
+        ui.galleryImagesCheck.toggled.connect(self.refresh)
+        ui.galleryVideosCheck.toggled.connect(self.refresh)
+        ui.galleryTree.currentItemChanged.connect(self.pick_view)
+        ui.newCategoryButton.clicked.connect(lambda: self.new_category(""))
+        ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(self.view[0]))
+        ui.renameCategoryButton.clicked.connect(self.rename_category)
+        ui.deleteCategoryButton.clicked.connect(self.delete_category)
+        ui.galleryList.currentItemChanged.connect(self.pick_item)
+        ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
+        ui.galleryOpenButton.clicked.connect(self.open_item)
+        ui.gallerySourceButton.clicked.connect(self.open_source)
+        ui.galleryRemoveButton.clicked.connect(self.remove)
+        ui.galleryUndoButton.clicked.connect(self.undo)
+        ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
+        ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
+        for check in (ui.galleryImagesCheck, ui.galleryVideosCheck):
+            check.toggled.connect(lambda _on: self.changed.emit())
+        ui.galleryList.viewport().installEventFilter(self)
+        self.refresh()
+
+    # ----- remembered between runs
+    def save(self):
+        return {"gallery": str(self.gallery.root) if self.gallery else "",
+                "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString()}
+
+    def restore(self, data):
+        split = data.get("gallery_split")
+        if isinstance(split, str):
+            try:
+                self.ui.gallerySplitter.restoreState(QByteArray(base64.b64decode(split, validate=True)))
+            except (binascii.Error, ValueError):
+                pass
+        if isinstance(data.get("gallery"), str) and data["gallery"]:
+            self.gallery = Gallery(data["gallery"])
+        self.refresh()
+
+    def shut_down(self):
+        self.closing = True
+        self.picture_timer.stop()
+        for task in self.tasks:
+            task.wait()
+
+    def eventFilter(self, _watched, event):
+        if event.type() == QEvent.Type.Resize:
+            QTimer.singleShot(0, self, self.fit)
+        return False
+
+    def shown(self):
+        self.refresh()  # the old Kexvyn may have changed it
+        self.complete()
+
+    # ----- helpers
+    def say(self, text):
+        self.ui.galleryStatus.setText(text)
+
+    def complain(self, text):
+        QMessageBox.warning(self.ui, "Gallery", str(text))
+
+    def ready(self):
+        if self.gallery and self.gallery.root.is_dir():
+            return True
+        QMessageBox.information(self.ui, "Gallery", "Choose a gallery folder first.")
+        return False
+
+    def change(self, action):
+        """Run something that changes the gallery, and show the result. False if it failed."""
+        try:
+            action()
+        except (OSError, ValueError) as exc:
+            self.complain(exc)
+            self.refresh()
+            return False
+        self.refresh()
+        return True
+
+    def run(self, work, then):
+        self.tasks = [task for task in self.tasks if not task.isFinished()]
+        task = Task(work, self)
+        self.tasks.append(task)
+        task.done.connect(then)
+        task.start()
+
+    # ----- folder
+    def choose_folder(self):
+        start = str(self.gallery.root) if self.gallery else ""
+        folder = QFileDialog.getExistingDirectory(self.ui, "Folder for the gallery", start)
+        if folder:
+            self.gallery = Gallery(folder)
+            self.view, self.selected, self.removed = ("", ""), None, []
+            self.say("")
+            self.refresh()
+            self.complete()
+            self.changed.emit()
+
+    def complete(self):
+        """Make missing thumbnails and lengths, in the background."""
+        if self.gallery and self.gallery.root.is_dir():
+            gallery = self.gallery
+            items = [item for item in self.data["items"] if gallery.root / item["id"] not in self.tried]
+            self.tried.update(gallery.root / item["id"] for item in items)
+            if not items:
+                return
+
+            def work():
+                changed = False
+                for item in items:
+                    if self.closing or gallery is not self.gallery:
+                        break
+                    try:
+                        changed |= gallery.complete(item)
+                    except (OSError, ValueError):  # removed or renamed meanwhile
+                        pass
+                return changed
+            self.run(work, self.completed)
+
+    def completed(self, task):
+        if task.result:
+            self.refresh()
+
+    # ----- showing
+    def wanted(self, item):
+        images, videos = self.ui.galleryImagesCheck.isChecked(), self.ui.galleryVideosCheck.isChecked()
+        return images == videos or (is_image if images else is_video)(item.get("file") or "")
+
+    def refresh(self, *_):
+        """Read the list again and show it."""
+        ui = self.ui
+        there = bool(self.gallery) and self.gallery.root.is_dir()
+        ui.galleryFolderLabel.setText("No folder chosen" if not self.gallery else
+                                      str(self.gallery.root) if there else f"Folder not found: {self.gallery.root}")
+        self.data = {"categories": [], "subcategories": {}, "items": []}
+        problem = ""
+        if there:
+            try:
+                self.data = self.gallery.load()
+            except (OSError, ValueError) as exc:
+                problem = str(exc)
+        self.problem = problem
+        for button in (ui.galleryAddButton, ui.newCategoryButton):
+            button.setEnabled(there and not problem)
+        self.fill_tree()
+        self.fill_list()
+
+    def fill_tree(self):
+        tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
+        filtered = self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked()
+        closed = {tuple(tree.topLevelItem(i).data(0, ROLE)) for i in range(tree.topLevelItemCount())
+                  if not tree.topLevelItem(i).isExpanded()}
+        self.filling = True
+        tree.clear()
+        nodes = {}
+
+        def node(parent, name, view, count):
+            if filtered and not count and view[0]:
+                return None
+            nodes[view] = QTreeWidgetItem(parent, [f"{name} ({count})"])
+            nodes[view].setData(0, ROLE, view)
+            return nodes[view]
+        node(tree, "All", ("", ""), len(items))
+        # numbers and signs first, then A to Z
+        order = lambda name: (name[:1].isalpha(), name.casefold())  # noqa: E731
+        for category in sorted(self.data["categories"], key=order):
+            inside = [item for item in items if item["category"] == category]
+            parent = node(tree, category, (category, ""), len(inside))
+            for sub in sorted(self.data["subcategories"].get(category, []), key=order) if parent else ():
+                node(parent, sub, (category, sub), sum(item["subcategory"] == sub for item in inside))
+            if parent:
+                parent.setExpanded((category, "") not in closed)
+        if self.view not in nodes:
+            self.view = "", ""
+        tree.setCurrentItem(nodes[self.view])
+        self.filling = False
+
+    def fill_list(self):
+        view, (category, sub) = self.ui.galleryList, self.view
+        scroll = view.verticalScrollBar().value()
+        self.filling = True
+        view.clear()
+        self.waiting = []
+        chosen = None
+        blank = QPixmap(QSize(*(round(side * self.ui.gallerySizeSlider.value()) for side in (16 / 9, 1))))
+        blank.fill(QColor("#1d2027"))
+        for item in self.data["items"]:
+            if not self.wanted(item) or category and item["category"] != category or sub and item["subcategory"] != sub:
+                continue
+            seconds = item.get("seconds")
+            text = f"{item['id']} - {round(seconds)}s" if isinstance(seconds, (int, float)) else item["id"]
+            row = QListWidgetItem(QIcon(blank), text, view)
+            row.setData(ROLE, item)
+            row.setToolTip(str(item.get("file") or ""))
+            self.waiting.append(row)
+            if item["id"] == self.selected:
+                chosen = row
+        self.ui.galleryEmptyLabel.setText(self.problem or ("" if self.waiting else
+                                          "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
+                                          else "Choose a folder to keep your videos and pictures in."))
+        self.ui.galleryEmptyLabel.setVisible(not self.waiting)
+        view.setVisible(bool(self.waiting))
+        self.waiting.reverse()
+        view.setCurrentItem(chosen)
+        self.filling = False
+        self.fit()
+        view.verticalScrollBar().setValue(scroll)
+        self.show_details()
+        self.picture_timer.start()
+
+    def load_some_pictures(self):
+        """A few at a time, so a big gallery never freezes the window."""
+        for _ in range(4):
+            if not self.waiting:
+                self.picture_timer.stop()
+                return
+            row = self.waiting.pop()
+            row.setIcon(QIcon(self.picture(row.data(ROLE))))
+            self.ui.galleryList.scheduleDelayedItemsLayout()  # it may be wider or narrower than the blank one
+
+    def picture(self, item):
+        """The item's thumbnails, side by side."""
+        folder, ratio = self.gallery.root / item["id"], self.ui.devicePixelRatioF()
+        height = round(self.ui.gallerySizeSlider.value() * ratio)
+        names = THUMBS if is_video(item.get("file") or "") else THUMBS[:1]
+        images = [image.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation)
+                  for image in (QImage(str(folder / name)) for name in names) if not image.isNull()]
+        if not images:
+            images = [QImage(round(height * 16 / 9), height, QImage.Format.Format_RGB32)]
+            images[0].fill(QColor("#1d2027"))
+        gap = round(4 * ratio)
+        whole = QPixmap(sum(image.width() + gap for image in images) - gap, height)
+        whole.fill(Qt.GlobalColor.transparent)
+        painter, x = QPainter(whole), 0
+        for image in images:
+            painter.drawImage(x, 0, image)
+            x += image.width() + gap
+        painter.end()
+        whole.setDevicePixelRatio(ratio)
+        return whole
+
+    def fit(self, *_):
+        """Wide rows of thumbnails shrink to fit the list."""
+        view = self.ui.galleryList
+        view.setIconSize(QSize(max(60, view.viewport().width() - 30), self.ui.gallerySizeSlider.value()))
+
+    def resize_thumbs(self, value):
+        self.ui.gallerySizeLabel.setText(f"{value} px")
+        self.fill_list()
+        self.changed.emit()
+
+    def pick_view(self, node, _previous=None):
+        if not self.filling and node:
+            self.view = tuple(node.data(0, ROLE))
+            self.fill_list()
+
+    def pick_item(self, row, _previous=None):
+        if not self.filling:
+            self.selected = row.data(ROLE)["id"] if row else None
+            self.show_details()
+
+    def current(self):
+        row = self.ui.galleryList.currentItem()
+        return row.data(ROLE) if row else None
+
+    def show_details(self):
+        ui, item = self.ui, self.current()
+        category, sub = self.view
+        ui.newSubcategoryButton.setEnabled(bool(category))
+        own = bool(sub) or bool(category) and not same(category, NO_CATEGORY)
+        ui.renameCategoryButton.setEnabled(own)
+        ui.deleteCategoryButton.setEnabled(own)
+        ui.galleryUndoButton.setVisible(bool(self.removed))
+        for button in (ui.galleryOpenButton, ui.gallerySourceButton, ui.galleryRemoveButton):
+            button.setEnabled(item is not None)
+        info = self.gallery.info(item["id"]) if item else {}
+        ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
+        ui.galleryMeta.setText("   ·   ".join(
+            str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
+        ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
+        ui.galleryNegativeView.setPlainText(str(info.get("negative") or ""))
+        rows = info.get("settings")
+        show_settings(ui.gallerySettingsView, [row for row in rows if isinstance(row, list) and len(row) == 2]
+                      if isinstance(rows, list) else [])
+
+    # ----- adding
+    def browse(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add to the gallery", "", FILTER)
+        self.add(paths)
+
+    def add(self, paths):
+        paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
+        if not paths or not self.ready():
+            return
+        if self.problem:
+            self.complain(self.problem)
+            return
+        answer = AddDialog(self.ui, paths, self.data, *self.view).ask()
+        if answer is None:
+            return
+        category, sub, times = answer
+        gallery = self.gallery
+        self.say("Saving…")
+
+        def work():
+            added, failed = [], []
+            for path in paths:
+                if self.closing:
+                    break
+                try:
+                    added.append(gallery.add(path, category, sub, times))
+                except Exception as exc:  # noqa: BLE001  one bad file must not stop the rest
+                    failed.append(f"{Path(path).name}: {exc}")
+            return added, failed
+        self.run(work, self.added)
+
+    def added(self, task):
+        added, failed = task.result or ([], [task.error])
+        if added:
+            self.selected = added[-1]
+            # show it, also when it went into another category
+            item = next((item for item in self.reload() if item["id"] == self.selected), None)
+            if item and (self.view[0] and item["category"] != self.view[0] or self.view[1] and item["subcategory"] != self.view[1]):
+                self.view = item["category"], item["subcategory"]
+        self.refresh()
+        self.say(f"Saved {', '.join(added)}" if added else "")
+        row = self.ui.galleryList.currentItem()
+        if row:
+            self.ui.galleryList.scrollToItem(row)
+        if failed and not self.closing:
+            self.complain("Could not save:\n\n" + "\n".join(failed))
+
+    def reload(self):
+        try:
+            return self.gallery.load()["items"]
+        except (OSError, ValueError):
+            return []
+
+    # ----- the chosen item
+    def open_item(self):
+        item = self.current()
+        if item:
+            path = self.gallery.media(item)
+            if not path.is_file():
+                self.complain("That file is no longer there.")
+            else:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def open_source(self):
+        item = self.current()
+        source = str(self.gallery.info(item["id"]).get("source") or "") if item else ""
+        if source and Path(source).parent.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(source).parent)))
+        elif item:
+            self.complain("The folder it came from is no longer there.")
+
+    def remove(self):
+        item = self.current()
+        if item:
+            self.selected = None
+            if self.change(lambda: self.removed.append(self.gallery.remove(item["id"]))):
+                self.say(f"Moved {item['id']} to the gallery's Trash folder")
+
+    def undo(self):
+        if self.removed:
+            removed = self.removed.pop()
+
+            def restore():
+                self.selected = self.gallery.restore(removed)
+            if self.change(restore):
+                self.say(f"Restored {self.selected}")
+
+    # ----- categories
+    def ask_name(self, title, text=""):
+        name, accepted = QInputDialog.getText(self.ui, title, "Name", text=text)
+        return name.strip() if accepted else ""
+
+    def new_category(self, parent):
+        name = self.ask_name(f"New subcategory in {parent}" if parent else "New category")
+        if name:
+            before, self.view = self.view, (parent, name) if parent else (name, "")
+            if not self.change(lambda: self.gallery.add_category(name, parent)):
+                self.view = before
+                self.refresh()
+
+    def rename_category(self):
+        category, sub = self.view
+        name = self.ask_name("Rename", sub or category)
+        if name and name != (sub or category):
+            before, self.view = self.view, (category, name) if sub else (name, "")
+            if not self.change(lambda: self.gallery.rename_category(category, sub, name)):
+                self.view = before
+                self.refresh()
+
+    def delete_category(self):
+        category, sub = self.view
+        answer = QMessageBox.question(self.ui, "Gallery", f"Delete “{sub or category}”?\n\n"
+                                      "The saved files stay in the gallery, without this category.")
+        if answer == QMessageBox.StandardButton.Yes:
+            self.view = (category, "") if sub else ("", "")
+            self.change(lambda: self.gallery.delete_category(category, sub))

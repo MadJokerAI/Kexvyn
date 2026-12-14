@@ -1,6 +1,10 @@
 """Custom widgets. Designer shows these as plain boxes; the app draws the real thing."""
-from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, Signal
+import html
+from pathlib import Path
+
+from PySide6.QtCore import QFile, QIODevice, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QFrame
 
 from .color import LUMA, apply
@@ -10,6 +14,29 @@ from .video import Settings, clamp_area, has_text, logo_layer, text_layer
 ACCENT = QColor("#3b82f6")
 HANDLE = 12  # size of the corner handles on the bounce area
 LEFT = Qt.MouseButton.LeftButton
+
+
+def load_ui(name, parent=None):
+    """Load a layout made in Qt Widgets Designer."""
+    path = Path(__file__).resolve().parent / "ui" / name
+    loader = QUiLoader()
+    loader.registerCustomWidget(PreviewWidget)
+    file = QFile(str(path))
+    if not file.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise RuntimeError(f"Could not open {path}: {file.errorString()}")
+    try:
+        window = loader.load(file, parent)
+    finally:
+        file.close()
+    if window is None:
+        raise RuntimeError(f"Could not load {path}: {loader.errorString()}")
+    return window
+
+
+def show_settings(view, rows):
+    """ComfyUI settings as headings with a value below."""
+    view.setHtml("".join(f"<p><b style='color: {ACCENT.name()}'>{html.escape(str(name))}</b><br>"
+                         f"{html.escape(str(value)).replace(chr(10), '<br>')}</p>" for name, value in rows))
 
 
 class PreviewWidget(QFrame):

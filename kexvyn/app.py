@@ -3,7 +3,6 @@
 Positions, sizes, text and colours live in ui/main_window.ui. This file finds
 widgets by their objectName, so keep those names when editing the layout.
 """
-import html
 import math
 import re
 import sys
@@ -11,23 +10,22 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QFile, QIODevice, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
 
 from . import comfy, state, video
 from .color import Grade
+from .gallery import IMAGE_EXTS
+from .gallery_page import GalleryPage, Task
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
-from .widgets import PreviewWidget
+from .widgets import load_ui, show_settings
 
 HERE = Path(__file__).resolve().parent
-UI_FILE = HERE / "ui" / "main_window.ui"
 ICON_FILE = HERE / "assets" / "app.ico"
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 VIDEO_TYPES, IMAGE_TYPES = (" ".join("*" + ext for ext in exts) for exts in (video.VIDEO_EXTS, IMAGE_EXTS))
 VIDEO_FILTER = f"Videos ({VIDEO_TYPES})"
 IMAGE_FILTER = f"Images ({IMAGE_TYPES})"
@@ -41,21 +39,6 @@ def volume_text(percent):
 
 def warmth_text(value):
     return "Neutral" if value == 0 else f"{'Warm' if value > 0 else 'Cool'} {abs(value)}"
-
-
-def load_window():
-    loader = QUiLoader()
-    loader.registerCustomWidget(PreviewWidget)
-    file = QFile(str(UI_FILE))
-    if not file.open(QIODevice.OpenModeFlag.ReadOnly):
-        raise RuntimeError(f"Could not open {UI_FILE}: {file.errorString()}")
-    try:
-        window = loader.load(file)
-    finally:
-        file.close()
-    if window is None:
-        raise RuntimeError(f"Could not load {UI_FILE}: {loader.errorString()}")
-    return window
 
 
 class ExportThread(QThread):
@@ -90,28 +73,10 @@ class ExportThread(QThread):
             self.progress.emit((i + 1) / len(self.files))
 
 
-class PromptThread(QThread):
-    """Reads one file for the Metadata page: that can take a while for big files."""
-    done = Signal(object)  # this thread
-
-    def __init__(self, path, parent=None):
-        super().__init__(parent)
-        self.path = path
-        self.result = "", "", []
-        self.error = ""
-
-    def run(self):
-        try:
-            self.result = comfy.read(self.path)
-        except Exception as exc:  # noqa: BLE001  any file can be dropped here
-            self.error = str(exc)
-        self.done.emit(self)
-
-
 class MainWindow(QObject):
     def __init__(self, state_file=state.STATE_FILE):
         super().__init__()
-        self.ui = ui = load_window()
+        self.ui = ui = load_ui("main_window.ui")
         self.state_file = state_file
         self.save_timer = QTimer(self, singleShot=True, interval=500)  # one write after a slider drag, not hundreds
         self.save_timer.timeout.connect(self.save_state)
@@ -130,7 +95,10 @@ class MainWindow(QObject):
         self.loading = False
         self.still_ms = 0
         self.show_tags("Select a video to see its metadata.")
+        self.prompt_path = ""
         self.prompt_threads = []  # the last one is for the file being shown
+        self.gallery = GalleryPage(ui, self)
+        self.gallery.changed.connect(self.save_timer.start)
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -152,6 +120,8 @@ class MainWindow(QObject):
         ui.setAcceptDrops(True)
         ui.installEventFilter(self)
         ui.browseButton.clicked.connect(self.browse_prompt_file)
+        ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
+        ui.saveToGalleryButton.setEnabled(False)
 
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.clearButton.clicked.connect(self.clear_videos)
@@ -231,9 +201,10 @@ class MainWindow(QObject):
                    "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider,
                    "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
-                   "volume": ui.volumeSlider}
+                   "volume": ui.volumeSlider, "gallery_thumb": ui.gallerySizeSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
-                  "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck}
+                  "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
+                  "gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck}
         choices = {"metadata": self.metadata_buttons, "quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
                                "Small file": ui.qualitySmallButton}}
         return sliders, checks, choices
@@ -252,7 +223,7 @@ class MainWindow(QObject):
         data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
                  "folder": self.ui.outputFolderEdit.text(),
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
-        state.save(self.state_file, data)
+        state.save(self.state_file, data | self.gallery.save())
 
     def restore_state(self):
         """Anything missing or unusable in the file keeps the value from the layout."""
@@ -299,6 +270,7 @@ class MainWindow(QObject):
         if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
             self.logo_slot = data["logo_slot"]
         self.show_logo()
+        self.gallery.restore(data)
         if text("window"):
             self.ui.restoreGeometry(QByteArray.fromBase64(text("window").encode("utf-8")))
 
@@ -419,6 +391,8 @@ class MainWindow(QObject):
         if page is not self.ui.videoPage:
             self.stop_playback()
         self.ui.pages.setCurrentWidget(page)
+        if page is self.ui.galleryPage:
+            self.gallery.shown()
 
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.Drop):
@@ -435,6 +409,9 @@ class MainWindow(QObject):
         ui = self.ui
         if ui.pages.currentWidget() is ui.metadataPage:
             self.read_prompts(paths[0])
+        elif ui.pages.currentWidget() is ui.galleryPage:
+            # not inside the drop itself: the dialog would freeze the program the files came from
+            QTimer.singleShot(0, lambda: self.gallery.add(paths))
         elif ui.pages.currentWidget() is ui.videoPage:
             self.add_paths([path for path in paths if path.lower().endswith(video.VIDEO_EXTS)])
             images = [path for path in paths if path.lower().endswith(IMAGE_EXTS)]
@@ -454,7 +431,9 @@ class MainWindow(QObject):
         ui.promptFileLabel.setToolTip(path)
         for view in (ui.positiveView, ui.negativeView, ui.promptSettingsView):
             view.setPlainText("Reading…")
-        thread = PromptThread(path, self)
+        self.prompt_path = path
+        ui.saveToGalleryButton.setEnabled(True)
+        thread = Task(lambda: comfy.read(path), self)
         self.prompt_threads.append(thread)
         # connected to a method of this object, not a lambda: Qt then calls it in the window's own thread
         thread.done.connect(self.show_prompts)
@@ -463,16 +442,18 @@ class MainWindow(QObject):
     def show_prompts(self, thread):
         assert QThread.currentThread() is self.thread()
         if thread is self.prompt_threads[-1]:  # otherwise another file was chosen meanwhile
-            positive, negative, rows = thread.result
+            positive, negative, rows = thread.result or ("", "", [])
             problem = f"This file could not be read.\n\n{thread.error}" if thread.error else ""
             self.ui.positiveView.setPlainText(positive or problem or "No positive prompt was found in this file.")
             self.ui.negativeView.setPlainText(negative or problem or "No negative prompt was found in this file.")
             if rows:
-                self.ui.promptSettingsView.setHtml("".join(
-                    f"<p><b style='color: #3b82f6'>{html.escape(name)}</b><br>"
-                    f"{html.escape(str(value)).replace(chr(10), '<br>')}</p>" for name, value in rows))
+                show_settings(self.ui.promptSettingsView, rows)
             else:
                 self.ui.promptSettingsView.setPlainText(problem or "No ComfyUI settings were found in this file.")
+
+    def save_to_gallery(self):
+        self.ui.galleryPageButton.click()
+        self.gallery.add([self.prompt_path])
 
     # ----- videos
     def items(self):
@@ -737,6 +718,7 @@ class MainWindow(QObject):
 
     def shut_down(self):
         self.save_state()
+        self.gallery.shut_down()
         for thread in self.prompt_threads:
             thread.wait()
         self.player.setSource(QUrl())

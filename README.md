@@ -13,6 +13,8 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - `kexvyn/widgets.py`: custom widgets, such as the preview
 - `kexvyn/color.py`: brightness, contrast, saturation and warmth
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos
+- `kexvyn/gallery.py`: the gallery folder on disk
+- `kexvyn/gallery_page.py`: the Gallery page (its dialog is `kexvyn/ui/gallery_add.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
