@@ -1,4 +1,5 @@
 """Runs real exports and drives the real window:  py -m unittest discover tests"""
+import json
 import re
 import subprocess
 import sys
@@ -11,8 +12,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -751,6 +752,102 @@ class AppTest(unittest.TestCase):
         self.add_logo()
         self.assertIn("Could not open", self.boxes[0])
         self.assertEqual(self.window.settings().logo_dims, (200, 100))
+
+    # an image-to-video workflow, where one node carries both prompts
+    GRAPH = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "video\\\\wan <2>.safetensors"}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a red fox, {snow}", "clip": ["1", 1]}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry", "clip": ["1", 1]}},
+        "4": {"class_type": "WanImageToVideo", "inputs": {"positive": ["2", 0], "negative": ["3", 0],
+                                                         "width": 832, "height": 480}},
+        "5": {"class_type": "LoraLoader", "inputs": {"lora_name": "style.safetensors", "strength_model": 0.8}},
+        "6": {"class_type": "KSampler", "inputs": {"seed": 1234567890123, "steps": 20, "cfg": 3.5, "denoise": 1.0,
+                                                  "sampler_name": "euler", "scheduler": "simple",
+                                                  "positive": ["4", 0], "negative": ["4", 1]}}}
+    WORKFLOW = {"last_node_id": 9, "nodes": [
+        {"type": "CLIPTextEncode", "title": "Prompt", "widgets_values": ["a blue bird"]},
+        {"type": "CLIPTextEncode", "title": "Negative", "widgets_values": ["ugly"]},
+        {"type": "KSampler", "widgets_values": [42, "fixed", 12, 2, "euler", "simple", 1]}]}
+
+    def drop(self, *paths):
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+        rest = Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        enter = QDragEnterEvent(QPoint(50, 50), *rest)
+        QApplication.sendEvent(self.ui, enter)
+        self.assertTrue(enter.isAccepted())
+        QApplication.sendEvent(self.ui, QDropEvent(QPointF(50, 50), *rest))
+
+    def read_prompts(self, path):
+        self.click(self.ui.metadataPageButton)
+        self.drop(path)
+        wait_for(lambda: self.ui.positiveView.toPlainText() != "Reading…")
+        return (self.ui.positiveView.toPlainText(), self.ui.negativeView.toPlainText(),
+                self.ui.promptSettingsView.toPlainText())
+
+    def picture(self, name, **text):
+        image = QImage(60, 60, QImage.Format.Format_RGB32)
+        image.fill(QColor("#336699"))
+        for key, value in text.items():
+            image.setText(key, value)
+        self.assertTrue(image.save(str(self.dir / name)))
+        return self.dir / name
+
+    def test_prompts_are_read(self):
+        graph, workflow = json.dumps(self.GRAPH), json.dumps(self.WORKFLOW)
+        files = [self.picture("comfy.png", prompt=graph, workflow=workflow)]
+        for name, tags in (("native.mp4", {"prompt": graph, "workflow": workflow}),
+                           ("helper.mp4", {"comment": json.dumps({"prompt": graph, "workflow": self.WORKFLOW})}),
+                           ("helper.webm", {"comment": json.dumps({"prompt": graph})})):
+            codec = ("-c:v", "libvpx", "-an") if name.endswith("webm") else ("-c", "copy")
+            ffmpeg("-i", self.clip("plain.mp4", "320x180"), *codec, *(a for k, v in tags.items() for a in ("-metadata", f"{k}={v}")),
+                   *(("-movflags", "use_metadata_tags") if name.endswith("mp4") else ()), self.dir / name)
+            files.append(self.dir / name)
+        # ComfyUI puts it among a WebP picture's camera details, and some tools use two bytes per letter
+        webp, jpeg = self.picture("plain.webp"), self.picture("plain.jpg")
+        webp.write_bytes(webp.read_bytes() + b"EXIF\0\0workflow:" + workflow.encode() + b"\0prompt:" + graph.encode() + b"\0")
+        jpeg.write_bytes(jpeg.read_bytes() + b"UNICODE\0" + graph.encode("utf-16-le"))
+        for file in [*files, webp, jpeg]:
+            with self.subTest(file=file.name):
+                positive, negative, settings = self.read_prompts(file)
+                self.assertEqual((positive, negative), ("a red fox, {snow}", "blurry"))
+                for part in ("wan <2>.safetensors", "style.safetensors", "0.8", "1234567890123", "euler", "3.5",
+                             "simple · 20 steps · denoise 1", "832 × 480"):
+                    self.assertIn(part, settings)
+
+    def test_prompts_from_a_workflow_only(self):
+        positive, negative, settings = self.read_prompts(self.picture("flow.png", workflow=json.dumps(self.WORKFLOW)))
+        self.assertEqual((positive, negative), ("a blue bird", "ugly"))
+        self.assertIn("42", settings)
+
+    def test_files_without_prompts(self):
+        broken = self.dir / "broken.mp4"
+        broken.write_bytes(b'{"1": {"inputs": {' * 2000)
+        for file in (self.picture("plain.png"), self.clip()):
+            for text in self.read_prompts(file):
+                self.assertIn("found in this file", text)
+        for file in (broken, self.dir / "gone.png"):
+            self.assertIn("could not be read", self.read_prompts(file)[0])
+
+    def test_only_the_last_file_is_shown(self):
+        self.click(self.ui.metadataPageButton)
+        self.drop(self.clip())
+        self.drop(self.picture("comfy.png", prompt=json.dumps(self.GRAPH)))
+        wait_for(lambda: all(thread.isFinished() for thread in self.window.prompt_threads))
+        QTest.qWait(100)
+        self.assertEqual(self.ui.positiveView.toPlainText(), "a red fox, {snow}")
+        self.assertEqual(self.ui.promptFileLabel.text(), "comfy.png")
+
+    def test_drop_on_the_video_page(self):
+        video_file, image = self.clip(), self.picture("new logo.png")
+        self.drop(video_file, image)
+        self.assertEqual(self.ui.fileList.count(), 1)
+        self.assertEqual(self.ui.logoLabel.text(), "new logo.png")
+        self.drop(video_file)
+        self.assertEqual(self.ui.fileList.count(), 1)
+        self.ui.settingsTabs.setCurrentWidget(self.ui.textTab)
+        self.drop(self.logo)
+        self.assertEqual(self.ui.logoLabel.text(), "new logo.png")
 
     def test_start_explains_what_is_missing(self):
         self.click(self.ui.startButton)

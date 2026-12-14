@@ -85,14 +85,22 @@ FFMPEG = find_tool("ffmpeg")
 FFPROBE = find_tool("ffprobe")
 
 
-def probe(path):
-    """Size as displayed (after rotation and pixel shape), duration and audio codec."""
+def ffprobe(path):
     r = subprocess.run([FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace",
                        stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "ffprobe could not read the file")
-    data = json.loads(r.stdout)
+    return json.loads(r.stdout)
+
+
+def read_tags(path):
+    return visible(ffprobe(path))
+
+
+def probe(path):
+    """Size as displayed (after rotation and pixel shape), duration, audio codec and tags."""
+    data = ffprobe(path)
     streams = data.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     if not video:

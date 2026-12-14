@@ -1,0 +1,442 @@
+"""Prompts and settings that ComfyUI stores in the pictures and videos it makes."""
+import json
+import re
+from pathlib import Path
+
+from PySide6.QtGui import QImageReader
+
+from . import video
+
+# how the two kinds of ComfyUI data begin, for finding them in the middle of a file
+START = re.compile(r'\{\s*"[^"{}]{1,60}"\s*:\s*\{\s*"(?:inputs|class_type|_meta)"'
+                   r'|\{\s*"(?:id|revision|last_node_id|last_link_id|nodes|prompt|workflow)"\s*:')
+MB = 1_000_000
+
+
+def _try_json(text):
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if not stripped or stripped[0] not in "{[":
+        return None
+    try:
+        return json.loads(stripped)
+    except json.JSONDecodeError:
+        return None
+
+
+def _unwrap_json(value, depth=0):
+    if depth > 3:
+        return value
+    if isinstance(value, str):
+        parsed = _try_json(value)
+        if parsed is not None:
+            return _unwrap_json(parsed, depth + 1)
+    return value
+
+
+def _is_api_prompt(obj):
+    if not isinstance(obj, dict) or not obj:
+        return False
+    nodes = [v for v in obj.values() if isinstance(v, dict)]
+    if len(nodes) < max(1, len(obj) // 2):
+        return False
+    return any("class_type" in node or "inputs" in node for node in nodes)
+
+
+def _is_workflow(obj):
+    if not isinstance(obj, dict) or not isinstance(obj.get("nodes"), list) or not obj["nodes"]:
+        return False
+    first = obj["nodes"][0]
+    return isinstance(first, dict) and ("type" in first or "class_type" in first)
+
+
+def _consider_graph(obj, found):
+    obj = _unwrap_json(obj)
+    if _is_api_prompt(obj) and found["prompt"] is None:
+        found["prompt"] = obj
+    elif _is_workflow(obj) and found["workflow"] is None:
+        found["workflow"] = obj
+    elif isinstance(obj, dict):
+        for key in ("prompt", "workflow", "extra_pnginfo"):
+            if key in obj:
+                _consider_graph(obj[key], found)
+        extra = obj.get("extra_pnginfo")
+        if isinstance(extra, dict) and "workflow" in extra:
+            _consider_graph(extra["workflow"], found)
+
+
+def _link_id(value):
+    if isinstance(value, (list, tuple)) and value and isinstance(value[0], (str, int)):
+        return str(value[0])
+    return None
+
+
+def _node_text(node):
+    inputs = node.get("inputs") or {}
+    parts = []
+    for key in ("text", "text_g", "text_l", "prompt", "string", "value", "wildcard_text"):
+        value = inputs.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    # keep order but drop duplicates
+    unique = []
+    for part in parts:
+        if part not in unique:
+            unique.append(part)
+    return "\n".join(unique)
+
+
+def _walk_text(prompt, node_id, seen, side):
+    """Text from the nodes behind a link. Some nodes carry both prompts: side says which to follow."""
+    node_id = str(node_id)
+    if node_id in seen or node_id not in prompt:
+        return []
+    seen.add(node_id)
+    node = prompt.get(node_id)
+    if not isinstance(node, dict):
+        return []
+    text = _node_text(node)
+    if text:
+        return [text]
+    found = []
+    inputs = node.get("inputs") or {}
+    for name, value in inputs.items():
+        if name in ("positive", "negative") and name != side and side in inputs:
+            continue
+        nxt = _link_id(value)
+        if nxt:
+            found.extend(_walk_text(prompt, nxt, seen, side))
+    return found
+
+
+def _as_text(value):
+    if isinstance(value, bool) or value is None or isinstance(value, (list, dict)):
+        return None
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _title(node):
+    return str((node.get("_meta") or {}).get("title") or "")
+
+
+def _fmt_num(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        return f"{value:.4f}".rstrip("0").rstrip(".")
+    if isinstance(value, int):
+        return str(value)
+    return None
+
+
+def _file_name(value):
+    return str(value).replace("\\", "/").split("/")[-1]
+
+
+def _looks_like_filename(text):
+    low = text.strip().lower()
+    if "%seed%" in low or "%date" in low:
+        return True
+    return low.endswith((
+        ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif",
+        ".mp4", ".mov", ".webm", ".mkv",
+        ".safetensors", ".ckpt", ".pt", ".gguf",
+    ))
+
+
+def _prompt_candidates(prompt, negatives):
+    titled, encoded, linked = [], [], []
+    for node in prompt.values():
+        if not isinstance(node, dict):
+            continue
+        title = _title(node).strip().lower()
+        kind = str(node.get("class_type") or "").lower()
+        text = _node_text(node)
+        if text and not _looks_like_filename(text):
+            if title in ("prompt", "positive", "positive prompt") or title.startswith("prompt "):
+                titled.append(text)
+            elif "cliptext" in kind or "textencode" in kind:
+                encoded.append(text)
+        link = _link_id((node.get("inputs") or {}).get("prompt"))
+        if link:
+            for item in _walk_text(prompt, link, set(), "positive"):
+                if item and not _looks_like_filename(item) and len(item) > 40:
+                    linked.append(item)
+    for node in prompt.values():
+        if not isinstance(node, dict):
+            continue
+        kind = str(node.get("class_type") or "").lower()
+        if "sampler" not in kind and "guider" not in kind:
+            continue
+        pos = _link_id((node.get("inputs") or {}).get("positive"))
+        if pos:
+            linked.extend(item for item in _walk_text(prompt, pos, set(), "positive") if item and not _looks_like_filename(item))
+    if titled:
+        return titled
+    if linked:
+        return linked
+    return [text for text in encoded if text not in negatives]
+
+
+def _lora_entries(node):
+    inputs = node.get("inputs") or {}
+    kind = str(node.get("class_type") or "").lower()
+    for value in inputs.values():
+        if isinstance(value, dict) and (value.get("lora") or value.get("lora_name")):
+            yield value
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict) and (item.get("lora") or item.get("lora_name")):
+                    yield item
+    name = inputs.get("lora_name") or inputs.get("lora")
+    if isinstance(name, str) and "lora" in kind:
+        yield {"lora": name, "strength": inputs.get("strength_model", inputs.get("strength")), "on": inputs.get("on", True)}
+
+
+def _active_loras(prompt):
+    found = []
+    seen = set()
+    for node in prompt.values():
+        if not isinstance(node, dict):
+            continue
+        for entry in _lora_entries(node):
+            if "on" in entry and not entry.get("on"):
+                continue
+            raw = entry.get("lora") or entry.get("lora_name") or ""
+            name = _file_name(raw)
+            if not name:
+                continue
+            strength = None
+            for key in ("strength", "strength_model", "strength_clip"):
+                if isinstance(entry.get(key), (int, float)) and not isinstance(entry.get(key), bool):
+                    strength = entry[key]
+                    break
+            key = (name, None if strength is None else _fmt_num(strength))
+            if key not in seen:
+                seen.add(key)
+                found.append(key)
+    return found
+
+
+def _settings_from_prompt(prompt):
+    rows = []
+    models = []
+    passes = []
+    seed = sampler = aspect = first_mp = final_mp = None
+    shift_v = shift_a = fps = crf = duration = grain = size = cfg = None
+    negatives = []
+    for node in prompt.values():
+        if not isinstance(node, dict):
+            continue
+        kind = str(node.get("class_type") or "")
+        low = kind.lower()
+        title = _title(node)
+        title_l = title.lower()
+        inputs = node.get("inputs") or {}
+        if "checkpoint" in low or low in ("unetloader", "diffusionmodelloader", "imagemodelloader"):
+            name = inputs.get("ckpt_name") or inputs.get("unet_name") or inputs.get("model_name")
+            if isinstance(name, str):
+                models.append(_file_name(name))
+        if seed is None:
+            for key in ("seed", "noise_seed"):
+                if isinstance(inputs.get(key), (int, float)) and not isinstance(inputs.get(key), bool):
+                    if "seed" in low or "seed" in title_l or "ksampler" in low:
+                        seed = _as_text(inputs[key])
+                        break
+        if "duration" in title_l and isinstance(inputs.get("value"), (int, float)):
+            duration = f"{_fmt_num(inputs['value'])} s"
+        if isinstance(inputs.get("sampler_name"), str) and "select" not in title_l or low == "ksamplerselect":
+            if isinstance(inputs.get("sampler_name"), str):
+                sampler = inputs["sampler_name"]
+        if low == "basicscheduler" or ("scheduler" in title_l and "steps" in inputs):
+            passes.append((title or "Scheduler", inputs.get("scheduler"), inputs.get("steps"), inputs.get("denoise")))
+        if isinstance(inputs.get("cfg"), (int, float)) and not isinstance(inputs.get("cfg"), bool):
+            cfg = _fmt_num(inputs["cfg"])
+        if low == "ksampler" or "ksampleradvanced" in low:
+            if isinstance(inputs.get("scheduler"), str):
+                passes.append((title or "Sampler", inputs.get("scheduler"), inputs.get("steps"), inputs.get("denoise")))
+        if "sampler" in low or "guider" in low:
+            neg = _link_id(inputs.get("negative"))
+            if neg:
+                negatives.extend(_walk_text(prompt, neg, set(), "negative"))
+        if low == "resolutionselector":
+            if isinstance(inputs.get("aspect_ratio"), str):
+                aspect = inputs["aspect_ratio"]
+            if isinstance(inputs.get("megapixels"), (int, float)):
+                first_mp = inputs["megapixels"]
+        if "megapixel" in title_l and isinstance(inputs.get("value"), (int, float)):
+            final_mp = inputs["value"]
+        if "shift_video" in inputs or "shift_audio" in inputs:
+            shift_v = inputs.get("shift_video", shift_v)
+            shift_a = inputs.get("shift_audio", shift_a)
+        if isinstance(inputs.get("original_fps"), (int, float)):
+            fps = _fmt_num(inputs["original_fps"])
+        if isinstance(inputs.get("crf"), (int, float)) and not isinstance(inputs.get("crf"), bool):
+            crf = _fmt_num(inputs["crf"])
+        if "grain" in title_l and isinstance(inputs.get("value"), (int, float)):
+            grain = _fmt_num(inputs["value"])
+        width, height = inputs.get("width"), inputs.get("height")
+        if isinstance(width, (int, float)) and isinstance(height, (int, float)) and not isinstance(width, bool):
+            if width >= 64 and height >= 64 and "mask" not in low:
+                size = f"{int(width)} × {int(height)}"
+    def add(label, value):
+        if value not in (None, ""):
+            rows.append((label, value))
+    loras = _active_loras(prompt)
+    if loras:
+        for name, strength in loras:
+            add("LoRA", name)
+            if strength not in (None, ""):
+                add("LoRA strength", strength)
+    else:
+        add("LoRA", "none active")
+    add("Model", "\n".join(dict.fromkeys(models)))
+    add("Seed", seed)
+    add("Duration", duration)
+    add("Sampler", sampler)
+    add("CFG", cfg)
+    if passes:
+        for index, (title, sched, steps, denoise) in enumerate(passes):
+            label = title or f"Pass {index + 1}"
+            low = label.lower()
+            if "first" in low:
+                label = "First pass"
+            elif "second" in low:
+                label = "Second pass"
+            elif low.startswith("ksampler") or low == "sampler":
+                label = "Scheduler"
+            bits = []
+            if isinstance(sched, str):
+                bits.append(sched)
+            if isinstance(steps, (int, float)) and not isinstance(steps, bool):
+                bits.append(f"{_fmt_num(steps)} steps")
+            if isinstance(denoise, (int, float)) and not isinstance(denoise, bool):
+                bits.append(f"denoise {_fmt_num(denoise)}")
+            add(label, " · ".join(bits))
+    add("Aspect", aspect)
+    if first_mp is not None and final_mp is not None:
+        add("Megapixels", f"{_fmt_num(first_mp)} first, {_fmt_num(final_mp)} final")
+    else:
+        add("Megapixels", _fmt_num(first_mp if first_mp is not None else final_mp) if (first_mp is not None or final_mp is not None) else None)
+    add("Size", size)
+    if shift_v is not None or shift_a is not None:
+        parts = []
+        if isinstance(shift_v, (int, float)):
+            parts.append(f"video {_fmt_num(shift_v)}")
+        if isinstance(shift_a, (int, float)):
+            parts.append(f"audio {_fmt_num(shift_a)}")
+        add("Shift", ", ".join(parts))
+    add("FPS", fps)
+    add("CRF", crf)
+    add("Grain", grain)
+    positives = []
+    for item in _prompt_candidates(prompt, negatives):
+        if item not in positives:
+            positives.append(item)
+    unique_neg = []
+    for item in negatives:
+        if item not in positives and item not in unique_neg and not _looks_like_filename(item):
+            unique_neg.append(item)
+    return rows, positives, unique_neg
+
+
+def _settings_from_workflow(workflow):
+    rows = []
+    prompts, negatives = [], []
+    sampler = {}
+    for node in workflow.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        kind = str(node.get("type") or node.get("class_type") or "")
+        values = node.get("widgets_values") or []
+        low = kind.lower()
+        title = str(node.get("title") or "")
+        if "cliptext" in low or "textencode" in low:
+            texts = [v.strip() for v in values if isinstance(v, str) and v.strip()]
+            target = negatives if "negative" in title.lower() else prompts
+            target.extend(texts)
+        elif "checkpoint" in low or low in ("unetloader",):
+            names = [_file_name(v) for v in values if isinstance(v, str) and v.strip()]
+            if names:
+                rows.append(("Model", names[0]))
+        elif "lora" in low:
+            names = [v for v in values if isinstance(v, str)]
+            if names:
+                strength = next((v for v in values if isinstance(v, (int, float))), "")
+                rows.append(("LoRA", _file_name(names[0])))
+                if isinstance(strength, (int, float)) and not isinstance(strength, bool):
+                    rows.append(("LoRA strength", _fmt_num(strength)))
+                elif strength not in ("", None):
+                    rows.append(("LoRA strength", str(strength)))
+        elif "ksampler" in low and values:
+            if isinstance(values[0], (int, float)) and len(values) >= 5 and isinstance(values[2], (int, float)):
+                sampler["Seed"] = _as_text(values[0])
+                sampler["Steps"] = _as_text(values[2])
+                sampler["CFG"] = _as_text(values[3])
+                if isinstance(values[4], str):
+                    sampler["Sampler"] = values[4]
+                if len(values) > 5 and isinstance(values[5], str):
+                    sampler["Scheduler"] = values[5]
+    for label in ("Seed", "Steps", "CFG", "Sampler", "Scheduler"):
+        if sampler.get(label):
+            rows.append((label, sampler[label]))
+    return rows, prompts, negatives
+
+
+def _find_graphs(texts):
+    """ComfyUI's two kinds of data: the prompt that ran, and the workflow as drawn on screen."""
+    found = {"prompt": None, "workflow": None}
+    decoder = json.JSONDecoder()
+    for text in texts:
+        parsed = _try_json(text)
+        if parsed is not None:
+            _consider_graph(parsed, found)
+            continue
+        position = 0
+        while match := START.search(text, position):
+            try:
+                graph, position = decoder.raw_decode(text, match.start())
+            except (ValueError, RecursionError):
+                position = match.start() + 1
+            else:
+                _consider_graph(graph, found)
+    return found["prompt"], found["workflow"]
+
+
+def _tags(path):
+    """Text that the file's own format has a place for."""
+    reader = QImageReader(str(path))
+    texts = [reader.text(key) for key in reader.textKeys()]
+    if not texts and video.FFPROBE:
+        texts = list(video.read_tags(path).values())
+    return texts
+
+
+def _raw(path):
+    """The start and end of the file as text: WebP and JPEG pictures keep the data in other places."""
+    with open(path, "rb") as file:
+        data = file.read(4 * MB)
+        size = Path(path).stat().st_size
+        if size > len(data):
+            file.seek(max(len(data), size - 4 * MB))
+            data += b"\n" + file.read()
+    # without the zeros, text stored with two bytes per letter can be read too
+    return [data.decode("utf-8", "replace"), data.replace(b"\0", b"").decode("utf-8", "replace")]
+
+
+def read(path):
+    """(positive prompt, negative prompt, [(setting, value), ...]), empty where nothing was found."""
+    prompt, workflow = _find_graphs(_tags(path))
+    if prompt is None and workflow is None:
+        for text in _raw(path):
+            prompt, workflow = _find_graphs([text])
+            if prompt or workflow:
+                break
+    rows, positives, negatives = _settings_from_prompt(prompt) if prompt else ([], [], [])
+    if workflow and not positives:
+        drawn_rows, positives, drawn_negatives = _settings_from_workflow(workflow)
+        rows, negatives = rows or drawn_rows, negatives or drawn_negatives
+    return "\n\n".join(positives), "\n\n".join(negatives), rows

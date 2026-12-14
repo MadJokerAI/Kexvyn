@@ -3,6 +3,7 @@
 Positions, sizes, text and colours live in ui/main_window.ui. This file finds
 widgets by their objectName, so keep those names when editing the layout.
 """
+import html
 import math
 import re
 import sys
@@ -10,13 +11,13 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QFile, QIODevice, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QFile, QIODevice, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
 
-from . import state, video
+from . import comfy, state, video
 from .color import Grade
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .motion_controls import POSITIONS, MotionControls
@@ -26,8 +27,10 @@ from .widgets import PreviewWidget
 HERE = Path(__file__).resolve().parent
 UI_FILE = HERE / "ui" / "main_window.ui"
 ICON_FILE = HERE / "assets" / "app.ico"
-VIDEO_FILTER = f"Videos ({' '.join('*' + ext for ext in video.VIDEO_EXTS)})"
-IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
+VIDEO_TYPES, IMAGE_TYPES = (" ".join("*" + ext for ext in exts) for exts in (video.VIDEO_EXTS, IMAGE_EXTS))
+VIDEO_FILTER = f"Videos ({VIDEO_TYPES})"
+IMAGE_FILTER = f"Images ({IMAGE_TYPES})"
 PATH_ROLE = Qt.ItemDataRole.UserRole
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 
@@ -87,6 +90,24 @@ class ExportThread(QThread):
             self.progress.emit((i + 1) / len(self.files))
 
 
+class PromptThread(QThread):
+    """Reads one file for the Metadata page: that can take a while for big files."""
+    done = Signal(object)  # this thread
+
+    def __init__(self, path, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self.result = "", "", []
+        self.error = ""
+
+    def run(self):
+        try:
+            self.result = comfy.read(self.path)
+        except Exception as exc:  # noqa: BLE001  any file can be dropped here
+            self.error = str(exc)
+        self.done.emit(self)
+
+
 class MainWindow(QObject):
     def __init__(self, state_file=state.STATE_FILE):
         super().__init__()
@@ -109,6 +130,7 @@ class MainWindow(QObject):
         self.loading = False
         self.still_ms = 0
         self.show_tags("Select a video to see its metadata.")
+        self.prompt_threads = []  # the last one is for the file being shown
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -126,6 +148,10 @@ class MainWindow(QObject):
         ui.pages.setCurrentWidget(ui.videoPage)
         ui.videoPageButton.setChecked(True)
         ui.settingsTabs.setCurrentWidget(ui.logoTab)
+
+        ui.setAcceptDrops(True)
+        ui.installEventFilter(self)
+        ui.browseButton.clicked.connect(self.browse_prompt_file)
 
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.clearButton.clicked.connect(self.clear_videos)
@@ -394,12 +420,69 @@ class MainWindow(QObject):
             self.stop_playback()
         self.ui.pages.setCurrentWidget(page)
 
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.DragEnter, QEvent.Type.Drop):
+            paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+            if paths:
+                event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are
+                event.accept()
+                if event.type() == QEvent.Type.Drop:
+                    self.drop(paths)
+                return True
+        return False
+
+    def drop(self, paths):
+        ui = self.ui
+        if ui.pages.currentWidget() is ui.metadataPage:
+            self.read_prompts(paths[0])
+        elif ui.pages.currentWidget() is ui.videoPage:
+            self.add_paths([path for path in paths if path.lower().endswith(video.VIDEO_EXTS)])
+            images = [path for path in paths if path.lower().endswith(IMAGE_EXTS)]
+            if images and ui.settingsTabs.currentWidget() is ui.logoTab:
+                self.use_logo_file(images[0])
+
+    # ----- Metadata page
+    def browse_prompt_file(self):
+        path, _ = QFileDialog.getOpenFileName(self.ui, "Choose a video or image", "",
+                                              f"Videos and images ({VIDEO_TYPES} {IMAGE_TYPES})")
+        if path:
+            self.read_prompts(path)
+
+    def read_prompts(self, path):
+        ui = self.ui
+        ui.promptFileLabel.setText(Path(path).name)
+        ui.promptFileLabel.setToolTip(path)
+        for view in (ui.positiveView, ui.negativeView, ui.promptSettingsView):
+            view.setPlainText("Reading…")
+        thread = PromptThread(path, self)
+        self.prompt_threads.append(thread)
+        # connected to a method of this object, not a lambda: Qt then calls it in the window's own thread
+        thread.done.connect(self.show_prompts)
+        thread.start()
+
+    def show_prompts(self, thread):
+        assert QThread.currentThread() is self.thread()
+        if thread is self.prompt_threads[-1]:  # otherwise another file was chosen meanwhile
+            positive, negative, rows = thread.result
+            problem = f"This file could not be read.\n\n{thread.error}" if thread.error else ""
+            self.ui.positiveView.setPlainText(positive or problem or "No positive prompt was found in this file.")
+            self.ui.negativeView.setPlainText(negative or problem or "No negative prompt was found in this file.")
+            if rows:
+                self.ui.promptSettingsView.setHtml("".join(
+                    f"<p><b style='color: #3b82f6'>{html.escape(name)}</b><br>"
+                    f"{html.escape(str(value)).replace(chr(10), '<br>')}</p>" for name, value in rows))
+            else:
+                self.ui.promptSettingsView.setPlainText(problem or "No ComfyUI settings were found in this file.")
+
     # ----- videos
     def items(self):
         return [self.ui.fileList.item(i) for i in range(self.ui.fileList.count())]
 
     def add_videos(self):
         paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add video", "", VIDEO_FILTER)
+        self.add_paths(paths)
+
+    def add_paths(self, paths):
         listed = {item.data(PATH_ROLE) for item in self.items()}
         added = None
         for path in paths:
@@ -511,7 +594,11 @@ class MainWindow(QObject):
 
     def load_logo(self):
         path, _ = QFileDialog.getOpenFileName(self.ui, "Choose a logo", "", IMAGE_FILTER)
-        if path and not self.set_logo(path):
+        if path:
+            self.use_logo_file(path)
+
+    def use_logo_file(self, path):
+        if not self.set_logo(path):
             QMessageBox.warning(self.ui, "Kexvyn", f"Could not open this image:\n{path}")
 
     def set_logo(self, path):
@@ -650,6 +737,8 @@ class MainWindow(QObject):
 
     def shut_down(self):
         self.save_state()
+        for thread in self.prompt_threads:
+            thread.wait()
         self.player.setSource(QUrl())
         if self.worker is not None:
             self.worker.cancel()
