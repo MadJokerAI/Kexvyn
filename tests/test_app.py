@@ -608,6 +608,86 @@ class AppTest(unittest.TestCase):
         self.ui.resetColorsButton.click()
         self.assertTrue(self.window.settings().grade.neutral)
 
+    TAGS = {"title": "Old", "artist": "Someone", "location": "+59.3293+018.0686/",
+            "creation_time": "2020-01-02T03:04:05Z"}
+
+    def tagged_clip(self, name="tagged.mp4", custom=False, audio=True):
+        chapters = self.dir / "chapters.txt"
+        chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=900\ntitle=Secret chapter\n")
+        tags = self.TAGS | ({"prompt": "a cat", "com.apple.quicktime.make": "Apple"} if custom else {})
+        path = self.dir / name
+        ffmpeg("-i", self.clip("untagged.mp4", "320x180", audio=audio), "-i", chapters, "-map", "0", "-map_chapters", "1",
+               "-c", "copy", *(a for k, v in tags.items() for a in ("-metadata", f"{k}={v}")),
+               *(("-movflags", "use_metadata_tags") if custom else ()), path)
+        return path
+
+    def export_tags(self, source):
+        self.ui.useLogoCheck.setChecked(False)
+        self.click(self.ui.clearButton)
+        self.add(source)
+        self.export()
+        self.assertEqual(self.boxes, [])
+        tags = video.probe(self.saved()[0])["tags"]
+        # a creation date is stored for each stream as well
+        return {name: value for name, value in tags.items() if not name.endswith(": creation_time")}
+
+    def test_metadata_is_kept(self):
+        source = self.tagged_clip()
+        tags = self.export_tags(source)
+        for name, value in self.TAGS.items():
+            self.assertTrue(tags[name].startswith(value.rstrip("Z")), (name, tags))
+        self.assertIn("title: Old", self.ui.metadataView.toPlainText())
+        tags = self.export_tags(self.tagged_clip("custom.mp4", custom=True))
+        self.assertEqual((tags["prompt"], tags["com.apple.quicktime.make"], tags["title"]), ("a cat", "Apple", "Old"))
+
+    def test_metadata_is_removed(self):
+        self.ui.metadataRemoveButton.click()
+        for source in (self.tagged_clip(), self.tagged_clip("custom.mp4", custom=True),
+                       self.tagged_clip("silent.mp4", audio=False)):
+            for volume in (100, 50):  # copied and re-encoded sound
+                with self.subTest(source=source.name, volume=volume):
+                    self.ui.volumeSlider.setValue(volume)
+                    self.assertEqual(self.export_tags(source), {})
+                    data = self.saved()[0].read_bytes()
+                    for trace in (b"Someone", b"59.3293", b"a cat", b"Apple", b"Secret chapter", b"x264", b"Lavf"):
+                        self.assertFalse(trace in data, trace)
+                    if volume == 50:
+                        self.assertFalse(b"Lavc" in data)
+
+    def test_metadata_is_replaced(self):
+        ui = self.ui
+        ui.metadataReplaceButton.click()
+        ui.metaTitleEdit.setText("Ny titel å = 1")
+        source = self.tagged_clip()
+        self.assertEqual(self.export_tags(source),
+                         {"title": "Ny titel å = 1", "creation_time": "2020-01-02T03:04:05.000000Z"})
+        ui.metaOwnDateCheck.setChecked(False)
+        self.assertEqual(self.export_tags(source), {"title": "Ny titel å = 1"})
+        ui.metaDateEdit.setText("2026-12-31 18:30")
+        self.assertEqual(self.export_tags(source)["creation_time"], "2026-12-31T18:30:00.000000Z")
+        ui.metaExtraEdit.setPlainText("genre=Travel\n\nmy tag = x=y")
+        tags = self.export_tags(source)
+        self.assertEqual((tags["genre"], tags["my tag"], tags["title"]), ("Travel", "x=y", "Ny titel å = 1"))
+        before = self.window.metadata()
+        self.restart()
+        self.assertEqual(self.window.metadata(), before)
+
+    def test_unusable_metadata_is_explained(self):
+        self.ui.useLogoCheck.setChecked(False)
+        self.add(self.clip())
+        self.ui.metadataReplaceButton.click()
+        self.ui.metaExtraEdit.setPlainText("no equals sign")
+        self.click(self.ui.startButton)
+        self.ui.metaExtraEdit.clear()
+        self.ui.metaOwnDateCheck.setChecked(False)
+        for date in ("31/12/2026", "2026-02-30"):
+            self.ui.metaDateEdit.setText(date)
+            self.click(self.ui.startButton)
+        self.assertIsNone(self.window.worker)
+        self.assertEqual(len(self.boxes), 3)
+        self.assertIn("no equals sign", self.boxes[0])
+        self.assertIn("creation date", self.boxes[1])
+
     def test_start_explains_what_is_missing(self):
         self.click(self.ui.startButton)
         self.add(self.clip())

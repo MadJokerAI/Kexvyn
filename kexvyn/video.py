@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .color import Grade, filters, luma_weights
+from .metadata import Metadata, arguments, visible
 from .text import TextStyle, render
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -49,6 +50,7 @@ class Settings:
     text: TextStyle = TextStyle()
     text_margin_pct: float = 3.0
     text_motion: Motion = Motion(position="bc")
+    metadata: Metadata = Metadata()
     volume: float = 100.0  # percent
     mute: bool = False
     crf: int = QUALITY["High"]
@@ -115,6 +117,7 @@ def probe(path):
         duration = 0.0
     # H.264 needs even sizes
     return {"width": max(2, w // 2 * 2), "height": max(2, h // 2 * 2), "duration": duration,
+            "tags": visible(data),
             "luma": luma_weights(video.get("color_space"), h),
             "audio_codec": audio.get("codec_name") if audio else None}
 
@@ -311,7 +314,8 @@ def build_command(src, dst, s, info, text_file=""):
         cmd += ["-map", "0:a:0", "-c:a", "copy"]
     elif keep_audio:
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
-    return cmd + ["-movflags", "+faststart", str(dst)]
+    args, movflags = arguments(s.metadata, info["tags"])
+    return cmd + args + ["-movflags", "+faststart" + movflags, str(dst)]
 
 
 class Cancelled(Exception):

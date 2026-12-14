@@ -7,6 +7,7 @@ import math
 import re
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QFile, QIODevice, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidg
 
 from . import state, video
 from .color import Grade
+from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
 from .widgets import PreviewWidget
@@ -104,6 +106,7 @@ class MainWindow(QObject):
         self.playing = False
         self.loading = False
         self.still_ms = 0
+        self.show_tags("Select a video to see its metadata.")
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -157,6 +160,15 @@ class MainWindow(QObject):
         for key, button in self.color_buttons.items():
             button.clicked.connect(lambda _=False, k=key: self.pick_color(k))
 
+        self.metadata_buttons = {mode: getattr(ui, f"metadata{mode}Button") for mode in MODES}
+        for button in self.metadata_buttons.values():
+            button.toggled.connect(self.refresh)
+        self.metadata_edits = {"title": ui.metaTitleEdit, "artist": ui.metaArtistEdit, "comment": ui.metaCommentEdit,
+                               "copyright": ui.metaCopyrightEdit, "description": ui.metaDescriptionEdit}
+        for edit in (*self.metadata_edits.values(), ui.metaDateEdit, ui.metaExtraEdit):
+            edit.textChanged.connect(self.refresh)
+        ui.metaOwnDateCheck.toggled.connect(self.refresh)
+
         ui.volumeSlider.valueChanged.connect(self.refresh)
         ui.muteCheck.toggled.connect(self.refresh)
         for percent in VOLUME_PRESETS:
@@ -189,8 +201,8 @@ class MainWindow(QObject):
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
                    "volume": ui.volumeSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
-                  "use_color": ui.useColorCheck}
-        choices = {"quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
+                  "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck}
+        choices = {"metadata": self.metadata_buttons, "quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
                                "Small file": ui.qualitySmallButton}}
         return sliders, checks, choices
 
@@ -202,6 +214,8 @@ class MainWindow(QObject):
         data |= {name: next((key for key, button in buttons.items() if button.isChecked()), "")
                  for name, buttons in choices.items()}
         data |= self.motions["logo"].save() | self.motions["text"].save() | self.colors
+        data |= {f"meta_{name}": edit.text() for name, edit in self.metadata_edits.items()}
+        data |= {"meta_date": self.ui.metaDateEdit.text(), "meta_extra": self.ui.metaExtraEdit.toPlainText()}
         data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
         data |= {"logo": self.logo_path, "suffix": self.ui.suffixEdit.text(),
                  "folder": self.ui.outputFolderEdit.text(),
@@ -231,6 +245,9 @@ class MainWindow(QObject):
         for key in self.colors:
             if text(key) and re.fullmatch("#[0-9a-f]{6}", text(key)):
                 self.colors[key] = text(key)
+        for name, edit in (*self.metadata_edits.items(), ("date", self.ui.metaDateEdit)):
+            edit.setText(text(f"meta_{name}") or "")
+        self.ui.metaExtraEdit.setPlainText(text("meta_extra") or "")
         if text("caption"):
             self.ui.captionEdit.setPlainText(text("caption"))
         if text("text_font") and QFontDatabase.hasFamily(text("text_font")):
@@ -266,6 +283,28 @@ class MainWindow(QObject):
             self.colors[key] = color.name()
             self.refresh()
 
+    def show_tags(self, text):
+        self.ui.metadataView.setPlainText(text)
+
+    def metadata(self):
+        """Raises ValueError, with a message for the user, if something typed can't be used."""
+        ui = self.ui
+        mode = next((m for m, button in self.metadata_buttons.items() if button.isChecked()), "Keep")
+        if mode != "Replace":
+            return Metadata(mode)
+        tags = tuple((name, edit.text().strip()) for name, edit in self.metadata_edits.items() if edit.text().strip())
+        try:
+            tags += parse_extra(ui.metaExtraEdit.toPlainText())
+        except ValueError as exc:
+            raise ValueError(f"Write each extra tag as name=value. This line can't be used:\n{exc}") from None
+        own_date, date = ui.metaOwnDateCheck.isChecked(), ui.metaDateEdit.text().strip()
+        if date and not own_date:
+            try:
+                date = parse_date(date)
+            except ValueError:
+                raise ValueError("Write the creation date like 2026-12-31 or 2026-12-31 18:30.") from None
+        return Metadata(mode, tags, own_date, "" if own_date else date)
+
     def reset_colors(self):
         for name, slider in self.color_sliders.items():
             slider.setValue(int(getattr(Grade(), name)))
@@ -280,6 +319,9 @@ class MainWindow(QObject):
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
                        ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
             widget.setEnabled(s.use_text)
+        mode = next((m for m, button in self.metadata_buttons.items() if button.isChecked()), "Keep")
+        ui.metadataStack.setCurrentIndex(MODES.index(mode))
+        ui.metaDateEdit.setEnabled(not ui.metaOwnDateCheck.isChecked())
         for widget in (*self.color_sliders.values(), ui.resetColorsButton):
             widget.setEnabled(s.use_color)
         ui.brightnessValue.setText(f"{s.grade.brightness:+d}" if s.grade.brightness else "0")
@@ -372,6 +414,7 @@ class MainWindow(QObject):
         self.loading = False
         self.player.setSource(QUrl())
         self.ui.previewButton.setEnabled(False)
+        self.show_tags("Select a video to see its metadata.")
         if not self.current:
             self.ui.preview.set_video((1920, 1080), "Add a video to see it here")
             return
@@ -383,6 +426,7 @@ class MainWindow(QObject):
         except Exception:  # noqa: BLE001
             self.ui.preview.set_video((1920, 1080), "This video could not be read")
             return
+        self.show_tags(describe(info["tags"]))
         self.still_ms = int(min(1.0, info["duration"] * 0.1) * 1000)
         self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"], info["luma"])
         self.loading = True
@@ -484,6 +528,11 @@ class MainWindow(QObject):
             return
         if settings.use_text and not video.has_text(settings):
             QMessageBox.information(self.ui, "Kexvyn", "Type some text, or switch off 'Add a text box'.")
+            return
+        try:
+            settings = replace(settings, metadata=self.metadata())
+        except ValueError as exc:
+            QMessageBox.information(self.ui, "Kexvyn", str(exc))
             return
         if settings.outdir:
             try:
