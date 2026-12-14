@@ -23,6 +23,11 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
 Colours are in the `styleSheet` property of `MainWindow`.
 
+## Build the Windows program
+
+`py packaging/build.py` makes `dist/Kexvyn` (the program), tests it, and makes `dist/Kexvyn-Setup.exe`.
+It needs PyInstaller, FFmpeg and Inno Setup. The version number is in `kexvyn/__init__.py`.
+
 ## Export and tests
 
 - FFmpeg and FFprobe must be installed (found on PATH, or placed next to `main.py`)

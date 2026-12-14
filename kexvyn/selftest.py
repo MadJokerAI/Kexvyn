@@ -1,0 +1,101 @@
+"""Kexvyn --self-test FILE: checks a packaged app from the inside, and writes what it found to FILE.
+
+Code that runs from source can still fail once packaged, when a plugin or a file was left out.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+from PySide6.QtCore import QPoint
+from PySide6.QtGui import QColor, QImage, QImageReader
+from PySide6.QtWidgets import QApplication
+
+from . import __version__, comfy, video
+from .app import MainWindow
+from .gallery import THUMBS, Gallery
+
+
+def wait_for(condition, what, seconds=60):
+    end = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > end:
+            raise TimeoutError(what)
+        QApplication.processEvents()
+        time.sleep(0.01)
+
+
+def run(report):
+    lines = [f"Kexvyn {__version__}, packaged: {getattr(sys, 'frozen', False)}", f"FFmpeg: {video.FFMPEG}",
+             f"FFprobe: {video.FFPROBE}"]
+    try:
+        with tempfile.TemporaryDirectory(prefix="kexvyn-test-", ignore_cleanup_errors=True) as folder:
+            check(Path(folder), lines.append)
+        lines.append("ALL OK")
+    except Exception:  # noqa: BLE001  the report is the only way to see it
+        lines.append(traceback.format_exc())
+    Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return 0 if lines[-1] == "ALL OK" else 1
+
+
+def check(folder, say):
+    formats = {bytes(name).decode() for name in QImageReader.supportedImageFormats()}
+    missing = {"png", "jpg", "webp", "gif", "bmp", "ico"} - formats
+    assert not missing, f"picture formats missing: {missing}"
+    say("picture formats: ok")
+
+    clip = folder / "clip.mp4"
+    subprocess.run([video.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=#206020:s=640x360:d=2:r=25",
+                    "-f", "lavfi", "-i", "sine=d=2", "-c:a", "aac", "-metadata", "title=Old", str(clip)],
+                   check=True, stdin=subprocess.DEVNULL, capture_output=True, creationflags=video.NO_WINDOW)
+    logo = QImage(200, 100, QImage.Format.Format_ARGB32)
+    logo.fill(QColor("#ff0000"))
+    logo.setText("prompt", json.dumps({"1": {"class_type": "CLIPTextEncode", "inputs": {"text": "a red box"}}}))
+    logo.save(str(folder / "logo.png"))
+
+    window = MainWindow(folder / "state.json")
+    ui = window.ui
+    try:
+        assert not ui.windowIcon().isNull(), "no window icon"
+        ui.show()
+        window.audio.setMuted(True)
+        window.add_paths([str(clip)])
+        wait_for(lambda: ui.preview.frame is not None and not ui.preview.frame.isNull(), "no picture in the preview")
+        ui.previewButton.click()
+        wait_for(lambda: window.player.position() > 500, "the preview does not play")
+        ui.previewButton.click()
+        say("preview: ok")
+
+        assert window.set_logo(str(folder / "logo.png")), "the logo could not be opened"
+        ui.useLogoCheck.setChecked(True)
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("Hello")
+        ui.metadataRemoveButton.click()
+        ui.startButton.click()
+        wait_for(lambda: window.worker is None, "the export did not finish")
+        assert ui.savedList.count() == 1, f"nothing was saved: {ui.progressBar.format()}"
+        saved, = [path for path in folder.glob("*.mp4") if path != clip]
+        info = video.probe(saved)
+        assert (info["width"], info["height"], info["audio_codec"], info["tags"]) == (640, 360, "aac", {}), info
+        subprocess.run([video.FFMPEG, "-v", "error", "-i", str(saved), "-frames:v", "1", str(folder / "frame.png")],
+                       check=True, stdin=subprocess.DEVNULL, capture_output=True, creationflags=video.NO_WINDOW)
+        x, y, w, h = video.logo_layer(window.settings(), 640, 360).box()
+        color = QImage(str(folder / "frame.png")).pixelColor(QPoint(int(x + w / 2), int(y + h / 2)))
+        assert color.red() > 180, f"no logo in the export: {color.name()}"
+        say("export: ok")
+
+        assert comfy.read(folder / "logo.png")[0] == "a red box", "the prompt could not be read"
+        (folder / "gallery").mkdir()
+        gallery = Gallery(folder / "gallery")
+        item = gallery.add(clip, "Test")
+        assert all((gallery.root / item / name).is_file() for name in THUMBS), "thumbnails are missing"
+        window.gallery.gallery = gallery
+        ui.galleryPageButton.click()
+        wait_for(lambda: ui.galleryList.count() == 1 and not window.gallery.waiting, "the gallery is empty")
+        say("prompts and gallery: ok")
+    finally:
+        window.shut_down()
+        ui.close()

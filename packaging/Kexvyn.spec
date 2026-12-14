@@ -1,0 +1,39 @@
+# PyInstaller recipe. Run it through build.py.
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(SPECPATH).parent
+sys.path.insert(0, str(ROOT))
+from kexvyn import __version__
+
+ICON = str(ROOT / "kexvyn" / "assets" / "app.ico")
+version = None
+if sys.platform == "win32":
+    from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
+                                                     VarFileInfo, VarStruct, VSVersionInfo)
+    numbers = tuple(int(n) for n in __version__.split(".")) + (0,)
+    version = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[StringFileInfo([StringTable("040904B0", [
+                  StringStruct("CompanyName", "MadJokerAI"),
+                  StringStruct("FileDescription", "Kexvyn"),
+                  StringStruct("FileVersion", __version__),
+                  StringStruct("InternalName", "Kexvyn"),
+                  StringStruct("LegalCopyright", "© MadJokerAI 2026"),
+                  StringStruct("OriginalFilename", "Kexvyn.exe"),
+                  StringStruct("ProductName", "Kexvyn"),
+                  StringStruct("ProductVersion", __version__)])]),
+              VarFileInfo([VarStruct("Translation", [1033, 1200])])])
+
+a = Analysis(
+    [str(ROOT / "main.py")],
+    pathex=[str(ROOT)],
+    binaries=[(os.environ["KEXVYN_FFMPEG"], "."), (os.environ["KEXVYN_FFPROBE"], ".")],  # video.find_tool looks there
+    datas=[(str(ROOT / "kexvyn" / "ui"), "kexvyn/ui"), (str(ROOT / "kexvyn" / "assets"), "kexvyn/assets")],
+    hiddenimports=["kexvyn.selftest"],
+    excludes=["tkinter", "PIL", "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick"],
+)
+exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="Kexvyn", console=False, upx=False,
+          icon=ICON, version=version)
+COLLECT(exe, a.binaries, a.datas, name="Kexvyn", upx=False)

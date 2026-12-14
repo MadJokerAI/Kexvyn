@@ -5320,9 +5320,9 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }</string>
      </widget>
     </item>
     <item>
-     <widget class="QLabel" name="footerLabel">
+     <widget class="QLabel" name="versionLabel">
       <property name="text">
-       <string>Kexvyn Qt, early build</string>
+       <string>Kexvyn</string>
       </property>
       <property name="alignment">
        <set>Qt::AlignmentFlag::AlignCenter</set>

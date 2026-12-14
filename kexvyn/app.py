@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
 
-from . import comfy, state, video
+from . import __version__, comfy, state, video
 from .color import Grade
 from .gallery import IMAGE_EXTS
 from .gallery_page import GalleryPage, Task
@@ -80,6 +80,7 @@ class MainWindow(QObject):
         self.state_file = state_file
         self.save_timer = QTimer(self, singleShot=True, interval=500)  # one write after a slider drag, not hundreds
         self.save_timer.timeout.connect(self.save_state)
+        ui.versionLabel.setText(f"Kexvyn {__version__}")
         ui.setWindowIcon(QIcon(str(ICON_FILE)))
         self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
         self.logo = QImage()
@@ -732,6 +733,9 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Kexvyn")
     app.setStyle("Fusion")  # the same base look on Windows, Mac and Linux
+    if sys.argv[1:2] == ["--self-test"]:
+        from .selftest import run
+        return run(sys.argv[2])
     window = MainWindow()
     app.aboutToQuit.connect(window.shut_down)
     window.ui.show()
