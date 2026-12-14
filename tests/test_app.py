@@ -304,7 +304,7 @@ class AppTest(unittest.TestCase):
     def test_damaged_settings_fall_back_to_defaults(self):
         defaults = self.window.settings()
         for text in ("{", "[]", "", '{"size": "big", "volume": null, "position": 4, "use_logo": 1, "quality": [], "end": [2, "x"], "area": [0, 0, NaN, 1], "move": 3, "text_color": "red", "caption": 5, "text_font": "No such font", "text_position": [1], "finish": {},'
-                                    ' "suffix": "a/b", "folder": 3, "logo": false, "window": "\u00e5"}'):
+                                    ' "suffix": "a/b", "folder": 3, "logo": false, "logo_slots": [1], "logo_slot": 9, "window": "\u00e5"}'):
             with self.subTest(text):
                 self.window.shut_down()
                 self.state_file.write_text(text, encoding="utf-8")
@@ -687,6 +687,70 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(self.boxes), 3)
         self.assertIn("no equals sign", self.boxes[0])
         self.assertIn("creation date", self.boxes[1])
+
+    def other_logo(self, name, color):
+        image = QImage(60, 60, QImage.Format.Format_ARGB32)
+        image.fill(QColor(color))
+        image.save(str(self.dir / name))
+        return str(self.dir / name)
+
+    def test_logo_slots(self):
+        ui, window = self.ui, self.window
+        self.add_logo()
+        green = self.other_logo("green.png", "#00ff00")
+        self.click(ui.logoSlot3Button)
+        self.assertEqual((window.settings().logo, ui.logoLabel.text()), ("", "No logo in this slot"))
+        self.assertFalse(ui.deleteLogoButton.isEnabled())
+        self.assertTrue(window.set_logo(green))
+        self.assertEqual(window.settings().logo_dims, (60, 60))
+        self.click(ui.logoSlot1Button)
+        self.assertEqual(window.settings().logo_dims, (200, 100))
+        self.assertFalse(ui.logoSlot3Button.icon().isNull())
+        self.click(ui.logoSlot3Button)
+        self.restart()
+        ui, window = self.ui, self.window
+        self.assertTrue(ui.logoSlot3Button.isChecked())
+        self.assertEqual(window.settings().logo_dims, (60, 60))
+        self.add(self.clip(size="320x180"))
+        self.export()
+        image, = self.frames(self.saved()[0], [5])
+        x, y, w, h = video.logo_layer(window.settings(), 320, 180).box()
+        self.assertGreater(image.pixelColor(x + w // 2, y + h // 2).green(), 180)
+        Path(green).unlink()
+        self.restart()
+        self.assertEqual(self.ui.logoSlot3Button.text(), "?")
+        self.assertIn("not found", self.ui.logoLabel.text())
+        self.click(self.ui.logoSlot1Button)
+        self.assertEqual(self.ui.logoLabel.text(), self.logo.name)
+
+    def test_logo_undo(self):
+        ui, window = self.ui, self.window
+        self.assertFalse(ui.undoLogoButton.isEnabled())
+        self.add_logo()
+        window.set_logo(self.other_logo("green.png", "#00ff00"))
+        self.click(ui.deleteLogoButton)
+        self.assertEqual(window.settings().logo, "")
+        self.click(ui.logoSlot4Button)
+        sizes = []
+        while ui.undoLogoButton.isEnabled():
+            self.click(ui.undoLogoButton)
+            sizes.append(window.settings().logo_dims)
+        self.assertEqual(sizes, [(60, 60), (200, 100), (0, 0)])
+        self.assertTrue(ui.logoSlot1Button.isChecked())
+
+    def test_logo_saved_before_slots_is_kept(self):
+        self.window.shut_down()
+        self.state_file.write_text(kexvyn_app.state.json.dumps({"logo": str(self.logo)}), encoding="utf-8")
+        self.open_window()
+        self.assertEqual(self.ui.logoLabel.text(), self.logo.name)
+
+    def test_a_bad_image_leaves_the_logo_alone(self):
+        self.add_logo()
+        self.logo = self.dir / "bad.png"
+        self.logo.write_bytes(b"no")
+        self.add_logo()
+        self.assertIn("Could not open", self.boxes[0])
+        self.assertEqual(self.window.settings().logo_dims, (200, 100))
 
     def test_start_explains_what_is_missing(self):
         self.click(self.ui.startButton)

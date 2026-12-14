@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QFile, QIODevice, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QImageReader, QRegularExpressionValidator
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
@@ -97,9 +97,11 @@ class MainWindow(QObject):
         ui.setWindowIcon(QIcon(str(ICON_FILE)))
         self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
         self.logo = QImage()
-        self.logo_path = ""  # the file that was chosen
         self.logo_file = ""  # the PNG copy of it that FFmpeg reads
-        self.logo_count = 0
+        self.logo_cache = {}  # (path, time changed) -> (picture, PNG copy)
+        self.logo_slots = [""] * 5  # the files that were chosen
+        self.logo_slot = 0
+        self.logo_undo = []  # earlier (slots, chosen slot)
         self.worker = None
         self.failures = []
         self.current = ""  # the video in the preview
@@ -129,7 +131,11 @@ class MainWindow(QObject):
         ui.clearButton.clicked.connect(self.clear_videos)
         ui.fileList.currentItemChanged.connect(self.select_video)
         ui.loadLogoButton.clicked.connect(self.load_logo)
-        ui.deleteLogoButton.clicked.connect(self.delete_logo)
+        ui.deleteLogoButton.clicked.connect(lambda: self.set_logo(""))
+        ui.undoLogoButton.clicked.connect(self.undo_logo)
+        self.slot_buttons = [getattr(ui, f"logoSlot{n}Button") for n in range(1, 6)]
+        for index, button in enumerate(self.slot_buttons):
+            button.clicked.connect(lambda _=False, i=index: self.pick_slot(i))
         ui.useLogoCheck.toggled.connect(self.refresh)
         for slider in (ui.sizeSlider, ui.marginSlider, ui.opacitySlider):
             slider.valueChanged.connect(self.refresh)
@@ -217,7 +223,7 @@ class MainWindow(QObject):
         data |= {f"meta_{name}": edit.text() for name, edit in self.metadata_edits.items()}
         data |= {"meta_date": self.ui.metaDateEdit.text(), "meta_extra": self.ui.metaExtraEdit.toPlainText()}
         data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
-        data |= {"logo": self.logo_path, "suffix": self.ui.suffixEdit.text(),
+        data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
                  "folder": self.ui.outputFolderEdit.text(),
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data)
@@ -259,10 +265,14 @@ class MainWindow(QObject):
                 self.ui.suffixEdit.setText(before)
         if text("folder"):
             self.ui.outputFolderEdit.setText(text("folder"))
-        if text("logo") and not self.set_logo(text("logo")):
-            # keep the path: the logo may be on a drive that is not connected right now
-            self.logo_path = text("logo")
-            self.ui.logoLabel.setText(f"Logo not found: {Path(self.logo_path).name}")
+        slots = data.get("logo_slots")
+        if isinstance(slots, list) and len(slots) == 5 and all(isinstance(path, str) for path in slots):
+            self.logo_slots = slots
+        elif text("logo"):  # saved before there were slots
+            self.logo_slots[0] = text("logo")
+        if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
+            self.logo_slot = data["logo_slot"]
+        self.show_logo()
         if text("window"):
             self.ui.restoreGeometry(QByteArray.fromBase64(text("window").encode("utf-8")))
 
@@ -314,7 +324,7 @@ class MainWindow(QObject):
         ui = self.ui
         self.motions["logo"].show_state(s.use_logo)
         self.motions["text"].show_state(s.use_text)
-        for widget in (ui.loadLogoButton, ui.deleteLogoButton, ui.sizeSlider, ui.marginSlider, ui.opacitySlider):
+        for widget in (*self.slot_buttons, ui.loadLogoButton, ui.sizeSlider, ui.marginSlider, ui.opacitySlider):
             widget.setEnabled(s.use_logo)
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
                        ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
@@ -322,6 +332,8 @@ class MainWindow(QObject):
         mode = next((m for m, button in self.metadata_buttons.items() if button.isChecked()), "Keep")
         ui.metadataStack.setCurrentIndex(MODES.index(mode))
         ui.metaDateEdit.setEnabled(not ui.metaOwnDateCheck.isChecked())
+        ui.deleteLogoButton.setEnabled(s.use_logo and bool(self.logo_slots[self.logo_slot]))
+        ui.undoLogoButton.setEnabled(s.use_logo and bool(self.logo_undo))
         for widget in (*self.color_sliders.values(), ui.resetColorsButton):
             widget.setEnabled(s.use_color)
         ui.brightnessValue.setText(f"{s.grade.brightness:+d}" if s.grade.brightness else "0")
@@ -479,29 +491,66 @@ class MainWindow(QObject):
         self.ui.previewButton.setText("Stop" if self.playing else "Preview")
 
     # ----- logo
+    def read_logo(self, path):
+        """The picture and the PNG copy of it for FFmpeg, or None if it can't be opened."""
+        try:
+            key = (path, Path(path).stat().st_mtime_ns)
+        except OSError:
+            return None
+        if key not in self.logo_cache:
+            reader = QImageReader(path)
+            reader.setAutoTransform(True)
+            image = reader.read()
+            # FFmpeg gets a PNG copy, so the export uses exactly the pixels shown in the preview.
+            # Each has its own file: an export may still be reading another one.
+            copy = Path(self.temp.name) / f"logo_{len(self.logo_cache)}.png"
+            if image.isNull() or not image.save(str(copy)):
+                return None
+            self.logo_cache[key] = image, str(copy)
+        return self.logo_cache[key]
+
     def load_logo(self):
         path, _ = QFileDialog.getOpenFileName(self.ui, "Choose a logo", "", IMAGE_FILTER)
         if path and not self.set_logo(path):
             QMessageBox.warning(self.ui, "Kexvyn", f"Could not open this image:\n{path}")
 
     def set_logo(self, path):
-        reader = QImageReader(path)
-        reader.setAutoTransform(True)
-        logo = reader.read()
-        # FFmpeg gets this PNG copy, so the export uses exactly the pixels shown in the preview.
-        # Each logo has its own file: an export may still be reading the previous one.
-        copy = Path(self.temp.name) / f"logo_{self.logo_count + 1}.png"
-        if logo.isNull() or not logo.save(str(copy)):
+        """Put a logo in the chosen slot. An empty path clears the slot."""
+        if path and self.read_logo(path) is None:
             return False
-        self.logo_count += 1
-        self.logo, self.logo_path, self.logo_file = logo, path, str(copy)
-        self.ui.logoLabel.setText(Path(path).name)
-        self.refresh()
+        if path != self.logo_slots[self.logo_slot]:
+            self.logo_undo.append((list(self.logo_slots), self.logo_slot))
+            self.logo_slots[self.logo_slot] = path
+        self.show_logo()
         return True
 
-    def delete_logo(self):
-        self.logo, self.logo_path, self.logo_file = QImage(), "", ""
-        self.ui.logoLabel.setText("No logo chosen")
+    def pick_slot(self, index):
+        self.logo_slot = index
+        self.show_logo()
+
+    def undo_logo(self):
+        if self.logo_undo:
+            self.logo_slots, self.logo_slot = self.logo_undo.pop()
+            self.show_logo()
+
+    def show_logo(self):
+        """Use the logo in the chosen slot, and draw the slots."""
+        for index, (button, path) in enumerate(zip(self.slot_buttons, self.logo_slots)):
+            found = self.read_logo(path) if path else None
+            icon = QIcon()
+            if found:
+                icon = QIcon(QPixmap.fromImage(found[0].scaled(
+                    button.iconSize() * button.devicePixelRatioF(), Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation)))
+            button.setIcon(icon)
+            button.setText("" if found else "?" if path else str(index + 1))
+            button.setToolTip(path if found else f"Logo not found: {path}" if path else "Empty")
+            button.setChecked(index == self.logo_slot)
+        path = self.logo_slots[self.logo_slot]
+        # a missing logo keeps its slot: it may be on a drive that is not connected right now
+        self.logo, self.logo_file = (self.read_logo(path) if path else None) or (QImage(), "")
+        name = Path(path).name
+        self.ui.logoLabel.setText("No logo in this slot" if not path else name if self.logo_file else f"Logo not found: {name}")
         self.refresh()
 
     # ----- export
