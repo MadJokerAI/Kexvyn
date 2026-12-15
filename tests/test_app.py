@@ -1715,6 +1715,50 @@ class AppTest(unittest.TestCase):
         self.assertNotIn("Merge", self.visible_tabs())
         self.assertTrue(ui.timelineCard.isHidden())
 
+    def mouse_move(self, widget, x, y, buttons=Qt.MouseButton.NoButton):
+        QApplication.sendEvent(widget, QMouseEvent(QEvent.Type.MouseMove, QPointF(x, y), QPointF(x, y),
+                                                   Qt.MouseButton.NoButton, buttons, Qt.KeyboardModifier.NoModifier))
+
+    def test_merge_page_words_and_place(self):
+        ui = self.ui
+        order = sorted((ui.videoPageButton, ui.mergePageButton, ui.imagesPageButton), key=lambda button: button.x())
+        self.assertEqual([button.text() for button in order], ["Video", "Merge Clips", "Images"])
+        self.click(ui.mergePageButton)
+        self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add clips", "Merge"))
+        self.assertTrue(ui.mergeSummaryLabel.isHidden())  # the empty list says what to do itself
+        self.click(ui.imagesPageButton)
+        self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add images", "Start"))
+        self.click(ui.videoPageButton)
+        self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add video", "Start"))
+
+    def test_timeline_names_and_scrolling(self):
+        ui = self.ui
+        a, b, c = self.merge_clips()
+        self.assertFalse(ui.mergeSummaryLabel.isHidden())
+        # Try transition is right under the transition buttons, and the sound has its own section
+        self.assertLess(ui.mergeTryButton.mapTo(ui.mergeTab, QPoint()).y(), ui.mergeSecondsSlider.mapTo(ui.mergeTab, QPoint()).y())
+        self.assertLess(ui.mergeSecondsSlider.mapTo(ui.mergeTab, QPoint()).y(), ui.mergeSoundLabel.mapTo(ui.mergeTab, QPoint()).y())
+        strip = self.window.timeline.strip
+        middle = strip.clip_rect(b).center()
+        self.mouse_move(strip, middle.x(), middle.y())
+        self.assertEqual(strip.toolTip(), "b.mp4\n0:02 long\nDrag to move it. Right-click for more.")
+        middle = strip.gap_rect(0).center()
+        self.mouse_move(strip, middle.x(), middle.y())
+        self.assertTrue(strip.toolTip().startswith("Fade, 1.0 s"))
+        # a narrow timeline scrolls while a clip is dragged towards its edge
+        timeline = self.window.timeline
+        timeline.setFixedWidth(220)
+        QTest.qWait(50)
+        bar = timeline.horizontalScrollBar()
+        self.assertEqual(bar.value(), 0)
+        self.assertGreater(bar.maximum(), 0)
+        start = strip.clip_rect(a).center()
+        QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=start.toPoint())
+        for x in (start.x() + 10, start.x() + 120, start.x() + 200):
+            self.mouse_move(strip, x, start.y(), Qt.MouseButton.LeftButton)
+        self.assertGreater(bar.value(), 0)
+        QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(start.x() + 200), round(start.y())))
+
     def test_merge_page_has_its_own_list(self):
         ui = self.ui
         self.add(self.clip("video.mp4"))  # on the Video page

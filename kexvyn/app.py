@@ -51,6 +51,11 @@ IMAGE_TEXTS = (
     ("outputFolderLabel", "text", "Save finished images to"),
     ("outputFolderEdit", "placeholderText", "Same folder as each image"),
 )
+MERGE_TEXTS = (
+    ("fileMetadataButton", "toolTip", "Every metadata tag of the selected clip"),
+    ("addVideoButton", "text", "+  Add clips"),
+    ("startButton", "text", "Merge"),
+)
 FORMAT_HINTS = {
     "Same": "Each picture keeps its kind: JPEG stays JPEG, PNG stays PNG and WebP stays WebP. BMP, GIF and TIFF "
             "become PNG.",
@@ -175,7 +180,7 @@ class MainWindow(QObject):
         self.page_files = {"video": ([], -1, None), "image": ([], -1, None), "merge": ([], -1, None)}
         self.picture = QImage()  # the selected picture, upright
         self.picture_shown = None  # the options its canvas in the preview was made with
-        self.video_texts = {}  # the Video page's texts, put back when leaving the Images page
+        self.video_texts = {}  # the Video page's texts, put back when leaving the Images or Merge Clips page
         self.playing = False
         self.loading = False
         self.still_ms = 0
@@ -921,11 +926,12 @@ class MainWindow(QObject):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
         self.show_merge_mode()
-        for name, prop, text in IMAGE_TEXTS:
+        wanted = {(name, prop): text for name, prop, text in {"image": IMAGE_TEXTS, "merge": MERGE_TEXTS}.get(self.mode, ())}
+        for name, prop, _text in IMAGE_TEXTS + MERGE_TEXTS:
             widget = getattr(ui, name)
-            if name not in self.video_texts:
-                self.video_texts[name] = widget.property(prop)
-            widget.setProperty(prop, text if pictures else self.video_texts[name])
+            if (name, prop) not in self.video_texts:
+                self.video_texts[(name, prop)] = widget.property(prop)
+            widget.setProperty(prop, wanted.get((name, prop), self.video_texts[(name, prop)]))
         ui.imagesPageButton.setChecked(pictures)
         ui.videoPageButton.setChecked(self.mode == "video")
         ui.mergePageButton.setChecked(self.mode == "merge")
@@ -1169,7 +1175,7 @@ class MainWindow(QObject):
         self.ui.smoothSampleButton.setEnabled(bool(self.current) and self.settings().smooth != "Off"
                                               and self.sample is None and self.worker is None)
         if not self.current:
-            self.ui.preview.set_video((1920, 1080), "Add a video to see it here")
+            self.ui.preview.set_video((1920, 1080), f"Add {'a clip' if self.merging() else 'a video'} to see it here")
             return
         if not video.FFPROBE:
             self.ui.preview.set_video((1920, 1080), "FFmpeg was not found")
@@ -1639,14 +1645,16 @@ class MainWindow(QObject):
             widget.setVisible(kind is not None)
         ui.mergeSecondsSlider.setVisible(kind is not None and not seamless)
         ui.mergeFramesSlider.setVisible(seamless)
-        ui.mergeCrossfadeCheck.setVisible(any(cut.kind not in (None, merging.SEAMLESS)
-                                              for cut in (self.merge_default, *self.merge_cuts.values())))
+        crossfades = any(cut.kind not in (None, merging.SEAMLESS) for cut in (self.merge_default, *self.merge_cuts.values()))
+        for widget in (ui.mergeSoundLabel, ui.mergeCrossfadeCheck):
+            widget.setVisible(crossfades)
         ui.mergeLengthValue.setText(f"{edited.frames} frames" if seamless else f"{edited.seconds:.1f} s")
         ui.mergeSeamlessButton.setEnabled(bool(video.RIFE))
         ui.mergeSeamlessButton.setToolTip("" if video.RIFE else "Needs RIFE, which is not part of this copy of Kexvyn")
         facts = [self.clip_facts.get(path) for path in chosen]
         known = [fact for fact in facts if fact]
         cuts = [merging.cut_for(options, *pair) for pair in pairs]
+        ui.mergeSummaryLabel.setVisible(bool(self.items()))  # an empty list says what to do itself
         if len(chosen) < 2:
             ui.mergeSummaryLabel.setText("Tick at least two clips to merge them. Drag them into order.")
         elif len(known) == len(chosen):

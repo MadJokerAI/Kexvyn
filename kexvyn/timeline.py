@@ -19,6 +19,7 @@ MIN_BLOCK = 64
 DEFAULT_SECONDS = 3.0  # until the clip's length is known
 BLUE = "#3b82f6"
 DRAG_DISTANCE = 6
+EDGE = 60  # while dragging this close to the edge of the view, it scrolls
 
 
 @dataclass(frozen=True)
@@ -105,13 +106,18 @@ class Strip(QWidget):
         if self.press is not None and event.buttons() & Qt.MouseButton.LeftButton:
             if self.drag is not None or abs(point.x() - self.press[1].x()) > DRAG_DISTANCE:
                 self.drag = (self.press[0], point.x())
+                self.owner.ensureVisible(round(point.x()), round(self.height() / 2), EDGE, 0)  # near an edge: scroll
                 self.update()
             return
         hover = self.gap_at(point)
         if hover != self.hover_gap:
             self.hover_gap = hover
             self.update()
-            self.setToolTip(self.gaps[hover].tip if 0 <= hover < len(self.gaps) else "")
+        clip = self.clip_at(point)
+        tip = (self.gaps[hover].tip if 0 <= hover < len(self.gaps) else
+               clip_tip(self.clips[clip]) if clip >= 0 else "")
+        if tip != self.toolTip():
+            self.setToolTip(tip)
 
     def mouseReleaseEvent(self, event):
         if self.drag is not None:
@@ -140,7 +146,7 @@ class Strip(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not self.clips:
             p.setPen(theme.color("#8b93a3"))
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Tick two or more clips in the list to merge them")
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Your clips show up here")
             return
         dragged = self.drag[0] if self.drag else -1
         for index, clip in enumerate(self.clips):
@@ -212,6 +218,11 @@ class Strip(QWidget):
         p.setFont(font)
         p.setPen(theme.color("#8b93a3"))
         p.drawText(QRectF(pill.left(), pill.top() + 19, pill.width(), 14), Qt.AlignmentFlag.AlignCenter, gap.detail)
+
+
+def clip_tip(clip):
+    length = "Length not known yet" if clip.seconds is None else f"{length_text(clip.seconds)} long"
+    return f"{clip.name}\n{length}\nDrag to move it. Right-click for more."
 
 
 def length_text(seconds):
