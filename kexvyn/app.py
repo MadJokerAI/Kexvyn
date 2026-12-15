@@ -4,6 +4,7 @@ Positions, sizes, text and colours live in ui/main_window.ui. This file finds
 widgets by their objectName, so keep those names when editing the layout.
 """
 import math
+import os
 import re
 import sys
 import tempfile
@@ -75,9 +76,6 @@ FORMAT_HINTS = {
 }
 PATH_ROLE = Qt.ItemDataRole.UserRole
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
-MERGE_BUTTONS = {"Cut": "mergeCutButton", "Fade": "mergeFadeButton", "Fade to black": "mergeFadeBlackButton",
-                "Fade to white": "mergeFadeWhiteButton", "Slide": "mergeSlideButton", "Wipe": "mergeWipeButton",
-                merging.SEAMLESS: "mergeSeamlessButton"}
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "mergePageButton"}
 NOT_IN_NAMES = '\\/:*?"<>|'
@@ -254,14 +252,18 @@ class MainWindow(QObject):
         self.clip_frames = set()  # the clips whose frames were asked for
         self.frames_task = None
         self.merge_sample = None  # Try transition being made: (Task, Merger)
-        self.tried_pair = None  # the cut whose try was played last
-        self.merge_buttons = {name: getattr(ui, widget) for name, widget in MERGE_BUTTONS.items()}
-        self.merge_group = QButtonGroup(self)
-        for name, button in self.merge_buttons.items():
-            self.merge_group.addButton(button)
-            button.clicked.connect(lambda _=False, n=name: self.pick_transition(n))
-        ui.mergeMoreCombo.activated.connect(
-            lambda index: index and self.pick_transition(ui.mergeMoreCombo.itemText(index)))
+        self.merge_where = "original"  # where Merge saves: next to the "original" clips, the "last" folder or "custom"
+        self.merge_last_folder = self.merge_custom_folder = ""
+        combo = ui.mergeTransitionCombo  # every transition: the usual ones, then FFmpeg's others
+        combo.clear()
+        combo.addItems(list(merging.TRANSITIONS))
+        combo.insertSeparator(combo.count())
+        combo.addItems(list(merging.MORE))
+        if not video.RIFE:
+            seamless = combo.model().item(combo.findText(merging.SEAMLESS))
+            seamless.setEnabled(False)
+            seamless.setToolTip("Needs RIFE, which is not part of this copy of Kexvyn")
+        combo.activated.connect(lambda index: self.pick_transition(combo.itemText(index)))
         self.merge_fill_buttons = dict(zip(merging.FILLS, (ui.mergeFillBlurredButton, ui.mergeFillBlackButton)))
         fills = QButtonGroup(self)
         for button in self.merge_fill_buttons.values():
@@ -273,7 +275,6 @@ class MainWindow(QObject):
         ui.mergeSizeCombo.currentIndexChanged.connect(self.refresh)
         ui.mergeNameEdit.textChanged.connect(self.refresh)
         ui.mergeTryButton.clicked.connect(self.try_transition)
-        ui.mergeAllCutsButton.clicked.connect(self.use_for_all)
         self.timeline = Timeline(ui.timelineCard)
         ui.timelineLayout.addWidget(self.timeline)
         self.timeline.clipClicked.connect(self.timeline_clip)
@@ -477,6 +478,8 @@ class MainWindow(QObject):
         data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
+                 "merge_where": self.merge_where, "merge_last_folder": self.merge_last_folder,
+                 "merge_custom_folder": self.merge_custom_folder,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save())
 
@@ -566,6 +569,11 @@ class MainWindow(QObject):
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
+        if data.get("merge_where") in ("original", "last", "custom"):
+            self.merge_where = data["merge_where"]
+        for key in ("merge_last_folder", "merge_custom_folder"):
+            if isinstance(data.get(key), str):
+                setattr(self, key, data[key])
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
@@ -1179,8 +1187,6 @@ class MainWindow(QObject):
         self.show_tags(f"Select {'an image' if self.mode == 'image' else 'a video'} to see its metadata.")
         self.ui.fileMetadataButton.setEnabled(bool(self.current))
         self.picture, self.picture_shown = QImage(), None
-        if self.merge_sample is None:
-            self.ui.mergeTryStatus.setText("")  # an earlier result is about another cut
         self.show_merge(self.settings())  # which cut Try transition makes
         if self.mode == "image":
             self.select_picture()
@@ -1373,6 +1379,8 @@ class MainWindow(QObject):
             tabs.setCurrentWidget(ui.logoTab)
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard):
             widget.setVisible(merging_now)
+        for widget in (ui.outputFolderLabel, ui.outputFolderEdit, ui.browseFolderButton):  # Merge asks where instead
+            widget.setVisible(not merging_now)
         # the merged order is the list's: drag a clip, or Alt+Up and Alt+Down
         ui.fileList.setDragDropMode(ui.fileList.DragDropMode.InternalMove if merging_now
                                     else ui.fileList.DragDropMode.NoDragDrop)
@@ -1396,15 +1404,11 @@ class MainWindow(QObject):
         self.edit_cut()
 
     def show_pick(self):
-        """Mark the chosen transition: one of the buttons, or its name in More…"""
-        ui, name = self.ui, self.merge_pick
-        self.merge_group.setExclusive(False)
-        for key, button in self.merge_buttons.items():
-            button.setChecked(key == name)
-        self.merge_group.setExclusive(True)
-        ui.mergeMoreCombo.blockSignals(True)
-        ui.mergeMoreCombo.setCurrentIndex(max(0, ui.mergeMoreCombo.findText(name)) if name in merging.MORE else 0)
-        ui.mergeMoreCombo.blockSignals(False)
+        """Show the chosen transition in the dropdown."""
+        combo = self.ui.mergeTransitionCombo
+        combo.blockSignals(True)
+        combo.setCurrentIndex(max(0, combo.findText(self.merge_pick)))
+        combo.blockSignals(False)
 
     def show_cut_controls(self):
         """Put the edited cut's choices in the Merge tab."""
@@ -1648,10 +1652,6 @@ class MainWindow(QObject):
         edited = self.edited_cut()
         kind = edited.kind
         seamless = kind == merging.SEAMLESS
-        selected = self.merge_selected
-        ui.mergeCutLabel.setText(f"The cut from {Path(selected[0]).name} to {Path(selected[1]).name}" if selected
-                                 else "All the cuts. Click between two clips on the timeline to choose one cut.")
-        ui.mergeAllCutsButton.setVisible(selected is not None)
         ui.mergeHint.setText(merging.HINTS.get(edited.transition)
                              or f"{edited.transition}: one of FFmpeg's transitions. Try transition shows it.")
         for widget in (ui.mergeLengthLabel, ui.mergeLengthValue):
@@ -1662,8 +1662,6 @@ class MainWindow(QObject):
         for widget in (ui.mergeSoundLabel, ui.mergeCrossfadeCheck):
             widget.setVisible(crossfades)
         ui.mergeLengthValue.setText(f"{edited.frames} frames" if seamless else f"{edited.seconds:.1f} s")
-        ui.mergeSeamlessButton.setEnabled(bool(video.RIFE))
-        ui.mergeSeamlessButton.setToolTip("" if video.RIFE else "Needs RIFE, which is not part of this copy of Kexvyn")
         facts = [self.clip_facts.get(path) for path in chosen]
         known = [fact for fact in facts if fact]
         cuts = [merging.cut_for(options, *pair) for pair in pairs]
@@ -1696,13 +1694,11 @@ class MainWindow(QObject):
         try_kind = self.cut_of(pair).kind if pair else None
         ui.mergeTryButton.setEnabled(self.worker is None and self.sample is None and self.merge_sample is None
                                      and try_kind is not None)
-        status = ui.mergeTryStatus.text()
-        if self.merge_sample is None and not (status.startswith(("Playing", "The transition"))
-                                              and pair == self.tried_pair):  # the result is about this cut
-            ui.mergeTryStatus.setText(
-                "Select a clip, or the cut between two clips, to try it." if pair is None else
-                "A plain cut: nothing to try." if try_kind is None else
-                f"Tries the cut from {Path(pair[0]).name} to {Path(pair[1]).name}.")
+        ui.mergeTryButton.setText("Making…" if self.merge_sample is not None else "Try transition")
+        ui.mergeTryButton.setToolTip(
+            "Select a clip, or the cut between two clips, to try it" if pair is None else
+            "A plain cut: nothing to try" if try_kind is None else
+            f"Makes a few seconds around the cut from {Path(pair[0]).name} to {Path(pair[1]).name}, and plays them")
 
     def show_timeline(self, chosen, pairs, cuts, facts):
         clips = [Clip(path, Path(path).name, fact["duration"] if fact else None) for path, fact in zip(chosen, facts)]
@@ -1725,6 +1721,54 @@ class MainWindow(QObject):
         if current in chosen and chosen.index(current) + 1 < len(chosen):
             return current, chosen[chosen.index(current) + 1]
         return None
+
+    def ask_where_to_merge(self, chosen, settings):
+        """Before merging: next to the original clips, where the last merged video went, or a chosen folder.
+        Returns the folder ("" for next to the clips), or None when cancelled."""
+        dialog = load_ui("merge_save.ui", self.ui)
+        first = Path(chosen[0]).parent
+        buttons = {"original": dialog.originalButton, "last": dialog.lastButton, "custom": dialog.customButton}
+        group = QButtonGroup(dialog)
+        for button in buttons.values():
+            group.addButton(button)
+        def show_folder(label, folder, empty=""):
+            """A long folder is shortened in the middle to fit one line; the whole of it shows on hover."""
+            text = os.path.normpath(folder) if folder else empty
+            label.setToolTip(text if folder else "")
+            label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 410))
+        show_folder(dialog.originalFolder, str(first))
+        show_folder(dialog.lastFolder, self.merge_last_folder, "Nothing merged yet")
+        dialog.lastButton.setEnabled(bool(self.merge_last_folder))
+        show_folder(dialog.customFolder, self.merge_custom_folder, "Opens a folder picker")
+        name = merging.output_path(chosen, replace(settings, outdir=""), self.merge_options()).name
+        dialog.nameLabel.setText(f"Saved as  {name}")
+        usable = {"original": True, "last": bool(self.merge_last_folder), "custom": bool(self.merge_custom_folder)}
+        choice = [self.merge_where if usable.get(self.merge_where) else "original"]
+
+        def pick(key):
+            if key == "custom":
+                folder = QFileDialog.getExistingDirectory(dialog, "Save the merged video to",
+                                                          self.merge_custom_folder or str(first))
+                if folder:
+                    self.merge_custom_folder = folder
+                    show_folder(dialog.customFolder, folder)
+                elif not self.merge_custom_folder:  # nothing chosen: the earlier choice stays
+                    key = choice[0]
+            choice[0] = key
+            buttons[key].setChecked(True)
+        for key, button in buttons.items():
+            button.clicked.connect(lambda _=False, k=key: pick(k))
+        buttons[choice[0]].setChecked(True)
+        merge = []
+        dialog.mergeButton.clicked.connect(lambda: (merge.append(True), dialog.accept()))
+        dialog.cancelButton.clicked.connect(dialog.reject)
+        dialog.adjustSize()
+        dialog.exec()
+        dialog.deleteLater()
+        if not merge:
+            return None
+        self.merge_where = choice[0]
+        return {"original": "", "last": self.merge_last_folder, "custom": self.merge_custom_folder}[choice[0]]
 
     def ready_to_merge(self, chosen):
         name = self.ui.mergeNameEdit.text().strip()
@@ -1758,21 +1802,16 @@ class MainWindow(QObject):
         task.done.connect(self.transition_made)
         self.merge_sample = task, merger
         self.stop_playback()
-        self.ui.mergeTryStatus.setText(f"Making the cut from {Path(pair[0]).name} to {Path(pair[1]).name}…")
         self.refresh()
         task.start()
 
     def transition_made(self, task):
         self.merge_sample = None
-        self.tried_pair = task.pair
         self.refresh()
         if task.error:
-            self.ui.mergeTryStatus.setText("The transition could not be made.")
             if not task.merger._cancel.is_set():
                 QMessageBox.warning(self.ui, "Kexvyn", f"The transition could not be made:\n\n{task.error}")
             return
-        first, second = (Path(path).name for path in task.pair)
-        self.ui.mergeTryStatus.setText(f"Playing in your video player: the cut from {first} to {second}.")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(task.target)))
 
     # ----- smooth motion sample
@@ -1856,6 +1895,11 @@ class MainWindow(QObject):
         settings = self.checked_settings()
         if settings is None:
             return
+        if self.merging():
+            folder = self.ask_where_to_merge(chosen, settings)
+            if folder is None:
+                return
+            settings = replace(settings, outdir=folder)
         if settings.outdir:
             try:
                 if not Path(settings.outdir).is_absolute():
@@ -1901,6 +1945,8 @@ class MainWindow(QObject):
         if item is not None:
             item.setData(MARK_ROLE, ("saved", dst))
             how = "Merged into" if isinstance(self.worker, MergeThread) else "Saved as"
+            if isinstance(self.worker, MergeThread):
+                self.merge_last_folder = str(Path(dst).parent)
             item.setToolTip(f"{how} {dst}\nDouble-click to open it. Right-click to show it in its folder.")
 
     def export_failed(self, path, reason):

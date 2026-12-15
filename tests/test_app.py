@@ -1674,7 +1674,9 @@ class AppTest(unittest.TestCase):
     def names_in_list(self):
         return [self.ui.fileList.item(i).text() for i in range(self.ui.fileList.count())]
 
-    def merge_clips(self):
+    def merge_clips(self, ask=False):
+        if not ask:  # Merge saves next to the clips without asking
+            self.enterContext(patch.object(kexvyn_app.MainWindow, "ask_where_to_merge", lambda _window, _chosen, _s: ""))
         clips = [self.clip("a.mp4", seconds=2, extra=("-metadata", "title=First")),
                  self.clip("b.mp4", size="360x640", seconds=2, audio=False),
                  self.clip("c.mp4", seconds=3)]
@@ -1804,13 +1806,12 @@ class AppTest(unittest.TestCase):
         self.assertIn("Seamless cut", offered[0])
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Fade"])  # the other cut keeps the default
         self.assertEqual(self.window.merge_selected, (a, b))
-        self.assertEqual(ui.mergeCutLabel.text(), "The cut from a.mp4 to b.mp4")
-        self.assertTrue(ui.mergeWipeButton.isChecked())
+        self.assertEqual(ui.mergeTransitionCombo.currentText(), "Wipe")  # the Merge tab shows the selected cut
         patcher, offered = self.choose_in_menu("Circle")  # from More
         with patcher:
             self.right_click(strip.gap_rect(1))
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Circle"])
-        self.assertEqual(ui.mergeMoreCombo.currentText(), "Circle")
+        self.assertEqual(ui.mergeTransitionCombo.currentText(), "Circle")
         patcher, offered = self.choose_in_menu("0.5 s")
         with patcher:
             self.right_click(strip.gap_rect(1))
@@ -1822,15 +1823,17 @@ class AppTest(unittest.TestCase):
         self.assertEqual([gap.detail for gap in strip.gaps], ["1.0 s", "2.0 s"])
         self.assertEqual(self.window.merge_default.transition, "Fade")
         QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.gap_rect(0).center().toPoint())
-        self.assertEqual((self.window.merge_selected, ui.mergeCutLabel.text()), ((a, b), "The cut from a.mp4 to b.mp4"))
+        self.assertEqual((self.window.merge_selected, ui.mergeTransitionCombo.currentText()), ((a, b), "Wipe"))
         QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.clip_rect(c).center().toPoint())
         self.assertIsNone(self.window.merge_selected)
-        self.assertEqual((self.window.current, ui.mergeCutLabel.text().split(".")[0]), (c, "All the cuts"))
+        self.assertEqual((self.window.current, ui.mergeTransitionCombo.currentText()), (c, "Fade"))  # all the cuts
         # the default changes the cuts that have no choice of their own, "all cuts" resets the rest
         self.window.pick_transition("Fade to black")
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Circle"])
-        self.window.select_cut(0)  # its Wipe, for every cut
-        self.click(ui.mergeAllCutsButton)
+        self.window.select_cut(0)  # its Wipe, for every cut: from the menu between two clips
+        patcher, offered = self.choose_in_menu("Use this for all cuts")
+        with patcher:
+            self.right_click(strip.gap_rect(0))
         self.assertEqual((self.window.merge_cuts, [gap.name for gap in strip.gaps]), ({}, ["Wipe", "Wipe"]))
         # a cut keeps its transition when the clips are moved, and it is remembered
         self.window.set_cut(0, transition="Slide")
@@ -1925,6 +1928,48 @@ class AppTest(unittest.TestCase):
         frames = video.ffprobe(self.dir / "a_logo.mp4")["streams"][0]
         self.assertEqual(int(frames.get("nb_frames", 0)), 175)  # 7 s at 25 frames a second: the same length
 
+    def test_merge_asks_where_to_save(self):
+        ui = self.ui
+        self.merge_clips(ask=True)
+        self.assertTrue(ui.outputFolderEdit.isHidden())  # the Save tab's folder is asked for by Merge instead
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        seen = []
+
+        def answer(*buttons):
+            def run(dialog):
+                seen.append((dialog.lastButton.isEnabled(), dialog.nameLabel.text(),
+                             [button.isChecked() for button in (dialog.originalButton, dialog.lastButton, dialog.customButton)]))
+                for name in buttons:
+                    dialog.findChild(QPushButton, name).click()
+                return 0
+            return patch.object(QDialog, "exec", run)
+
+        with answer("cancelButton"):
+            self.click(ui.startButton)
+        self.assertIsNone(self.window.worker)
+        self.assertFalse((self.dir / "a_logo.mp4").exists())
+        self.assertEqual(seen[-1], (False, "Saved as  a_logo.mp4", [True, False, False]))  # next to the clips, nothing merged yet
+        with answer("mergeButton"):
+            self.export()
+        self.assertTrue((self.dir / "a_logo.mp4").is_file())
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *_args: elsewhere.as_posix()), \
+                answer("customButton", "mergeButton"):
+            self.export()
+        self.assertTrue((elsewhere / "a_logo.mp4").is_file())
+        self.assertTrue(seen[-1][0])  # the last merged video's folder can be chosen now
+        with answer("originalButton", "mergeButton"):  # the chosen folder was remembered
+            self.export()
+        self.assertEqual(seen[-1][2], [False, False, True])
+        with answer("lastButton", "mergeButton"):  # the last one went next to the clips
+            self.export()
+        self.assertEqual(Path(self.window.merge_last_folder), self.dir)
+        self.window.save_state()
+        self.restart()
+        self.assertEqual((self.window.merge_where, Path(self.window.merge_custom_folder)), ("last", elsewhere))
+        self.click(self.ui.videoPageButton)
+        self.assertFalse(self.ui.outputFolderEdit.isHidden())
+
     def test_merge_failure_marks_every_clip(self):
         ui = self.ui
         self.merge_clips()
@@ -1943,18 +1988,20 @@ class AppTest(unittest.TestCase):
         ui = self.ui
         self.merge_clips()
         ui.fileList.setCurrentRow(0)
-        self.assertEqual(ui.mergeTryStatus.text(), "Tries the cut from a.mp4 to b.mp4.")
+        self.assertIn("the cut from a.mp4 to b.mp4", ui.mergeTryButton.toolTip())
+        self.assertFalse(hasattr(ui, "mergeTryStatus"))
         with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
             self.click(ui.mergeTryButton)
+            self.assertEqual((ui.mergeTryButton.text(), ui.mergeTryButton.isEnabled()), ("Making…", False))
             wait_for(lambda: self.window.merge_sample is None, 120)
+        self.assertEqual((ui.mergeTryButton.text(), ui.mergeTryButton.isEnabled()), ("Try transition", True))
         played = Path(opened.call_args.args[0].toLocalFile())
         self.assertAlmostEqual(video.probe(played)["duration"], 3.0, delta=0.15)  # all of both 2 s clips, a 1 s fade
-        self.assertEqual(ui.mergeTryStatus.text(), "Playing in your video player: the cut from a.mp4 to b.mp4.")
         self.window.select_cut(1)  # a cut selected on the timeline is the one that is tried
-        self.assertEqual(ui.mergeTryStatus.text(), "Tries the cut from b.mp4 to c.mp4.")
+        self.assertIn("the cut from b.mp4 to c.mp4", ui.mergeTryButton.toolTip())
         self.window.set_cut(1, transition="Cut")
         self.assertFalse(ui.mergeTryButton.isEnabled())
-        self.assertEqual(ui.mergeTryStatus.text(), "A plain cut: nothing to try.")
+        self.assertEqual(ui.mergeTryButton.toolTip(), "A plain cut: nothing to try")
         self.window.select_all_cuts()
         ui.fileList.setCurrentRow(2)  # the last clip: nothing after it
         self.assertFalse(ui.mergeTryButton.isEnabled())
