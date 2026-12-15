@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 from . import __version__, comfy, exiftool, video
 from .app import MainWindow
 from .gallery import THUMBS, Gallery
+from .join import JoinOptions, Joiner
 from .widgets import MARK_ROLE
 
 
@@ -118,6 +119,13 @@ def check(folder, say):
         info = video.probe(folder / "smooth.mp4")
         assert abs(info["fps"] - 50) < 0.1 and abs(info["duration"] - 2) < 0.15, info
         say(f"smooth motion: ok, with {exporter.engine}")
+
+        joiner = Joiner()
+        joiner.join([clip, folder / "smooth.mp4"], folder / "joined.mp4", video.Settings(use_logo=False),
+                    JoinOptions(transition="Fade", seconds=1.0))
+        info = video.probe(folder / "joined.mp4")
+        assert abs(info["duration"] - 3) < 0.15 and info["audio_codec"], info
+        say("join: ok")
 
         if exiftool.EXIFTOOL:
             named = folder / "klipp å.mp4"

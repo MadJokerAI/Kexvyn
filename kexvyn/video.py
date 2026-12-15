@@ -425,7 +425,7 @@ def build_command(src, dst, s, info, text_file="", frames=None):
         cmd += ["-map", "0:a:0", "-c:a", "copy"]
     elif keep_audio:
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
-    args, movflags = arguments(s.metadata, info["tags"])
+    args, movflags = arguments(s.metadata, info["tags"], explicit=info.get("tags_from_elsewhere", False))
     return cmd + args + ["-movflags", "+faststart" + movflags, str(dst)]
 
 
@@ -448,13 +448,16 @@ class Exporter:
         if proc is not None and proc.poll() is None:
             proc.terminate()
 
-    def export(self, src, dst, s, on_progress=lambda fraction: None, start=None, length=None):
+    def export(self, src, dst, s, on_progress=lambda fraction: None, start=None, length=None, metadata_from=None):
         """Encode to a temporary file, then move it in place, so a failed or
         cancelled export never damages a video that was already there.
-        start and length (seconds) save only a part, as for the smooth motion sample."""
+        start and length (seconds) save only a part, as for the smooth motion sample.
+        metadata_from: the file whose metadata Keep keeps, when src is a joined video made from it."""
         if self._cancel.is_set():
             raise Cancelled
         info = probe(src)
+        if metadata_from:
+            info["tags"], info["tags_from_elsewhere"] = read_tags(metadata_from), True
         self.engine = ""  # which smoothing was used: "RIFE", "FFmpeg" or ""
         if length:
             # the part is cut out first, nearly losslessly, and then handled like a whole video

@@ -16,6 +16,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
 
 from . import __version__, comfy, exiftool, images, state, theme, video
+from . import join as joining
 from .color import Grade
 from .gallery import IMAGE_EXTS
 from .find import FindBar, TextFinder
@@ -61,6 +62,16 @@ FORMAT_HINTS = {
 }
 PATH_ROLE = Qt.ItemDataRole.UserRole
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
+JOIN_BUTTONS = {"Cut": "joinCutButton", "Fade": "joinFadeButton", "Fade to black": "joinFadeBlackButton",
+                "Fade to white": "joinFadeWhiteButton", "Slide": "joinSlideButton", "Wipe": "joinWipeButton",
+                joining.SEAMLESS: "joinSeamlessButton"}
+NOT_IN_NAMES = '\\/:*?"<>|'
+
+
+def clock(seconds):
+    seconds = round(seconds)
+    return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else \
+        f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def volume_text(percent):
@@ -102,6 +113,36 @@ class ExportThread(QThread):
                 taken.append(dst)
                 self.saved.emit(src, str(dst))
             self.progress.emit((i + 1) / len(self.files))
+
+
+class JoinThread(QThread):
+    """Joins the ticked videos into one. The same signals as ExportThread: every video gets the result."""
+    progress = Signal(float)
+    saved = Signal(str, str)
+    failed = Signal(str, str)
+
+    def __init__(self, files, settings, options, parent=None):
+        super().__init__(parent)
+        self.files, self.settings, self.options = files, settings, options
+        self.exporter = joining.Joiner()
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+        self.exporter.cancel()
+
+    def run(self):
+        try:
+            dst = joining.output_path(self.files, self.settings, self.options)
+            self.exporter.join(self.files, dst, self.settings, self.options, self.progress.emit)
+        except video.Cancelled:
+            return
+        except Exception as exc:  # noqa: BLE001  shown to the user
+            for path in self.files:
+                self.failed.emit(path, str(exc))
+            return
+        for path in self.files:
+            self.saved.emit(path, str(dst))
 
 
 class MainWindow(QObject):
@@ -186,6 +227,37 @@ class MainWindow(QObject):
         for combo in (ui.imageSizeCombo, ui.imageCanvasCombo):
             combo.currentIndexChanged.connect(self.refresh)
         ui.dropLocationCheck.toggled.connect(self.refresh)
+
+        # Join into one video
+        self.join_mode = False
+        self.join_transition = "Fade"
+        self.clip_facts = {}  # video -> probe(), or None when it can't be read: for the joined length and sizes
+        self.facts_task = None
+        self.join_sample = None  # Try transition being made: (Task, Joiner)
+        modes = QButtonGroup(self)
+        for button, on in ((ui.saveEachButton, False), (ui.joinButton, True)):
+            modes.addButton(button)
+            button.clicked.connect(lambda _=False, o=on: self.set_join(o))
+        self.join_buttons = {name: getattr(ui, widget) for name, widget in JOIN_BUTTONS.items()}
+        self.join_group = QButtonGroup(self)
+        for name, button in self.join_buttons.items():
+            self.join_group.addButton(button)
+            button.clicked.connect(lambda _=False, n=name: self.pick_transition(n))
+        ui.joinMoreCombo.activated.connect(
+            lambda index: index and self.pick_transition(ui.joinMoreCombo.itemText(index)))
+        self.join_fill_buttons = dict(zip(joining.FILLS, (ui.joinFillBlurredButton, ui.joinFillBlackButton)))
+        fills = QButtonGroup(self)
+        for button in self.join_fill_buttons.values():
+            fills.addButton(button)
+            button.toggled.connect(self.refresh)
+        for widget in (ui.joinSecondsSlider, ui.joinFramesSlider):
+            widget.valueChanged.connect(self.refresh)
+        ui.joinCrossfadeCheck.toggled.connect(self.refresh)
+        ui.joinSizeCombo.currentIndexChanged.connect(self.refresh)
+        ui.joinNameEdit.textChanged.connect(self.refresh)
+        ui.joinTryButton.clicked.connect(self.try_transition)
+        ui.fileList.model().rowsMoved.connect(lambda *_: self.refresh())
+        ui.fileList.itemChanged.connect(lambda _item: self.refresh() if self.joining() else None)  # ticked or not
         ui.dropLocationCheck.hide()  # pictures only
         ui.settingsTabs.setTabVisible(ui.settingsTabs.indexOf(ui.imageTab), False)
 
@@ -243,6 +315,7 @@ class MainWindow(QObject):
         ui.clearButton.clicked.connect(self.clear_videos)
         self.remove_buttons = RemoveButtonDelegate(ui.fileList, VIDEO_HINT)
         ui.fileList.setItemDelegate(self.remove_buttons)
+        self.show_join_mode()
         self.remove_buttons.removeClicked.connect(self.remove_video)
         ui.fileList.installEventFilter(self)  # the Delete key
         ui.fileList.currentItemChanged.connect(self.select_video)
@@ -325,9 +398,10 @@ class MainWindow(QObject):
                    "volume": ui.volumeSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
-                  "drop_location": ui.dropLocationCheck}
+                  "drop_location": ui.dropLocationCheck, "join_crossfade": ui.joinCrossfadeCheck}
+        sliders |= {"join_seconds": ui.joinSecondsSlider, "join_frames": ui.joinFramesSlider}
         choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": self.quality_buttons,
-                   **self.image_buttons}
+                   **self.image_buttons, "join_fill": self.join_fill_buttons}
         return sliders, checks, choices
 
     def shared(self):
@@ -354,6 +428,8 @@ class MainWindow(QObject):
                  self.wanted_gpu if self.gpu_task is not None else ""}
         data |= {"image_size": images.SIZES[ui.imageSizeCombo.currentIndex()],
                  "image_canvas": list(images.CANVASES)[ui.imageCanvasCombo.currentIndex()]}
+        data |= {"join": self.join_mode, "join_transition": self.join_transition,
+                 "join_size": list(joining.SIZES)[ui.joinSizeCombo.currentIndex()], "join_name": ui.joinNameEdit.text()}
         return data | {"logo_slot": self.logo_slot, "suffix": ui.suffixEdit.text(), "folder": ui.outputFolderEdit.text()}
 
     def save_state(self):
@@ -422,6 +498,15 @@ class MainWindow(QObject):
             ui.imageSizeCombo.setCurrentIndex(images.SIZES.index(data["image_size"]))
         if text("image_canvas") in images.CANVASES:
             ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index(text("image_canvas")))
+        if text("join_transition") in JOIN_BUTTONS or text("join_transition") in joining.MORE:
+            self.pick_transition(text("join_transition"))
+        if text("join_size") in joining.SIZES:
+            ui.joinSizeCombo.setCurrentIndex(list(joining.SIZES).index(text("join_size")))
+        if text("join_name") is not None:
+            ui.joinNameEdit.setText(text("join_name"))
+        if isinstance(data.get("join"), bool):
+            self.join_mode = data["join"]
+            self.show_join_mode()
         if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
             self.logo_slot = data["logo_slot"]
 
@@ -696,7 +781,8 @@ class MainWindow(QObject):
 
     def fingerprint(self):
         """Everything a saved file depends on, to tell when the marks in the list stop being true."""
-        return repr((self.mode, self.page_state(), self.logo_slots))
+        order = [(item.data(PATH_ROLE), item.checkState() == Qt.CheckState.Checked) for item in self.items()]
+        return repr((self.mode, self.page_state(), self.logo_slots, order if self.joining() else None))
 
     def clear_marks(self):
         self.marks_with = None
@@ -722,6 +808,7 @@ class MainWindow(QObject):
             self.clear_marks()
         s = self.settings()
         self.show_controls(s)
+        self.show_join(s)
         self.ui.preview.set_settings(s, self.logo)
         self.ui.volumeValue.setText("Removed" if s.mute else volume_text(s.volume))
         self.ui.smoothSampleButton.setEnabled(s.smooth != "Off" and bool(self.current) and self.sample is None
@@ -812,6 +899,7 @@ class MainWindow(QObject):
                      "previewButton"):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
+        self.show_join_mode()
         for name, prop, text in IMAGE_TEXTS:
             widget = getattr(ui, name)
             if name not in self.video_texts:
@@ -827,6 +915,10 @@ class MainWindow(QObject):
 
     def eventFilter(self, watched, event):
         if watched is self.ui.fileList and event.type() == QEvent.Type.KeyPress:
+            if (self.joining() and event.modifiers() == Qt.KeyboardModifier.AltModifier
+                    and event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)):
+                self.move_video(-1 if event.key() == Qt.Key.Key_Up else 1)
+                return True
             if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.ui.fileList.currentRow() >= 0:
                 self.remove_video(self.ui.fileList.currentRow())
                 return True
@@ -1016,6 +1108,8 @@ class MainWindow(QObject):
             added = added or item
         if added and select:
             self.ui.fileList.setCurrentItem(added)
+        if added and self.joining():
+            self.probe_clips()
 
     def remove_video(self, row):
         """Take one video off the list. The file itself stays."""
@@ -1043,6 +1137,9 @@ class MainWindow(QObject):
         self.show_tags(f"Select {'an image' if self.mode == 'image' else 'a video'} to see its metadata.")
         self.ui.fileMetadataButton.setEnabled(bool(self.current))
         self.picture, self.picture_shown = QImage(), None
+        if self.join_sample is None:
+            self.ui.joinTryStatus.setText("")  # an earlier result is about another cut
+        self.show_join(self.settings())  # which cut Try transition makes
         if self.mode == "image":
             self.select_picture()
             return
@@ -1221,6 +1318,210 @@ class MainWindow(QObject):
             QMessageBox.information(self.ui, "Kexvyn", str(exc))
             return None
 
+    # ----- Join into one video
+    def joining(self):
+        return self.mode == "video" and self.join_mode
+
+    def set_join(self, on):
+        if self.worker is not None:  # not while saving
+            self.show_join_mode()
+            return
+        self.join_mode = on
+        self.show_join_mode()
+        if on:
+            self.ui.settingsTabs.setCurrentWidget(self.ui.joinTab)
+            self.probe_clips()
+        self.refresh()
+
+    def show_join_mode(self):
+        """What changes between Save each and Join into one."""
+        ui, joining_now, videos = self.ui, self.joining(), self.mode == "video"
+        ui.saveEachButton.setChecked(not self.join_mode)
+        ui.joinButton.setChecked(self.join_mode)
+        for button in (ui.saveEachButton, ui.joinButton):
+            button.setVisible(videos)
+        tabs = ui.settingsTabs
+        tabs.setTabVisible(tabs.indexOf(ui.joinTab), joining_now)
+        if not tabs.isTabVisible(tabs.currentIndex()):
+            tabs.setCurrentWidget(ui.logoTab)
+        for widget in (ui.joinSummaryLabel, ui.joinNameLabel, ui.joinNameEdit, ui.joinNameExample):
+            widget.setVisible(joining_now)
+        # the joined order is the list's: drag a video, or Alt+Up and Alt+Down
+        ui.fileList.setDragDropMode(ui.fileList.DragDropMode.InternalMove if joining_now
+                                    else ui.fileList.DragDropMode.NoDragDrop)
+        ui.fileList.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.remove_buttons.set_numbered(joining_now)
+
+    def pick_transition(self, name):
+        ui = self.ui
+        self.join_transition = name
+        if name in self.join_buttons:
+            self.join_buttons[name].setChecked(True)
+            ui.joinMoreCombo.setCurrentIndex(0)
+        else:  # one from More…: none of the buttons
+            self.join_group.setExclusive(False)
+            for button in self.join_buttons.values():
+                button.setChecked(False)
+            self.join_group.setExclusive(True)
+            ui.joinMoreCombo.setCurrentIndex(max(0, ui.joinMoreCombo.findText(name)))
+        self.refresh()
+
+    def join_options(self):
+        ui = self.ui
+        return joining.JoinOptions(
+            transition=self.join_transition, seconds=ui.joinSecondsSlider.value() / 10,
+            frames=ui.joinFramesSlider.value(), crossfade=ui.joinCrossfadeCheck.isChecked(),
+            size=list(joining.SIZES)[ui.joinSizeCombo.currentIndex()],
+            fill=next(name for name, button in self.join_fill_buttons.items() if button.isChecked()),
+            name=ui.joinNameEdit.text().strip())
+
+    def ticked(self):
+        return [item.data(PATH_ROLE) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+
+    def move_video(self, step):
+        files = self.ui.fileList
+        row = files.currentRow()
+        if row < 0 or not 0 <= row + step < files.count() or self.worker is not None:
+            return
+        files.blockSignals(True)  # the preview stays on it
+        files.insertItem(row + step, files.takeItem(row))
+        files.setCurrentRow(row + step)
+        files.blockSignals(False)
+        self.refresh()
+
+    def probe_clips(self):
+        """Read each video's length and size in the background, for the joined length and the size hint."""
+        missing = [path for path in self.ticked() if path not in self.clip_facts]
+        if not missing or self.facts_task is not None:
+            return
+
+        def work():
+            found = {}
+            for path in missing:
+                try:
+                    found[path] = video.probe(path)
+                except Exception:  # noqa: BLE001  said when saving
+                    found[path] = None
+            return found
+        self.facts_task = Task(work, self)
+        self.facts_task.done.connect(self.clips_probed)
+        self.facts_task.start()
+
+    def clips_probed(self, task):
+        self.facts_task = None
+        self.clip_facts |= task.result or {}
+        self.refresh()
+        self.probe_clips()  # any added meanwhile
+
+    def show_join(self, s):
+        ui = self.ui
+        if not self.joining():
+            return
+        options = self.join_options()
+        kind = joining.xfade_of(options.transition)
+        seamless = kind == joining.SEAMLESS
+        ui.joinHint.setText(joining.HINTS.get(options.transition)
+                            or f"{options.transition}: one of FFmpeg's transitions. Try transition shows it.")
+        for widget in (ui.joinLengthLabel, ui.joinLengthValue):
+            widget.setVisible(kind is not None)
+        ui.joinSecondsSlider.setVisible(kind is not None and not seamless)
+        ui.joinFramesSlider.setVisible(seamless)
+        ui.joinCrossfadeCheck.setVisible(kind is not None and not seamless)
+        ui.joinLengthValue.setText(f"{options.frames} frames" if seamless else f"{options.seconds:.1f} s")
+        ui.joinSeamlessButton.setEnabled(bool(video.RIFE))
+        ui.joinSeamlessButton.setToolTip("" if video.RIFE else "Needs RIFE, which is not part of this copy of Kexvyn")
+        chosen = self.ticked()
+        facts = [self.clip_facts.get(path) for path in chosen]
+        known = [fact for fact in facts if fact]
+        if len(chosen) < 2:
+            ui.joinSummaryLabel.setText("Tick at least two videos to join them. Drag them into order.")
+        elif len(known) == len(chosen):
+            lengths = [fact["duration"] for fact in known]
+            overlap = 0.0 if kind in (None, joining.SEAMLESS) else min(options.seconds, min(lengths) / 2)
+            total = sum(lengths) - overlap * (len(lengths) - 1)
+            ui.joinSummaryLabel.setText(f"{len(chosen)} videos · {clock(total)} in all · drag them into order")
+        else:
+            ui.joinSummaryLabel.setText(f"{len(chosen)} videos · drag them into order")
+        sizes = list(dict.fromkeys((fact["width"], fact["height"]) for fact in known))
+        if options.size == "First" and sizes:
+            size = f"{sizes[0][0]} × {sizes[0][1]}"
+        else:
+            size = ui.joinSizeCombo.currentText().split(" (")[0]
+        if len(sizes) > 1:
+            ui.joinSizeHint.setText(f"The videos are different sizes. The joined one is {size}; each video is fitted "
+                                    "in whole, with the space around it filled.")
+        elif sizes:
+            ui.joinSizeHint.setText(f"The joined video is {size}. A video of another shape is fitted in whole, "
+                                    "with the space around it filled.")
+        else:
+            ui.joinSizeHint.setText("A video of another shape is fitted in whole, with the space around it filled.")
+        ui.joinNameEdit.setPlaceholderText(f"{Path(chosen[0]).stem}{s.suffix}" if chosen else "The first video's name")
+        ui.joinNameExample.setText(f"Saved as  {joining.output_path(chosen, s, options).name}" if chosen else
+                                   "Without a name, the first video's name and the ending above are used.")
+        pair = self.cut_after_current()
+        ui.joinTryButton.setEnabled(self.worker is None and self.sample is None and self.join_sample is None
+                                    and pair is not None and kind is not None)
+        status = ui.joinTryStatus.text()
+        if self.join_sample is None and not status.startswith(("Playing", "The transition")):  # not over a result
+            ui.joinTryStatus.setText(
+                "Cut just joins them: nothing to try." if kind is None else
+                f"Tries the cut from {Path(pair[0]).name} to {Path(pair[1]).name}." if pair else
+                "Select a ticked video in the list to try the cut after it.")
+
+    def cut_after_current(self):
+        """The selected video and the ticked one after it, when it is ticked itself."""
+        chosen, current = self.ticked(), self.current
+        if current in chosen and chosen.index(current) + 1 < len(chosen):
+            return current, chosen[chosen.index(current) + 1]
+        return None
+
+    def ready_to_join(self, chosen):
+        name = self.ui.joinNameEdit.text().strip()
+        if len(chosen) < 2:
+            QMessageBox.information(self.ui, "Kexvyn", "Tick at least two videos to join them.")
+        elif any(char in NOT_IN_NAMES for char in name):
+            QMessageBox.information(self.ui, "Kexvyn", f"The joined video's name can't contain any of these:  "
+                                                       f"{' '.join(NOT_IN_NAMES)}")
+        elif self.join_transition == joining.SEAMLESS and not video.RIFE:
+            QMessageBox.information(self.ui, "Kexvyn", "Seamless cut needs RIFE, which is not part of this copy of "
+                                                       "Kexvyn. Choose another transition.")
+        else:
+            return True
+        return False
+
+    def try_transition(self):
+        """Save a few seconds around the cut after the selected video, with everything applied, and play them."""
+        pair = self.cut_after_current()
+        if pair is None or self.join_sample is not None or self.worker is not None:
+            return
+        settings = self.checked_settings()
+        if settings is None:
+            return
+        options = self.join_options()
+        self.sample_count = getattr(self, "sample_count", 0) + 1
+        target = Path(self.temp.name) / f"transition {self.sample_count} - {options.transition}.mp4"
+        joiner = joining.Joiner()
+        task = Task(lambda: joiner.sample(*pair, target, settings, options), self)
+        task.target, task.joiner, task.pair = target, joiner, pair
+        task.done.connect(self.transition_made)
+        self.join_sample = task, joiner
+        self.stop_playback()
+        self.ui.joinTryStatus.setText(f"Making the cut from {Path(pair[0]).name} to {Path(pair[1]).name}…")
+        self.refresh()
+        task.start()
+
+    def transition_made(self, task):
+        self.join_sample = None
+        self.refresh()
+        if task.error:
+            self.ui.joinTryStatus.setText("The transition could not be made.")
+            if not task.joiner._cancel.is_set():
+                QMessageBox.warning(self.ui, "Kexvyn", f"The transition could not be made:\n\n{task.error}")
+            return
+        first, second = (Path(path).name for path in task.pair)
+        self.ui.joinTryStatus.setText(f"Playing in your video player: the cut from {first} to {second}.")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(task.target)))
+
     # ----- smooth motion sample
     SAMPLE_SECONDS = 3
 
@@ -1297,6 +1598,8 @@ class MainWindow(QObject):
                                     f"Tick at least one {self.noun()}." if sources else
                                     f"Add {'an image' if self.mode == 'image' else 'a video'} first.")
             return
+        if self.joining() and not self.ready_to_join(chosen):
+            return
         settings = self.checked_settings()
         if settings is None:
             return
@@ -1314,7 +1617,10 @@ class MainWindow(QObject):
         self.marks_with = self.fingerprint()
         self.ui.progressBar.setFormat("%p%")
         self.ui.progressBar.setValue(0)
-        self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image")
+        if self.joining():
+            self.worker = JoinThread(chosen, settings, self.join_options(), self)
+        else:
+            self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image")
         self.worker.progress.connect(self.export_progress)
         self.worker.saved.connect(self.export_saved)
         self.worker.failed.connect(self.export_failed)
@@ -1341,10 +1647,12 @@ class MainWindow(QObject):
         item = self.item_of(src)
         if item is not None:
             item.setData(MARK_ROLE, ("saved", dst))
-            item.setToolTip(f"Saved as {dst}\nDouble-click to open it. Right-click to show it in its folder.")
+            how = "Joined into" if isinstance(self.worker, JoinThread) else "Saved as"
+            item.setToolTip(f"{how} {dst}\nDouble-click to open it. Right-click to show it in its folder.")
 
     def export_failed(self, path, reason):
-        self.failures.append(f"{Path(path).name}: {reason}")
+        if not isinstance(self.worker, JoinThread) or not self.failures:  # a join fails once, for all its videos
+            self.failures.append(reason if isinstance(self.worker, JoinThread) else f"{Path(path).name}: {reason}")
         item = self.item_of(path)
         if item is not None:
             item.setData(MARK_ROLE, ("failed", reason))
@@ -1366,7 +1674,9 @@ class MainWindow(QObject):
             self.ui.progressBar.setFormat("Cancelled")
         elif self.failures:
             self.ui.progressBar.setFormat("Finished with errors")
-            QMessageBox.warning(self.ui, "Kexvyn", f"Some {self.noun(True)} were not saved:\n\n" + "\n\n".join(self.failures))
+            QMessageBox.warning(self.ui, "Kexvyn", f"The joined video was not saved:\n\n{self.failures[0]}"
+                                if isinstance(worker, JoinThread) else
+                                f"Some {self.noun(True)} were not saved:\n\n" + "\n\n".join(self.failures))
         else:
             self.ui.progressBar.setFormat("Completed")
 
@@ -1392,9 +1702,12 @@ class MainWindow(QObject):
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()
-        if self.sample is not None:
-            self.sample[1].cancel()
-            self.sample[0].wait()
+        for sample in (self.sample, self.join_sample):
+            if sample is not None:
+                sample[1].cancel()
+                sample[0].wait()
+        if self.facts_task is not None:
+            self.facts_task.wait()
         for thread in self.prompt_threads + self.keep_tasks:
             thread.wait()
         if self.metadata_window is not None:

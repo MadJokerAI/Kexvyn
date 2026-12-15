@@ -44,6 +44,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, theme, updates, video, widgets
+from kexvyn import join as joining
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1664,6 +1665,133 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.ui.smoothEngineCombo.currentText(), "RIFE (graphics card)")
         self.assertEqual(self.ui.smoothGpuCombo.currentText(), cards[0][1])
         self.assertEqual(self.ui.smoothModelCombo.currentIndex(), self.ui.smoothModelCombo.count() - 1)
+
+    # ----- Join into one video
+    def visible_tabs(self):
+        tabs = self.ui.settingsTabs
+        return [tabs.tabText(i).replace("&&", "&") for i in range(tabs.count()) if tabs.isTabVisible(i)]
+
+    def names_in_list(self):
+        return [self.ui.fileList.item(i).text() for i in range(self.ui.fileList.count())]
+
+    def join_clips(self):
+        clips = [self.clip("a.mp4", seconds=2, extra=("-metadata", "title=First")),
+                 self.clip("b.mp4", size="360x640", seconds=2, audio=False),
+                 self.clip("c.mp4", seconds=3)]
+        self.add(*clips)
+        self.ui.useLogoCheck.setChecked(False)
+        self.click(self.ui.joinButton)
+        wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 3)
+        return clips
+
+    def test_join_mode_shows_its_controls(self):
+        ui = self.ui
+        self.assertNotIn("Join", self.visible_tabs())
+        self.join_clips()
+        self.assertEqual(self.visible_tabs(), ["Logo", "Text", "Audio", "Color", "Metadata", "Join", "Quality & Motion", "Save"])
+        self.assertIs(ui.settingsTabs.currentWidget(), ui.joinTab)
+        self.assertEqual(ui.joinSummaryLabel.text(), "3 videos · 0:05 in all · drag them into order")  # 7 s, two 1 s fades
+        self.assertIn("different sizes", ui.joinSizeHint.text())
+        self.assertEqual(ui.joinNameExample.text(), "Saved as  a_logo.mp4")
+        self.window.pick_transition("Cut")
+        self.assertEqual(ui.joinSummaryLabel.text(), "3 videos · 0:07 in all · drag them into order")
+        self.assertTrue(ui.joinSecondsSlider.isHidden() and not ui.joinTryButton.isEnabled())
+        self.window.pick_transition("Seamless cut")
+        self.assertTrue(ui.joinSecondsSlider.isHidden() and not ui.joinFramesSlider.isHidden())
+        self.assertEqual(ui.joinLengthValue.text(), "4 frames")
+        self.window.pick_transition("Circle")  # from More…
+        self.assertEqual((ui.joinMoreCombo.currentText(), ui.joinFadeButton.isChecked()), ("Circle", False))
+        # the order: numbers for the ticked ones, Alt+Down moves the selected one
+        ui.fileList.setCurrentRow(0)
+        QTest.keyClick(ui.fileList, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
+        self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4"])
+        self.assertEqual(ui.fileList.currentItem().text(), "a.mp4")
+        self.assertEqual(self.window.join_options().transition, "Circle")
+        # a video dropped on the list in this mode is still added
+        self.drop(self.clip("d.mp4"))
+        self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
+        # the Images page has no joining, and Save each hides it all again
+        self.click(ui.imagesPageButton)
+        self.assertTrue(ui.joinButton.isHidden() and "Join" not in self.visible_tabs())
+        self.click(ui.videoPageButton)
+        self.assertIn("Join", self.visible_tabs())
+        ui.joinSecondsSlider.setValue(15)
+        ui.joinSizeCombo.setCurrentIndex(3)
+        self.window.save_state()
+        self.restart()
+        ui = self.ui
+        self.assertTrue(ui.joinButton.isChecked() and "Join" in self.visible_tabs())
+        self.assertEqual(self.window.join_options(), joining.JoinOptions(transition="Circle", seconds=1.5, size="1080x1920"))
+        self.click(ui.saveEachButton)
+        self.assertNotIn("Join", self.visible_tabs())
+
+    def test_join_into_one_video(self):
+        ui = self.ui
+        clips = self.join_clips()
+        self.export()
+        dst = self.dir / "a_logo.mp4"
+        self.assertEqual(self.saved(), [dst, dst, dst])  # every joined video shows the result
+        self.assertTrue(ui.fileList.item(1).toolTip().startswith(f"Joined into {dst}"))
+        info = video.probe(dst)
+        self.assertEqual((info["width"], info["height"]), (640, 360))  # the first video's size
+        self.assertAlmostEqual(info["duration"], 5.0, delta=0.1)  # 2 + 2 + 3, less two 1 s fades
+        self.assertTrue(info["audio_codec"])
+        self.assertEqual(info["tags"].get("title"), "First")  # Keep: the first video's metadata
+        self.assertTrue(all(clip.is_file() for clip in clips))
+        ui.fileList.item(2).setCheckState(Qt.CheckState.Unchecked)  # no longer what was joined
+        self.assertEqual(self.saved(), [])
+        self.window.pick_transition("Cut")
+        ui.joinNameEdit.setText("Holiday")
+        self.export()
+        self.assertEqual(self.saved(), [self.dir / "Holiday.mp4"] * 2)
+        self.assertAlmostEqual(video.probe(self.dir / "Holiday.mp4")["duration"], 4.0, delta=0.1)
+        ui.joinNameEdit.setText("a:b")
+        self.click(ui.startButton)
+        self.assertIn("can't contain", self.boxes.pop())
+        ui.joinNameEdit.setText("")
+        ui.fileList.item(1).setCheckState(Qt.CheckState.Unchecked)
+        self.click(ui.startButton)
+        self.assertEqual(self.boxes.pop(), "Tick at least two videos to join them.")
+
+    def test_join_failure_marks_every_video(self):
+        ui = self.ui
+        self.join_clips()
+        broken = self.dir / "broken.mp4"
+        broken.write_text("not a video")
+        self.add(broken)
+        with patch.object(kexvyn_app.QMessageBox, "warning") as warned:
+            self.export()
+        marks = [ui.fileList.item(i).data(widgets.MARK_ROLE)[0] for i in range(ui.fileList.count())]
+        self.assertEqual(marks, ["failed"] * 4)
+        self.assertEqual(warned.call_count, 1)
+        self.assertTrue(warned.call_args.args[2].startswith("The joined video was not saved"))
+        self.assertFalse((self.dir / "a_logo.mp4").exists())
+
+    def test_try_transition(self):
+        ui = self.ui
+        self.join_clips()
+        ui.fileList.setCurrentRow(0)
+        self.assertEqual(ui.joinTryStatus.text(), "Tries the cut from a.mp4 to b.mp4.")
+        with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
+            self.click(ui.joinTryButton)
+            wait_for(lambda: self.window.join_sample is None, 120)
+        played = Path(opened.call_args.args[0].toLocalFile())
+        self.assertAlmostEqual(video.probe(played)["duration"], 3.0, delta=0.15)  # all of both 2 s videos, a 1 s fade
+        self.assertEqual(ui.joinTryStatus.text(), "Playing in your video player: the cut from a.mp4 to b.mp4.")
+        ui.fileList.setCurrentRow(2)  # the last one: nothing after it
+        self.assertFalse(ui.joinTryButton.isEnabled())
+
+    @unittest.skipUnless(video.RIFE, "RIFE is not there")
+    def test_join_with_seamless_cut(self):
+        ui = self.ui
+        self.join_clips()
+        self.window.pick_transition("Seamless cut")
+        ui.joinFramesSlider.setValue(6)
+        self.export()
+        dst = self.dir / "a_logo.mp4"
+        self.assertEqual(self.saved(), [dst] * 3)
+        frames = video.ffprobe(dst)["streams"][0]
+        self.assertEqual(int(frames.get("nb_frames", 0)), 175)  # 7 s at 25 frames a second: the same length
 
     def test_quality_and_smooth_motion_are_separate_choices(self):
         ui = self.ui

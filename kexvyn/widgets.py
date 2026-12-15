@@ -36,6 +36,7 @@ def load_ui(name, parent=None):
     return window
 
 
+CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state, as an enum or as a number
 MARK_ROLE = Qt.ItemDataRole.UserRole + 1  # ("saved", saved file) or ("failed", reason), after Start
 
 
@@ -52,8 +53,13 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         self.view = view
         self.enabled = True
         self.hint = hint
+        self.numbered = False  # Join into one: the ticked rows are numbered in the order they are joined
         view.setMouseTracking(True)  # to show the × in red under the mouse
         view.viewport().installEventFilter(self)
+
+    def set_numbered(self, on):
+        self.numbered = on
+        self.view.viewport().update()
 
     def set_hint(self, hint):
         self.hint = hint
@@ -69,6 +75,11 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         mark = index.data(MARK_ROLE)
+        if self.numbered and index.data(Qt.ItemDataRole.CheckStateRole) in CHECKED:
+            model = index.model()
+            number = sum(model.index(row, 0).data(Qt.ItemDataRole.CheckStateRole) in CHECKED
+                         for row in range(index.row() + 1))
+            opt.text = f"{number}.  {opt.text}"
         room = opt.rect.width() - self.SIZE * (2 if mark else 1) - 40  # keep the name clear of the × and the mark
         opt.text = opt.fontMetrics.elidedText(opt.text, Qt.TextElideMode.ElideMiddle, max(room, 20))
         style = self.view.style()

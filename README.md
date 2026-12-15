@@ -21,6 +21,8 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - `kexvyn/theme.py`: dark and light mode
 - `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
+- `kexvyn/join.py`: Join into one video: makes the clips alike, joins them with a transition (FFmpeg's xfade, or
+  Seamless cut with RIFE), then saves the result like a single video
 - `kexvyn/images.py`: saving pictures on the Images page (format, size, sharpening, canvas, metadata).
   The Images page uses the Video page's controls with its own settings, kept under `images` in the settings file
 - `kexvyn/text.py`: draws the text box

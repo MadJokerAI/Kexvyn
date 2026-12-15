@@ -63,12 +63,18 @@ def parse_date(text):
     return datetime.fromisoformat(text).isoformat() + "Z"  # Z: store what was typed, not shifted by time zone
 
 
-def arguments(metadata, tags):
-    """FFmpeg arguments, and any extra movflags. tags are the source video's own."""
+def arguments(metadata, tags, explicit=False):
+    """FFmpeg arguments, and any extra movflags. tags are the source video's own.
+    explicit: write Keep's tags one by one, as they come from another file than the one being read."""
     own_date = tags.get("creation_time", "").split(";")[0]  # can be listed twice, separated by a semicolon
     if metadata.mode == "Keep":
         written = [name for name in tags if ": " not in name]
         args = ["-metadata", f"creation_time={own_date}"] if own_date else []  # the one tag FFmpeg doesn't copy
+        if explicit:
+            args = ["-map_metadata", "-1", *args]
+            for name in written:
+                if name != "creation_time":
+                    args += ["-metadata", f"{name}={tags[name]}"]
     else:
         # bitexact leaves out the notes FFmpeg and its encoders make about themselves
         args = ["-map_metadata", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1", "-map_chapters", "-1",
