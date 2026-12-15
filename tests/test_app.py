@@ -952,9 +952,9 @@ class AppTest(unittest.TestCase):
             ui.fileList.itemDoubleClicked.emit(first)
             ui.fileList.itemDoubleClicked.emit(second)  # not saved: nothing happens
         self.assertEqual([call.args[0].toLocalFile() for call in opened.call_args_list], [dst.as_posix()])
-        with patch.object(kexvyn_app.subprocess, "Popen") as popen:
+        with patch.object(gallery_page.subprocess, "Popen") as popen:
             self.window.show_in_folder(str(dst))
-        self.assertEqual(popen.call_args.args[0], ["explorer", "/select,", str(dst)])
+        self.assertEqual(popen.call_args.args[0], f'explorer /select,"{dst.resolve()}"')
         self.click(ui.imagesPageButton)
         self.click(ui.videoPageButton)
         self.assertEqual(ui.fileList.item(0).data(widgets.MARK_ROLE), ("saved", str(dst)))  # kept per page
@@ -1040,6 +1040,59 @@ class AppTest(unittest.TestCase):
         with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: (text, True)):
             self.click(button)
         self.gallery_idle()
+
+    def test_gallery_says_when_a_file_has_no_prompt(self):
+        ui = self.ui
+        self.open_gallery()
+        views = (ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView)
+        self.assertEqual([view.placeholderText() for view in views], ["", "", ""])  # nothing selected
+        self.gallery_add(self.picture("plain.png"))
+        ui.galleryList.setCurrentRow(0)
+        self.assertEqual([view.placeholderText() for view in views], [
+            "No prompt found in this file", "No negative prompt found in this file", "No settings found in this file"])
+        self.assertEqual([view.toPlainText() for view in views], ["", "", ""])  # only shown, never copied or found
+        self.assertFalse(ui.galleryCopyPositiveButton.isEnabled())
+
+    def rename_in_gallery(self, name):
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: (name, True)):
+            self.click(self.ui.galleryRenameFileButton)
+
+    def test_gallery_file_can_be_renamed(self):
+        ui, root = self.ui, self.open_gallery()
+        picture = self.picture("fox.png", prompt=json.dumps(self.GRAPH))
+        self.gallery_add(picture, category="Animals")
+        ui.galleryList.setCurrentRow(0)
+        asked = []
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: asked.append(k["text"]) or ("", False)):
+            self.click(ui.galleryRenameFileButton)
+        self.assertEqual(asked, ["fox"])  # the name without its extension
+        self.rename_in_gallery("Red fox in snow")
+        self.assertEqual(self.boxes, [])
+        self.assertEqual(sorted(p.name for p in (root / "0001").iterdir()), ["Red fox in snow.png", "info.json", "thumb.jpg"])
+        self.assertTrue(picture.is_file())  # the file it was added from keeps its name
+        self.assertEqual(json.loads((root / "gallery.json").read_text("utf-8"))["items"][0]["file"], "Red fox in snow.png")
+        self.assertEqual(json.loads((root / "0001/info.json").read_text("utf-8"))["file"], "Red fox in snow.png")
+        self.assertEqual(ui.galleryTitle.text(), "0001   Red fox in snow.png")
+        self.assertEqual(ui.galleryPositiveView.toPlainText(), "a red fox, {snow}")  # still selected, prompt kept
+        self.rename_in_gallery("Red fox.PNG")  # typed with its extension: not doubled
+        self.assertTrue((root / "0001/Red fox.png").is_file())
+        self.rename_in_gallery("red fox")  # only capitals change
+        self.assertEqual(sorted(p.name for p in (root / "0001").iterdir())[0], "info.json")
+        self.assertTrue((root / "0001/red fox.png").is_file())
+        for bad, says in (("a/b", "can't contain"), ("CON", "doesn't allow"),
+                          ("...", "Type a name")):
+            self.rename_in_gallery(bad)
+            self.assertIn(says, self.boxes.pop())
+        self.assertTrue((root / "0001/red fox.png").is_file())
+        with self.assertRaisesRegex(ValueError, "used by the gallery itself"):  # a JPEG could clash with a thumbnail
+            self.gallery_add(self.photo())
+            self.window.gallery.gallery.rename_file("0002", "thumb")
+        self.assertTrue((root / "0002/photo.jpg").is_file())
+        self.restart()
+        self.click(self.ui.galleryPageButton)
+        self.gallery_idle()
+        self.ui.galleryList.setCurrentRow(0)
+        self.assertEqual(self.ui.galleryTitle.text(), "0001   red fox.png")
 
     def test_gallery_keeps_files_and_prompts(self):
         ui, root = self.ui, self.open_gallery()

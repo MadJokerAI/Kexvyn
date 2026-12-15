@@ -20,6 +20,9 @@ from .widgets import copy_setting, copy_text, load_ui, settings_text, show_setti
 
 ROLE = Qt.ItemDataRole.UserRole
 KINDS = ("items", "images", "videos")  # the All files dropdown, for the find bar's count
+NO_POSITIVE = "No prompt found in this file"
+NO_NEGATIVE = "No negative prompt found in this file"
+NO_SETTINGS = "No settings found in this file"
 
 
 def show_in_folder(path):
@@ -167,6 +170,7 @@ class GalleryPage(QObject):
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.gallerySourceButton.clicked.connect(self.open_source)
+        ui.galleryRenameFileButton.clicked.connect(self.rename_file)
         ui.galleryMetadataButton.clicked.connect(self.show_metadata)
         self.texts = {"positive": "", "negative": ""}  # of the selected item, for copying
         ui.galleryCopyPositiveButton.clicked.connect(
@@ -594,7 +598,8 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.setProperty("highlight", bool(self.removed))
             ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
-        for button in (ui.galleryOpenButton, ui.gallerySourceButton, ui.galleryMetadataButton, ui.galleryRemoveButton):
+        for button in (ui.galleryOpenButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
+                       ui.galleryMetadataButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery.info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
@@ -602,6 +607,10 @@ class GalleryPage(QObject):
             str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
         ui.galleryNegativeView.setPlainText(str(info.get("negative") or ""))
+        # greyed out in an empty box, and never copied or searched
+        for view, text in ((ui.galleryPositiveView, NO_POSITIVE), (ui.galleryNegativeView, NO_NEGATIVE),
+                           (ui.gallerySettingsView, NO_SETTINGS)):
+            view.setPlaceholderText(text if item else "")
         rows = info.get("settings")
         show_settings(ui.gallerySettingsView, [row for row in rows if isinstance(row, list) and len(row) == 2]
                       if isinstance(rows, list) else [])
@@ -685,6 +694,22 @@ class GalleryPage(QObject):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
             else:
                 self.complain("Its folder in the gallery is no longer there.")
+
+    def rename_file(self):
+        """The gallery's own copy; the file it was added from keeps its name."""
+        item = self.current()
+        if not item:
+            return
+        path = self.gallery.media(item)
+        name, accepted = QInputDialog.getText(
+            self.ui, "Rename file", f"New name for the gallery's copy of {path.name}.\n"
+            "The file it was added from keeps its name.", text=path.stem)
+        if not accepted or name.strip() in ("", path.stem, path.name):
+            return
+        self.selected = item["id"]
+        renamed = []
+        if self.change(lambda: renamed.append(self.gallery.rename_file(item["id"], name))):
+            self.say(f"Renamed {item['id']} to {renamed[0]}")
 
     def show_metadata(self):
         item = self.current()

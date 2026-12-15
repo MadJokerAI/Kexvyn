@@ -5,7 +5,6 @@ widgets by their objectName, so keep those names when editing the layout.
 """
 import math
 import re
-import subprocess
 import sys
 import tempfile
 from dataclasses import replace
@@ -20,7 +19,7 @@ from . import __version__, comfy, exiftool, images, state, theme, video
 from .color import Grade
 from .gallery import IMAGE_EXTS
 from .find import FindBar, TextFinder
-from .gallery_page import GalleryPage, Task
+from .gallery_page import GalleryPage, Task, show_in_folder
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
@@ -1384,12 +1383,8 @@ class MainWindow(QObject):
     def show_in_folder(self, path):
         if not Path(path).is_file():
             QMessageBox.information(self.ui, "Kexvyn", "That saved file is no longer there.")
-        elif sys.platform == "win32":
-            subprocess.Popen(["explorer", "/select,", str(Path(path))])  # noqa: S603,S607
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", path])  # noqa: S603,S607
         else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+            show_in_folder(path)
 
     def shut_down(self):
         self.save_state()

@@ -6141,6 +6141,22 @@ QDialog { background: #13151a; }</string>
                </widget>
               </item>
               <item>
+               <widget class="QPushButton" name="galleryRenameFileButton">
+                <property name="text">
+                 <string>Rename file</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>32</height>
+                 </size>
+                </property>
+                <property name="toolTip">
+                 <string>Rename the gallery's copy of this file. The file it was added from keeps its name.</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <widget class="QPushButton" name="gallerySourceButton">
                 <property name="text">
                  <string>Source folder</string>

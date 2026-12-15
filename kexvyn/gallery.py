@@ -28,6 +28,8 @@ THUMBS = ("thumb.jpg", "thumb_mid.jpg", "thumb_end.jpg")
 THUMB_WIDTH = 480
 NO_CATEGORY = "Uncategorized"
 TRASH = "Trash"
+NOT_IN_NAMES = '\\ / : * ? " < > |'
+RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"{kind}{n}" for kind in ("com", "lpt") for n in range(1, 10))}
 
 
 def is_video(name):
@@ -166,6 +168,46 @@ class Gallery:
         info = self.info(item_id)
         if info:  # an unreadable one is left as it is
             (self.root / item_id / "info.json").write_text(json.dumps(info | changes, indent=2), encoding="utf-8")
+
+    def rename_file(self, item_id, name):
+        """Give the gallery's copy a new name; its extension stays. The file it was added from is not touched.
+        Returns the new file name."""
+        with self._lock:
+            data = self.load()
+            item = next((entry for entry in data["items"] if entry["id"] == item_id), None)
+            if item is None:
+                raise ValueError("That file is no longer in the gallery.")
+            media = self.media(item)
+            name = name.strip()
+            if media.suffix and name.lower().endswith(media.suffix.lower()):
+                name = name[:-len(media.suffix)]  # typed with its extension
+            name = name.rstrip(". ")  # Windows drops these from the end of a name
+            if not name:
+                raise ValueError("Type a name.")
+            if any(char in name for char in NOT_IN_NAMES.split()) or any(ord(char) < 32 for char in name):
+                raise ValueError(f"A file name can't contain any of these:  {NOT_IN_NAMES}")
+            if name.split(".")[0].strip().lower() in RESERVED_NAMES:
+                raise ValueError(f"Windows doesn't allow “{name}” as a file name.")
+            new = name + media.suffix
+            if new.lower() in (*THUMBS, "info.json"):
+                raise ValueError(f"“{new}” is used by the gallery itself. Choose another name.")
+            if not media.is_file():
+                raise ValueError("That file is no longer there.")
+            target = media.with_name(new)
+            if target.exists() and not same(new, media.name):  # only a change of capitals is the same file
+                raise ValueError(f"Its folder already has a file called “{new}”.")
+            try:
+                os.rename(media, target)
+            except PermissionError:
+                raise OSError(f"Could not rename {media.name}. It may be open in another program.") from None
+            try:
+                item["file"] = new
+                self._save(data)
+                self._update_info(item_id, file=new)
+            except BaseException:
+                os.rename(target, media)  # the list and the file must agree
+                raise
+            return new
 
     def media(self, item):
         return self.root / item["id"] / Path(str(item.get("file") or "")).name
