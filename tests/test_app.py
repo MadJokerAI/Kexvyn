@@ -19,7 +19,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, exiftool, gallery, gallery_page, theme, video, widgets
+from kexvyn import __version__, exiftool, gallery, gallery_page, theme, updates, video, widgets
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1358,6 +1358,82 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.copied[:2], ["a red fox, {snow}", "blurry"])
         self.assertIn("Seed: 1234567890123", self.copied[2])
         self.assertEqual(ui.gallerySettingsView.toHtml().count('href="copy:'), 3)
+
+    def release(self, version="99.0.0", good=True):
+        """A release on a pretend GitHub, made of local files."""
+        setup = self.dir / "Kexvyn-Setup.exe"
+        setup.write_bytes(b"installer " * 5000)
+        digest = updates.sha256(setup) if good else "0" * 64
+        (self.dir / "Kexvyn-Setup.exe.sha256").write_text(f"{digest}  Kexvyn-Setup.exe\n")
+        return {"version": version, "name": f"v{version}", "notes": "## New\n\n- A [better](https://example.com) thing",
+                "page": "https://github.com/MadJokerAI/Kexvyn/releases/tag/v" + version,
+                "installer": setup.as_uri(), "checksum": (self.dir / "Kexvyn-Setup.exe.sha256").as_uri()}
+
+    def test_update_versions_and_checksums(self):
+        self.assertTrue(updates.newer("v0.3.10", "0.3.9"))
+        self.assertTrue(updates.newer("1.0", "0.9.9"))
+        self.assertFalse(updates.newer("0.3.0", "0.3"))
+        self.assertFalse(updates.newer("v0.2.99", "0.3.0"))
+        self.assertEqual(updates.expected_checksum("A" * 64 + " *Kexvyn-Setup.exe"), "a" * 64)
+        self.assertEqual(updates.expected_checksum("b" * 64), "b" * 64)
+        with self.assertRaises(updates.UpdateError):
+            updates.expected_checksum("c" * 64 + "  something-else.exe")
+        answer = {"tag_name": "v0.4.0", "body": "Notes", "html_url": "https://github.com/x",
+                  "assets": [{"name": "Kexvyn-Setup.exe", "browser_download_url": "https://dl/setup"},
+                             {"name": "Kexvyn-Setup.exe.sha256", "browser_download_url": "https://dl/sum"}]}
+        with patch.object(updates, "fetch", lambda url: json.dumps(answer).encode()):
+            release = updates.latest()
+        self.assertEqual((release["version"], release["installer"], release["checksum"]), ("0.4.0", "https://dl/setup", "https://dl/sum"))
+
+        def missing(url):
+            raise updates.urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        with patch.object(updates, "fetch", missing), self.assertRaisesRegex(updates.UpdateError, "No releases"):
+            updates.latest()
+        path = updates.download(self.release())
+        self.assertEqual(path.read_bytes(), b"installer " * 5000)
+        with self.assertRaisesRegex(updates.UpdateError, "did not match"):
+            updates.download(self.release(good=False))
+
+    def test_update_check_and_install(self):
+        ui, window = self.ui, self.window
+        ran, quits = [], []
+        window.show_app_settings()
+        dialog = window.settings_dialog
+        self.assertFalse(dialog.checkUpdatesAtStartCheck.isChecked())  # off unless chosen
+        with patch.object(updates, "latest", lambda: self.release(__version__)):
+            self.click(dialog.checkUpdatesButton)
+            wait_for(lambda: "newest" in dialog.updatesStatusLabel.text())
+        with patch.object(updates, "latest", lambda: self.release()), patch.object(updates, "can_install", lambda: True), \
+                patch.object(updates, "run_installer", ran.append), \
+                patch("kexvyn.update_window.QApplication.quit", lambda: quits.append(1)):
+            self.click(dialog.checkUpdatesButton)
+            wait_for(lambda: window.updater.dialog is not None and window.updater.dialog.isVisible())
+            update = window.updater.dialog
+            self.assertIn("99.0.0", update.updateTitleLabel.text())
+            self.assertIn("A better thing", update.releaseNotesView.toPlainText())
+            window.worker = object()  # saving a video: not now
+            self.click(update.installButton)
+            self.assertIn("Wait until", update.updateStatusLabel.text())
+            window.worker = None
+            self.click(update.installButton)
+            wait_for(lambda: quits)
+        self.assertEqual(ran[0].read_bytes(), b"installer " * 5000)
+        self.assertIn("Installing", update.updateStatusLabel.text())
+        self.click(dialog.checkUpdatesAtStartCheck)
+        window.save_state()
+        self.assertTrue(json.loads(self.state_file.read_text())["check_updates_at_start"])
+
+    def test_update_from_a_copy_run_from_source(self):
+        window = self.window
+        opened = []
+        with patch.object(updates, "latest", lambda: self.release()), \
+                patch("kexvyn.update_window.QDesktopServices.openUrl", lambda url: opened.append(url.toString())):
+            window.updater.check()
+            wait_for(lambda: window.updater.dialog is not None and window.updater.dialog.isVisible())
+            update = window.updater.dialog
+            self.assertEqual(update.installButton.text(), "Open release page")
+            self.click(update.installButton)
+        self.assertIn("/releases/tag/v99.0.0", opened[0])
 
     def test_about_icons_open_their_pages(self):
         self.click(self.ui.aboutButton)

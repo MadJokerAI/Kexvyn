@@ -91,6 +91,9 @@ QPushButton#githubIconButton, QPushButton#supportIconButton { background: transp
 QPushButton#githubIconButton:hover, QPushButton#supportIconButton:hover { background: #363b46; }
 QPushButton#galleryUndoButton[highlight="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; padding: 4px 16px; }
 QPushButton#galleryUndoButton[highlight="true"]:hover { background: #2563eb; }
+QPushButton[primary="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; }
+QPushButton[primary="true"]:hover { background: #2563eb; }
+QPushButton[primary="true"]:disabled { background: #363b46; color: #8b93a3; }
 QPlainTextEdit#metadataView, QPlainTextEdit#allMetadataView { font-family: Consolas, Menlo, "DejaVu Sans Mono", monospace; }
 QDialog { background: #13151a; }</string>
   </property>

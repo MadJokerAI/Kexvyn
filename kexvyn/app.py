@@ -20,6 +20,7 @@ from .color import Grade
 from .gallery import IMAGE_EXTS
 from .find import FindBar, TextFinder
 from .gallery_page import GalleryPage, Task
+from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
@@ -128,6 +129,9 @@ class MainWindow(QObject):
         ui.installEventFilter(self)
         self.theme_mode = "Dark"
         self.settings_dialog = self.about_dialog = None
+        self.updater = Updater(ui, lambda: self.worker is not None, self)
+        self.updater.status.connect(self.update_status)
+        self.check_updates_at_start = False  # off unless chosen in Settings
         ui.appSettingsButton.clicked.connect(self.show_app_settings)
         ui.aboutButton.clicked.connect(self.show_about)
         QGuiApplication.styleHints().colorSchemeChanged.connect(self.system_theme_changed)
@@ -227,6 +231,8 @@ class MainWindow(QObject):
         ui.progressBar.setValue(0)
         self.restore_state()
         self.refresh()
+        if self.check_updates_at_start:
+            QTimer.singleShot(3000, lambda: self.updater.check(quiet=True))
 
     # ----- remembered settings
     def remembered(self):
@@ -259,6 +265,7 @@ class MainWindow(QObject):
         data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
         data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
                  "folder": self.ui.outputFolderEdit.text(), "theme": self.theme_mode,
+                 "check_updates_at_start": self.check_updates_at_start,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save())
 
@@ -317,6 +324,8 @@ class MainWindow(QObject):
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
+        if isinstance(data.get("check_updates_at_start"), bool):
+            self.check_updates_at_start = data["check_updates_at_start"]
         if text("window"):
             self.ui.restoreGeometry(QByteArray.fromBase64(text("window").encode("utf-8")))
 
@@ -361,14 +370,26 @@ class MainWindow(QObject):
                 getattr(dialog, f"theme{mode}Button").clicked.connect(lambda _=False, m=mode: self.pick_theme(m))
             dialog.showPromptSettingsCheck.toggled.connect(lambda on: self.show_part("show_prompt_settings", on))
             dialog.showGallerySettingsCheck.toggled.connect(lambda on: self.show_part("show_gallery_settings", on))
+            dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
+            dialog.checkUpdatesAtStartCheck.toggled.connect(self.pick_update_check)
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
+        dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
         dialog.showGallerySettingsCheck.setChecked(not self.ui.gallerySettingsView.isHidden())
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+
+    def pick_update_check(self, on):
+        if on != self.check_updates_at_start:
+            self.check_updates_at_start = on
+            self.save_timer.start()
+
+    def update_status(self, text):
+        if self.settings_dialog is not None:
+            self.settings_dialog.updatesStatusLabel.setText(text)
 
     @staticmethod
     def licenses_folder():
@@ -927,6 +948,7 @@ class MainWindow(QObject):
     def shut_down(self):
         self.save_state()
         self.gallery.shut_down()
+        self.updater.shut_down()
         for thread in self.prompt_threads + self.keep_tasks:
             thread.wait()
         if self.metadata_window is not None:

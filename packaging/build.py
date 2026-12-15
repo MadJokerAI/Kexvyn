@@ -1,4 +1,5 @@
 """Build the program, test it, and make the installer:  py packaging/build.py"""
+import hashlib
 import os
 import shutil
 import subprocess
@@ -111,7 +112,22 @@ def installer():
         print("Inno Setup was not found, so there is no installer. The program itself is in dist/Kexvyn.")
         return
     subprocess.run([str(compiler), "/Qp", f"/DAppVersion={__version__}", str(ROOT / "packaging" / "installer.iss")], check=True)
-    print(DIST / "Kexvyn-Setup.exe")
+    release_files(DIST / "Kexvyn-Setup.exe")
+
+
+def release_files(setup):
+    """What a GitHub release needs besides the installer: its checksum, which the update check
+    insists on, and notes to fill in (shown in Kexvyn before an update)."""
+    digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+    checksum = setup.with_name(setup.name + ".sha256")
+    checksum.write_text(f"{digest}  {setup.name}\n", encoding="utf-8")
+    notes = DIST / f"release-notes-{__version__}.md"
+    if not notes.exists():  # never overwrite notes already written
+        notes.write_text(
+            f"## What's new in Kexvyn {__version__}\n\n- \n\n## Fixed\n\n- \n\n"
+            "<!-- Paste this into the release on GitHub. Tag it v" + __version__ + " and attach "
+            f"{setup.name} and {checksum.name}. -->\n", encoding="utf-8")
+    print(setup, checksum, notes, sep="\n")
 
 
 if __name__ == "__main__":

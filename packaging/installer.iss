@@ -43,3 +43,11 @@ Name: "{autodesktop}\Kexvyn"; Filename: "{app}\Kexvyn.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Kexvyn.exe"; Description: "{cm:LaunchProgram,Kexvyn}"; Flags: nowait postinstall skipifsilent
+; after an update from inside Kexvyn, which runs this quietly with /RELAUNCH=1
+Filename: "{app}\Kexvyn.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
