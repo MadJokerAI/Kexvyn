@@ -1557,7 +1557,8 @@ class AppTest(unittest.TestCase):
         fox = self.picture("fox.png", prompt=json.dumps(self.GRAPH))
         self.gallery_add(fox, self.picture("plain.png"), fox, category="X")
         self.click(ui.gallerySearchButton)
-        self.assertTrue(ui.galleryFindAllButton.isChecked())
+        self.assertFalse(ui.galleryFindThisButton.isChecked())
+        self.assertEqual(ui.galleryFindScopeCombo.currentText(), "All files")
         QTest.keyClicks(ui.galleryFindEdit, "Fox")
         self.assertEqual(self.rows(), ["0001", "0003"])
         self.assertEqual(ui.galleryList.currentItem().text(), "0003")  # still selected, as it matches
@@ -1606,7 +1607,7 @@ class AppTest(unittest.TestCase):
         right = bar.width() - ui.galleryFindCloseButton.geometry().right() - 1
         self.assertGreater(left, 20)
         self.assertLessEqual(abs(left - right), 2)  # centred
-        self.click(ui.galleryFindAllButton)
+        self.scope("All files")
         ui.galleryFindEdit.setText("1234567890123")  # a seed
         self.assertEqual(self.rows(), ["0001", "0003"])
         ui.galleryFindEdit.setText("plain.png")  # a file name: shown, though nothing in the boxes can be marked
@@ -1626,6 +1627,58 @@ class AppTest(unittest.TestCase):
         ui.videoPageButton.click()
         QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))  # nothing to search on the Video page
         self.assertTrue(ui.galleryFindBar.isHidden() and ui.promptFindBar.isHidden())
+
+    def scope(self, text):
+        """Choose in the search's dropdown, as a click would."""
+        combo = self.ui.galleryFindScopeCombo
+        combo.setCurrentText(text)
+        combo.activated.emit(combo.currentIndex())
+
+    def test_gallery_search_looks_in_every_category(self):
+        ui = self.ui
+        self.open_gallery()
+        fox = self.picture("fox.png", prompt=json.dumps(self.GRAPH))
+        self.gallery_add(fox, category="A")
+        self.gallery_add(self.picture("plain.png"), category="B")
+        self.gallery_add(self.clip("fox clip.mp4"), category="B")
+        tree = ui.galleryTree
+        tree.setCurrentItem(tree.findItems("A (1)", Qt.MatchFlag.MatchExactly)[0])
+        self.assertEqual(self.rows(), ["0001"])
+        self.click(ui.gallerySearchButton)
+        QTest.keyClicks(ui.galleryFindEdit, "fox")
+        self.assertEqual([row.split(" ")[0] for row in self.rows()], ["0001", "0003"])  # from both categories
+        self.assertEqual(self.tree(), ["All (2)", "A (1)", "B (1)"])
+        self.assertEqual(tree.currentItem().text(0), "All (2)")
+        self.assertIn("in 2 of 3 items", ui.galleryFindCount.text())
+        self.assertFalse(ui.galleryImagesCheck.isEnabled())  # the dropdown chooses while searching
+        self.assertTrue(ui.galleryFindScopeCombo.property("active"))
+        self.scope("Images")
+        self.assertEqual(self.rows(), ["0001"])
+        self.assertIn("in 1 of 2 images", ui.galleryFindCount.text())
+        shot = os.environ.get("KEXVYN_SHOT")
+        if shot:
+            QApplication.processEvents()
+            ui.galleryFindBar.grab().save(shot + "-images.png")
+        self.scope("Videos")
+        self.assertEqual([row.split(" ")[0] for row in self.rows()], ["0003"])
+        self.assertEqual(ui.galleryFindCount.text(), "In 1 of 1 video")
+        ui.galleryFindEdit.setText("plain")
+        self.assertEqual(self.rows(), [])
+        self.assertIn("No videos match", ui.galleryEmptyLabel.text())
+        ui.galleryFindEdit.setText("fox")
+        self.click(ui.galleryFindThisButton)  # searches the shown item; back in category A
+        self.assertFalse(ui.galleryFindScopeCombo.property("active"))
+        self.assertEqual(self.rows(), ["0001"])
+        self.assertTrue(ui.galleryImagesCheck.isEnabled())
+        self.scope("All files")  # the dropdown turns This file off
+        self.assertFalse(ui.galleryFindThisButton.isChecked())
+        self.assertTrue(ui.galleryFindScopeCombo.property("active"))
+        self.assertEqual(len(self.rows()), 2)
+        tree.setCurrentItem(tree.findItems("B (1)", Qt.MatchFlag.MatchExactly)[0])  # narrows the matches
+        self.assertEqual([row.split(" ")[0] for row in self.rows()], ["0003"])
+        QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Escape)  # closing goes back to where the search began
+        self.assertEqual(tree.currentItem().text(0), "A (1)")
+        self.assertEqual(self.rows(), ["0001"])
 
 
 if __name__ == "__main__":

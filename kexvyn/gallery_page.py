@@ -8,7 +8,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QTreeWidgetItem
+from PySide6.QtWidgets import (QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QStyledItemDelegate,
+                               QTreeWidgetItem)
 
 from . import theme
 from .find import FindBar, TextFinder
@@ -18,6 +19,7 @@ from .video import VIDEO_EXTS
 from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
 
 ROLE = Qt.ItemDataRole.UserRole
+KINDS = ("items", "images", "videos")  # the All files dropdown, for the find bar's count
 
 
 def show_in_folder(path):
@@ -176,7 +178,9 @@ class GalleryPage(QObject):
         ui.gallerySettingsView.anchorClicked.connect(lambda url: copy_setting(ui.gallerySettingsView, url))
         self.find = FindBar(ui, "gallery", ui.gallerySearchButton, self)
         self.finder = TextFinder([ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView])
-        self.filter = ""  # lower case; with All files, only items whose text has it are shown
+        self.filter = ""  # lower case; with All files, only items whose text has it are shown, from every category
+        self.kind = 0  # what All files looks through: 0 every file, 1 images, 2 videos (KINDS)
+        self.view_before = None  # the category to go back to when the search ends
         self.search_texts = {}  # item id -> everything searchable, lower case
         self.shown_texts = {}  # item id -> the texts its boxes show, lower case, for counting matches
         self.land_on_last = False  # stepping back into an item starts at its last match
@@ -186,7 +190,10 @@ class GalleryPage(QObject):
         count.setFixedWidth(count.fontMetrics().horizontalAdvance("Match 999 of 999 · in 999 of 999 items") + 8)
         self.find.changed.connect(self.search)
         self.find.stepped.connect(self.step_search)
-        ui.galleryFindAllButton.toggled.connect(lambda _on: self.search())
+        ui.galleryFindThisButton.toggled.connect(self.pick_scope)
+        ui.galleryFindScopeCombo.activated.connect(self.scope_chosen)
+        # its list draws with the style sheet's item colours, not the white of the blue box
+        ui.galleryFindScopeCombo.setItemDelegate(QStyledItemDelegate(ui.galleryFindScopeCombo))
         ui.galleryRemoveButton.clicked.connect(self.remove)
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
@@ -297,10 +304,15 @@ class GalleryPage(QObject):
 
     # ----- showing
     def wanted(self, item):
+        file = item.get("file") or ""
+        if self.filter:  # the search's own choice of files, not the Images and Videos boxes
+            return self.filter in self.search_text(item) and self.of_kind(item)
         images, videos = self.ui.galleryImagesCheck.isChecked(), self.ui.galleryVideosCheck.isChecked()
-        if self.filter and self.filter not in self.search_text(item):
-            return False
-        return images == videos or (is_image if images else is_video)(item.get("file") or "")
+        return images == videos or (is_image if images else is_video)(file)
+
+    def of_kind(self, item):
+        file = item.get("file") or ""
+        return self.kind == 0 or (is_image if self.kind == 1 else is_video)(file)
 
     # ----- find
     def search_text(self, item):
@@ -327,11 +339,37 @@ class GalleryPage(QObject):
         view = self.ui.galleryList
         return [view.item(row).data(ROLE) for row in range(view.count())]
 
+    def pick_scope(self, *_):
+        """This file, or the All files dropdown; the one in use is blue."""
+        combo = self.ui.galleryFindScopeCombo
+        active = not self.ui.galleryFindThisButton.isChecked()
+        if combo.property("active") != active:
+            combo.setProperty("active", active)
+            combo.style().unpolish(combo)  # so the style sheet sees the change
+            combo.style().polish(combo)
+        self.search()
+
+    def scope_chosen(self, _index):
+        this = self.ui.galleryFindThisButton
+        if this.isChecked():
+            this.setChecked(False)  # pick_scope follows
+        else:
+            self.pick_scope()
+
     def search(self, *_):
-        term = self.find.term()
-        every = term.casefold() if self.ui.galleryFindAllButton.isChecked() else ""
-        if every != self.filter:
-            self.filter = every
+        ui, term = self.ui, self.find.term()
+        every = term.casefold() if not ui.galleryFindThisButton.isChecked() else ""
+        kind = ui.galleryFindScopeCombo.currentIndex() if every else 0
+        if (every, kind) != (self.filter, self.kind):
+            if every and not self.filter:  # a search starts: look in every category
+                self.view_before, self.view = self.view, ("", "")
+            elif self.filter and not every:  # it ends: back to where it began
+                if self.view_before is not None:
+                    self.view = self.view_before
+                self.view_before = None
+            self.filter, self.kind = every, kind
+            for check in (ui.galleryImagesCheck, ui.galleryVideosCheck):
+                check.setEnabled(not every)  # the dropdown chooses while searching
             self.fill_tree()
             self.fill_list()  # also searches the selected item, through show_details
             if self.filter and self.ui.galleryList.currentRow() < 0 and self.ui.galleryList.count():
@@ -359,7 +397,9 @@ class GalleryPage(QObject):
             if row >= 0:
                 counts[row] = len(self.finder.matches)  # what is marked, should the two ever differ
             total = sum(counts)
-            where = f"in {len(items)} of {len(self.data['items'])} items"
+            pool = sum(map(self.of_kind, self.data["items"]))
+            noun = KINDS[self.kind] if pool != 1 else KINDS[self.kind][:-1]
+            where = f"in {len(items)} of {pool} {noun}"
             if row >= 0 and self.finder.matches:
                 self.find.show_count(f"Match {sum(counts[:row]) + self.finder.index + 1} of {total} · {where}", True)
             elif total:
@@ -473,7 +513,8 @@ class GalleryPage(QObject):
             if item["id"] == self.selected:
                 chosen = row
         self.ui.galleryEmptyLabel.setText(self.problem or ("" if self.waiting else
-                                          f"Nothing matches “{self.find.term()}”." if self.filter else
+                                          (f"No {KINDS[self.kind]} match “{self.find.term()}”." if self.kind else
+                                           f"Nothing matches “{self.find.term()}”.") if self.filter else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)

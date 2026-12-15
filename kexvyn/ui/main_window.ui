@@ -84,6 +84,17 @@ QLabel[heading="true"] { font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
 QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
+QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
+QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
+QComboBox#galleryFindScopeCombo:hover { background: #363b46; }
+QComboBox#galleryFindScopeCombo::drop-down { width: 28px; border: none; }
+QComboBox#galleryFindScopeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox#galleryFindScopeCombo[active="true"] { background: #3b82f6; border: 1px solid #3b82f6; color: #ffffff; }
+QComboBox#galleryFindScopeCombo[active="true"]:hover { background: #2563eb; border: 1px solid #2563eb; }
+QComboBox#galleryFindScopeCombo[active="true"]::down-arrow { image: url(icon:chevron-down:#ffffff); }
+QComboBox#galleryFindScopeCombo QAbstractItemView { padding: 4px; outline: none; }
+QComboBox#galleryFindScopeCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox#galleryFindScopeCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
 QLineEdit[noMatch="true"] { border: 1px solid #f87171; }
 QPushButton[copyButton="true"] { background: transparent; padding: 0px 6px; border-radius: 6px; color: #8b93a3; }
 QPushButton[copyButton="true"]:hover { background: #363b46; }
@@ -5388,9 +5399,6 @@ QDialog { background: #13151a; }</string>
              <property name="checkable">
               <bool>true</bool>
              </property>
-             <property name="autoExclusive">
-              <bool>true</bool>
-             </property>
              <property name="minimumSize">
               <size>
                <width>80</width>
@@ -5403,28 +5411,34 @@ QDialog { background: #13151a; }</string>
             </widget>
            </item>
            <item>
-            <widget class="QPushButton" name="galleryFindAllButton">
-             <property name="text">
-              <string>All files</string>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>true</bool>
-             </property>
-             <property name="checked">
-              <bool>true</bool>
-             </property>
+            <widget class="QComboBox" name="galleryFindScopeCombo">
              <property name="minimumSize">
               <size>
-               <width>80</width>
+               <width>112</width>
                <height>28</height>
               </size>
              </property>
              <property name="toolTip">
-              <string>Show only the items that match</string>
+              <string>Search every category, and show only the items that match</string>
              </property>
+             <property name="active" stdset="0">
+              <bool>true</bool>
+             </property>
+             <item>
+              <property name="text">
+               <string>All files</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Images</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Videos</string>
+              </property>
+             </item>
             </widget>
            </item>
            <item>
