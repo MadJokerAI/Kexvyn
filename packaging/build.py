@@ -68,7 +68,7 @@ def trim():
     unused = ["opengl32sw.dll",  # drawing without a graphics card, for OpenGL; Kexvyn draws without OpenGL
               "translations",  # Qt's own texts in other languages; Kexvyn is in English
               "Qt6Quick.dll", "Qt6Qml.dll", "Qt6QmlModels.dll", "Qt6QmlMeta.dll", "Qt6QmlWorkerScript.dll",
-              "Qt6Pdf.dll", "QtOpenGL.pyd", "Qt6OpenGL.dll", "Qt6OpenGLWidgets.dll", "Qt6VirtualKeyboard.dll",
+              "Qt6Pdf.dll", "QtOpenGL.pyd", "Qt6VirtualKeyboard.dll",  # Qt6OpenGL*.dll stay: QtUiTools needs them
               "plugins/imageformats/qpdf.dll", "plugins/platforminputcontexts",
               "plugins/tls/qopensslbackend.dll", "libcrypto-3-x64.dll", "libssl-3-x64.dll"]  # Windows' own TLS is used
     saved = 0
@@ -136,8 +136,13 @@ def check(program, exif):
         clean["PATH"] = r"C:\Windows\System32;C:\Windows" if WINDOWS else "/usr/bin:/bin"
         if WINDOWS:
             clean["LOCALAPPDATA"] = temp  # where winget's FFmpeg would be found
-        code = subprocess.run([str(program), "--self-test", str(report)], env=clean, timeout=300, cwd=temp).returncode
+        try:
+            code = subprocess.run([str(program), "--self-test", str(report)], env=clean, timeout=300, cwd=temp).returncode
+        except subprocess.TimeoutExpired:  # run() has stopped it
+            code = "timeout"
         text = report.read_text(encoding="utf-8") if report.is_file() else "It did not start."
+        if code == "timeout":
+            text += "It stopped answering after the last step above (a message box may have been waiting).\n"
     print(text)
     if code != 0 or str(program.parent).casefold() not in text.casefold():
         sys.exit("The packaged program failed its self-test.")

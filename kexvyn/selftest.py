@@ -31,9 +31,13 @@ def wait_for(condition, what, seconds=60):
 def run(report):
     lines = [f"Kexvyn {__version__}, packaged: {getattr(sys, 'frozen', False)}", f"FFmpeg: {video.FFMPEG}",
              f"FFprobe: {video.FFPROBE}", f"ExifTool: {exiftool.EXIFTOOL}", f"RIFE: {video.RIFE}"]
+
+    def say(line):  # written at once, so a step that hangs can be told from one that failed
+        lines.append(line)
+        Path(report).write_text("\n".join(lines) + "\n", encoding="utf-8")
     try:
         with tempfile.TemporaryDirectory(prefix="kexvyn-test-", ignore_cleanup_errors=True) as folder:
-            check(Path(folder), lines.append)
+            check(Path(folder), say)
         lines.append("ALL OK")
     except Exception:  # noqa: BLE001  the report is the only way to see it
         lines.append(traceback.format_exc())

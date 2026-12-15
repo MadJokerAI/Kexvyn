@@ -52,6 +52,11 @@ a = Analysis(
     excludes=["tkinter", "PIL", "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtOpenGL",
               "PySide6.QtOpenGLWidgets", "PySide6.QtPdf"],
 )
+# PyInstaller also copies the DLLs it finds in ffmpeg/ and rife/ to the main folder. Those copies are not used,
+# and FFmpeg's avcodec-63.dll there could be taken for the one Qt brings, so they are left out.
+OWN_FOLDERS = {name.lower() for name in [p.name for p in FFMPEG_DIR.glob("*.dll")] + (["vcomp140.dll"] if RIFE else [])}
+a.binaries = [entry for entry in a.binaries if entry[0].lower() not in OWN_FOLDERS]
+
 exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="Kexvyn", console=False, upx=False,
           icon=ICON, version=version)
 COLLECT(exe, a.binaries, a.datas, name="Kexvyn", upx=False)
