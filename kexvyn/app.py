@@ -113,6 +113,19 @@ class MainWindow(QObject):
         for button in self.smooth_buttons.values():
             button.toggled.connect(self.refresh)
         ui.smoothSampleButton.clicked.connect(self.make_sample)
+        for name in video.rife_models():
+            ui.smoothModelCombo.addItem(f"{name} ({video.RIFE_MODELS[name].removeprefix('rife-')})", name)
+        if not video.RIFE:  # FFmpeg is all there is
+            ui.smoothEngineCombo.model().item(video.ENGINES.index("RIFE")).setEnabled(False)
+        ui.smoothGpuCombo.setItemData(0, None)
+        self.wanted_gpu = ""  # the remembered card, chosen once the cards are known
+        self.gpu_task = None
+        if video.RIFE:  # asking RIFE takes a second, so it is done in the background
+            self.gpu_task = Task(video.rife_gpus, self)
+            self.gpu_task.done.connect(self.show_gpus)
+            self.gpu_task.start()
+        for combo in (ui.smoothEngineCombo, ui.smoothModelCombo, ui.smoothGpuCombo):
+            combo.currentIndexChanged.connect(self.refresh)
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -269,6 +282,10 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points}
         data |= {"meta_date": self.ui.metaDateEdit.text(), "meta_extra": self.ui.metaExtraEdit.toPlainText()}
         data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
+        data |= {"smooth_engine": video.ENGINES[self.ui.smoothEngineCombo.currentIndex()],
+                 "smooth_model": self.ui.smoothModelCombo.currentData() or "",
+                 "gpu": self.ui.smoothGpuCombo.currentText() if self.ui.smoothGpuCombo.currentIndex() > 0 else
+                 self.wanted_gpu if self.gpu_task is not None else ""}
         data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
                  "folder": self.ui.outputFolderEdit.text(), "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
@@ -315,6 +332,12 @@ class MainWindow(QObject):
                 self.ui.suffixEdit.setText(before)
         if text("folder"):
             self.ui.outputFolderEdit.setText(text("folder"))
+        if text("smooth_engine") in video.ENGINES and (video.RIFE or text("smooth_engine") != "RIFE"):
+            self.ui.smoothEngineCombo.setCurrentIndex(video.ENGINES.index(text("smooth_engine")))
+        if self.ui.smoothModelCombo.findData(text("smooth_model")) >= 0:
+            self.ui.smoothModelCombo.setCurrentIndex(self.ui.smoothModelCombo.findData(text("smooth_model")))
+        self.wanted_gpu = text("gpu") or ""
+        self.show_gpus()
         slots = data.get("logo_slots")
         if isinstance(slots, list) and len(slots) == 5 and all(isinstance(path, str) for path in slots):
             self.logo_slots = slots
@@ -553,6 +576,8 @@ class MainWindow(QObject):
             crf=video.QUALITY["Small file" if ui.qualitySmallButton.isChecked() else
                               "Balanced" if ui.qualityBalancedButton.isChecked() else "High"],
             smooth=next((key for key, button in self.smooth_buttons.items() if button.isChecked()), "Off"),
+            smooth_engine=video.ENGINES[ui.smoothEngineCombo.currentIndex()],
+            smooth_model=ui.smoothModelCombo.currentData() or "Best", gpu=ui.smoothGpuCombo.currentData(),
             suffix=ui.suffixEdit.text().strip(), outdir=ui.outputFolderEdit.text().strip())
 
     def refresh(self, *_):
@@ -563,6 +588,9 @@ class MainWindow(QObject):
         self.ui.volumeValue.setText("Removed" if s.mute else volume_text(s.volume))
         self.ui.smoothSampleButton.setEnabled(s.smooth != "Off" and bool(self.current) and self.sample is None
                                               and self.worker is None)
+        rife = bool(video.RIFE) and s.smooth_engine != "FFmpeg"
+        self.ui.smoothModelCombo.setEnabled(rife and self.ui.smoothModelCombo.count() > 1)
+        self.ui.smoothGpuCombo.setEnabled(rife and self.ui.smoothGpuCombo.count() > 1)
         self.ui.volumeHint.setText(
             "The preview can't play louder than 100%. You'll hear the boost in the finished video."
             if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
@@ -900,13 +928,29 @@ class MainWindow(QObject):
         target = Path(self.temp.name) / f"sample {self.sample_count} - {settings.smooth}.mp4"
         exporter = video.Exporter()
         task = Task(lambda: exporter.export(source, target, settings, start=start, length=self.SAMPLE_SECONDS), self)
-        task.target, task.exporter = target, exporter
+        task.target, task.exporter, task.settings = target, exporter, settings
         task.done.connect(self.sample_made)
         self.sample = task, exporter
         self.stop_playback()
         self.ui.smoothSampleStatus.setText(f"Making a {self.SAMPLE_SECONDS}-second sample from {start:.0f} s…")
         self.refresh()
         task.start()
+
+    def show_gpus(self, task=None):
+        """The cards RIFE found, after Auto; the remembered one chosen when it is still there."""
+        combo = self.ui.smoothGpuCombo
+        if task is not None:
+            self.gpu_task = None
+            combo.blockSignals(True)
+            while combo.count() > 1:
+                combo.removeItem(1)
+            for number, name in task.result or ():
+                combo.addItem(name, number)
+            combo.blockSignals(False)
+        if self.wanted_gpu and combo.findText(self.wanted_gpu) > 0:
+            combo.setCurrentIndex(combo.findText(self.wanted_gpu))
+        if task is not None:
+            self.refresh()
 
     def sample_made(self, task):
         self.sample = None
@@ -916,8 +960,15 @@ class MainWindow(QObject):
             if not task.exporter._cancel.is_set():
                 QMessageBox.warning(self.ui, "Kexvyn", f"The sample could not be made:\n\n{task.error}")
             return
-        how = {"RIFE": "with RIFE, on the graphics card", "FFmpeg": "with FFmpeg (RIFE could not be used)"}
-        self.ui.smoothSampleStatus.setText(f"Playing in your video player. Smoothed {how.get(task.exporter.engine, '')}.")
+        s, exporter = task.settings, task.exporter
+        if exporter.engine == "RIFE":
+            card = self.ui.smoothGpuCombo.currentText() if s.gpu is not None else "the graphics card"
+            how = f"with RIFE {video.rife_model(s.smooth_model).name.removeprefix('rife-')}, on {card}"
+        elif s.smooth_engine == "Auto" and exporter.rife_problem:
+            how = f"with FFmpeg, as RIFE could not be used: {exporter.rife_problem}"
+        else:
+            how = "with FFmpeg"
+        self.ui.smoothSampleStatus.setText(f"Playing in your video player. Smoothed {how.rstrip('.')}.")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(task.target)))
 
     def start(self):
@@ -1008,6 +1059,8 @@ class MainWindow(QObject):
         self.save_state()
         self.gallery.shut_down()
         self.updater.shut_down()
+        if self.gpu_task is not None:
+            self.gpu_task.wait()
         if self.sample is not None:
             self.sample[1].cancel()
             self.sample[0].wait()

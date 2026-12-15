@@ -21,6 +21,8 @@ VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", "
 MOVES = ("Still", "Slide", "Slide2", "Drift", "Bounce")
 QUALITY = {"High": 18, "Balanced": 22, "Small file": 26}  # x264 CRF: lower is better and larger
 SMOOTH = ("Off", "2x", "4x", "60 fps")  # smooth motion: frames added in between
+ENGINES = ("Auto", "RIFE", "FFmpeg")  # what makes them: Auto is RIFE, and FFmpeg where RIFE can't run
+RIFE_MODELS = {"Best": "rife-v4.26", "Fast": "rife-v4.6"}  # the models' folders, beside the program
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,9 @@ class Settings:
     mute: bool = False
     crf: int = QUALITY["High"]
     smooth: str = "Off"  # one of SMOOTH
+    smooth_engine: str = "Auto"  # one of ENGINES
+    smooth_model: str = "Best"  # a key of RIFE_MODELS; another one is used when it is missing
+    gpu: int | None = None  # the graphics card RIFE runs on, by its number in rife_gpus(); None lets RIFE pick
     suffix: str = "_logo"
     outdir: str = ""
 
@@ -97,13 +102,59 @@ def find_rife():
         folders.append(Path(getattr(sys, "_MEIPASS", "")) / "rife")
     folders.append(Path(__file__).resolve().parent.parent / "tools" / "rife")
     for folder in folders:
-        if (folder / exe).is_file() and (folder / RIFE_MODEL).is_dir():
+        if (folder / exe).is_file() and any((folder / model).is_dir() for model in RIFE_MODELS.values()):
             return str(folder / exe)
     return None
 
 
-RIFE_MODEL = "rife-v4.6"
 RIFE = find_rife()
+
+
+def rife_models():
+    """The models that came with RIFE, best first."""
+    return [name for name, folder in RIFE_MODELS.items() if RIFE and (Path(RIFE).parent / folder).is_dir()]
+
+
+def rife_model(choice):
+    """The folder of the chosen model, or of another one when it is missing."""
+    have = rife_models() or list(RIFE_MODELS)
+    return Path(RIFE).parent / RIFE_MODELS[choice if choice in have else have[0]]
+
+
+def _tiny_png(path):
+    """A plain 64 x 64 picture, for asking RIFE which graphics cards it can use."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + b"\x40\x60\x80" * 64 for _ in range(64))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+@functools.cache
+def rife_gpus():
+    """The graphics cards RIFE can use, as (number, name). Empty without RIFE, or when it finds none.
+    RIFE says which ones it sees as it starts, so it is run once on two small pictures."""
+    if not RIFE:
+        return ()
+    with tempfile.TemporaryDirectory(prefix="kexvyn-") as temp:
+        first, second = Path(temp) / "0.png", Path(temp) / "1.png"
+        _tiny_png(first)
+        _tiny_png(second)
+        try:
+            done = subprocess.run([RIFE, "-0", str(first), "-1", str(second), "-o", str(Path(temp) / "out.png"),
+                                   "-m", str(rife_model("Fast"))], cwd=str(Path(RIFE).parent), capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            return ()
+    found = {}
+    for line in done.stderr.splitlines():
+        match = re.match(r"\[(\d+) (.+?)\]\s+queueC", line)
+        if match:
+            found[int(match.group(1))] = match.group(2).strip()
+    return tuple(sorted(found.items()))
 
 
 def ffprobe(path):
@@ -387,6 +438,7 @@ class Exporter:
         self._cancel = threading.Event()
         self._proc = None
         self.engine = ""
+        self.rife_problem = ""  # why RIFE was not used, when it wasn't
 
     def cancel(self):
         self._cancel.set()
@@ -427,17 +479,24 @@ class Exporter:
                         raise RuntimeError("The text box could not be drawn")
                 frames, rate = None, smooth_rate(s.smooth, info["fps"])
                 encode = on_progress
-                if rate and RIFE:
-                    frames = self._rife(src, info, rate, temp, on_progress)
+                self.rife_problem = ""
+                if rate and s.smooth_engine != "FFmpeg":
+                    if RIFE:
+                        frames = self._rife(src, info, rate, temp, on_progress, s)
+                    else:
+                        self.rife_problem = "RIFE is not part of this copy of Kexvyn."
                     if frames:
                         encode = lambda f: on_progress(0.6 + f * 0.4)  # noqa: E731
+                    elif s.smooth_engine == "RIFE":  # chosen on its own: say why, rather than use FFmpeg
+                        raise RuntimeError(f"RIFE could not smooth this video. {self.rife_problem}\n\n"
+                                           "Choose Auto or FFmpeg under Smooth motion to save it without RIFE.")
                 self.engine = "RIFE" if frames else "FFmpeg" if rate else ""
                 self._run(build_command(src, part, s, info, text_file, frames), info["duration"], encode)
             os.replace(part, dst)
         finally:
             part.unlink(missing_ok=True)
 
-    def _rife(self, src, info, rate, temp, on_progress):
+    def _rife(self, src, info, rate, temp, on_progress, s):
         """Make the in-between frames with RIFE. (pattern, rate), or None to let FFmpeg smooth instead
         (no graphics card RIFE can use, or not enough room for the pictures)."""
         duration, fps = info["duration"], info["fps"]
@@ -445,6 +504,7 @@ class Exporter:
         target = max(2, round(count * rate / fps))
         need = info["width"] * info["height"] * 3 * 0.6 * (count + target)  # PNG pictures, roughly
         if shutil.disk_usage(temp).free < need * 1.2 + 500e6:
+            self.rife_problem = f"Its pictures need about {need * 1.2 / 1e9 + 0.5:.0f} GB free on the drive with the temporary folder."
             return None
         before, after = Path(temp) / "frames", Path(temp) / "smooth"
         before.mkdir()
@@ -454,11 +514,14 @@ class Exporter:
                    "-pix_fmt", "rgb24", str(before / "%08d.png")], duration, lambda f: on_progress(f * 0.1))
         count = len(os.listdir(before))
         if count < 2:
+            self.rife_problem = "The video is too short."
             return None
         target = max(2, round(count * rate / fps))
         folder = Path(RIFE).parent
-        cmd = [RIFE, "-i", str(before), "-o", str(after), "-m", str(folder / RIFE_MODEL), "-n", str(target),
+        cmd = [RIFE, "-i", str(before), "-o", str(after), "-m", str(rife_model(s.smooth_model)), "-n", str(target),
                "-f", "%08d.png"]
+        if s.gpu is not None:
+            cmd += ["-g", str(s.gpu)]
         with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                               cwd=str(folder), creationflags=NO_WINDOW) as proc:
             self._proc = proc
@@ -476,8 +539,11 @@ class Exporter:
         if self._cancel.is_set():
             raise Cancelled
         made = len(os.listdir(after))
-        if proc.returncode != 0 or made < target * 0.98:
-            return None  # e.g. no graphics card it can use
+        if proc.returncode != 0 or made < target * 0.98:  # e.g. no graphics card it can use
+            said = [line.decode("utf-8", "replace").strip() for line in errors]
+            said = [line for line in said if line and not re.match(r"\[\d+ ", line)]  # not the card details
+            self.rife_problem = (said[-1] if said else f"It stopped with code {proc.returncode}.")[:300]
+            return None
         shutil.rmtree(before, ignore_errors=True)
         return after / "%08d.png", made * fps / count  # the same length as the original
 

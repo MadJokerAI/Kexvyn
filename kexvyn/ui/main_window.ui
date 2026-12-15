@@ -84,6 +84,9 @@ QLabel[heading="true"] { font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
 QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
+QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down { width: 32px; border: none; }
+QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox#smoothModelCombo::down-arrow:disabled, QComboBox#smoothGpuCombo::down-arrow:disabled { image: url(icon:chevron-down:#4b5263); }
 QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
 QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
 QComboBox#galleryFindScopeCombo:hover { background: #363b46; }
@@ -4374,6 +4377,96 @@ QDialog { background: #13151a; }</string>
                          <bool>true</bool>
                         </property>
                        </widget>
+                      </item>
+                      <item>
+                       <layout class="QGridLayout" name="smoothOptions" columnstretch="0,1">
+                        <property name="horizontalSpacing">
+                         <number>10</number>
+                        </property>
+                        <property name="verticalSpacing">
+                         <number>6</number>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="smoothEngineLabel">
+                          <property name="text">
+                           <string>Engine</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QComboBox" name="smoothEngineCombo">
+                          <property name="minimumSize">
+                           <size>
+                            <width>0</width>
+                            <height>30</height>
+                           </size>
+                          </property>
+                          <property name="toolTip">
+                           <string>Auto uses RIFE on the graphics card, and FFmpeg where RIFE can't run</string>
+                          </property>
+                          <item>
+                           <property name="text">
+                            <string>Auto</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>RIFE (graphics card)</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>FFmpeg (processor)</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="smoothModelLabel">
+                          <property name="text">
+                           <string>Model</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QComboBox" name="smoothModelCombo">
+                          <property name="minimumSize">
+                           <size>
+                            <width>0</width>
+                            <height>30</height>
+                           </size>
+                          </property>
+                          <property name="toolTip">
+                           <string>The RIFE model that makes the frames in between</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="0">
+                         <widget class="QLabel" name="smoothGpuLabel">
+                          <property name="text">
+                           <string>Graphics card</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="1">
+                         <widget class="QComboBox" name="smoothGpuCombo">
+                          <property name="minimumSize">
+                           <size>
+                            <width>0</width>
+                            <height>30</height>
+                           </size>
+                          </property>
+                          <property name="toolTip">
+                           <string>The graphics card RIFE runs on. Auto picks a separate card over the one built into the processor</string>
+                          </property>
+                          <item>
+                           <property name="text">
+                            <string>Auto</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                       </layout>
                       </item>
                       <item>
                        <layout class="QHBoxLayout" name="smoothSampleRow" stretch="0,1">

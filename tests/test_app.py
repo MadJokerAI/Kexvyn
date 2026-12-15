@@ -1401,6 +1401,70 @@ class AppTest(unittest.TestCase):
             info, _ = self.smooth_export("4x")
         self.assertAlmostEqual(info["fps"], 100, delta=0.1)
 
+    def engine_export(self, choice, engine, rife=None):
+        """Smooth with the given Engine choice; the engine that was used, or the error box."""
+        engines = []
+        real = video.Exporter.export
+
+        def export(exporter, *args, **kwargs):
+            try:
+                real(exporter, *args, **kwargs)
+            finally:
+                engines.append(exporter.engine)
+        self.ui.smoothEngineCombo.setCurrentIndex(video.ENGINES.index(engine))
+        with patch.object(video.Exporter, "export", export), patch.object(video, "RIFE", rife or video.RIFE):
+            clip = self.clip("move.mp4", seconds=1)
+            self.add(clip)
+            self.ui.useLogoCheck.setChecked(False)
+            getattr(self.ui, f"smooth{choice}Button").click()
+            self.export()
+        return engines
+
+    def test_smooth_motion_engine_choices(self):
+        ui = self.ui
+        self.assertEqual(ui.smoothEngineCombo.currentText(), "Auto")
+        self.assertEqual(self.engine_export("2x", "FFmpeg"), ["FFmpeg"])  # FFmpeg, though RIFE is there
+        self.assertEqual(len(self.saved()), 1)
+        self.assertFalse(ui.smoothModelCombo.isEnabled())  # RIFE's choices mean nothing then
+        self.assertFalse(ui.smoothGpuCombo.isEnabled())
+        for path in self.saved():
+            path.unlink()
+        self.assertEqual(self.engine_export("2x", "RIFE", rife=sys.executable), [""])  # chosen, and it fails:
+        self.assertEqual(self.saved(), [])  # nothing saved, and it says why
+        self.assertIn("RIFE could not smooth this video", self.boxes[-1])
+        self.assertIn("Choose Auto or FFmpeg", self.boxes[-1])
+
+    @unittest.skipUnless(video.RIFE, "RIFE is not in tools/rife")
+    def test_smooth_motion_model_and_graphics_card(self):
+        ui = self.ui
+        wait_for(lambda: self.window.gpu_task is None, 60)
+        cards = video.rife_gpus()
+        self.assertTrue(cards)
+        self.assertEqual([ui.smoothGpuCombo.itemText(i) for i in range(ui.smoothGpuCombo.count())],
+                         ["Auto"] + [name for _number, name in cards])
+        self.assertEqual(ui.smoothModelCombo.count(), len(video.rife_models()))
+        ui.smoothGpuCombo.setCurrentIndex(1)
+        ui.smoothModelCombo.setCurrentIndex(ui.smoothModelCombo.count() - 1)
+        self.assertEqual(self.window.settings().gpu, cards[0][0])
+        commands = []
+        real = video.subprocess.Popen
+
+        def popen(cmd, *args, **kwargs):
+            commands.append(cmd)
+            return real(cmd, *args, **kwargs)
+        with patch.object(video.subprocess, "Popen", popen):
+            self.assertEqual(self.engine_export("2x", "RIFE"), ["RIFE"])
+        rife = next(cmd for cmd in commands if cmd[0] == video.RIFE)
+        self.assertEqual(rife[rife.index("-g") + 1], str(cards[0][0]))
+        self.assertEqual(Path(rife[rife.index("-m") + 1]).name,
+                         video.RIFE_MODELS[ui.smoothModelCombo.currentData()])
+        self.window.save_state()
+        self.restart()
+        wait_for(lambda: self.window.gpu_task is None, 60)
+        self.assertEqual(self.ui.smoothEngineCombo.currentText(), "RIFE (graphics card)")
+        self.assertEqual(self.ui.smoothGpuCombo.currentText(), cards[0][1])
+        self.assertEqual(self.ui.smoothModelCombo.currentIndex(), self.ui.smoothModelCombo.count() - 1)
+
     def test_smooth_motion_choices(self):
         self.assertEqual(video.smooth_rate("Off", 25), 0)
         self.assertEqual(video.smooth_rate("2x", 25), 50)
