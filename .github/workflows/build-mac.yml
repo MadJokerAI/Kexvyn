@@ -5,6 +5,11 @@ name: Build for Mac
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Also attach the file to this release (its tag, like v0.3.0). Leave empty to only build."
+        required: false
+        default: ""
   push:
     tags: ["v*"]
 
@@ -12,6 +17,8 @@ jobs:
   dmg:
     runs-on: macos-latest  # an Apple-chip Mac
     timeout-minutes: 60
+    permissions:
+      contents: write  # to attach the file to a release
 
     steps:
       - uses: actions/checkout@v4
@@ -66,3 +73,17 @@ jobs:
             dist/Kexvyn.dmg
             dist/Kexvyn.dmg.sha256
           if-no-files-found: error
+
+      - name: Attach to the release
+        # when a version tag is pushed, or when a release is named in "Run workflow"
+        if: github.ref_type == 'tag' || inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release || github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/Kexvyn.dmg dist/Kexvyn.dmg.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+            echo "Attached to the release $TAG"
+          else
+            echo "There is no release $TAG yet. Publish it, then use Run workflow with release: $TAG"
+          fi
