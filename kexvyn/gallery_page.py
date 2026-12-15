@@ -656,9 +656,11 @@ class GalleryPage(QObject):
         if added:
             self.selected = added[-1]
             # show it, also when it went into another category
-            item = next((item for item in self.reload() if item["id"] == self.selected), None)
+            items = {item["id"]: item for item in self.reload()}
+            item = items.get(self.selected)
             if item and (self.view[0] and item["category"] != self.view[0] or self.view[1] and item["subcategory"] != self.view[1]):
                 self.view = item["category"], item["subcategory"]
+            self.show_kinds([items[name] for name in added if name in items])
         self.refresh()
         self.say(f"Saved {', '.join(added)}" if added else "")
         row = self.ui.galleryList.currentItem()
@@ -666,6 +668,20 @@ class GalleryPage(QObject):
             self.ui.galleryList.scrollToItem(row)
         if failed and not self.closing:
             self.complain("Could not save:\n\n" + "\n".join(failed))
+
+    def show_kinds(self, items):
+        """A video added while only images are shown switches to videos, and the other way round.
+        Both kinds at once show everything."""
+        ui = self.ui
+        if self.filter or not items or all(self.wanted(item) for item in items):
+            return
+        files = [str(item.get("file") or "") for item in items]
+        images, videos = all(is_image(file) for file in files), all(is_video(file) for file in files)
+        for check, on in ((ui.galleryImagesCheck, images), (ui.galleryVideosCheck, videos)):
+            check.blockSignals(True)  # one refresh afterwards, not one for each box
+            check.setChecked(on)
+            check.blockSignals(False)
+        self.changed.emit()
 
     def reload(self):
         try:

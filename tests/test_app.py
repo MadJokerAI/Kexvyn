@@ -1253,6 +1253,28 @@ class AppTest(unittest.TestCase):
         self.assertFalse(ui.deleteCategoryButton.isEnabled())
         self.assertTrue((root / "0001/a.png").is_file())
 
+    def test_gallery_shows_the_kind_just_added(self):
+        ui = self.ui
+        self.open_gallery()
+        self.name("Clips", ui.newCategoryButton)
+        self.gallery_add(self.picture("a.png"), category="Photos")
+        self.choose_category("Photos")
+        ui.galleryImagesCheck.setChecked(True)
+        self.gallery_add(self.clip(), category="Clips")  # a video while only images are shown
+        self.assertEqual((ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()), (False, True))
+        self.assertEqual(self.window.gallery.view, ("Clips", ""))
+        self.assertEqual(self.rows(), ["0002 - 2s"])
+        self.assertEqual(ui.galleryList.currentItem().text(), "0002 - 2s")
+        self.gallery_add(self.picture("b.png"), category="Clips")  # and back
+        self.assertEqual((ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()), (True, False))
+        self.assertEqual(self.rows(), ["0003"])
+        self.gallery_add(self.picture("c.png"), self.clip("d.mp4"), category="Clips")  # both kinds: everything
+        self.assertEqual((ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()), (False, False))
+        self.assertEqual(self.rows(), ["0002 - 2s", "0003", "0004", "0005 - 2s"])
+        ui.galleryImagesCheck.setChecked(True)
+        self.gallery_add(self.picture("e.png"), category="Clips")  # already shown: the boxes stay
+        self.assertEqual((ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()), (True, False))
+
     def test_gallery_damaged_list_is_left_alone(self):
         root = self.dir / "gallery"
         root.mkdir()
