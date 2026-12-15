@@ -11,13 +11,14 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
 
 from . import __version__, comfy, exiftool, state, theme, video
 from .color import Grade
 from .gallery import IMAGE_EXTS
+from .find import FindBar, TextFinder
 from .gallery_page import GalleryPage, Task
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
@@ -138,6 +139,11 @@ class MainWindow(QObject):
             lambda: copy_text(settings_text(shown_settings(ui.promptSettingsView)), ui.copySettingsButton))
         ui.promptSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.promptSettingsView, url))
         self.enable_prompt_copies()
+        self.prompt_find = FindBar(ui, "prompt", ui.promptSearchButton, self)
+        self.prompt_finder = TextFinder([ui.positiveView, ui.negativeView, ui.promptSettingsView])
+        self.prompt_find.changed.connect(self.find_prompts)
+        self.prompt_find.stepped.connect(self.step_prompts)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Find), ui, self.open_find)
         ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
         ui.saveToGalleryButton.setEnabled(False)
         ui.promptMetadataButton.setEnabled(False)
@@ -333,6 +339,8 @@ class MainWindow(QObject):
         theme.set_mode(self.theme_mode, self.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
         self.ui.preview.update()
         redraw_settings()
+        self.find_prompts()
+        self.gallery.search_selected()
         self.gallery.fill_list()
         self.refresh()
 
@@ -608,6 +616,26 @@ class MainWindow(QObject):
                 show_settings(self.ui.promptSettingsView, [])
                 self.ui.promptSettingsView.setPlainText(problem or "No ComfyUI settings were found in this file.")
             self.enable_prompt_copies()
+            self.find_prompts()
+
+    # ----- find
+    def open_find(self):
+        if self.ui.pages.currentWidget() is self.ui.metadataPage:
+            self.prompt_find.open()
+        elif self.ui.pages.currentWidget() is self.ui.galleryPage:
+            self.gallery.find.open()
+
+    def find_prompts(self, *_):
+        term = self.prompt_find.term()
+        self.prompt_finder.search(term)
+        if term:
+            self.prompt_find.show_count(*self.prompt_finder.position())
+        else:
+            self.prompt_find.show_count("", True)
+
+    def step_prompts(self, direction):
+        self.prompt_finder.step(direction)
+        self.prompt_find.show_count(*self.prompt_finder.position())
 
     def enable_prompt_copies(self):
         ui = self.ui

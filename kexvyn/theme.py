@@ -32,6 +32,7 @@ LIGHT = {
     "#f87171": "#dc2626",  # Negative
     "#60a5fa": "#2563eb",  # links
     "#ef4444": "#dc2626",  # heart, removing
+    "#854d0e": "#fde68a",  # search matches
 }
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
 _ICON = re.compile(r"url\(icon:([a-z-]+):(#[0-9a-fA-F]{6})\)")

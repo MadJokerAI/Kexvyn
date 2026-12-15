@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPi
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QTreeWidgetItem
 
 from . import theme
+from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, Gallery, default_times, grab_frame, is_image, is_video, same,
                       seconds_of)
 from .video import VIDEO_EXTS
@@ -173,6 +174,13 @@ class GalleryPage(QObject):
         ui.galleryCopySettingsButton.clicked.connect(
             lambda: copy_text(settings_text(shown_settings(ui.gallerySettingsView)), ui.galleryCopySettingsButton))
         ui.gallerySettingsView.anchorClicked.connect(lambda url: copy_setting(ui.gallerySettingsView, url))
+        self.find = FindBar(ui, "gallery", ui.gallerySearchButton, self)
+        self.finder = TextFinder([ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView])
+        self.filter = ""  # lower case; with All files, only items whose text has it are shown
+        self.search_texts = {}  # item id -> everything searchable, lower case
+        self.find.changed.connect(self.search)
+        self.find.stepped.connect(self.step_search)
+        ui.galleryFindAllButton.toggled.connect(lambda _on: self.search())
         ui.galleryRemoveButton.clicked.connect(self.remove)
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
@@ -284,7 +292,55 @@ class GalleryPage(QObject):
     # ----- showing
     def wanted(self, item):
         images, videos = self.ui.galleryImagesCheck.isChecked(), self.ui.galleryVideosCheck.isChecked()
+        if self.filter and self.filter not in self.search_text(item):
+            return False
         return images == videos or (is_image if images else is_video)(item.get("file") or "")
+
+    # ----- find
+    def search_text(self, item):
+        """The item's file name, prompts and settings, read once."""
+        if item["id"] not in self.search_texts:
+            info = self.gallery.info(item["id"]) if self.gallery else {}
+            rows = info.get("settings") if isinstance(info.get("settings"), list) else []
+            parts = [item["id"], str(item.get("file") or ""), str(info.get("positive") or ""),
+                     str(info.get("negative") or "")]
+            parts += [f"{row[0]} {row[1]}" for row in rows if isinstance(row, list) and len(row) == 2]
+            self.search_texts[item["id"]] = "\n".join(parts).casefold()
+        return self.search_texts[item["id"]]
+
+    def search(self, *_):
+        term = self.find.term()
+        every = term.casefold() if self.ui.galleryFindAllButton.isChecked() else ""
+        if every != self.filter:
+            self.filter = every
+            self.fill_tree()
+            self.fill_list()  # also searches the selected item, through show_details
+            if self.filter and self.ui.galleryList.currentRow() < 0 and self.ui.galleryList.count():
+                self.ui.galleryList.setCurrentRow(0)  # so its matches show
+        else:
+            self.search_selected()
+
+    def search_selected(self):
+        term = self.find.term()
+        found = self.finder.search(term)
+        if not term:
+            self.find.show_count("", True)
+        elif self.filter:
+            shown = self.ui.galleryList.count()
+            self.find.show_count(f"{shown} of {len(self.data['items'])} items", bool(shown))
+        else:
+            self.find.show_count(*self.finder.position())
+        return found
+
+    def step_search(self, direction):
+        if self.filter:  # the next or previous matching item
+            view = self.ui.galleryList
+            if view.count():
+                view.setCurrentRow((view.currentRow() + direction) % view.count() if view.currentRow() >= 0 else 0)
+        else:
+            self.finder.step(direction)
+            if self.find.term():
+                self.find.show_count(*self.finder.position())
 
     def refresh(self, *_):
         """Read the list again and show it."""
@@ -300,6 +356,7 @@ class GalleryPage(QObject):
             except (OSError, ValueError) as exc:
                 problem = str(exc)
         self.problem = problem
+        self.search_texts = {}
         for button in (ui.galleryAddButton, ui.newCategoryButton):
             button.setEnabled(there and not problem)
         self.fill_tree()
@@ -307,7 +364,7 @@ class GalleryPage(QObject):
 
     def fill_tree(self):
         tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
-        filtered = self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked()
+        filtered = self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked() or bool(self.filter)
         closed = {tuple(tree.topLevelItem(i).data(0, ROLE)) for i in range(tree.topLevelItemCount())
                   if not tree.topLevelItem(i).isExpanded()}
         self.filling = True
@@ -356,6 +413,7 @@ class GalleryPage(QObject):
             if item["id"] == self.selected:
                 chosen = row
         self.ui.galleryEmptyLabel.setText(self.problem or ("" if self.waiting else
+                                          f"Nothing matches “{self.find.term()}”." if self.filter else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)
@@ -450,6 +508,7 @@ class GalleryPage(QObject):
         ui.galleryCopyPositiveButton.setEnabled(bool(self.texts["positive"]))
         ui.galleryCopyNegativeButton.setEnabled(bool(self.texts["negative"]))
         ui.galleryCopySettingsButton.setEnabled(bool(shown_settings(ui.gallerySettingsView)))
+        self.search_selected()
 
     # ----- adding
     def browse(self):

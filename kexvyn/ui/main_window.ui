@@ -82,6 +82,9 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QLabel[heading="true"] { font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
+QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
+QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
+QLineEdit[noMatch="true"] { border: 1px solid #f87171; }
 QPushButton[copyButton="true"] { background: transparent; padding: 0px 6px; border-radius: 6px; color: #8b93a3; }
 QPushButton[copyButton="true"]:hover { background: #363b46; }
 QPushButton#githubIconButton, QPushButton#supportIconButton { background: transparent; padding: 0px; }
@@ -4461,7 +4464,7 @@ QDialog { background: #13151a; }</string>
        </layout>
       </widget>
       <widget class="QWidget" name="metadataPage">
-       <layout class="QVBoxLayout" name="metadataPageLayout" stretch="0,1">
+       <layout class="QVBoxLayout" name="metadataPageLayout" stretch="0,0,1">
         <property name="spacing">
          <number>12</number>
         </property>
@@ -4532,6 +4535,28 @@ QDialog { background: #13151a; }</string>
             </spacer>
            </item>
            <item>
+            <widget class="QPushButton" name="promptSearchButton">
+             <property name="text">
+              <string>Search</string>
+             </property>
+             <property name="toolTip">
+              <string>Search (Ctrl+F)</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>search</string>
+             </property>
+            </widget>
+           </item>
+           <item>
             <widget class="QPushButton" name="promptMetadataButton">
              <property name="text">
               <string>Metadata</string>
@@ -4560,6 +4585,163 @@ QDialog { background: #13151a; }</string>
              </property>
              <property name="toolTip">
               <string>Keep a copy of this file, with its prompts, in the gallery</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QFrame" name="promptFindBar">
+          <property name="visible">
+           <bool>false</bool>
+          </property>
+          <layout class="QHBoxLayout" name="promptFindLayout">
+           <property name="spacing">
+            <number>8</number>
+           </property>
+           <property name="leftMargin">
+            <number>10</number>
+           </property>
+           <property name="topMargin">
+            <number>10</number>
+           </property>
+           <property name="rightMargin">
+            <number>10</number>
+           </property>
+           <property name="bottomMargin">
+            <number>10</number>
+           </property>
+           <item>
+            <widget class="QLabel" name="promptFindIcon">
+             <property name="iconName" stdset="0">
+              <string>search</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLineEdit" name="promptFindEdit">
+             <property name="placeholderText">
+              <string>Search</string>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>260</width>
+               <height>28</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="promptFindCount">
+             <property name="text">
+              <string/>
+             </property>
+             <property name="muted" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="promptFindSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>10</width>
+               <height>10</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+           <item>
+            <widget class="QPushButton" name="promptFindPreviousButton">
+             <property name="toolTip">
+              <string>Previous (Shift+Enter)</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>chevron-up</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+             <property name="findButton" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="promptFindNextButton">
+             <property name="toolTip">
+              <string>Next (Enter)</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>chevron-down</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+             <property name="findButton" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="promptFindCloseButton">
+             <property name="toolTip">
+              <string>Close (Esc)</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>x</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+             <property name="findButton" stdset="0">
+              <bool>true</bool>
              </property>
             </widget>
            </item>
@@ -4826,7 +5008,7 @@ QDialog { background: #13151a; }</string>
        </layout>
       </widget>
       <widget class="QWidget" name="galleryPage">
-       <layout class="QVBoxLayout" name="galleryPageLayout" stretch="0,1,0">
+       <layout class="QVBoxLayout" name="galleryPageLayout" stretch="0,0,1,0">
         <property name="spacing">
          <number>8</number>
         </property>
@@ -4891,6 +5073,28 @@ QDialog { background: #13151a; }</string>
             </spacer>
            </item>
            <item>
+            <widget class="QPushButton" name="gallerySearchButton">
+             <property name="text">
+              <string>Search</string>
+             </property>
+             <property name="toolTip">
+              <string>Search (Ctrl+F)</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>search</string>
+             </property>
+            </widget>
+           </item>
+           <item>
             <widget class="QPushButton" name="galleryFolderButton">
              <property name="text">
               <string>Choose folder</string>
@@ -4913,6 +5117,210 @@ QDialog { background: #13151a; }</string>
                <width>0</width>
                <height>32</height>
               </size>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QFrame" name="galleryFindBar">
+          <property name="visible">
+           <bool>false</bool>
+          </property>
+          <layout class="QHBoxLayout" name="galleryFindLayout">
+           <property name="spacing">
+            <number>8</number>
+           </property>
+           <property name="leftMargin">
+            <number>10</number>
+           </property>
+           <property name="topMargin">
+            <number>10</number>
+           </property>
+           <property name="rightMargin">
+            <number>10</number>
+           </property>
+           <property name="bottomMargin">
+            <number>10</number>
+           </property>
+           <item>
+            <widget class="QLabel" name="galleryFindIcon">
+             <property name="iconName" stdset="0">
+              <string>search</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLineEdit" name="galleryFindEdit">
+             <property name="placeholderText">
+              <string>Search</string>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>260</width>
+               <height>28</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="galleryFindThisButton">
+             <property name="text">
+              <string>This file</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="toolTip">
+              <string>Search the selected item</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="galleryFindAllButton">
+             <property name="text">
+              <string>All files</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>true</bool>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="toolTip">
+              <string>Show only the items that match</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="galleryFindCount">
+             <property name="text">
+              <string/>
+             </property>
+             <property name="muted" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="galleryFindSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>10</width>
+               <height>10</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+           <item>
+            <widget class="QPushButton" name="galleryFindPreviousButton">
+             <property name="toolTip">
+              <string>Previous (Shift+Enter)</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>chevron-up</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+             <property name="findButton" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="galleryFindNextButton">
+             <property name="toolTip">
+              <string>Next (Enter)</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>chevron-down</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+             <property name="findButton" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="galleryFindCloseButton">
+             <property name="toolTip">
+              <string>Close (Esc)</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>28</width>
+               <height>28</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>x</string>
+             </property>
+             <property name="iconColor" stdset="0">
+              <string>#8b93a3</string>
+             </property>
+             <property name="findButton" stdset="0">
+              <bool>true</bool>
              </property>
             </widget>
            </item>

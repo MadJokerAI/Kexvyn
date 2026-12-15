@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -1306,6 +1306,76 @@ class AppTest(unittest.TestCase):
             self.click(about.githubIconButton)
             self.click(about.supportIconButton)
         self.assertEqual(opened, ["https://github.com/MadJokerAI/Kexvyn", "https://buymeacoffee.com/madjokerai"])
+
+    def test_find_on_the_metadata_page(self):
+        ui = self.ui
+        ui.metadataPageButton.click()
+        self.window.read_prompts(str(self.picture("fox.png", prompt=json.dumps(self.GRAPH))))
+        wait_for(lambda: ui.copySettingsButton.isEnabled())
+        QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))
+        self.assertFalse(ui.promptFindBar.isHidden())
+        self.assertTrue(ui.promptSearchButton.isChecked())
+        QTest.keyClicks(ui.promptFindEdit, "SAFETENSORS")  # case is ignored
+        self.assertEqual(ui.promptFindCount.text(), "1 of 2")
+        self.assertEqual(len(ui.promptSettingsView.extraSelections()), 2)
+        QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Return)
+        self.assertEqual(ui.promptFindCount.text(), "2 of 2")
+        QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Return)
+        self.assertEqual(ui.promptFindCount.text(), "1 of 2")
+        QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(ui.promptFindCount.text(), "2 of 2")
+        ui.promptFindEdit.setText("fox")
+        self.assertEqual(ui.promptFindCount.text(), "1 of 1")
+        self.assertEqual(len(ui.positiveView.extraSelections()), 1)
+        ui.promptFindEdit.setText("zebra")
+        self.assertEqual(ui.promptFindCount.text(), "No matches")
+        self.assertTrue(ui.promptFindEdit.property("noMatch"))
+        QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Escape)
+        self.assertTrue(ui.promptFindBar.isHidden())
+        self.assertFalse(ui.promptSearchButton.isChecked())
+        self.assertEqual(ui.positiveView.extraSelections(), [])
+        self.click(ui.promptSearchButton)  # opens it again, with the same words
+        self.assertEqual(ui.promptFindEdit.text(), "zebra")
+        self.click(ui.promptSearchButton)
+        self.assertTrue(ui.promptFindBar.isHidden())
+
+    def test_find_in_the_gallery(self):
+        ui = self.ui
+        self.open_gallery()
+        fox = self.picture("fox.png", prompt=json.dumps(self.GRAPH))
+        self.gallery_add(fox, self.picture("plain.png"), fox, category="X")
+        self.click(ui.gallerySearchButton)
+        self.assertTrue(ui.galleryFindAllButton.isChecked())
+        QTest.keyClicks(ui.galleryFindEdit, "Fox")
+        self.assertEqual(self.rows(), ["0001", "0003"])
+        self.assertEqual(ui.galleryFindCount.text(), "2 of 3 items")
+        self.assertEqual(ui.galleryList.currentItem().text(), "0003")  # still selected, as it matches
+        self.assertTrue(ui.galleryPositiveView.extraSelections())  # with its matches marked
+        QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Return)  # the next matching item, round to the first
+        self.assertEqual(ui.galleryList.currentItem().text(), "0001")
+        ui.galleryList.setCurrentRow(-1)
+        ui.galleryFindEdit.setText("fo")
+        ui.galleryFindEdit.setText("fox")
+        self.assertEqual(ui.galleryList.currentRow(), 0)  # with nothing selected, the first match is shown
+        self.assertEqual(self.tree(), ["All (2)", "X (2)"])
+        ui.galleryFindEdit.setText("1234567890123")  # a seed
+        self.assertEqual(self.rows(), ["0001", "0003"])
+        ui.galleryFindEdit.setText("plain.png")  # a file name
+        self.assertEqual(self.rows(), ["0002"])
+        ui.galleryFindEdit.setText("nothing like this")
+        self.assertEqual(self.rows(), [])
+        self.assertIn("Nothing matches", ui.galleryEmptyLabel.text())
+        ui.galleryFindEdit.setText("fox")
+        self.click(ui.galleryFindThisButton)
+        self.assertEqual(len(self.rows()), 3)  # This file leaves the list alone
+        ui.galleryList.setCurrentRow(0)
+        self.assertEqual(ui.galleryFindCount.text(), "1 of 1")
+        QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Escape)
+        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual(ui.galleryPositiveView.extraSelections(), [])
+        ui.videoPageButton.click()
+        QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))  # nothing to search on the Video page
+        self.assertTrue(ui.galleryFindBar.isHidden() and ui.promptFindBar.isHidden())
 
 
 if __name__ == "__main__":
