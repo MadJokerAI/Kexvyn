@@ -109,7 +109,8 @@ def licenses(ffmpeg, exif):
             "Microsoft's OpenMP runtime, part of the Visual C++ Redistributable.\n", encoding="utf-8")
     found = {"FFmpeg-LICENSE.txt": [ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE",
                                     ffmpeg.parent.parent / "LICENSE.txt"],
-             "Python-LICENSE.txt": [Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / "LICENSE"]}
+             "Python-LICENSE.txt": [Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / "LICENSE",
+                                   Path(sys.base_prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "LICENSE.txt"]}
     for name, places in found.items():
         place = next((path for path in places if path.is_file()), None)
         if place:
