@@ -928,10 +928,25 @@ class AppTest(unittest.TestCase):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")
         before = json.loads((root / "gallery.json").read_text())
+        asked = []
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda _self, text, action: asked.append(text)):
+            ui.galleryList.setCurrentRow(1)
+            self.click(ui.galleryRemoveButton)  # Cancel
+        self.assertIn("0002", asked[0])
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002", "0003"])
+        self.assertFalse(ui.galleryUndoButton.isVisible())
+        self.assertFalse(ui.galleryUndoButton.property("highlight"))
+        yes = patch.object(gallery_page.GalleryPage, "confirm", lambda *a: True)
+        yes.start()
+        self.addCleanup(yes.stop)
         for _ in range(2):
             ui.galleryList.setCurrentRow(1)
             self.click(ui.galleryRemoveButton)
         self.gallery_idle()
+        self.assertTrue(ui.galleryUndoButton.isVisible())
+        self.assertTrue(ui.galleryUndoButton.property("highlight"))
+        self.assertEqual(ui.galleryUndoButton.palette().button().color().name(), "#3b82f6")
         self.assertEqual(self.rows(), ["0001"])
         self.assertTrue((root / "Trash/0002/b.png").is_file())
         for _ in range(2):
@@ -940,6 +955,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002", "0003"])
         self.assertEqual(json.loads((root / "gallery.json").read_text()), before)
         self.assertFalse(ui.galleryUndoButton.isVisible())
+        self.assertFalse(ui.galleryUndoButton.property("highlight"))
         # the number was used again meanwhile
         ui.galleryList.setCurrentRow(2)
         self.click(ui.galleryRemoveButton)
@@ -948,6 +964,19 @@ class AppTest(unittest.TestCase):
         self.gallery_idle()
         self.assertEqual(self.rows(), ["0001", "0002", "0004", "0003"])
         self.assertTrue((root / "0004/c.png").is_file() and (root / "0003/d.png").is_file())
+        self.assertEqual(self.boxes, [])
+
+    def test_gallery_shows_its_own_copy(self):
+        ui, root = self.ui, self.open_gallery()
+        picture = self.picture("fox.png")
+        self.gallery_add(picture)
+        ui.galleryList.setCurrentRow(0)
+        shown = []
+        with patch.object(gallery_page, "show_in_folder", shown.append):
+            self.click(ui.gallerySourceButton)
+            picture.unlink()  # the original is not needed
+            self.click(ui.gallerySourceButton)
+        self.assertEqual(shown, [root / "0001" / "fox.png"] * 2)
         self.assertEqual(self.boxes, [])
 
     def test_gallery_categories(self):

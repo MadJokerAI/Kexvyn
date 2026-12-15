@@ -82,6 +82,8 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QLabel[heading="true"] { font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
+QPushButton#galleryUndoButton[highlight="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; padding: 4px 16px; }
+QPushButton#galleryUndoButton[highlight="true"]:hover { background: #2563eb; }
 QPlainTextEdit#metadataView, QPlainTextEdit#allMetadataView { font-family: Consolas, Menlo, "DejaVu Sans Mono", monospace; }
 QDialog { background: #13151a; }</string>
   </property>
@@ -5223,7 +5225,7 @@ QDialog { background: #13151a; }</string>
                  </size>
                 </property>
                 <property name="toolTip">
-                 <string>Open the folder it was added from</string>
+                 <string>Open the folder the saved file is in</string>
                 </property>
                </widget>
               </item>

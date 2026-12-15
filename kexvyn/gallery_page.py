@@ -1,6 +1,8 @@
 """The Gallery page: saved videos and pictures, with the prompts that made them."""
 import base64
 import binascii
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -15,6 +17,16 @@ from .video import VIDEO_EXTS
 from .widgets import load_ui, show_settings
 
 ROLE = Qt.ItemDataRole.UserRole
+
+
+def show_in_folder(path):
+    """Open the folder a file is in, with the file selected where the system can do that."""
+    if sys.platform == "win32":
+        subprocess.Popen(f'explorer /select,"{Path(path).resolve()}"')  # Explorer wants exactly this quoting
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)])
+    else:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 FILTER = f"Videos and images ({' '.join('*' + ext for ext in VIDEO_EXTS + IMAGE_EXTS)})"
 
 
@@ -411,6 +423,10 @@ class GalleryPage(QObject):
         ui.renameCategoryButton.setEnabled(own)
         ui.deleteCategoryButton.setEnabled(own)
         ui.galleryUndoButton.setVisible(bool(self.removed))
+        if ui.galleryUndoButton.property("highlight") != bool(self.removed):
+            ui.galleryUndoButton.setProperty("highlight", bool(self.removed))
+            ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change
+            ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
         for button in (ui.galleryOpenButton, ui.gallerySourceButton, ui.galleryMetadataButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery.info(item["id"]) if item else {}
@@ -487,21 +503,34 @@ class GalleryPage(QObject):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def open_source(self):
+        """The gallery's own copy, not the file it was added from."""
         item = self.current()
-        source = str(self.gallery.info(item["id"]).get("source") or "") if item else ""
-        if source and Path(source).parent.is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(source).parent)))
-        elif item:
-            self.complain("The folder it came from is no longer there.")
+        if item:
+            path = self.gallery.media(item)
+            if path.is_file():
+                show_in_folder(path)
+            elif path.parent.is_dir():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+            else:
+                self.complain("Its folder in the gallery is no longer there.")
 
     def show_metadata(self):
         item = self.current()
         if item:
             self.metadataWanted.emit(str(self.gallery.media(item)))
 
+    def confirm(self, text, action):
+        box = QMessageBox(QMessageBox.Icon.Warning, "Gallery", text, parent=self.ui)
+        chosen = box.addButton(action, QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is chosen
+
     def remove(self):
         item = self.current()
-        if item:
+        if item and self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery?\n\n"
+                                 "It is moved to the Trash folder inside the gallery folder. "
+                                 "Undo puts it back.", "Remove"):
             self.selected = None
             if self.change(lambda: self.removed.append(self.gallery.remove(item["id"]))):
                 self.say(f"Moved {item['id']} to the gallery's Trash folder")
