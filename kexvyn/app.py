@@ -120,7 +120,7 @@ class MainWindow(QObject):
             button.toggled.connect(self.refresh)
         ui.smoothSampleButton.clicked.connect(self.make_sample)
         for name in video.rife_models():
-            ui.smoothModelCombo.addItem(f"{name} ({video.RIFE_MODELS[name].removeprefix('rife-')})", name)
+            ui.smoothModelCombo.addItem(video.RIFE_MODEL_NAMES[name], name)
         if not video.RIFE:  # FFmpeg is all there is
             ui.smoothEngineCombo.model().item(video.ENGINES.index("RIFE")).setEnabled(False)
         ui.smoothGpuCombo.setItemData(0, None)
@@ -582,7 +582,7 @@ class MainWindow(QObject):
                               "Balanced" if ui.qualityBalancedButton.isChecked() else "High"],
             smooth=next((key for key, button in self.smooth_buttons.items() if button.isChecked()), "Off"),
             smooth_engine=video.ENGINES[ui.smoothEngineCombo.currentIndex()],
-            smooth_model=ui.smoothModelCombo.currentData() or "Best", gpu=ui.smoothGpuCombo.currentData(),
+            smooth_model=ui.smoothModelCombo.currentData() or "", gpu=ui.smoothGpuCombo.currentData(),
             suffix=ui.suffixEdit.text().strip(), outdir=ui.outputFolderEdit.text().strip())
 
     def refresh(self, *_):

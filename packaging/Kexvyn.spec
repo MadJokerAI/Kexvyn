@@ -41,7 +41,7 @@ DATAS += [(str(dll), "ffmpeg") for dll in FFMPEG_DIR.glob("*.dll")]  # a shared 
 RIFE = os.environ.get("KEXVYN_RIFE_BUILD")
 if RIFE:  # video.find_rife looks in rife/
     DATAS += [(str(Path(RIFE) / name), "rife") for name in ("rife-ncnn-vulkan.exe", "vcomp140.dll")]
-    DATAS.append((str(Path(RIFE) / "rife-v4.6"), "rife/rife-v4.6"))
+    DATAS += [(str(model), f"rife/{model.name}") for model in Path(RIFE).glob("rife-v*") if model.is_dir()]
 
 a = Analysis(
     [str(ROOT / "main.py")],

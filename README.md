@@ -38,8 +38,9 @@ ExifTool is included when `tools/exiftool` holds `exiftool.exe` with its `exifto
 - `tools/ffmpeg`: `ffmpeg.exe`, `ffprobe.exe`, their DLLs and `LICENSE`, from FFmpeg's shared build
   (`ffmpeg-<version>-full_build-shared.zip` from github.com/GyanD/codexffmpeg; leave out `ffplay.exe`).
   The program runs from source with it too. Without it, an FFmpeg on PATH is used.
-- `tools/rife`: `rife-ncnn-vulkan.exe`, `vcomp140.dll`, `LICENSE` and the `rife-v4.6` folder, from
-  `rife-ncnn-vulkan-<date>-windows.zip` (github.com/nihui/rife-ncnn-vulkan). Without it, smooth motion
+- `tools/rife`: `rife-ncnn-vulkan.exe`, `vcomp140.dll`, `LICENSE` and the `rife-v4.6` and `rife-v4.26`
+  folders, from `windows.zip` of release 20250112 at github.com/TNTwise/rife-ncnn-vulkan (a build of
+  nihui's rife-ncnn-vulkan that also runs the newer models; every `rife-v*` folder there is bundled). Without it, smooth motion
   uses FFmpeg's slower `minterpolate`.
 
 The build also writes `Kexvyn-Setup.exe.sha256` and `release-notes-<version>.md`. A GitHub release needs both

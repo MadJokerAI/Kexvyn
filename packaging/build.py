@@ -25,7 +25,7 @@ def tool(name):
 
 
 def rife():
-    """RIFE for smooth motion: its program, DLL, licence and one model, or None."""
+    """RIFE for smooth motion: its program, DLL, licence and models (every rife-v* folder), or None."""
     folder = ROOT / "tools" / "rife"
     if not (folder / "rife-ncnn-vulkan.exe").is_file() or not (folder / "rife-v4.6").is_dir():
         print("Note: RIFE was not found in tools/rife, so smooth motion will use FFmpeg's slower way.")
@@ -93,10 +93,11 @@ def licenses(ffmpeg, exif):
     if rife():
         shutil.copy(rife() / "LICENSE", folder / "RIFE-ncnn-vulkan-LICENSE.txt")
         (folder / "RIFE-NOTICE.txt").write_text(
-            "Smooth motion uses rife-ncnn-vulkan by nihui (MIT License, see RIFE-ncnn-vulkan-LICENSE.txt)\n"
-            "with the RIFE v4.6 model by hzwer et al. (MIT License): https://github.com/nihui/rife-ncnn-vulkan\n"
-            "and https://github.com/hzwer/Practical-RIFE. vcomp140.dll is Microsoft's OpenMP runtime, part of\n"
-            "the Visual C++ Redistributable.\n", encoding="utf-8")
+            "Smooth motion uses rife-ncnn-vulkan by nihui (MIT License, see RIFE-ncnn-vulkan-LICENSE.txt),\n"
+            "as built by TNTwise with the newer models: https://github.com/TNTwise/rife-ncnn-vulkan\n"
+            "(from https://github.com/nihui/rife-ncnn-vulkan). The RIFE v4.6 and v4.26 models are by\n"
+            "hzwer et al. (MIT License): https://github.com/hzwer/Practical-RIFE. vcomp140.dll is\n"
+            "Microsoft's OpenMP runtime, part of the Visual C++ Redistributable.\n", encoding="utf-8")
     found = {"FFmpeg-LICENSE.txt": [ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE"],
              "Python-LICENSE.txt": [Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / "LICENSE"]}
     for name, places in found.items():

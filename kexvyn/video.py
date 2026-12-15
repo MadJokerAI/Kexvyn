@@ -22,7 +22,8 @@ MOVES = ("Still", "Slide", "Slide2", "Drift", "Bounce")
 QUALITY = {"High": 18, "Balanced": 22, "Small file": 26}  # x264 CRF: lower is better and larger
 SMOOTH = ("Off", "2x", "4x", "60 fps")  # smooth motion: frames added in between
 ENGINES = ("Auto", "RIFE", "FFmpeg")  # what makes them: Auto is RIFE, and FFmpeg where RIFE can't run
-RIFE_MODELS = {"Best": "rife-v4.26", "Fast": "rife-v4.6"}  # the models' folders, beside the program
+RIFE_MODELS = {"v4.6": "rife-v4.6", "v4.26": "rife-v4.26"}  # the models' folders, beside the program; first is the default
+RIFE_MODEL_NAMES = {"v4.6": "v4.6, tried and tested", "v4.26": "v4.26, the newest"}
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,7 @@ class Settings:
     crf: int = QUALITY["High"]
     smooth: str = "Off"  # one of SMOOTH
     smooth_engine: str = "Auto"  # one of ENGINES
-    smooth_model: str = "Best"  # a key of RIFE_MODELS; another one is used when it is missing
+    smooth_model: str = "v4.6"  # a key of RIFE_MODELS; another one is used when it is missing
     gpu: int | None = None  # the graphics card RIFE runs on, by its number in rife_gpus(); None lets RIFE pick
     suffix: str = "_logo"
     outdir: str = ""
@@ -111,7 +112,7 @@ RIFE = find_rife()
 
 
 def rife_models():
-    """The models that came with RIFE, best first."""
+    """The models that came with RIFE, the default first."""
     return [name for name, folder in RIFE_MODELS.items() if RIFE and (Path(RIFE).parent / folder).is_dir()]
 
 
@@ -145,7 +146,7 @@ def rife_gpus():
         _tiny_png(second)
         try:
             done = subprocess.run([RIFE, "-0", str(first), "-1", str(second), "-o", str(Path(temp) / "out.png"),
-                                   "-m", str(rife_model("Fast"))], cwd=str(Path(RIFE).parent), capture_output=True,
+                                   "-m", str(rife_model(""))], cwd=str(Path(RIFE).parent), capture_output=True,
                                   text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return ()
