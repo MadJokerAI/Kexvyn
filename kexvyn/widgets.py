@@ -36,18 +36,31 @@ def load_ui(name, parent=None):
     return window
 
 
+MARK_ROLE = Qt.ItemDataRole.UserRole + 1  # ("saved", saved file) or ("failed", reason), after Start
+
+
 class RemoveButtonDelegate(QStyledItemDelegate):
-    """Draws a small × at the end of each row of a list; clicking it asks for the row to be removed."""
+    """Draws a small × at the end of each row of a list; clicking it asks for the row to be removed.
+    A row that was saved gets a green tick before the ×, one that failed a red warning sign.
+    An empty list shows the hint in the middle."""
 
     removeClicked = Signal(int)  # row
     SIZE = 22
 
-    def __init__(self, view):
+    def __init__(self, view, hint=""):
         super().__init__(view)
         self.view = view
         self.enabled = True
+        self.hint = hint
         view.setMouseTracking(True)  # to show the × in red under the mouse
         view.viewport().installEventFilter(self)
+
+    def set_hint(self, hint):
+        self.hint = hint
+        self.view.viewport().update()
+
+    def mark_rect(self, rect):
+        return self.button_rect(rect).translated(-self.SIZE - 2, 0)
 
     def button_rect(self, rect):
         return QRect(rect.right() - self.SIZE - 4, rect.center().y() - self.SIZE // 2 + 1, self.SIZE, self.SIZE)
@@ -55,10 +68,14 @@ class RemoveButtonDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
-        room = opt.rect.width() - self.SIZE - 40  # keep the name clear of the ×
+        mark = index.data(MARK_ROLE)
+        room = opt.rect.width() - self.SIZE * (2 if mark else 1) - 40  # keep the name clear of the × and the mark
         opt.text = opt.fontMetrics.elidedText(opt.text, Qt.TextElideMode.ElideMiddle, max(room, 20))
         style = self.view.style()
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, self.view)
+        if mark:
+            name, ink = ("check", "#22c55e") if mark[0] == "saved" else ("alert", "#ef4444")
+            painter.drawPixmap(self.mark_rect(opt.rect).adjusted(3, 3, -3, -3), icons.pixmap(name, ink, self.SIZE - 6))
         if not self.enabled:
             return
         box = self.button_rect(opt.rect)
@@ -85,9 +102,18 @@ class RemoveButtonDelegate(QStyledItemDelegate):
             return True  # don't select or tick the row on the way
         return super().editorEvent(event, model, option, index)
 
-    def eventFilter(self, _watched, event):
+    def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.MouseMove, QEvent.Type.Leave):
             self.view.viewport().update()  # redraw the × under the mouse
+        elif event.type() == QEvent.Type.Paint and self.hint and self.view.count() == 0:
+            self.view.viewport().removeEventFilter(self)  # draw the list first, then the hint over it
+            QGuiApplication.sendEvent(watched, event)
+            watched.installEventFilter(self)
+            painter = QPainter(watched)
+            painter.setPen(theme.color("#8b93a3"))
+            painter.drawText(watched.rect().adjusted(12, 12, -12, -12),
+                             Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.hint)
+            return True
         return False
 
     def set_enabled(self, on):

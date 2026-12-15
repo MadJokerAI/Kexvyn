@@ -17,6 +17,13 @@ from PySide6.QtWidgets import QApplication
 from . import __version__, comfy, exiftool, video
 from .app import MainWindow
 from .gallery import THUMBS, Gallery
+from .widgets import MARK_ROLE
+
+
+def saved(ui):
+    """The files the last Start saved, from the marks in the list."""
+    marks = [ui.fileList.item(i).data(MARK_ROLE) for i in range(ui.fileList.count())]
+    return [mark[1] for mark in marks if mark and mark[0] == "saved"]
 
 
 def wait_for(condition, what, seconds=60):
@@ -85,11 +92,11 @@ def check(folder, say):
         ui.metadataRemoveButton.click()
         ui.startButton.click()
         wait_for(lambda: window.worker is None, "the export did not finish")
-        assert ui.savedList.count() == 1, f"nothing was saved: {ui.progressBar.format()}"
-        saved, = [path for path in folder.glob("*.mp4") if path != clip]
-        info = video.probe(saved)
+        assert len(saved(ui)) == 1, f"nothing was saved: {ui.progressBar.format()}"
+        output, = [path for path in folder.glob("*.mp4") if path != clip]
+        info = video.probe(output)
         assert (info["width"], info["height"], info["audio_codec"], info["tags"]) == (640, 360, "aac", {}), info
-        subprocess.run([video.FFMPEG, "-v", "error", "-i", str(saved), "-frames:v", "1", str(folder / "frame.png")],
+        subprocess.run([video.FFMPEG, "-v", "error", "-i", str(output), "-frames:v", "1", str(folder / "frame.png")],
                        check=True, stdin=subprocess.DEVNULL, capture_output=True, creationflags=video.NO_WINDOW)
         x, y, w, h = video.logo_layer(window.settings(), 640, 360).box()
         color = QImage(str(folder / "frame.png")).pixelColor(QPoint(int(x + w / 2), int(y + h / 2)))
@@ -134,9 +141,9 @@ def check(folder, say):
             button.click()
             ui.startButton.click()
             wait_for(lambda: window.worker is None, f"the {ext} picture was not saved")
-            saved = folder / f"photo_logo{ext}"
-            assert ui.savedList.count() == 1 and saved.is_file(), f"no {ext} picture: {window.failures}"
-            stream = video.ffprobe(saved)["streams"][0]
+            picture = folder / f"photo_logo{ext}"
+            assert saved(ui) == [str(picture)] and picture.is_file(), f"no {ext} picture: {window.failures}"
+            stream = video.ffprobe(picture)["streams"][0]
             upright = (200, 300) if exiftool.EXIFTOOL else (300, 200)
             assert (stream["width"], stream["height"]) == upright, (ext, stream["width"], stream["height"])
         picture = QImage(str(folder / "photo_logo.png"))

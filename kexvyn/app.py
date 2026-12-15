@@ -5,6 +5,7 @@ widgets by their objectName, so keep those names when editing the layout.
 """
 import math
 import re
+import subprocess
 import sys
 import tempfile
 from dataclasses import replace
@@ -25,13 +26,15 @@ from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
-from .widgets import RemoveButtonDelegate, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
+from .widgets import MARK_ROLE, RemoveButtonDelegate, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
 VIDEO_TYPES, IMAGE_TYPES = (" ".join("*" + ext for ext in exts) for exts in (video.VIDEO_EXTS, IMAGE_EXTS))
 VIDEO_FILTER = f"Videos ({VIDEO_TYPES})"
 IMAGE_FILTER = f"Images ({IMAGE_TYPES})"
+VIDEO_HINT = "Drop videos or logos here"
+IMAGE_HINT = "Drop images here"
 PICTURE_FILTER = f"Images ({' '.join('*' + ext for ext in images.IMAGE_EXTS)})"  # the Images page reads TIFF too
 
 # texts that differ on the Images page: widget, property, text there
@@ -71,7 +74,7 @@ def warmth_text(value):
 
 class ExportThread(QThread):
     progress = Signal(float)  # whole batch, 0..1
-    saved = Signal(str)
+    saved = Signal(str, str)  # file, what it was saved as
     failed = Signal(str, str)  # file, reason
 
     def __init__(self, files, sources, settings, parent=None, pictures=False):
@@ -98,7 +101,7 @@ class ExportThread(QThread):
                 self.failed.emit(src, str(exc))
             else:
                 taken.append(dst)
-                self.saved.emit(str(dst))
+                self.saved.emit(src, str(dst))
             self.progress.emit((i + 1) / len(self.files))
 
 
@@ -121,9 +124,11 @@ class MainWindow(QObject):
         self.worker = None
         self.failures = []
         self.current = ""  # the video or picture in the preview
+        self.marks_with = None  # the settings the marks in the list were saved with
         self.mode = "video"  # the Video or the Images page; both use the same controls
         self.page_data = {}  # the other page's settings, as saved in the settings file
-        self.page_files = {"video": ([], -1), "image": ([], -1)}  # each page's list: (path, ticked), current row
+        # each page's list: (path, ticked, mark, tooltip), the current row, and what the marks were saved with
+        self.page_files = {"video": ([], -1, None), "image": ([], -1, None)}
         self.picture = QImage()  # the selected picture, upright
         self.picture_shown = None  # the options its canvas in the preview was made with
         self.video_texts = {}  # the Video page's texts, put back when leaving the Images page
@@ -231,13 +236,13 @@ class MainWindow(QObject):
         ui.promptMetadataButton.clicked.connect(lambda: self.show_metadata(self.prompt_path))
         ui.fileMetadataButton.setEnabled(False)
         ui.fileMetadataButton.clicked.connect(lambda: self.show_metadata(self.current))
-        for files in (ui.fileList, ui.savedList):
-            files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            files.customContextMenuRequested.connect(lambda where, f=files: self.file_menu(f, where))
+        ui.fileList.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        ui.fileList.customContextMenuRequested.connect(self.file_menu)
+        ui.fileList.itemDoubleClicked.connect(self.open_saved)
 
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.clearButton.clicked.connect(self.clear_videos)
-        self.remove_buttons = RemoveButtonDelegate(ui.fileList)
+        self.remove_buttons = RemoveButtonDelegate(ui.fileList, VIDEO_HINT)
         ui.fileList.setItemDelegate(self.remove_buttons)
         self.remove_buttons.removeClicked.connect(self.remove_video)
         ui.fileList.installEventFilter(self)  # the Delete key
@@ -301,7 +306,6 @@ class MainWindow(QObject):
         ui.previewButton.clicked.connect(self.toggle_playback)
         ui.startButton.clicked.connect(self.start)
         ui.cancelButton.clicked.connect(self.cancel)
-        ui.savedList.itemActivated.connect(self.open_saved)
         ui.startButton.setEnabled(True)
         ui.cancelButton.setEnabled(False)
         ui.progressBar.setRange(0, 1000)
@@ -552,12 +556,24 @@ class MainWindow(QObject):
         set_text_size(self.ui.metadataView, points)
         self.save_timer.start()
 
-    def file_menu(self, files, where):
+    def file_menu(self, where):
+        files = self.ui.fileList
         item = files.itemAt(where)
         if item is None:
             return
         menu = QMenu(files)
-        menu.addAction("Show all metadata", lambda: self.show_metadata(item.data(PATH_ROLE)))
+        mark = item.data(MARK_ROLE)
+        if mark and mark[0] == "saved":
+            menu.addAction("Open saved file", lambda: self.open_saved(item))
+            menu.addAction("Show in folder", lambda: self.show_in_folder(mark[1]))
+            menu.addAction("Show the saved file's metadata", lambda: self.show_metadata(mark[1]))
+            menu.addSeparator()
+        elif mark:
+            menu.addAction("Why it wasn't saved", lambda: QMessageBox.warning(
+                self.ui, "Kexvyn", f"{item.text()} was not saved:\n\n{mark[1]}"))
+            menu.addSeparator()
+        menu.addAction("Show the original's metadata" if mark and mark[0] == "saved" else "Show all metadata",
+                       lambda: self.show_metadata(item.data(PATH_ROLE)))
         menu.exec(files.viewport().mapToGlobal(where))
 
     def read_keep_tags(self, path):
@@ -679,6 +695,17 @@ class MainWindow(QObject):
             image=self.image_options(),
             suffix=ui.suffixEdit.text().strip(), outdir=ui.outputFolderEdit.text().strip())
 
+    def fingerprint(self):
+        """Everything a saved file depends on, to tell when the marks in the list stop being true."""
+        return repr((self.mode, self.page_state(), self.logo_slots))
+
+    def clear_marks(self):
+        self.marks_with = None
+        for item in self.items():
+            if item.data(MARK_ROLE):
+                item.setData(MARK_ROLE, None)
+                item.setToolTip(item.data(PATH_ROLE))
+
     def image_options(self):
         ui = self.ui
 
@@ -692,6 +719,8 @@ class MainWindow(QObject):
 
     def refresh(self, *_):
         self.save_timer.start()
+        if self.marks_with is not None and self.worker is None and self.marks_with != self.fingerprint():
+            self.clear_marks()
         s = self.settings()
         self.show_controls(s)
         self.ui.preview.set_settings(s, self.logo)
@@ -743,8 +772,9 @@ class MainWindow(QObject):
             return
         self.stop_playback()
         self.page_data[self.mode] = self.page_state()
-        self.page_files[self.mode] = ([(item.data(PATH_ROLE), item.checkState()) for item in self.items()],
-                                      ui.fileList.currentRow())
+        self.page_files[self.mode] = ([(item.data(PATH_ROLE), item.checkState(), item.data(MARK_ROLE),
+                                        item.toolTip()) for item in self.items()],
+                                      ui.fileList.currentRow(), self.marks_with)
         self.mode = mode
         if self.page_data.get(mode):
             self.apply_page_state(self.page_data[mode])
@@ -752,15 +782,20 @@ class MainWindow(QObject):
         self.show_mode()
         ui.fileList.blockSignals(True)
         ui.fileList.clear()
-        files, row = self.page_files[mode]
-        for path, ticked in files:
+        files, row, marks_with = self.page_files[mode]
+        for path, ticked, mark, tip in files:
             self.add_paths([path], select=False)
-            ui.fileList.item(ui.fileList.count() - 1).setCheckState(ticked)
+            item = ui.fileList.item(ui.fileList.count() - 1)
+            item.setCheckState(ticked)
+            if mark:
+                item.setData(MARK_ROLE, mark)
+                item.setToolTip(tip)
+        self.marks_with = marks_with
         ui.fileList.setCurrentRow(row)
         ui.fileList.blockSignals(False)
         self.select_video(ui.fileList.currentItem())
-        ui.savedList.clear()
         ui.progressBar.setValue(0)
+        ui.progressBar.setFormat("%p%")
         self.show_logo()  # its slot may differ, and it refreshes
 
     def show_mode(self):
@@ -785,6 +820,7 @@ class MainWindow(QObject):
             widget.setProperty(prop, text if pictures else self.video_texts[name])
         ui.imagesPageButton.setChecked(pictures)
         ui.videoPageButton.setChecked(not pictures)
+        self.remove_buttons.set_hint(IMAGE_HINT if pictures else VIDEO_HINT)
 
     def noun(self, plural=False):
         word = "image" if self.mode == "image" else "video"
@@ -816,10 +852,62 @@ class MainWindow(QObject):
         elif ui.pages.currentWidget() is ui.videoPage and self.mode == "image":
             self.add_paths([path for path in self.with_folders(paths) if images.is_image(path)])
         elif ui.pages.currentWidget() is ui.videoPage:
-            self.add_paths([path for path in self.with_folders(paths) if path.lower().endswith(video.VIDEO_EXTS)])
-            pictures = [path for path in paths if path.lower().endswith(IMAGE_EXTS)]
-            if pictures and ui.settingsTabs.currentWidget() is ui.logoTab:
-                self.use_logo_file(pictures[0])
+            found = self.with_folders(paths)
+            self.add_paths([path for path in found if path.lower().endswith(video.VIDEO_EXTS)])
+            pictures = [path for path in found if images.is_image(path)]
+            if pictures:  # not inside the drop itself: the window would freeze the program the files came from
+                QTimer.singleShot(0, ui, lambda: self.ask_about_pictures(pictures))  # not after the window closed
+
+    def ask_about_pictures(self, pictures):
+        """Pictures dropped on the Video page: a logo (in which slot), or pictures for the Images page?"""
+        ui = self.ui
+        dialog = load_ui("picture_drop.ui", ui)
+        first = images.read(pictures[0])
+        if not first.isNull():
+            ratio = dialog.devicePixelRatioF()
+            small = QPixmap.fromImage(first.scaled(round(88 * ratio), round(88 * ratio), Qt.AspectRatioMode.KeepAspectRatio,
+                                                   Qt.TransformationMode.SmoothTransformation))
+            small.setDevicePixelRatio(ratio)
+            dialog.pictureLabel.setPixmap(small)
+        name = Path(pictures[0]).name
+        if len(pictures) == 1:
+            dialog.nameLabel.setText(name)
+        else:
+            dialog.questionLabel.setText("What are these pictures for?")
+            dialog.nameLabel.setText(f"{len(pictures)} pictures, starting with {name}")
+            dialog.slotHint.setText(dialog.slotHint.text() + " Only the first picture becomes the logo.")
+        choice = []
+
+        def choose(what):
+            choice.append(what)
+            dialog.accept()
+        for index, mine in enumerate(self.slot_buttons):
+            button = getattr(dialog, f"slot{index + 1}Button")
+            button.setIcon(mine.icon())
+            button.setText(mine.text())
+            button.setToolTip(f"Slot {index + 1}: " + ("empty" if not self.logo_slots[index] else mine.toolTip()))
+            button.clicked.connect(lambda _=False, i=index: choose(i))
+        dialog.imagesButton.clicked.connect(lambda: choose("images"))
+        dialog.cancelButton.clicked.connect(dialog.reject)
+        if self.worker is not None or self.sample is not None:  # the lists must not change while saving
+            dialog.imagesButton.setEnabled(False)
+            dialog.imagesButton.setToolTip("Wait until saving has finished")
+        dialog.adjustSize()
+        dialog.exec()
+        dialog.deleteLater()
+        if not choice:
+            return
+        if choice[0] == "images":
+            self.show_page(ui.videoPage, ui.imagesPageButton)
+            self.add_paths(pictures, select=False)
+            ui.fileList.setCurrentItem(self.item_of(pictures[0]))
+        else:
+            self.logo_slot = choice[0]
+            self.use_logo_file(pictures[0])
+            if self.logo_slots[self.logo_slot] == pictures[0]:
+                ui.useLogoCheck.setChecked(True)
+            ui.settingsTabs.setCurrentWidget(ui.logoTab)
+            self.show_logo()
 
     @staticmethod
     def with_folders(paths):
@@ -1223,7 +1311,8 @@ class MainWindow(QObject):
                 return
         self.stop_playback()
         self.failures = []
-        self.ui.savedList.clear()
+        self.clear_marks()
+        self.marks_with = self.fingerprint()
         self.ui.progressBar.setFormat("%p%")
         self.ui.progressBar.setValue(0)
         self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image")
@@ -1246,14 +1335,21 @@ class MainWindow(QObject):
     def export_progress(self, fraction):
         self.ui.progressBar.setValue(round(fraction * 1000))
 
-    def export_saved(self, path):
-        item = QListWidgetItem(Path(path).name)
-        item.setData(PATH_ROLE, path)
-        item.setToolTip(f"{path}\nDouble-click to play. Right-click to see its metadata.")
-        self.ui.savedList.addItem(item)
+    def item_of(self, path):
+        return next((item for item in self.items() if item.data(PATH_ROLE) == path), None)
+
+    def export_saved(self, src, dst):
+        item = self.item_of(src)
+        if item is not None:
+            item.setData(MARK_ROLE, ("saved", dst))
+            item.setToolTip(f"Saved as {dst}\nDouble-click to open it. Right-click to show it in its folder.")
 
     def export_failed(self, path, reason):
         self.failures.append(f"{Path(path).name}: {reason}")
+        item = self.item_of(path)
+        if item is not None:
+            item.setData(MARK_ROLE, ("failed", reason))
+            item.setToolTip(f"Not saved: {reason}")
 
     def export_finished(self):
         worker, self.worker = self.worker, None
@@ -1276,11 +1372,24 @@ class MainWindow(QObject):
             self.ui.progressBar.setFormat("Completed")
 
     def open_saved(self, item):
-        path = item.data(PATH_ROLE)
-        if not Path(path).is_file():
+        """Double-click or the menu: open what the row was saved as."""
+        mark = item.data(MARK_ROLE)
+        if not mark or mark[0] != "saved":
+            return
+        if not Path(mark[1]).is_file():
             QMessageBox.information(self.ui, "Kexvyn", "That saved file is no longer there.")
             return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(mark[1]))
+
+    def show_in_folder(self, path):
+        if not Path(path).is_file():
+            QMessageBox.information(self.ui, "Kexvyn", "That saved file is no longer there.")
+        elif sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", str(Path(path))])  # noqa: S603,S607
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])  # noqa: S603,S607
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
     def shut_down(self):
         self.save_state()

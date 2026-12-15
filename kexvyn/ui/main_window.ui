@@ -4811,32 +4811,6 @@ QDialog { background: #13151a; }</string>
                </property>
               </widget>
              </item>
-             <item>
-              <widget class="QLabel" name="savedLabel">
-               <property name="text">
-                <string>Saved this run</string>
-               </property>
-               <property name="muted" stdset="0">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QListWidget" name="savedList">
-               <property name="minimumSize">
-                <size>
-                 <width>0</width>
-                 <height>80</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>16777215</width>
-                 <height>160</height>
-                </size>
-               </property>
-              </widget>
-             </item>
             </layout>
            </widget>
           </item>

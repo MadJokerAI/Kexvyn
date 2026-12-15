@@ -40,7 +40,7 @@ draw_off_screen()
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, theme, updates, video, widgets
@@ -135,7 +135,8 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: self.window.worker is None)
 
     def saved(self):
-        return [Path(self.ui.savedList.item(i).data(kexvyn_app.PATH_ROLE)) for i in range(self.ui.savedList.count())]
+        marks = [self.ui.fileList.item(i).data(widgets.MARK_ROLE) for i in range(self.ui.fileList.count())]
+        return [Path(mark[1]) for mark in marks if mark and mark[0] == "saved"]
 
     def frame(self, path):
         out = self.dir / "frame.png"
@@ -886,16 +887,95 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.ui.positiveView.toPlainText(), "a red fox, {snow}")
         self.assertEqual(self.ui.promptFileLabel.text(), "comfy.png")
 
+    def answer_picture_window(self, button, asked):
+        """Answer "What is this picture for?" by clicking one of its buttons."""
+        def run(dialog):
+            asked.append((dialog.questionLabel.text(), dialog.nameLabel.text(), dialog.imagesButton.isEnabled()))
+            dialog.findChild(QPushButton, button).click()
+            return 0
+        return patch.object(QDialog, "exec", run)
+
+    def drop_and_answer(self, button, *paths):
+        asked = []
+        with self.answer_picture_window(button, asked):
+            self.drop(*paths)
+            QTest.qWait(50)  # the window opens just after the drop
+        return asked
+
     def test_drop_on_the_video_page(self):
+        ui = self.ui
         video_file, image = self.clip(), self.picture("new logo.png")
-        self.drop(video_file, image)
-        self.assertEqual(self.ui.fileList.count(), 1)
-        self.assertEqual(self.ui.logoLabel.text(), "new logo.png")
-        self.drop(video_file)
-        self.assertEqual(self.ui.fileList.count(), 1)
-        self.ui.settingsTabs.setCurrentWidget(self.ui.textTab)
-        self.drop(self.logo)
-        self.assertEqual(self.ui.logoLabel.text(), "new logo.png")
+        ui.useLogoCheck.setChecked(False)
+        ui.settingsTabs.setCurrentWidget(ui.textTab)
+        asked = self.drop_and_answer("slot3Button", video_file, image)
+        self.assertEqual(asked, [("What is this picture for?", "new logo.png", True)])
+        self.assertEqual(ui.fileList.count(), 1)  # the video went straight in
+        self.assertEqual((self.window.logo_slot, ui.logoLabel.text()), (2, "new logo.png"))
+        self.assertTrue(ui.useLogoCheck.isChecked())
+        self.assertIs(ui.settingsTabs.currentWidget(), ui.logoTab)
+        self.click(ui.undoLogoButton)  # the slot's old logo comes back
+        self.assertEqual(self.window.logo_slots[2], "")
+        self.assertEqual(self.drop_and_answer("slot3Button", video_file), [])  # a video alone: no question
+        self.assertEqual(ui.fileList.count(), 1)
+        self.drop_and_answer("cancelButton", self.logo)
+        self.assertEqual(self.window.logo_slots[2], "")
+
+        two = self.picture("two.png")
+        asked = self.drop_and_answer("imagesButton", image, two)
+        self.assertEqual(asked, [("What are these pictures for?", "2 pictures, starting with new logo.png", True)])
+        self.assertTrue(ui.imagesPageButton.isChecked())
+        self.assertEqual([ui.fileList.item(i).text() for i in range(ui.fileList.count())], ["new logo.png", "two.png"])
+        self.assertEqual(ui.fileList.currentItem().text(), "new logo.png")
+        self.click(ui.videoPageButton)
+        self.assertEqual([ui.fileList.item(i).text() for i in range(ui.fileList.count())], ["clip.mp4"])
+
+    def test_lists_say_what_to_drop(self):
+        ui = self.ui
+        self.assertEqual(self.window.remove_buttons.hint, "Drop videos or logos here")
+        self.click(ui.imagesPageButton)
+        self.assertEqual(self.window.remove_buttons.hint, "Drop images here")
+        shot = ui.fileList.grab().toImage()  # the hint is drawn in the empty list
+        self.assertTrue(any(shot.pixelColor(x, shot.height() // 2).lightness() > 100 for x in range(shot.width())))
+
+    def test_saved_files_are_marked_in_the_list(self):
+        ui = self.ui
+        a, b = self.clip("a.mp4", seconds=1), self.clip("b.mp4", seconds=1)
+        self.add(a, b)
+        ui.useLogoCheck.setChecked(False)
+        ui.fileList.item(1).setCheckState(Qt.CheckState.Unchecked)
+        self.export()
+        first, second = ui.fileList.item(0), ui.fileList.item(1)
+        dst = self.dir / "a_logo.mp4"
+        self.assertEqual((first.data(widgets.MARK_ROLE), second.data(widgets.MARK_ROLE)), (("saved", str(dst)), None))
+        self.assertTrue(dst.is_file() and first.toolTip().startswith(f"Saved as {dst}"))
+        with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
+            ui.fileList.itemDoubleClicked.emit(first)
+            ui.fileList.itemDoubleClicked.emit(second)  # not saved: nothing happens
+        self.assertEqual([call.args[0].toLocalFile() for call in opened.call_args_list], [dst.as_posix()])
+        with patch.object(kexvyn_app.subprocess, "Popen") as popen:
+            self.window.show_in_folder(str(dst))
+        self.assertEqual(popen.call_args.args[0], ["explorer", "/select,", str(dst)])
+        self.click(ui.imagesPageButton)
+        self.click(ui.videoPageButton)
+        self.assertEqual(ui.fileList.item(0).data(widgets.MARK_ROLE), ("saved", str(dst)))  # kept per page
+        ui.sizeSlider.setValue(ui.sizeSlider.value() + 1)  # no longer how it was saved
+        self.assertIsNone(ui.fileList.item(0).data(widgets.MARK_ROLE))
+        self.assertEqual(Path(ui.fileList.item(0).toolTip()), a)
+
+        ui.fileList.item(1).setCheckState(Qt.CheckState.Checked)
+        real = video.Exporter.export
+
+        def export(exporter, src, *args, **kwargs):
+            if Path(src).name == "b.mp4":
+                raise RuntimeError("The disk is full.")
+            return real(exporter, src, *args, **kwargs)
+        with patch.object(video.Exporter, "export", export), \
+                patch.object(kexvyn_app.QMessageBox, "warning") as warned:
+            self.export()
+        self.assertEqual(ui.fileList.item(1).data(widgets.MARK_ROLE), ("failed", "The disk is full."))
+        self.assertEqual(ui.fileList.item(0).data(widgets.MARK_ROLE)[0], "saved")
+        self.assertIn("b.mp4: The disk is full.", warned.call_args.args[2])
+        self.assertFalse(hasattr(ui, "savedList"))
 
     def test_drop_on_the_images_page(self):
         self.click(self.ui.imagesPageButton)
@@ -915,7 +995,8 @@ class AppTest(unittest.TestCase):
         self.drop(photo)
         self.assertEqual(self.ui.fileList.count(), 3)  # already listed
         self.click(self.ui.videoPageButton)
-        self.drop(folder)
+        asked = self.drop_and_answer("cancelButton", folder)
+        self.assertEqual(asked, [("What are these pictures for?", "2 pictures, starting with A.webp", True)])
         self.assertEqual(self.ui.fileList.count(), 0)  # pictures are not videos
 
     def open_gallery(self, folder="gallery"):
