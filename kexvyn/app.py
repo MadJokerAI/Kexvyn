@@ -107,6 +107,12 @@ class MainWindow(QObject):
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
         self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
+        self.sample = None  # the smooth motion sample being made: (Task, Exporter)
+        self.smooth_buttons = {"Off": ui.smoothOffButton, "2x": ui.smooth2xButton, "4x": ui.smooth4xButton,
+                               "60 fps": ui.smooth60Button}
+        for button in self.smooth_buttons.values():
+            button.toggled.connect(self.refresh)
+        ui.smoothSampleButton.clicked.connect(self.make_sample)
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -246,7 +252,7 @@ class MainWindow(QObject):
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
                   "gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck}
-        choices = {"metadata": self.metadata_buttons, "quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
+        choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
                                "Small file": ui.qualitySmallButton}}
         return sliders, checks, choices
 
@@ -546,6 +552,7 @@ class MainWindow(QObject):
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
             crf=video.QUALITY["Small file" if ui.qualitySmallButton.isChecked() else
                               "Balanced" if ui.qualityBalancedButton.isChecked() else "High"],
+            smooth=next((key for key, button in self.smooth_buttons.items() if button.isChecked()), "Off"),
             suffix=ui.suffixEdit.text().strip(), outdir=ui.outputFolderEdit.text().strip())
 
     def refresh(self, *_):
@@ -554,6 +561,8 @@ class MainWindow(QObject):
         self.show_controls(s)
         self.ui.preview.set_settings(s, self.logo)
         self.ui.volumeValue.setText("Removed" if s.mute else volume_text(s.volume))
+        self.ui.smoothSampleButton.setEnabled(s.smooth != "Off" and bool(self.current) and self.sample is None
+                                              and self.worker is None)
         self.ui.volumeHint.setText(
             "The preview can't play louder than 100%. You'll hear the boost in the finished video."
             if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
@@ -717,6 +726,8 @@ class MainWindow(QObject):
         self.ui.previewButton.setEnabled(False)
         self.show_tags("Select a video to see its metadata.")
         self.ui.fileMetadataButton.setEnabled(bool(self.current))
+        self.ui.smoothSampleButton.setEnabled(bool(self.current) and self.settings().smooth != "Off"
+                                              and self.sample is None and self.worker is None)
         if not self.current:
             self.ui.preview.set_video((1920, 1080), "Add a video to see it here")
             return
@@ -854,6 +865,61 @@ class MainWindow(QObject):
         if folder:
             self.ui.outputFolderEdit.setText(folder)
 
+    def checked_settings(self):
+        """The settings to save with, or None after saying what is missing."""
+        settings = self.settings()
+        if settings.use_logo and not settings.logo:
+            QMessageBox.information(self.ui, "Kexvyn", "Load a logo, or switch off 'Add logo to videos'.")
+            return None
+        if settings.use_text and not video.has_text(settings):
+            QMessageBox.information(self.ui, "Kexvyn", "Type some text, or switch off 'Add a text box'.")
+            return None
+        try:
+            return replace(settings, metadata=self.metadata())
+        except ValueError as exc:
+            QMessageBox.information(self.ui, "Kexvyn", str(exc))
+            return None
+
+    # ----- smooth motion sample
+    SAMPLE_SECONDS = 3
+
+    def make_sample(self):
+        """Save 3 seconds from where the preview is, with everything applied, and play them."""
+        if self.sample is not None or self.worker is not None or not self.current:
+            return
+        settings = self.checked_settings()
+        if settings is None:
+            return
+        source, where = self.current, self.player.position() / 1000
+        try:
+            length = video.probe(source)["duration"]
+        except Exception:  # noqa: BLE001  shown when saving instead
+            length = 0
+        start = max(0.0, min(where, length - self.SAMPLE_SECONDS)) if length else 0.0
+        self.sample_count = getattr(self, "sample_count", 0) + 1
+        target = Path(self.temp.name) / f"sample {self.sample_count} - {settings.smooth}.mp4"
+        exporter = video.Exporter()
+        task = Task(lambda: exporter.export(source, target, settings, start=start, length=self.SAMPLE_SECONDS), self)
+        task.target, task.exporter = target, exporter
+        task.done.connect(self.sample_made)
+        self.sample = task, exporter
+        self.stop_playback()
+        self.ui.smoothSampleStatus.setText(f"Making a {self.SAMPLE_SECONDS}-second sample from {start:.0f} s…")
+        self.refresh()
+        task.start()
+
+    def sample_made(self, task):
+        self.sample = None
+        self.refresh()
+        if task.error:
+            self.ui.smoothSampleStatus.setText("The sample could not be made.")
+            if not task.exporter._cancel.is_set():
+                QMessageBox.warning(self.ui, "Kexvyn", f"The sample could not be made:\n\n{task.error}")
+            return
+        how = {"RIFE": "with RIFE, on the graphics card", "FFmpeg": "with FFmpeg (RIFE could not be used)"}
+        self.ui.smoothSampleStatus.setText(f"Playing in your video player. Smoothed {how.get(task.exporter.engine, '')}.")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(task.target)))
+
     def start(self):
         if self.worker is not None:
             return
@@ -866,17 +932,8 @@ class MainWindow(QObject):
             QMessageBox.information(self.ui, "Kexvyn",
                                     "Tick at least one video." if sources else "Add a video first.")
             return
-        settings = self.settings()
-        if settings.use_logo and not settings.logo:
-            QMessageBox.information(self.ui, "Kexvyn", "Load a logo, or switch off 'Add logo to videos'.")
-            return
-        if settings.use_text and not video.has_text(settings):
-            QMessageBox.information(self.ui, "Kexvyn", "Type some text, or switch off 'Add a text box'.")
-            return
-        try:
-            settings = replace(settings, metadata=self.metadata())
-        except ValueError as exc:
-            QMessageBox.information(self.ui, "Kexvyn", str(exc))
+        settings = self.checked_settings()
+        if settings is None:
             return
         if settings.outdir:
             try:
@@ -900,6 +957,7 @@ class MainWindow(QObject):
         self.ui.cancelButton.setEnabled(True)
         self.ui.previewButton.setEnabled(False)
         self.remove_buttons.set_enabled(False)
+        self.ui.smoothSampleButton.setEnabled(False)
         self.worker.start()
 
     def cancel(self):
@@ -924,6 +982,7 @@ class MainWindow(QObject):
         cancelled = worker.cancelled
         worker.deleteLater()
         self.remove_buttons.set_enabled(True)
+        self.refresh()
         self.ui.startButton.setEnabled(True)
         self.ui.cancelButton.setEnabled(False)
         loaded = self.player.mediaStatus() not in (QMediaPlayer.MediaStatus.NoMedia,
@@ -949,6 +1008,9 @@ class MainWindow(QObject):
         self.save_state()
         self.gallery.shut_down()
         self.updater.shut_down()
+        if self.sample is not None:
+            self.sample[1].cancel()
+            self.sample[0].wait()
         for thread in self.prompt_threads + self.keep_tasks:
             thread.wait()
         if self.metadata_window is not None:

@@ -20,6 +20,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", ".mpeg", ".flv", ".ts")
 MOVES = ("Still", "Slide", "Slide2", "Drift", "Bounce")
 QUALITY = {"High": 18, "Balanced": 22, "Small file": 26}  # x264 CRF: lower is better and larger
+SMOOTH = ("Off", "2x", "4x", "60 fps")  # smooth motion: frames added in between
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class Settings:
     volume: float = 100.0  # percent
     mute: bool = False
     crf: int = QUALITY["High"]
+    smooth: str = "Off"  # one of SMOOTH
     suffix: str = "_logo"
     outdir: str = ""
 
@@ -83,6 +85,23 @@ def find_tool(name):
 
 FFMPEG = find_tool("ffmpeg")
 FFPROBE = find_tool("ffprobe")
+
+
+def find_rife():
+    """RIFE (rife-ncnn-vulkan), which makes the in-between frames on the graphics card. None if missing."""
+    exe = "rife-ncnn-vulkan.exe" if sys.platform == "win32" else "rife-ncnn-vulkan"
+    folders = [Path(os.environ["KEXVYN_RIFE"])] if os.environ.get("KEXVYN_RIFE") else []
+    if getattr(sys, "frozen", False):
+        folders.append(Path(getattr(sys, "_MEIPASS", "")) / "rife")
+    folders.append(Path(__file__).resolve().parent.parent / "tools" / "rife")
+    for folder in folders:
+        if (folder / exe).is_file() and (folder / RIFE_MODEL).is_dir():
+            return str(folder / exe)
+    return None
+
+
+RIFE_MODEL = "rife-v4.6"
+RIFE = find_rife()
 
 
 def ffprobe(path):
@@ -119,13 +138,22 @@ def probe(path):
     if abs(rotation) % 180 == 90:
         w, h = h, w
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    fps = 0.0
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        try:
+            num, den = (float(v) for v in str(video.get(key) or "0/0").split("/"))
+            if num > 0 and den > 0:
+                fps = num / den
+                break
+        except ValueError:
+            pass
     try:
         duration = float(data.get("format", {}).get("duration") or 0)
     except ValueError:
         duration = 0.0
     # H.264 needs even sizes
     return {"width": max(2, w // 2 * 2), "height": max(2, h // 2 * 2), "duration": duration,
-            "tags": visible(data),
+            "tags": visible(data), "fps": fps,
             "luma": luma_weights(video.get("color_space"), h),
             "audio_codec": audio.get("codec_name") if audio else None}
 
@@ -289,10 +317,30 @@ def stamp(current, index, name, layer, opacity, duration):
     return steps, current
 
 
-def build_command(src, dst, s, info, text_file=""):
+def smooth_rate(smooth, fps):
+    """Frames a second after smoothing, or 0 when there is nothing to do."""
+    if smooth not in SMOOTH or smooth == "Off" or fps <= 0:
+        return 0
+    rate = 60.0 if smooth == "60 fps" else fps * (2 if smooth == "2x" else 4)
+    return rate if rate > fps * 1.01 else 0
+
+
+def smooth_filter(rate):
+    """FFmpeg's own smoothing, used where RIFE can't be: slower, and less clean around fast movement."""
+    return f"minterpolate=fps={rate:.6g}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+
+
+def build_command(src, dst, s, info, text_file="", frames=None):
+    """frames: (file pattern, rate) of pictures already smoothed by RIFE, used in place of the video's own.
+    The video is still the first input, for its sound and its metadata."""
     vw, vh = info["width"], info["height"]
     cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", str(src)]
-    base = f"[0:v:0]scale={vw}:{vh}"
+    if frames:
+        cmd += ["-framerate", f"{frames[1]:.6g}", "-i", str(frames[0])]
+        base = f"[1:v:0]scale={vw}:{vh}"
+    else:
+        rate = smooth_rate(s.smooth, info.get("fps", 0))
+        base = f"[0:v:0]{smooth_filter(rate) if rate else ''}scale={vw}:{vh}"
     if s.use_color and not s.grade.neutral:
         base += f":out_range=tv,format=yuv420p,{filters(s.grade, info['luma'])}"
     steps, current = [f"{base},setsar=1[base]"], "base"
@@ -301,7 +349,7 @@ def build_command(src, dst, s, info, text_file=""):
         pictures.append((s.logo, "logo", logo_layer(s, vw, vh), s.opacity))
     if text_file:
         pictures.append((text_file, "text", text_layer(s, vw, vh), 100))
-    for index, (file, name, layer, opacity) in enumerate(pictures, start=1):
+    for index, (file, name, layer, opacity) in enumerate(pictures, start=2 if frames else 1):
         cmd += ["-i", str(file)]
         added, current = stamp(current, index, name, layer, opacity, info["duration"])
         steps += added
@@ -336,6 +384,7 @@ class Exporter:
     def __init__(self):
         self._cancel = threading.Event()
         self._proc = None
+        self.engine = ""
 
     def cancel(self):
         self._cancel.set()
@@ -343,12 +392,27 @@ class Exporter:
         if proc is not None and proc.poll() is None:
             proc.terminate()
 
-    def export(self, src, dst, s, on_progress=lambda fraction: None):
+    def export(self, src, dst, s, on_progress=lambda fraction: None, start=None, length=None):
         """Encode to a temporary file, then move it in place, so a failed or
-        cancelled export never damages a video that was already there."""
+        cancelled export never damages a video that was already there.
+        start and length (seconds) save only a part, as for the smooth motion sample."""
         if self._cancel.is_set():
             raise Cancelled
         info = probe(src)
+        self.engine = ""  # which smoothing was used: "RIFE", "FFmpeg" or ""
+        if length:
+            # the part is cut out first, nearly losslessly, and then handled like a whole video
+            temp_part = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
+            cut = Path(temp_part.name) / "part.mkv"
+            self._run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+                       "-ss", f"{start or 0:.3f}", "-i", str(src), "-t", f"{length:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
+                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-c:a", "flac", str(cut)],
+                      length, lambda f: on_progress(f * 0.1))
+            try:
+                outer = on_progress
+                return self.export(cut, dst, s, lambda f: outer(0.1 + f * 0.9))
+            finally:
+                temp_part.cleanup()
         dst = Path(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         part = dst.with_name(f"{dst.stem}.kexvyn-part.mp4")
@@ -359,10 +423,61 @@ class Exporter:
                     text_file = os.path.join(temp, "text.png")
                     if not render(s.text, info["width"], info["height"]).save(text_file):
                         raise RuntimeError("The text box could not be drawn")
-                self._run(build_command(src, part, s, info, text_file), info["duration"], on_progress)
+                frames, rate = None, smooth_rate(s.smooth, info["fps"])
+                encode = on_progress
+                if rate and RIFE:
+                    frames = self._rife(src, info, rate, temp, on_progress)
+                    if frames:
+                        encode = lambda f: on_progress(0.6 + f * 0.4)  # noqa: E731
+                self.engine = "RIFE" if frames else "FFmpeg" if rate else ""
+                self._run(build_command(src, part, s, info, text_file, frames), info["duration"], encode)
             os.replace(part, dst)
         finally:
             part.unlink(missing_ok=True)
+
+    def _rife(self, src, info, rate, temp, on_progress):
+        """Make the in-between frames with RIFE. (pattern, rate), or None to let FFmpeg smooth instead
+        (no graphics card RIFE can use, or not enough room for the pictures)."""
+        duration, fps = info["duration"], info["fps"]
+        count = max(1, round(duration * fps))
+        target = max(2, round(count * rate / fps))
+        need = info["width"] * info["height"] * 3 * 0.6 * (count + target)  # PNG pictures, roughly
+        if shutil.disk_usage(temp).free < need * 1.2 + 500e6:
+            return None
+        before, after = Path(temp) / "frames", Path(temp) / "smooth"
+        before.mkdir()
+        after.mkdir()
+        self._run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+                   "-i", str(src), "-map", "0:v:0", "-fps_mode", "cfr", "-r", f"{fps:.6g}",
+                   "-pix_fmt", "rgb24", str(before / "%08d.png")], duration, lambda f: on_progress(f * 0.1))
+        count = len(os.listdir(before))
+        if count < 2:
+            return None
+        target = max(2, round(count * rate / fps))
+        folder = Path(RIFE).parent
+        cmd = [RIFE, "-i", str(before), "-o", str(after), "-m", str(folder / RIFE_MODEL), "-n", str(target),
+               "-f", "%08d.png"]
+        with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              cwd=str(folder), creationflags=NO_WINDOW) as proc:
+            self._proc = proc
+            if self._cancel.is_set():
+                proc.terminate()
+            errors = []
+            reader = threading.Thread(target=lambda: errors.extend(proc.stderr), daemon=True)
+            reader.start()
+            while proc.poll() is None:
+                try:
+                    proc.wait(0.3)
+                except subprocess.TimeoutExpired:
+                    on_progress(0.1 + 0.5 * min(len(os.listdir(after)) / target, 1.0))
+            reader.join(1)
+        if self._cancel.is_set():
+            raise Cancelled
+        made = len(os.listdir(after))
+        if proc.returncode != 0 or made < target * 0.98:
+            return None  # e.g. no graphics card it can use
+        shutil.rmtree(before, ignore_errors=True)
+        return after / "%08d.png", made * fps / count  # the same length as the original
 
     def _run(self, cmd, duration, on_progress):
         errors = []

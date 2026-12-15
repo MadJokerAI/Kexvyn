@@ -1359,6 +1359,75 @@ class AppTest(unittest.TestCase):
         self.assertIn("Seed: 1234567890123", self.copied[2])
         self.assertEqual(ui.gallerySettingsView.toHtml().count('href="copy:'), 3)
 
+    def smooth_export(self, choice):
+        clip = self.clip("move.mp4", seconds=1, extra=("-metadata", "title=Old"))
+        self.add(clip)
+        self.ui.useLogoCheck.setChecked(False)
+        getattr(self.ui, f"smooth{choice}Button").click()
+        self.export()
+        info = video.probe(self.saved()[0])
+        return info, self.window
+
+    @unittest.skipUnless(video.RIFE, "RIFE is not in tools/rife")
+    def test_smooth_motion_with_rife(self):
+        engines = []
+        real = video.Exporter.export
+
+        def export(exporter, *args, **kwargs):
+            real(exporter, *args, **kwargs)
+            engines.append(exporter.engine)
+        with patch.object(video.Exporter, "export", export):
+            info, _ = self.smooth_export("2x")
+        self.assertEqual(engines, ["RIFE"])
+        self.assertAlmostEqual(info["fps"], 50, delta=0.1)
+        self.assertAlmostEqual(info["duration"], 1, delta=0.1)
+        self.assertTrue(info["audio_codec"])
+        self.assertEqual(info["tags"].get("title"), "Old")  # the metadata still comes from the video
+
+    def test_smooth_motion_with_ffmpeg_only(self):
+        with patch.object(video, "RIFE", None):
+            info, _ = self.smooth_export("60")
+        self.assertAlmostEqual(info["fps"], 60, delta=0.1)
+        self.assertAlmostEqual(info["duration"], 1, delta=0.1)
+        self.assertEqual(info["tags"].get("title"), "Old")
+
+    def test_smooth_motion_when_rife_fails(self):
+        with patch.object(video, "RIFE", sys.executable):  # not RIFE: it stops with an error
+            info, _ = self.smooth_export("4x")
+        self.assertAlmostEqual(info["fps"], 100, delta=0.1)
+
+    def test_smooth_motion_choices(self):
+        self.assertEqual(video.smooth_rate("Off", 25), 0)
+        self.assertEqual(video.smooth_rate("2x", 25), 50)
+        self.assertEqual(video.smooth_rate("4x", 30), 120)
+        self.assertEqual(video.smooth_rate("60 fps", 24), 60)
+        self.assertEqual(video.smooth_rate("60 fps", 60), 0)  # already smooth
+        ui = self.ui
+        self.assertFalse(ui.smoothSampleButton.isEnabled())
+        ui.smooth4xButton.click()
+        self.assertEqual(self.window.settings().smooth, "4x")
+        self.window.save_state()
+        self.restart()
+        self.assertTrue(self.ui.smooth4xButton.isChecked())
+
+    def test_smooth_motion_sample(self):
+        ui = self.ui
+        opened = []
+        self.add(self.clip("long.mp4", seconds=5))
+        ui.useLogoCheck.setChecked(False)
+        self.assertFalse(ui.smoothSampleButton.isEnabled())  # nothing to smooth while Off
+        ui.smooth2xButton.click()
+        self.assertTrue(ui.smoothSampleButton.isEnabled())
+        with patch.object(kexvyn_app.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
+            self.click(ui.smoothSampleButton)
+            self.assertFalse(ui.smoothSampleButton.isEnabled())
+            wait_for(lambda: self.window.sample is None, 120)
+        info = video.probe(opened[0])
+        self.assertAlmostEqual(info["duration"], 3, delta=0.15)
+        self.assertAlmostEqual(info["fps"], 50, delta=0.1)
+        self.assertIn("Playing", ui.smoothSampleStatus.text())
+        self.assertTrue(ui.smoothSampleButton.isEnabled())
+
     def release(self, version="99.0.0", good=True):
         """A release on a pretend GitHub, made of local files."""
         setup = self.dir / "Kexvyn-Setup.exe"
