@@ -14,6 +14,29 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+
+def draw_off_screen():
+    """Windows are drawn in memory, so the tests never take the focus from what you are doing.
+    KEXVYN_TEST_VISIBLE=1 shows them instead. The pretend screen is large, as a real one is,
+    and Qt is told where the system's fonts are."""
+    if os.environ.get("KEXVYN_TEST_VISIBLE") or os.environ.get("QT_QPA_PLATFORM"):
+        return
+    screen = {"name": "Test", "x": 0, "y": 0, "width": 2560, "height": 1440, "logicalDpiX": 96, "logicalDpiY": 96}
+    config = Path(tempfile.gettempdir()) / "kexvyn-test-screen.json"
+    config.write_text(json.dumps({"synchronousWindowSystemEvents": False, "windowFrameMargins": False,
+                                  "screens": [screen]}), encoding="utf-8")
+    try:  # Qt splits its settings at ":", so the file is named without the drive letter
+        where = Path(os.path.relpath(config)).as_posix()
+    except ValueError:  # on another drive: the default screen is smaller, which a few tests notice
+        where = ""
+    os.environ["QT_QPA_PLATFORM"] = f"offscreen:configfile={where}" if where and ":" not in where else "offscreen"
+    fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    if sys.platform == "win32" and fonts.is_dir():
+        os.environ.setdefault("QT_QPA_FONTDIR", str(fonts))
+
+
+draw_off_screen()
+
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
