@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequenc
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
 
-from . import __version__, comfy, exiftool, state, theme, video
+from . import __version__, comfy, exiftool, images, state, theme, video
 from .color import Grade
 from .gallery import IMAGE_EXTS
 from .find import FindBar, TextFinder
@@ -32,6 +32,31 @@ ICON_FILE = HERE / "assets" / "app.ico"
 VIDEO_TYPES, IMAGE_TYPES = (" ".join("*" + ext for ext in exts) for exts in (video.VIDEO_EXTS, IMAGE_EXTS))
 VIDEO_FILTER = f"Videos ({VIDEO_TYPES})"
 IMAGE_FILTER = f"Images ({IMAGE_TYPES})"
+PICTURE_FILTER = f"Images ({' '.join('*' + ext for ext in images.IMAGE_EXTS)})"  # the Images page reads TIFF too
+
+# texts that differ on the Images page: widget, property, text there
+IMAGE_TEXTS = (
+    ("fileMetadataButton", "toolTip", "Every metadata tag of the selected image"),
+    ("addVideoButton", "text", "+  Add images"),
+    ("useLogoCheck", "text", "Add logo to images"),
+    ("metadataKeepHint", "text", "The original metadata is kept. This is what the selected image has:"),
+    ("metadataRemoveHint", "text", "Everything is removed: location, title, author, dates, camera and software "
+                                   "details, and AI prompts. The colour profile stays, so the colours look the same."),
+    ("metaOwnDateCheck", "text", "Keep each image's own date"),
+    ("outputFolderLabel", "text", "Save finished images to"),
+    ("outputFolderEdit", "placeholderText", "Same folder as each image"),
+)
+FORMAT_HINTS = {
+    "Same": "Each picture keeps its kind: JPEG stays JPEG, PNG stays PNG and WebP stays WebP. BMP, GIF and TIFF "
+            "become PNG.",
+    "JPEG": "Opens everywhere, and suits photos. See-through parts turn white.",
+    "PNG": "Lossless, with see-through parts kept, so files are larger. Suits graphics, screenshots and pictures "
+           "you want to keep exactly. ComfyUI prompts and workflows are kept.",
+    "WebP": "About a third smaller than JPEG for the same look, with see-through parts kept. Opens in browsers "
+            "and most programs.",
+    "AVIF": "The smallest files, about half of JPEG for the same look, with see-through parts kept. Opens in "
+            "browsers, Windows 11 and phones, but not yet in every program.",
+}
 PATH_ROLE = Qt.ItemDataRole.UserRole
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 
@@ -49,10 +74,11 @@ class ExportThread(QThread):
     saved = Signal(str)
     failed = Signal(str, str)  # file, reason
 
-    def __init__(self, files, sources, settings, parent=None):
+    def __init__(self, files, sources, settings, parent=None, pictures=False):
         super().__init__(parent)
         self.files, self.sources, self.settings = files, sources, settings
-        self.exporter = video.Exporter()
+        self.exporter = images.Exporter() if pictures else video.Exporter()
+        self.output_path = images.output_path if pictures else video.output_path
         self.cancelled = False
 
     def cancel(self):
@@ -63,7 +89,7 @@ class ExportThread(QThread):
         taken = list(self.sources)
         for i, src in enumerate(self.files):
             try:
-                dst = video.output_path(src, self.settings, taken)
+                dst = self.output_path(src, self.settings, taken)
                 self.exporter.export(src, dst, self.settings,
                                      lambda f, i=i: self.progress.emit((i + f) / len(self.files)))
             except video.Cancelled:
@@ -94,7 +120,13 @@ class MainWindow(QObject):
         self.logo_undo = []  # earlier (slots, chosen slot)
         self.worker = None
         self.failures = []
-        self.current = ""  # the video in the preview
+        self.current = ""  # the video or picture in the preview
+        self.mode = "video"  # the Video or the Images page; both use the same controls
+        self.page_data = {}  # the other page's settings, as saved in the settings file
+        self.page_files = {"video": ([], -1), "image": ([], -1)}  # each page's list: (path, ticked), current row
+        self.picture = QImage()  # the selected picture, upright
+        self.picture_shown = None  # the options its canvas in the preview was made with
+        self.video_texts = {}  # the Video page's texts, put back when leaving the Images page
         self.playing = False
         self.loading = False
         self.still_ms = 0
@@ -132,6 +164,26 @@ class MainWindow(QObject):
             self.gpu_task.start()
         for combo in (ui.smoothEngineCombo, ui.smoothModelCombo, ui.smoothGpuCombo):
             combo.currentIndexChanged.connect(self.refresh)
+        self.image_buttons = {
+            "image_format": dict(zip(images.FORMATS, (ui.imageFormatSameButton, ui.imageFormatJpegButton,
+                                                      ui.imageFormatPngButton, ui.imageFormatWebpButton,
+                                                      ui.imageFormatAvifButton))),
+            "image_quality": dict(zip(images.QUALITIES, (ui.imageQualityHighButton, ui.imageQualityBalancedButton,
+                                                         ui.imageQualitySmallButton))),
+            "image_sharpen": dict(zip(images.SHARPEN, (ui.imageSharpenOffButton, ui.imageSharpenLightButton,
+                                                       ui.imageSharpenStrongButton))),
+            "image_fill": dict(zip(images.FILLS, (ui.imageFillBlurredButton, ui.imageFillBlackButton,
+                                                  ui.imageFillWhiteButton)))}
+        for buttons in self.image_buttons.values():
+            group = QButtonGroup(self)
+            for button in buttons.values():
+                group.addButton(button)
+                button.toggled.connect(self.refresh)
+        for combo in (ui.imageSizeCombo, ui.imageCanvasCombo):
+            combo.currentIndexChanged.connect(self.refresh)
+        ui.dropLocationCheck.toggled.connect(self.refresh)
+        ui.dropLocationCheck.hide()  # pictures only
+        ui.settingsTabs.setTabVisible(ui.settingsTabs.indexOf(ui.imageTab), False)
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -142,10 +194,10 @@ class MainWindow(QObject):
         self.player.mediaStatusChanged.connect(self.media_status)
         self.player.errorOccurred.connect(self.media_error)
 
-        for button, page in ((ui.videoPageButton, ui.videoPage),
+        for button, page in ((ui.videoPageButton, ui.videoPage), (ui.imagesPageButton, ui.videoPage),
                              (ui.metadataPageButton, ui.metadataPage),
                              (ui.galleryPageButton, ui.galleryPage)):
-            button.clicked.connect(lambda _=False, p=page: self.show_page(p))
+            button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
         ui.pages.setCurrentWidget(ui.videoPage)
         ui.videoPageButton.setChecked(True)
         ui.settingsTabs.setCurrentWidget(ui.logoTab)
@@ -261,45 +313,65 @@ class MainWindow(QObject):
 
     # ----- remembered settings
     def remembered(self):
-        """Widgets whose value is kept between sessions, by the name used in the file."""
+        """Widgets whose value each page keeps between sessions, by the name used in the file."""
         ui = self.ui
         sliders = {"size": ui.sizeSlider, "margin": ui.marginSlider, "opacity": ui.opacitySlider,
                    "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider,
                    "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
-                   "volume": ui.volumeSlider, "gallery_thumb": ui.gallerySizeSlider}
+                   "volume": ui.volumeSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
-                  "gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck}
-        choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": self.quality_buttons}
+                  "drop_location": ui.dropLocationCheck}
+        choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": self.quality_buttons,
+                   **self.image_buttons}
         return sliders, checks, choices
 
-    def save_state(self):
-        self.save_timer.stop()
+    def shared(self):
+        """Widgets both pages share: they are not part of the Video or Images page."""
+        ui = self.ui
+        return ({"gallery_thumb": ui.gallerySizeSlider},
+                {"gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck})
+
+    def page_state(self):
+        """The settings of the page in use (Video or Images), as saved in the settings file."""
+        ui = self.ui
         sliders, checks, choices = self.remembered()
         data = {name: slider.value() for name, slider in sliders.items()}
         data |= {name: check.isChecked() for name, check in checks.items()}
-        data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
         data |= {name: next((key for key, button in buttons.items() if button.isChecked()), "")
                  for name, buttons in choices.items()}
         data |= self.motions["logo"].save() | self.motions["text"].save() | self.colors
         data |= {f"meta_{name}": edit.text() for name, edit in self.metadata_edits.items()}
-        data |= {"meta_text_size": self.meta_points}
-        data |= {"meta_date": self.ui.metaDateEdit.text(), "meta_extra": self.ui.metaExtraEdit.toPlainText()}
-        data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
-        data |= {"smooth_engine": video.ENGINES[self.ui.smoothEngineCombo.currentIndex()],
-                 "smooth_model": self.ui.smoothModelCombo.currentData() or "",
-                 "gpu": self.ui.smoothGpuCombo.currentText() if self.ui.smoothGpuCombo.currentIndex() > 0 else
+        data |= {"meta_date": ui.metaDateEdit.text(), "meta_extra": ui.metaExtraEdit.toPlainText()}
+        data |= {"caption": ui.captionEdit.toPlainText(), "text_font": ui.textFontCombo.currentFont().family()}
+        data |= {"smooth_engine": video.ENGINES[ui.smoothEngineCombo.currentIndex()],
+                 "smooth_model": ui.smoothModelCombo.currentData() or "",
+                 "gpu": ui.smoothGpuCombo.currentText() if ui.smoothGpuCombo.currentIndex() > 0 else
                  self.wanted_gpu if self.gpu_task is not None else ""}
-        data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
-                 "folder": self.ui.outputFolderEdit.text(), "theme": self.theme_mode,
+        data |= {"image_size": images.SIZES[ui.imageSizeCombo.currentIndex()],
+                 "image_canvas": list(images.CANVASES)[ui.imageCanvasCombo.currentIndex()]}
+        return data | {"logo_slot": self.logo_slot, "suffix": ui.suffixEdit.text(), "folder": ui.outputFolderEdit.text()}
+
+    def save_state(self):
+        self.save_timer.stop()
+        here = self.page_state()
+        data = dict(here if self.mode == "video" else self.page_data.get("video", {}))
+        pictures = here if self.mode == "image" else self.page_data.get("image")
+        if pictures:
+            data["images"] = pictures
+        sliders, checks = self.shared()
+        data |= {name: slider.value() for name, slider in sliders.items()}
+        data |= {name: check.isChecked() for name, check in checks.items()}
+        data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
+        data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save())
 
-    def restore_state(self):
-        """Anything missing or unusable in the file keeps the value from the layout."""
-        data = state.load(self.state_file)
+    def apply_page_state(self, data):
+        """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
+        ui = self.ui
         sliders, checks, choices = self.remembered()
         for name, slider in sliders.items():
             if type(data.get(name)) is int:
@@ -307,9 +379,6 @@ class MainWindow(QObject):
         for name, check in checks.items():
             if isinstance(data.get(name), bool):
                 check.setChecked(data[name])
-        for name in self.parts():
-            if isinstance(data.get(name), bool):
-                self.show_part(name, data[name])
         for name, buttons in choices.items():
             for key, button in buttons.items():
                 if data.get(name) == key:
@@ -323,33 +392,57 @@ class MainWindow(QObject):
         for key in self.colors:
             if text(key) and re.fullmatch("#[0-9a-f]{6}", text(key)):
                 self.colors[key] = text(key)
-        for name, edit in (*self.metadata_edits.items(), ("date", self.ui.metaDateEdit)):
-            edit.setText(text(f"meta_{name}") or "")
-        self.ui.metaExtraEdit.setPlainText(text("meta_extra") or "")
+        for name, edit in (*self.metadata_edits.items(), ("date", ui.metaDateEdit)):
+            if text(f"meta_{name}") is not None:
+                edit.setText(text(f"meta_{name}"))
+        if text("meta_extra") is not None:
+            ui.metaExtraEdit.setPlainText(text("meta_extra"))
         if text("caption"):
-            self.ui.captionEdit.setPlainText(text("caption"))
+            ui.captionEdit.setPlainText(text("caption"))
         if text("text_font") and QFontDatabase.hasFamily(text("text_font")):
-            self.ui.textFontCombo.setCurrentFont(QFont(text("text_font")))
+            ui.textFontCombo.setCurrentFont(QFont(text("text_font")))
         if text("suffix") is not None:
-            before = self.ui.suffixEdit.text()
-            self.ui.suffixEdit.setText(text("suffix"))
-            if not self.ui.suffixEdit.hasAcceptableInput():
-                self.ui.suffixEdit.setText(before)
-        if text("folder"):
-            self.ui.outputFolderEdit.setText(text("folder"))
+            before = ui.suffixEdit.text()
+            ui.suffixEdit.setText(text("suffix"))
+            if not ui.suffixEdit.hasAcceptableInput():
+                ui.suffixEdit.setText(before)
+        if text("folder") is not None:
+            ui.outputFolderEdit.setText(text("folder"))
         if text("smooth_engine") in video.ENGINES and (video.RIFE or text("smooth_engine") != "RIFE"):
-            self.ui.smoothEngineCombo.setCurrentIndex(video.ENGINES.index(text("smooth_engine")))
-        if self.ui.smoothModelCombo.findData(text("smooth_model")) >= 0:
-            self.ui.smoothModelCombo.setCurrentIndex(self.ui.smoothModelCombo.findData(text("smooth_model")))
-        self.wanted_gpu = text("gpu") or ""
-        self.show_gpus()
+            ui.smoothEngineCombo.setCurrentIndex(video.ENGINES.index(text("smooth_engine")))
+        if ui.smoothModelCombo.findData(text("smooth_model")) >= 0:
+            ui.smoothModelCombo.setCurrentIndex(ui.smoothModelCombo.findData(text("smooth_model")))
+        if text("gpu") is not None:
+            self.wanted_gpu = text("gpu")
+            self.show_gpus()
+        if data.get("image_size") in images.SIZES:
+            ui.imageSizeCombo.setCurrentIndex(images.SIZES.index(data["image_size"]))
+        if text("image_canvas") in images.CANVASES:
+            ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index(text("image_canvas")))
+        if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
+            self.logo_slot = data["logo_slot"]
+
+    def restore_state(self):
+        """The Video page's settings are at the top of the file, the Images page's under "images"."""
+        data = state.load(self.state_file)
+        sliders, checks = self.shared()
+        for name, slider in sliders.items():
+            if type(data.get(name)) is int:
+                slider.setValue(max(slider.minimum(), min(slider.maximum(), data[name])))
+        for name, check in checks.items():
+            if isinstance(data.get(name), bool):
+                check.setChecked(data[name])
+        for name in self.parts():
+            if isinstance(data.get(name), bool):
+                self.show_part(name, data[name])
+        self.apply_page_state(data)
+        if isinstance(data.get("images"), dict):
+            self.page_data["image"] = data["images"]
         slots = data.get("logo_slots")
         if isinstance(slots, list) and len(slots) == 5 and all(isinstance(path, str) for path in slots):
             self.logo_slots = slots
-        elif text("logo"):  # saved before there were slots
-            self.logo_slots[0] = text("logo")
-        if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
-            self.logo_slot = data["logo_slot"]
+        elif isinstance(data.get("logo"), str):  # saved before there were slots
+            self.logo_slots[0] = data["logo"]
         self.show_logo()
         self.gallery.restore(data)
         if type(data.get("meta_text_size")) is int:
@@ -360,8 +453,8 @@ class MainWindow(QObject):
         self.apply_theme()
         if isinstance(data.get("check_updates_at_start"), bool):
             self.check_updates_at_start = data["check_updates_at_start"]
-        if text("window"):
-            self.ui.restoreGeometry(QByteArray.fromBase64(text("window").encode("utf-8")))
+        if isinstance(data.get("window"), str) and data["window"]:
+            self.ui.restoreGeometry(QByteArray.fromBase64(data["window"].encode("utf-8")))
 
     # ----- app settings, light mode and About
     def parts(self):
@@ -583,7 +676,19 @@ class MainWindow(QObject):
             smooth=next((key for key, button in self.smooth_buttons.items() if button.isChecked()), "Off"),
             smooth_engine=video.ENGINES[ui.smoothEngineCombo.currentIndex()],
             smooth_model=ui.smoothModelCombo.currentData() or "", gpu=ui.smoothGpuCombo.currentData(),
+            image=self.image_options(),
             suffix=ui.suffixEdit.text().strip(), outdir=ui.outputFolderEdit.text().strip())
+
+    def image_options(self):
+        ui = self.ui
+
+        def chosen(name):
+            return next(key for key, button in self.image_buttons[name].items() if button.isChecked())
+        return images.ImageOptions(
+            format=chosen("image_format"), quality=chosen("image_quality"), sharpen=chosen("image_sharpen"),
+            fill=chosen("image_fill"), long_side=images.SIZES[ui.imageSizeCombo.currentIndex()],
+            canvas=list(images.CANVASES)[ui.imageCanvasCombo.currentIndex()],
+            drop_location=ui.dropLocationCheck.isChecked())
 
     def refresh(self, *_):
         self.save_timer.start()
@@ -600,15 +705,90 @@ class MainWindow(QObject):
             "The preview can't play louder than 100%. You'll hear the boost in the finished video."
             if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
         self.audio.setVolume(0 if s.mute else min(1.0, s.volume / 100))
-        self.ui.suffixExample.setText(
-            f"Example:  filename.mp4  →  {video.output_path('filename.mp4', s).name}")
+        if self.mode == "image":
+            o = s.image
+            self.ui.imageFormatHint.setText(FORMAT_HINTS[o.format] + (
+                "" if o.format in ("PNG", "Same") else " ComfyUI prompts in PNG files are only kept when saving as PNG."))
+            self.ui.imageQualityHint.setText(
+                "PNG is always lossless, so Quality doesn't change it." if o.format == "PNG" else
+                "<b>High:</b> looks the same as the original. <b>Balanced:</b> hard to tell apart, and clearly "
+                "smaller. <b>Small file:</b> the smallest, with slightly softer fine detail." +
+                (" PNG files saved as PNG stay lossless." if o.format == "Same" else ""))
+            for button in self.image_buttons["image_fill"].values():
+                button.setEnabled(o.canvas != "Original")
+            self.ui.suffixExample.setText(
+                f"Example:  photo.jpg  →  {images.output_path('photo.jpg', s).name}")
+            if self.picture_shown != (o.canvas, o.fill, o.long_side) and not self.picture.isNull():
+                self.show_picture()
+        else:
+            self.ui.suffixExample.setText(
+                f"Example:  filename.mp4  →  {video.output_path('filename.mp4', s).name}")
 
-    def show_page(self, page):
+    def show_page(self, page, button=None):
         if page is not self.ui.videoPage:
             self.stop_playback()
+        elif button is not None:
+            self.set_mode("image" if button is self.ui.imagesPageButton else "video")
         self.ui.pages.setCurrentWidget(page)
         if page is self.ui.galleryPage:
             self.gallery.shown()
+
+    def set_mode(self, mode):
+        """Video or Images: one page with the same controls, each with its own settings and list."""
+        ui = self.ui
+        if mode == self.mode:
+            return
+        if self.worker is not None or self.sample is not None:  # the list must not change while saving
+            (ui.videoPageButton if self.mode == "video" else ui.imagesPageButton).setChecked(True)
+            return
+        self.stop_playback()
+        self.page_data[self.mode] = self.page_state()
+        self.page_files[self.mode] = ([(item.data(PATH_ROLE), item.checkState()) for item in self.items()],
+                                      ui.fileList.currentRow())
+        self.mode = mode
+        if self.page_data.get(mode):
+            self.apply_page_state(self.page_data[mode])
+        # the first time, the Images page starts from the Video page's settings
+        self.show_mode()
+        ui.fileList.blockSignals(True)
+        ui.fileList.clear()
+        files, row = self.page_files[mode]
+        for path, ticked in files:
+            self.add_paths([path], select=False)
+            ui.fileList.item(ui.fileList.count() - 1).setCheckState(ticked)
+        ui.fileList.setCurrentRow(row)
+        ui.fileList.blockSignals(False)
+        self.select_video(ui.fileList.currentItem())
+        ui.savedList.clear()
+        ui.progressBar.setValue(0)
+        self.show_logo()  # its slot may differ, and it refreshes
+
+    def show_mode(self):
+        """The controls and words for the page in use."""
+        ui, pictures = self.ui, self.mode == "image"
+        tabs = ui.settingsTabs
+        for tab, shown in ((ui.audioTab, not pictures), (ui.motionTab, not pictures), (ui.imageTab, pictures)):
+            tabs.setTabVisible(tabs.indexOf(tab), shown)
+        if not tabs.isTabVisible(tabs.currentIndex()):
+            tabs.setCurrentWidget(ui.logoTab)
+        if pictures:  # a picture can't move
+            ui.moveStillButton.setChecked(True)
+            ui.textMoveStillButton.setChecked(True)
+        for name in ("moveLabel", "movePicker", "moveHint", "textMoveLabel", "textMovePicker", "textMoveHint",
+                     "previewButton"):
+            getattr(ui, name).setVisible(not pictures)
+        ui.dropLocationCheck.setVisible(pictures)
+        for name, prop, text in IMAGE_TEXTS:
+            widget = getattr(ui, name)
+            if name not in self.video_texts:
+                self.video_texts[name] = widget.property(prop)
+            widget.setProperty(prop, text if pictures else self.video_texts[name])
+        ui.imagesPageButton.setChecked(pictures)
+        ui.videoPageButton.setChecked(not pictures)
+
+    def noun(self, plural=False):
+        word = "image" if self.mode == "image" else "video"
+        return word + "s" if plural else word
 
     def eventFilter(self, watched, event):
         if watched is self.ui.fileList and event.type() == QEvent.Type.KeyPress:
@@ -633,6 +813,8 @@ class MainWindow(QObject):
         elif ui.pages.currentWidget() is ui.galleryPage:
             # not inside the drop itself: the dialog would freeze the program the files came from
             QTimer.singleShot(0, lambda: self.gallery.add(paths))
+        elif ui.pages.currentWidget() is ui.videoPage and self.mode == "image":
+            self.add_paths([path for path in paths if images.is_image(path)])
         elif ui.pages.currentWidget() is ui.videoPage:
             self.add_paths([path for path in paths if path.lower().endswith(video.VIDEO_EXTS)])
             images = [path for path in paths if path.lower().endswith(IMAGE_EXTS)]
@@ -715,10 +897,13 @@ class MainWindow(QObject):
         return [self.ui.fileList.item(i) for i in range(self.ui.fileList.count())]
 
     def add_videos(self):
-        paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add video", "", VIDEO_FILTER)
+        if self.mode == "image":
+            paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add images", "", PICTURE_FILTER)
+        else:
+            paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add video", "", VIDEO_FILTER)
         self.add_paths(paths)
 
-    def add_paths(self, paths):
+    def add_paths(self, paths, select=True):
         listed = {item.data(PATH_ROLE) for item in self.items()}
         added = None
         for path in paths:
@@ -731,7 +916,7 @@ class MainWindow(QObject):
             item.setCheckState(Qt.CheckState.Checked)
             self.ui.fileList.addItem(item)
             added = added or item
-        if added:
+        if added and select:
             self.ui.fileList.setCurrentItem(added)
 
     def remove_video(self, row):
@@ -757,8 +942,12 @@ class MainWindow(QObject):
         self.loading = False
         self.player.setSource(QUrl())
         self.ui.previewButton.setEnabled(False)
-        self.show_tags("Select a video to see its metadata.")
+        self.show_tags(f"Select {'an image' if self.mode == 'image' else 'a video'} to see its metadata.")
         self.ui.fileMetadataButton.setEnabled(bool(self.current))
+        self.picture, self.picture_shown = QImage(), None
+        if self.mode == "image":
+            self.select_picture()
+            return
         self.ui.smoothSampleButton.setEnabled(bool(self.current) and self.settings().smooth != "Off"
                                               and self.sample is None and self.worker is None)
         if not self.current:
@@ -779,9 +968,29 @@ class MainWindow(QObject):
         self.loading = True
         self.player.setSource(QUrl.fromLocalFile(self.current))
 
+    def select_picture(self):
+        if not self.current:
+            self.ui.preview.set_video((1920, 1080), "Add an image to see it here")
+            return
+        self.picture = images.read(self.current)
+        if self.picture.isNull():
+            self.ui.preview.set_video((1920, 1080), "This image could not be opened")
+            return
+        self.show_tags("Reading…" if exiftool.EXIFTOOL else "ExifTool was not found, so the metadata can't be shown.")
+        self.read_keep_tags(self.current)
+        self.show_picture()
+
+    def show_picture(self):
+        """The picture on its canvas, as it will be saved."""
+        o = self.image_options()
+        (_w, _h), size = images.sizes(self.picture.width(), self.picture.height(), o)
+        self.picture_shown = (o.canvas, o.fill, o.long_side)
+        self.ui.preview.set_video(size, "", 0.0, images.LUMA_RGB)
+        self.ui.preview.set_frame(images.preview(self.picture, o))
+
     # ----- preview
     def show_frame(self, frame):
-        if self.current and frame.isValid():
+        if self.current and self.mode == "video" and frame.isValid():
             image = frame.toImage()
             if not image.isNull():
                 # startTime is in microseconds, and negative when the video doesn't say
@@ -894,7 +1103,8 @@ class MainWindow(QObject):
 
     # ----- export
     def pick_folder(self):
-        folder = QFileDialog.getExistingDirectory(self.ui, "Save finished videos to", self.ui.outputFolderEdit.text())
+        folder = QFileDialog.getExistingDirectory(self.ui, f"Save finished {self.noun(True)} to",
+                                                  self.ui.outputFolderEdit.text())
         if folder:
             self.ui.outputFolderEdit.setText(folder)
 
@@ -902,7 +1112,7 @@ class MainWindow(QObject):
         """The settings to save with, or None after saying what is missing."""
         settings = self.settings()
         if settings.use_logo and not settings.logo:
-            QMessageBox.information(self.ui, "Kexvyn", "Load a logo, or switch off 'Add logo to videos'.")
+            QMessageBox.information(self.ui, "Kexvyn", f"Load a logo, or switch off 'Add logo to {self.noun(True)}'.")
             return None
         if settings.use_text and not video.has_text(settings):
             QMessageBox.information(self.ui, "Kexvyn", "Type some text, or switch off 'Add a text box'.")
@@ -986,7 +1196,8 @@ class MainWindow(QObject):
         chosen = [item.data(PATH_ROLE) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
         if not chosen:
             QMessageBox.information(self.ui, "Kexvyn",
-                                    "Tick at least one video." if sources else "Add a video first.")
+                                    f"Tick at least one {self.noun()}." if sources else
+                                    f"Add {'an image' if self.mode == 'image' else 'a video'} first.")
             return
         settings = self.checked_settings()
         if settings is None:
@@ -1004,7 +1215,7 @@ class MainWindow(QObject):
         self.ui.savedList.clear()
         self.ui.progressBar.setFormat("%p%")
         self.ui.progressBar.setValue(0)
-        self.worker = ExportThread(chosen, sources, settings, self)
+        self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image")
         self.worker.progress.connect(self.export_progress)
         self.worker.saved.connect(self.export_saved)
         self.worker.failed.connect(self.export_failed)
@@ -1049,7 +1260,7 @@ class MainWindow(QObject):
             self.ui.progressBar.setFormat("Cancelled")
         elif self.failures:
             self.ui.progressBar.setFormat("Finished with errors")
-            QMessageBox.warning(self.ui, "Kexvyn", "Some videos were not saved:\n\n" + "\n\n".join(self.failures))
+            QMessageBox.warning(self.ui, "Kexvyn", f"Some {self.noun(True)} were not saved:\n\n" + "\n\n".join(self.failures))
         else:
             self.ui.progressBar.setFormat("Completed")
 

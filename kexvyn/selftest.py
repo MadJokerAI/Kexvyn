@@ -10,7 +10,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QLibraryInfo, QPoint
 from PySide6.QtGui import QColor, QImage, QImageReader
 from PySide6.QtWidgets import QApplication
 
@@ -50,6 +50,11 @@ def check(folder, say):
     missing = {"png", "jpg", "webp", "gif", "bmp", "ico"} - formats
     assert not missing, f"picture formats missing: {missing}"
     say("picture formats: ok")
+    # the build runs this off-screen, so check that the plugin for real windows came along too
+    native = {"win32": "qwindows", "darwin": "qcocoa"}.get(sys.platform, "qxcb")
+    platforms = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath)) / "platforms"
+    assert any(platforms.glob(f"{native}.*")) or any(platforms.glob(f"lib{native}.*")), f"{native} is missing"
+    say("window plugin: ok")
 
     clip = folder / "clip.mp4"
     subprocess.run([video.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=#206020:s=640x360:d=2:r=25",
@@ -113,6 +118,34 @@ def check(folder, say):
             text = exiftool.read_all(named)
             assert "klipp å.mp4" in text and "Title" in text and "Old" in text, text[:500]
             say("ExifTool: ok")
+
+        # pictures: turned upright, every format, the logo on top, the metadata kept
+        photo = QImage(300, 200, QImage.Format.Format_RGB32)
+        photo.fill(QColor("#00ff00"))
+        photo.save(str(folder / "photo.jpg"), quality=95)
+        if exiftool.EXIFTOOL:
+            subprocess.run([exiftool.EXIFTOOL, "-q", "-overwrite_original", "-Orientation#=6", "-Artist=Me",
+                            str(folder / "photo.jpg")], check=True, capture_output=True, creationflags=video.NO_WINDOW)
+        ui.imagesPageButton.click()
+        window.add_paths([str(folder / "photo.jpg")])
+        ui.metadataKeepButton.click()
+        for button, ext in ((ui.imageFormatJpegButton, ".jpg"), (ui.imageFormatWebpButton, ".webp"),
+                            (ui.imageFormatAvifButton, ".avif"), (ui.imageFormatPngButton, ".png")):
+            button.click()
+            ui.startButton.click()
+            wait_for(lambda: window.worker is None, f"the {ext} picture was not saved")
+            saved = folder / f"photo_logo{ext}"
+            assert ui.savedList.count() == 1 and saved.is_file(), f"no {ext} picture: {window.failures}"
+            stream = video.ffprobe(saved)["streams"][0]
+            upright = (200, 300) if exiftool.EXIFTOOL else (300, 200)
+            assert (stream["width"], stream["height"]) == upright, (ext, stream["width"], stream["height"])
+        picture = QImage(str(folder / "photo_logo.png"))
+        x, y, w, h = video.logo_layer(window.settings(), picture.width(), picture.height()).box()
+        assert picture.pixelColor(QPoint(x + w // 2, y + h // 2)).red() > 180, "no logo on the picture"
+        if exiftool.EXIFTOOL:
+            text = exiftool.read_all(folder / "photo_logo.avif")
+            assert "Artist" in text and "Me" in text, text[:500]
+        say("pictures: ok")
     finally:
         window.shut_down()
         ui.close()

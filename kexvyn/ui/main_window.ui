@@ -25,7 +25,7 @@ QPushButton:checked, QPushButton#addVideoButton, QPushButton#startButton { backg
 QPushButton:checked:hover, QPushButton#addVideoButton:hover, QPushButton#startButton:hover { background: #2563eb; }
 QPushButton:disabled, QPushButton#startButton:disabled { background: #2a2e37; color: #6b7280; }
 QPushButton:focus { border: 1px solid #93c5fd; }
-QPushButton#videoPageButton, QPushButton#metadataPageButton, QPushButton#galleryPageButton, QPushButton#startButton { font-weight: bold; }
+QPushButton#videoPageButton, QPushButton#imagesPageButton, QPushButton#metadataPageButton, QPushButton#galleryPageButton, QPushButton#startButton { font-weight: bold; }
 QListWidget { background: #2a2e37; border: none; border-radius: 8px; padding: 4px; }
 QListWidget::item { padding: 5px; border-radius: 6px; }
 QListWidget::item:hover { background: #363b46; }
@@ -84,8 +84,8 @@ QLabel[heading="true"] { font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
 QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
-QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down { width: 32px; border: none; }
-QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down, QComboBox#imageSizeCombo::drop-down, QComboBox#imageCanvasCombo::drop-down { width: 32px; border: none; }
+QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow, QComboBox#imageSizeCombo::down-arrow, QComboBox#imageCanvasCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox#smoothModelCombo::down-arrow:disabled, QComboBox#smoothGpuCombo::down-arrow:disabled { image: url(icon:chevron-down:#4b5263); }
 QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
 QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
@@ -105,7 +105,7 @@ QPushButton#githubIconButton, QPushButton#supportIconButton { background: transp
 QPushButton#githubIconButton:hover, QPushButton#supportIconButton:hover { background: #363b46; }
 QPushButton#galleryUndoButton[highlight="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; padding: 4px 16px; }
 QPushButton#galleryUndoButton[highlight="true"]:hover { background: #2563eb; }
-QScrollArea#saveScroll, QWidget#saveScrollContents, QScrollArea#motionScroll, QWidget#motionScrollContents { background: transparent; }
+QScrollArea#saveScroll, QWidget#saveScrollContents, QScrollArea#motionScroll, QWidget#motionScrollContents, QScrollArea#imageScroll, QWidget#imageScrollContents { background: transparent; }
 QPushButton[primary="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; }
 QPushButton[primary="true"]:hover { background: #2563eb; }
 QPushButton[primary="true"]:disabled { background: #363b46; color: #8b93a3; }
@@ -164,6 +164,25 @@ QDialog { background: #13151a; }</string>
          <bool>true</bool>
         </property>
         <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="imagesPageButton">
+        <property name="text">
+         <string>Images</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>120</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="autoExclusive">
          <bool>true</bool>
         </property>
        </widget>
@@ -3620,7 +3639,10 @@ QDialog { background: #13151a; }</string>
                     </widget>
                    </item>
                    <item>
-                    <widget class="QPlainTextEdit" name="metadataView">
+                    <widget class="QCheckBox" name="dropLocationCheck"><property name="text"><string>Remove the location (GPS)</string></property><property name="toolTip"><string>Keeps everything else, but not where the picture was taken</string></property></widget>
+                      </item>
+                      <item>
+                       <widget class="QPlainTextEdit" name="metadataView">
                      <property name="readOnly">
                       <bool>true</bool>
                      </property>
@@ -4335,6 +4357,24 @@ QDialog { background: #13151a; }</string>
                       </spacer>
                      </item>
                     </layout>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <widget class="QWidget" name="imageTab">
+              <attribute name="title"><string>Format &amp;&amp; Size</string></attribute>
+              <layout class="QVBoxLayout" name="imageTabOuter"><property name="spacing"><number>0</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+               <item>
+                <widget class="QScrollArea" name="imageScroll">
+                 <property name="frameShape"><enum>QFrame::Shape::NoFrame</enum></property>
+                 <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+                 <property name="widgetResizable"><bool>true</bool></property>
+                 <widget class="QWidget" name="imageScrollContents">
+                  <layout class="QVBoxLayout" name="imageTabLayout"><property name="spacing"><number>18</number></property><property name="leftMargin"><number>16</number></property><property name="topMargin"><number>16</number></property><property name="rightMargin"><number>16</number></property><property name="bottomMargin"><number>16</number></property>
+<item><layout class="QVBoxLayout" name="imageFormatLayout"><property name="spacing"><number>6</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QLabel" name="imageFormatLabel"><property name="text"><string>Format</string></property></widget></item><item><layout class="QHBoxLayout" name="imageFormatButtons"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QPushButton" name="imageFormatSameButton"><property name="text"><string>Same as original</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property><property name="checked"><bool>true</bool></property><property name="toolTip"><string>JPEG stays JPEG, PNG stays PNG, WebP stays WebP; other kinds become PNG</string></property></widget></item><item><widget class="QPushButton" name="imageFormatJpegButton"><property name="text"><string>JPEG</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageFormatPngButton"><property name="text"><string>PNG</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageFormatWebpButton"><property name="text"><string>WebP</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageFormatAvifButton"><property name="text"><string>AVIF</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item></layout></item><item><widget class="QLabel" name="imageFormatHint"><property name="text"><string></string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item></layout></item><item><layout class="QVBoxLayout" name="imageQualityLayout"><property name="spacing"><number>6</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QLabel" name="imageQualityLabel"><property name="text"><string>Quality</string></property></widget></item><item><layout class="QHBoxLayout" name="imageQualityButtons"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QPushButton" name="imageQualityHighButton"><property name="text"><string>High</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property><property name="checked"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageQualityBalancedButton"><property name="text"><string>Balanced</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageQualitySmallButton"><property name="text"><string>Small file</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item></layout></item><item><widget class="QLabel" name="imageQualityHint"><property name="text"><string></string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item></layout></item><item><layout class="QVBoxLayout" name="imageSizeLayout"><property name="spacing"><number>6</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QLabel" name="imageSizeLabel"><property name="text"><string>Size</string></property></widget></item><item><widget class="QComboBox" name="imageSizeCombo"><property name="minimumSize"><size><width>0</width><height>30</height></size></property><property name="toolTip"><string>The longest side. Pictures are made smaller, never larger</string></property><item><property name="text"><string>Keep the size</string></property></item><item><property name="text"><string>3840 px (4K)</string></property></item><item><property name="text"><string>2560 px</string></property></item><item><property name="text"><string>2048 px</string></property></item><item><property name="text"><string>1600 px</string></property></item><item><property name="text"><string>1080 px</string></property></item></widget></item><item><widget class="QLabel" name="imageSizeHint"><property name="text"><string>The longest side. Pictures are only made smaller, never larger, so a small one keeps its size.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item></layout></item><item><layout class="QVBoxLayout" name="imageSharpenLayout"><property name="spacing"><number>6</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QLabel" name="imageSharpenLabel"><property name="text"><string>Sharpen</string></property></widget></item><item><layout class="QHBoxLayout" name="imageSharpenButtons"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QPushButton" name="imageSharpenOffButton"><property name="text"><string>Off</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property><property name="checked"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageSharpenLightButton"><property name="text"><string>Light</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageSharpenStrongButton"><property name="text"><string>Strong</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item></layout></item><item><widget class="QLabel" name="imageSharpenHint"><property name="text"><string>Brings back crisp detail after a picture is made smaller. Light suits most photos; Strong can leave bright edges around fine lines. Not shown in the preview.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item></layout></item><item><layout class="QVBoxLayout" name="imageCanvasLayout"><property name="spacing"><number>6</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QLabel" name="imageCanvasLabel"><property name="text"><string>Canvas</string></property></widget></item><item><widget class="QComboBox" name="imageCanvasCombo"><property name="minimumSize"><size><width>0</width><height>30</height></size></property><property name="toolTip"><string>Puts the whole picture on a canvas of this shape, without cutting anything off</string></property><item><property name="text"><string>Keep the shape</string></property></item><item><property name="text"><string>Square 1:1</string></property></item><item><property name="text"><string>Portrait 4:5</string></property></item><item><property name="text"><string>Story 9:16</string></property></item><item><property name="text"><string>Wide 16:9</string></property></item><item><property name="text"><string>Photo 3:2</string></property></item></widget></item><item><layout class="QHBoxLayout" name="imageFillButtons"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property><item><widget class="QPushButton" name="imageFillBlurredButton"><property name="text"><string>Blurred</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property><property name="checked"><bool>true</bool></property><property name="toolTip"><string>The picture itself, enlarged and blurred, fills the space around it</string></property></widget></item><item><widget class="QPushButton" name="imageFillBlackButton"><property name="text"><string>Black</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item><item><widget class="QPushButton" name="imageFillWhiteButton"><property name="text"><string>White</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="checkable"><bool>true</bool></property></widget></item></layout></item><item><widget class="QLabel" name="imageCanvasHint"><property name="text"><string>Fits the whole picture on a canvas of another shape, without cutting anything off, for example a square or 4:5 post. The logo and text are placed on the canvas.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item></layout></item>
+                   <item><spacer name="imageEndSpacer"><property name="orientation"><enum>Qt::Orientation::Vertical</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer></item>
+                  </layout>
                  </widget>
                 </widget>
                </item>

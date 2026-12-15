@@ -62,6 +62,7 @@ class Settings:
     smooth_engine: str = "Auto"  # one of ENGINES
     smooth_model: str = "v4.6"  # a key of RIFE_MODELS; another one is used when it is missing
     gpu: int | None = None  # the graphics card RIFE runs on, by its number in rife_gpus(); None lets RIFE pick
+    image: object = None  # images.ImageOptions, for pictures saved on the Images page
     suffix: str = "_logo"
     outdir: str = ""
 

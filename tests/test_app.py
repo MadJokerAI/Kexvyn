@@ -43,7 +43,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, exiftool, gallery, gallery_page, theme, updates, video, widgets
+from kexvyn import __version__, exiftool, gallery, gallery_page, images, theme, updates, video, widgets
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1490,7 +1490,8 @@ class AppTest(unittest.TestCase):
 
     def test_quality_and_smooth_motion_are_separate_choices(self):
         ui = self.ui
-        tabs = [ui.settingsTabs.tabText(i).replace("&&", "&") for i in range(ui.settingsTabs.count())]
+        tabs = [ui.settingsTabs.tabText(i).replace("&&", "&") for i in range(ui.settingsTabs.count())
+                if ui.settingsTabs.isTabVisible(i)]
         self.assertEqual(tabs, ["Logo", "Text", "Audio", "Color", "Metadata", "Quality & Motion", "Save"])
         self.assertTrue(ui.motionTab.isAncestorOf(ui.qualityHighButton) and ui.motionTab.isAncestorOf(ui.smoothOffButton))
         self.assertTrue(ui.qualityHighButton.isChecked() and ui.smoothOffButton.isChecked())  # one of each to start
@@ -1733,6 +1734,153 @@ class AppTest(unittest.TestCase):
         ui.videoPageButton.click()
         QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))  # nothing to search on the Video page
         self.assertTrue(ui.galleryFindBar.isHidden() and ui.promptFindBar.isHidden())
+
+    # ----- Images page
+    def photo(self, name="photo.jpg", size=(300, 200), color="#00ff00", **tags):
+        """A JPEG with EXIF tags written by ExifTool, e.g. **{"Orientation#": "6"} (stored on its side)."""
+        image = QImage(*size, QImage.Format.Format_RGB32)
+        image.fill(QColor(color))
+        path = self.dir / name
+        self.assertTrue(image.save(str(path), quality=95))
+        if tags:
+            subprocess.run([exiftool.EXIFTOOL, "-q", "-overwrite_original", *(f"-{k}={v}" for k, v in tags.items()),
+                            str(path)], check=True, creationflags=video.NO_WINDOW)
+        return path
+
+    def tags(self, path, *names):
+        done = subprocess.run([exiftool.EXIFTOOL, "-s3", "-f", "-charset", "UTF8", *(f"-{n}" for n in names), str(path)],
+                              capture_output=True, encoding="utf-8", creationflags=video.NO_WINDOW)
+        return dict(zip(names, done.stdout.splitlines()))
+
+    def open_images(self, *paths):
+        self.click(self.ui.imagesPageButton)
+        with patch.object(kexvyn_app.QFileDialog, "getOpenFileNames", lambda *a: ([str(p) for p in paths], "")):
+            self.click(self.ui.addVideoButton)
+
+    def size_of(self, path):
+        info = video.ffprobe(path)["streams"][0]
+        return info["width"], info["height"]
+
+    def test_images_page(self):
+        ui = self.ui
+        self.open_images()
+        tabs = [ui.settingsTabs.tabText(i).replace("&&", "&") for i in range(ui.settingsTabs.count())
+                if ui.settingsTabs.isTabVisible(i)]
+        self.assertEqual(tabs, ["Logo", "Text", "Color", "Metadata", "Format & Size", "Save"])
+        self.assertEqual((ui.useLogoCheck.text(), ui.addVideoButton.text()), ("Add logo to images", "+  Add images"))
+        self.assertTrue(ui.moveStillButton.isChecked() and ui.movePicker.isHidden())  # a picture can't move
+        self.assertTrue(ui.previewButton.isHidden())
+        self.click(ui.videoPageButton)
+        self.assertEqual((ui.useLogoCheck.text(), ui.addVideoButton.text()), ("Add logo to videos", "+  Add video"))
+        self.assertFalse(ui.movePicker.isHidden() or ui.settingsTabs.isTabVisible(ui.settingsTabs.indexOf(ui.imageTab)))
+
+    @unittest.skipUnless(exiftool.EXIFTOOL, "ExifTool is not there")
+    def test_images_are_saved_upright_with_logo_and_metadata(self):
+        ui = self.ui
+        photo = self.photo(**{"Orientation#": "6"}, GPSLatitude="59.3", GPSLatitudeRef="N", Artist="Me",
+                           DateTimeOriginal="2026:01:02 03:04:05")
+        ai = self.picture("fox.png", prompt=json.dumps(self.GRAPH), workflow=json.dumps(self.WORKFLOW))
+        self.open_images(photo, ai)
+        self.assertEqual(ui.preview.video_size, (200, 300))  # turned upright, as viewers show it
+        self.add_logo()
+        self.export()
+        saved = self.saved()
+        self.assertEqual([p.name for p in saved], ["photo_logo.jpg", "fox_logo.png"])
+        self.assertEqual(self.size_of(saved[0]), (200, 300))
+        image = QImage(str(saved[0]))
+        self.assertEqual(image.size().toTuple(), (200, 300))  # no turning left for viewers to do
+        x, y, w, h = video.logo_layer(self.window.settings(), 200, 300).box()
+        self.assertGreater(image.pixelColor(x + w // 2, y + h // 2).red(), 200)  # the red logo, bottom right
+        self.assertGreater(image.pixelColor(20, 20).green(), 200)
+        tags = self.tags(saved[0], "Orientation", "GPSLatitude", "Artist", "DateTimeOriginal")
+        self.assertEqual(tags["Orientation"], "Horizontal (normal)")
+        self.assertEqual((tags["Artist"], tags["DateTimeOriginal"]), ("Me", "2026:01:02 03:04:05"))
+        self.assertNotEqual(tags["GPSLatitude"], "-")
+        png = QImage(str(saved[1]))
+        self.assertEqual(json.loads(png.text("prompt")), self.GRAPH)  # ComfyUI's prompt and workflow stay
+        self.assertEqual(json.loads(png.text("workflow")), self.WORKFLOW)
+
+        # without the location; then everything removed; then replaced
+        ui.settingsTabs.setCurrentWidget(ui.metadataTab)
+        ui.dropLocationCheck.setChecked(True)
+        ui.fileList.item(1).setCheckState(Qt.CheckState.Unchecked)
+        self.export()
+        tags = self.tags(self.saved()[0], "GPSLatitude", "Artist")
+        self.assertEqual(tags, {"GPSLatitude": "-", "Artist": "Me"})
+        ui.metadataRemoveButton.click()
+        self.export()
+        self.assertEqual(self.tags(self.saved()[0], "Artist", "DateTimeOriginal", "Make"),
+                         {"Artist": "-", "DateTimeOriginal": "-", "Make": "-"})
+        ui.metadataReplaceButton.click()
+        ui.metaTitleEdit.setText("Fjäll")
+        ui.metaArtistEdit.setText("Åsa")
+        ui.metaExtraEdit.setPlainText("Keywords=fox")
+        self.export()
+        self.assertEqual(self.tags(self.saved()[0], "Title", "XPTitle", "Artist", "Keywords", "DateTimeOriginal", "GPSLatitude"),
+                         {"Title": "Fjäll", "XPTitle": "Fjäll", "Artist": "Åsa", "Keywords": "fox",
+                          "DateTimeOriginal": "2026:01:02 03:04:05", "GPSLatitude": "-"})
+
+    def test_image_format_size_and_canvas(self):
+        ui = self.ui
+        big = self.photo("big.jpg", size=(2400, 1200), color="#0000ff")
+        self.open_images(big)
+        ui.useLogoCheck.setChecked(False)
+        ui.imageSizeCombo.setCurrentIndex(images.SIZES.index(1600))
+        ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index("4:5"))
+        ui.imageFillWhiteButton.click()
+        ui.imageFormatPngButton.click()
+        ui.imageSharpenLightButton.click()
+        self.assertEqual(ui.preview.video_size, (1600, 2000))
+        self.export()
+        image = QImage(str(self.saved()[0]))
+        self.assertEqual((self.saved()[0].name, image.width(), image.height()), ("big_logo.png", 1600, 2000))
+        self.assertEqual(image.pixelColor(5, 5).name(), "#ffffff")  # the canvas
+        self.assertGreater(image.pixelColor(800, 1000).blue(), 200)  # the picture, in the middle
+        ui.imageFillBlurredButton.click()
+        ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index("1:1"))
+        for button, ext in ((ui.imageFormatJpegButton, ".jpg"), (ui.imageFormatWebpButton, ".webp"),
+                            (ui.imageFormatAvifButton, ".avif")):
+            button.click()
+            self.assertIn(f"photo_logo{ext}", ui.suffixExample.text())
+            self.export()
+            self.assertEqual(self.saved()[0].suffix, ext)
+            self.assertEqual(self.size_of(self.saved()[0]), (1600, 1600))
+        sizes = {}
+        detail = self.dir / "detail.jpg"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=800x600", "-frames:v", "1", "-q:v", "1", detail)
+        self.click(ui.clearButton)
+        self.open_images(detail)
+        ui.imageFormatJpegButton.click()
+        for button in (ui.imageQualityHighButton, ui.imageQualitySmallButton):
+            button.click()
+            self.export()
+            sizes[button.text()] = self.saved()[0].stat().st_size
+        self.assertLess(sizes["Small file"], sizes["High"])
+
+    def test_images_and_videos_keep_their_own_settings(self):
+        ui = self.ui
+        clip = self.clip()
+        self.add(clip)
+        ui.sizeSlider.setValue(33)
+        ui.suffixEdit.setText("_v")
+        photo = self.photo()
+        self.open_images(photo)
+        self.assertEqual((ui.sizeSlider.value(), ui.suffixEdit.text()), (33, "_v"))  # started from the Video page's
+        self.assertEqual([ui.fileList.item(i).text() for i in range(ui.fileList.count())], ["photo.jpg"])
+        ui.sizeSlider.setValue(50)
+        ui.suffixEdit.setText("_i")
+        ui.imageCanvasCombo.setCurrentIndex(1)
+        self.click(ui.videoPageButton)
+        self.assertEqual((ui.sizeSlider.value(), ui.suffixEdit.text()), (33, "_v"))
+        self.assertEqual([ui.fileList.item(i).text() for i in range(ui.fileList.count())], ["clip.mp4"])
+        self.click(ui.imagesPageButton)
+        self.assertEqual((ui.sizeSlider.value(), ui.suffixEdit.text()), (50, "_i"))
+        self.window.save_state()
+        self.restart()
+        ui = self.ui
+        self.assertEqual((ui.sizeSlider.value(), ui.suffixEdit.text()), (33, "_v"))  # it starts on the Video page
+        self.click(ui.imagesPageButton)
+        self.assertEqual((ui.sizeSlider.value(), ui.suffixEdit.text(), ui.imageCanvasCombo.currentIndex()), (50, "_i", 1))
 
     def scope(self, text):
         """Choose in the search's dropdown, as a click would."""

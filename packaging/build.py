@@ -137,6 +137,8 @@ def check(program, exif):
         clean["PATH"] = r"C:\Windows\System32;C:\Windows" if WINDOWS else "/usr/bin:/bin"
         if WINDOWS:
             clean["LOCALAPPDATA"] = temp  # where winget's FFmpeg would be found
+            clean["QT_QPA_FONTDIR"] = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        clean["QT_QPA_PLATFORM"] = "offscreen"  # drawn in memory: a build never takes the focus from another window
         try:
             code = subprocess.run([str(program), "--self-test", str(report)], env=clean, timeout=300, cwd=temp).returncode
         except subprocess.TimeoutExpired:  # run() has stopped it

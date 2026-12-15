@@ -5,6 +5,8 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - Install: `py -m pip install -r requirements.txt` (on Mac and Linux use `python3` instead of `py`)
 - Run the app: `py main.py`
 - Edit the layout: `py design.py`, save in Designer, then restart the app
+- Run the tests: `py -m unittest discover tests`. Their windows are drawn off-screen, so they never take the
+  focus from another window; set `KEXVYN_TEST_VISIBLE=1` to see them
 
 ## Files
 
@@ -19,6 +21,8 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - `kexvyn/theme.py`: dark and light mode
 - `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
+- `kexvyn/images.py`: saving pictures on the Images page (format, size, sharpening, canvas, metadata).
+  The Images page uses the Video page's controls with its own settings, kept under `images` in the settings file
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder
