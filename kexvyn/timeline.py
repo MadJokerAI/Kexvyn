@@ -188,11 +188,22 @@ class Strip(QWidget):
         font.setPointSizeF(8.5)
         p.setFont(font)
         p.setPen(QColor("#ffffff"))
-        label = clip.name if clip.seconds is None else f"{clip.name}  {length_text(clip.seconds)}"
         metrics = QFontMetrics(font)
         p.drawText(QRectF(rect.left() + 6, rect.bottom() - 20, rect.width() - 12, 20),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   metrics.elidedText(label, Qt.TextElideMode.ElideRight, round(rect.width() - 12)))
+                   metrics.elidedText(clip.name, Qt.TextElideMode.ElideRight, round(rect.width() - 12)))
+        if clip.seconds is not None:  # the length, in the middle of the picture part
+            font.setPointSizeF(10.5)
+            font.setBold(True)
+            p.setFont(font)
+            text = length_text(clip.seconds)
+            width = QFontMetrics(font).horizontalAdvance(text) + 14
+            middle = QRectF(rect.center().x() - width / 2, rect.top() + (rect.height() - 20) / 2 - 11, width, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 160))
+            p.drawRoundedRect(middle, 11, 11)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(middle, Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
         if selected:
             p.setPen(QPen(QColor(BLUE), 2.5))

@@ -10,10 +10,10 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
+from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox, QToolTip
 
 from . import __version__, comfy, exiftool, images, state, theme, video
 from . import merge as merging
@@ -56,6 +56,12 @@ MERGE_TEXTS = (
     ("addVideoButton", "text", "+  Add clips"),
     ("startButton", "text", "Merge"),
 )
+EXTRA_TAGS_HELP = (
+    "<b>Extra tags</b> are your own details written into the video, beyond the boxes above.<br><br>"
+    "Write one per line as <b>name=value</b>, for example:<br>"
+    "<code>comment=Made with ComfyUI</code><br><code>genre=Travel</code><br><code>album=Summer 2026</code><br><br>"
+    "Common names are comment, genre, album, artist, copyright and description. "
+    "Some players show only some of them.")
 FORMAT_HINTS = {
     "Same": "Each picture keeps its kind: JPEG stays JPEG, PNG stays PNG and WebP stays WebP. BMP, GIF and TIFF "
             "become PNG.",
@@ -333,6 +339,8 @@ class MainWindow(QObject):
         ui.fileList.itemDoubleClicked.connect(self.open_saved)
 
         ui.addVideoButton.clicked.connect(self.add_videos)
+        ui.metaExtraHelpButton.setToolTip(EXTRA_TAGS_HELP)
+        ui.metaExtraHelpButton.clicked.connect(self.explain_extra_tags)
         ui.clearButton.clicked.connect(self.clear_videos)
         self.remove_buttons = RemoveButtonDelegate(ui.fileList, VIDEO_HINT)
         ui.fileList.setItemDelegate(self.remove_buttons)
@@ -936,6 +944,11 @@ class MainWindow(QObject):
         ui.videoPageButton.setChecked(self.mode == "video")
         ui.mergePageButton.setChecked(self.mode == "merge")
         self.remove_buttons.set_hint(IMAGE_HINT if pictures else MERGE_HINT if self.mode == "merge" else VIDEO_HINT)
+
+    def explain_extra_tags(self):
+        """The ? next to Extra tags: the help, shown at once below it."""
+        button = self.ui.metaExtraHelpButton
+        QToolTip.showText(button.mapToGlobal(QPoint(0, button.height() + 4)), EXTRA_TAGS_HELP, button)
 
     def noun(self, plural=False):
         word = {"image": "image", "merge": "clip"}.get(self.mode, "video")

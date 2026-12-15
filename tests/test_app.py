@@ -1719,10 +1719,20 @@ class AppTest(unittest.TestCase):
         QApplication.sendEvent(widget, QMouseEvent(QEvent.Type.MouseMove, QPointF(x, y), QPointF(x, y),
                                                    Qt.MouseButton.NoButton, buttons, Qt.KeyboardModifier.NoModifier))
 
+    def test_extra_tags_explain_themselves(self):
+        ui = self.ui
+        ui.settingsTabs.setCurrentWidget(ui.metadataTab)
+        self.assertIn("name=value", ui.metaExtraHelpButton.toolTip())
+        with patch.object(kexvyn_app, "QToolTip") as tip:
+            self.click(ui.metaExtraHelpButton)
+        self.assertEqual(tip.showText.call_args.args[1], kexvyn_app.EXTRA_TAGS_HELP)
+        self.assertIn("comment=Made with ComfyUI", kexvyn_app.EXTRA_TAGS_HELP)
+
     def test_merge_page_words_and_place(self):
         ui = self.ui
         order = sorted((ui.videoPageButton, ui.mergePageButton, ui.imagesPageButton), key=lambda button: button.x())
         self.assertEqual([button.text() for button in order], ["Video", "Merge Clips", "Images"])
+        self.assertTrue(ui.mergePageButton.font().bold() and ui.videoPageButton.font().bold())
         self.click(ui.mergePageButton)
         self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add clips", "Merge"))
         self.assertTrue(ui.mergeSummaryLabel.isHidden())  # the empty list says what to do itself
