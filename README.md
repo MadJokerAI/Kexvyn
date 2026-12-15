@@ -1,6 +1,6 @@
 # Kexvyn
 
-Said "KECKS-vin". A Windows app for finishing videos and pictures before you share them: add a logo or text,
+Said "KECKS-vin". A Windows, Mac and Linux app for finishing videos and pictures before you share them: add a logo or text,
 adjust colour and sound, clean or set metadata, merge clips with transitions, and keep a gallery of your clips
 with the AI prompts that made them.
 
@@ -41,11 +41,22 @@ with the AI prompts that made them.
 **And also**
 - Dark and light mode
 - Drag and drop files onto the window
-- Checks for new versions in Settings
+- Checks for new versions in Settings (Windows)
 
 ## Download
 
-Get `Kexvyn-Setup.exe` from [Releases](https://github.com/MadJokerAI/Kexvyn/releases) (Windows).
+Get Kexvyn from [Releases](https://github.com/MadJokerAI/Kexvyn/releases). Everything it needs is included.
+
+- **Windows:** download `Kexvyn-Setup.exe` and run it. If Windows says "Windows protected your PC", click
+  **More info**, then **Run anyway**. It says this because the installer isn't signed.
+- **Mac** (Apple chip: M1 or newer): download `Kexvyn.dmg`, open it, and drag Kexvyn to Applications. The first
+  time you open Kexvyn, macOS says it can't check the app. Open **System Settings → Privacy & Security**, scroll
+  down, and click **Open Anyway**. You only do this once.
+- **Linux** (64-bit): download `Kexvyn-x86_64.AppImage`. Right-click it, choose **Properties → Permissions**, and
+  tick **Allow executing file as program**. Then double-click it.
+
+Smooth motion with RIFE runs on your graphics card. On a computer without one, Kexvyn uses FFmpeg's slower way
+instead. To update on Mac or Linux, download the new file from Releases.
 
 ## About
 
