@@ -26,12 +26,35 @@ def build():
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
                     "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "Kexvyn.spec")],
                    check=True, env=os.environ | {"KEXVYN_FFMPEG": str(ffmpeg), "KEXVYN_FFPROBE": str(ffprobe)})
-    for licence in (ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE"):
-        if licence.is_file():
-            shutil.copy(licence, DIST / "Kexvyn" / "FFmpeg-LICENSE.txt")
-            break
-    else:
-        print("Note: FFmpeg's licence file was not found. Add it before sharing the program.")
+    licenses(ffmpeg)
+
+
+def licenses(ffmpeg):
+    """Put the license texts of what ships with Kexvyn in a licenses folder (opened from About)."""
+    import numpy
+    import PySide6
+
+    folder = DIST / "Kexvyn" / "licenses"
+    folder.mkdir(exist_ok=True)
+    found = {"FFmpeg-LICENSE.txt": [ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE"],
+             "Python-LICENSE.txt": [Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / "LICENSE"]}
+    for name, places in found.items():
+        place = next((path for path in places if path.is_file()), None)
+        if place:
+            shutil.copy(place, folder / name)
+        else:
+            print(f"Note: {name} was not found. Add it before sharing the program.")
+    numpy_info = Path(numpy.__file__).parent.parent / f"numpy-{numpy.__version__}.dist-info" / "licenses"
+    if numpy_info.is_dir():
+        shutil.copytree(numpy_info, folder / "NumPy", dirs_exist_ok=True)
+    (folder / "Qt-NOTICE.txt").write_text(
+        f"Kexvyn uses Qt for Python (PySide6) {PySide6.__version__}, which includes the Qt libraries.\n"
+        "They are used under the GNU Lesser General Public License version 3 (LGPL-3.0).\n"
+        "The LGPL-3.0 adds to the GNU General Public License version 3, whose text is in FFmpeg-LICENSE.txt.\n\n"
+        "LGPL-3.0 text:   https://www.gnu.org/licenses/lgpl-3.0.txt\n"
+        "Source code:     https://code.qt.io/  and  https://download.qt.io/official_releases/QtForPython/\n\n"
+        "You may replace the Qt files in the program folder (the PySide6 folder and the Qt6*.dll files)\n"
+        "with your own build of the same version.\n", encoding="utf-8")
 
 
 def check(program):

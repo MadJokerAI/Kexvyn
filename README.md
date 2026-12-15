@@ -15,13 +15,17 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialog is `kexvyn/ui/gallery_add.ui`)
+- `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows
+- `kexvyn/theme.py`: dark and light mode
 - `kexvyn/metadata.py`: the hidden details in video files
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder
 
 The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
-Colours are in the `styleSheet` property of `MainWindow`.
+Colours are in the `styleSheet` property of `MainWindow`, written for dark mode.
+Light mode swaps each dark colour for its partner in `kexvyn/theme.py`, so give a new colour a partner there
+(a test lists any colour that has none). Blue and white are left alone.
 
 ## Build the Windows program
 

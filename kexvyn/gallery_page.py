@@ -8,6 +8,7 @@ from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QThread, QTim
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QTreeWidgetItem
 
+from . import theme
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, Gallery, default_times, grab_frame, is_image, is_video, same,
                       seconds_of)
 from .video import VIDEO_EXTS
@@ -320,7 +321,7 @@ class GalleryPage(QObject):
         self.waiting = []
         chosen = None
         blank = QPixmap(QSize(*(round(side * self.ui.gallerySizeSlider.value()) for side in (16 / 9, 1))))
-        blank.fill(QColor("#1d2027"))
+        blank.fill(theme.color("#1d2027"))
         for item in self.data["items"]:
             if not self.wanted(item) or category and item["category"] != category or sub and item["subcategory"] != sub:
                 continue
@@ -364,7 +365,7 @@ class GalleryPage(QObject):
                   for image in (QImage(str(folder / name)) for name in names) if not image.isNull()]
         if not images:
             images = [QImage(round(height * 16 / 9), height, QImage.Format.Format_RGB32)]
-            images[0].fill(QColor("#1d2027"))
+            images[0].fill(theme.color("#1d2027"))
         gap = round(4 * ratio)
         whole = QPixmap(sum(image.width() + gap for image in images) - gap, height)
         whole.fill(Qt.GlobalColor.transparent)

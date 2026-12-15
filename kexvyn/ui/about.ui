@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>AboutDialog</class>
+ <widget class="QDialog" name="AboutDialog">
+  <property name="windowTitle">
+   <string>About Kexvyn</string>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>520</width>
+    <height>600</height>
+   </size>
+  </property>
+  <layout class="QVBoxLayout" name="aboutLayout">
+   <property name="spacing">
+    <number>6</number>
+   </property>
+   <property name="leftMargin">
+    <number>22</number>
+   </property>
+   <property name="topMargin">
+    <number>22</number>
+   </property>
+   <property name="rightMargin">
+    <number>22</number>
+   </property>
+   <property name="bottomMargin">
+    <number>22</number>
+   </property>
+   <item>
+    <widget class="QLabel" name="aboutTitleLabel">
+     <property name="text">
+      <string>Kexvyn</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="sayLabel">
+     <property name="text">
+      <string>Said “KECKS-vin”.</string>
+     </property>
+     <property name="muted" stdset="0">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="aboutVersionLabel">
+     <property name="text">
+      <string>Version</string>
+     </property>
+     <property name="muted" stdset="0">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QTextBrowser" name="aboutText">
+     <property name="openExternalLinks">
+      <bool>true</bool>
+     </property>
+     <property name="markdown">
+      <string>**K** — Keep. Metadata.\
+**E** — Edit. Logo, text, color and sound.\
+**X** — Export.\
+**V** — Video.\
+**Y** — Your clip.\
+**N** — Notes. The prompt and the gallery.
+
+Kexvyn is free software. You can use it and share it with anyone, at no cost.
+
+© MadJokerAI 2026
+
+### Made with
+
+**FFmpeg** stamps the logo and text and saves the videos. It is a separate program, included with Kexvyn, and is free software under the GNU General Public License version 3. Its source code is at [ffmpeg.org](https://ffmpeg.org/download.html), and the Windows build used is from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/).
+
+**Qt for Python (PySide6)** draws the windows and plays the preview. It is used under the GNU Lesser General Public License version 3, and you may replace its files in the program folder with your own build. Its source code is at [code.qt.io](https://code.qt.io/).
+
+**Python** runs Kexvyn, under the [Python Software Foundation License](https://docs.python.org/3/license.html). **NumPy** adjusts the colors in the preview, under the [BSD License](https://numpy.org/doc/stable/license.html).
+
+The license texts are in the *licenses* folder inside the program folder.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="githubLink">
+     <property name="text">
+      <string>&lt;style&gt;a { color: #60a5fa; }&lt;/style&gt;Github: &lt;a href=&quot;https://github.com/MadJokerAI/Kexvyn&quot;&gt;https://github.com/MadJokerAI/Kexvyn&lt;/a&gt;</string>
+     </property>
+     <property name="openExternalLinks">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="supportLink">
+     <property name="text">
+      <string>&lt;style&gt;a { color: #60a5fa; }&lt;/style&gt;Support this project: &lt;a href=&quot;https://buymeacoffee.com/madjokerai&quot;&gt;https://buymeacoffee.com/madjokerai&lt;/a&gt;</string>
+     </property>
+     <property name="openExternalLinks">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="aboutButtonsLayout">
+     <property name="spacing">
+      <number>8</number>
+     </property>
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="licensesButton">
+       <property name="text">
+        <string>Open license files</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>150</width>
+         <height>32</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer4">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>10</width>
+         <height>10</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="closeButton">
+       <property name="text">
+        <string>Close</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>90</width>
+         <height>32</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

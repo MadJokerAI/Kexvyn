@@ -18,7 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import gallery_page, video
+from kexvyn import __version__, gallery_page, theme, video
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1077,6 +1077,70 @@ class AppTest(unittest.TestCase):
         QTest.qWait(200)
         self.assertTrue(self.ui.preview.frame.isNull())
         self.assertFalse(button.isEnabled())
+
+    def test_light_mode_is_chosen_and_remembered(self):
+        self.assertIn("#13151a", self.ui.styleSheet())
+        self.click(self.ui.appSettingsButton)
+        dialog = self.window.settings_dialog
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(dialog.themeDarkButton.isChecked())
+        self.click(dialog.themeLightButton)
+        css = self.ui.styleSheet()
+        self.assertNotIn("#13151a", css)
+        self.assertIn("#eef0f4", css)
+        self.assertEqual(self.ui.palette().window().color().name(), "#eef0f4")
+        self.assertEqual(theme.color("#1d2027").name(), "#ffffff")
+        self.restart()
+        self.assertEqual(self.window.theme_mode, "Light")
+        self.assertIn("#eef0f4", self.ui.styleSheet())
+        self.click(self.ui.appSettingsButton)
+        self.assertTrue(self.window.settings_dialog.themeLightButton.isChecked())
+        self.click(self.window.settings_dialog.themeDarkButton)
+        self.assertIn("#13151a", self.ui.styleSheet())  # back to exactly what the layout says
+        self.assertEqual(self.ui.palette().window().color().name(), "#13151a")
+
+    def test_every_dark_colour_has_a_light_partner(self):
+        layouts = Path(kexvyn_app.HERE / "ui").glob("*.ui")
+        used = {c.lower() for path in layouts for c in re.findall(r"#[0-9a-fA-F]{6}", path.read_text(encoding="utf-8"))}
+        same = {"#3b82f6", "#2563eb", "#ffffff"}  # blue and white look right on both
+        self.assertEqual(used - same - set(theme.LIGHT), set())
+
+    def test_comfyui_settings_can_be_hidden(self):
+        self.ui.metadataPageButton.click()
+        self.click(self.ui.appSettingsButton)
+        dialog = self.window.settings_dialog
+        dialog.showPromptSettingsCheck.click()
+        dialog.showGallerySettingsCheck.click()
+        self.assertFalse(self.ui.promptSettingsCard.isVisible())
+        self.assertTrue(self.ui.promptCard.isVisible())
+        self.assertTrue(self.ui.gallerySettingsView.isHidden())
+        self.assertTrue(self.ui.gallerySettingsLabel.isHidden())
+        self.click(dialog.closeButton)
+        self.assertFalse(dialog.isVisible())
+        self.restart()
+        self.assertTrue(self.ui.promptSettingsCard.isHidden())
+        self.assertTrue(self.ui.gallerySettingsView.isHidden())
+        self.click(self.ui.appSettingsButton)
+        dialog = self.window.settings_dialog
+        self.assertFalse(dialog.showPromptSettingsCheck.isChecked())
+        dialog.showPromptSettingsCheck.click()
+        dialog.showGallerySettingsCheck.click()
+        self.assertFalse(self.ui.promptSettingsCard.isHidden())
+        self.assertFalse(self.ui.gallerySettingsView.isHidden())
+
+    def test_about(self):
+        self.click(self.ui.aboutButton)
+        about = self.window.about_dialog
+        self.assertTrue(about.isVisible())
+        self.assertIn(__version__, about.aboutVersionLabel.text())
+        text = about.aboutText.toPlainText()
+        for name in ("FFmpeg", "GNU General Public License", "Qt for Python", "Lesser General Public License"):
+            self.assertIn(name, text)
+        self.assertFalse(about.licensesButton.isVisible())  # only the installed program has the folder
+        self.click(self.ui.aboutButton)  # a second click brings back the same window
+        self.assertIs(self.window.about_dialog, about)
+        self.click(about.closeButton)
+        self.assertFalse(about.isVisible())
 
 
 if __name__ == "__main__":

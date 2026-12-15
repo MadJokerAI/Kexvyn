@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QFrame
 
+from . import theme
 from .color import LUMA, apply
 from .text import render
 from .video import Settings, clamp_area, has_text, logo_layer, text_layer
@@ -30,6 +31,7 @@ def load_ui(name, parent=None):
         file.close()
     if window is None:
         raise RuntimeError(f"Could not load {path}: {loader.errorString()}")
+    theme.restyle(window)
     return window
 
 
@@ -255,8 +257,8 @@ class PreviewWidget(QFrame):
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         video = self.video_rect()
         if self.frame.isNull():
-            painter.fillRect(video, QColor("#2a2e37"))
-            painter.setPen(QColor("#8b93a3"))
+            painter.fillRect(video, theme.color("#2a2e37"))
+            painter.setPen(theme.color("#8b93a3"))
             painter.drawText(video, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.message)
         else:
             painter.drawImage(video, self.picture((video.size() * self.devicePixelRatioF()).toSize()))

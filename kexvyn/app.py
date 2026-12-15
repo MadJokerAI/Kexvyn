@@ -11,11 +11,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
 
-from . import __version__, comfy, state, video
+from . import __version__, comfy, state, theme, video
 from .color import Grade
 from .gallery import IMAGE_EXTS
 from .gallery_page import GalleryPage, Task
@@ -120,6 +120,11 @@ class MainWindow(QObject):
 
         ui.setAcceptDrops(True)
         ui.installEventFilter(self)
+        self.theme_mode = "Dark"
+        self.settings_dialog = self.about_dialog = None
+        ui.appSettingsButton.clicked.connect(self.show_app_settings)
+        ui.aboutButton.clicked.connect(self.show_about)
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.system_theme_changed)
         ui.browseButton.clicked.connect(self.browse_prompt_file)
         ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
         ui.saveToGalleryButton.setEnabled(False)
@@ -215,6 +220,7 @@ class MainWindow(QObject):
         sliders, checks, choices = self.remembered()
         data = {name: slider.value() for name, slider in sliders.items()}
         data |= {name: check.isChecked() for name, check in checks.items()}
+        data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
         data |= {name: next((key for key, button in buttons.items() if button.isChecked()), "")
                  for name, buttons in choices.items()}
         data |= self.motions["logo"].save() | self.motions["text"].save() | self.colors
@@ -222,7 +228,7 @@ class MainWindow(QObject):
         data |= {"meta_date": self.ui.metaDateEdit.text(), "meta_extra": self.ui.metaExtraEdit.toPlainText()}
         data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
         data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
-                 "folder": self.ui.outputFolderEdit.text(),
+                 "folder": self.ui.outputFolderEdit.text(), "theme": self.theme_mode,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save())
 
@@ -236,6 +242,9 @@ class MainWindow(QObject):
         for name, check in checks.items():
             if isinstance(data.get(name), bool):
                 check.setChecked(data[name])
+        for name in self.parts():
+            if isinstance(data.get(name), bool):
+                self.show_part(name, data[name])
         for name, buttons in choices.items():
             for key, button in buttons.items():
                 if data.get(name) == key:
@@ -272,8 +281,74 @@ class MainWindow(QObject):
             self.logo_slot = data["logo_slot"]
         self.show_logo()
         self.gallery.restore(data)
+        if data.get("theme") in theme.MODES:
+            self.theme_mode = data["theme"]
+        self.apply_theme()
         if text("window"):
             self.ui.restoreGeometry(QByteArray.fromBase64(text("window").encode("utf-8")))
+
+    # ----- app settings, light mode and About
+    def parts(self):
+        """Parts of the window that can be hidden in Settings, by the name used in the settings file."""
+        return {"show_prompt_settings": self.ui.promptSettingsCard, "show_gallery_settings": self.ui.gallerySettingsView}
+
+    def show_part(self, name, on):
+        """Show or hide the ComfyUI settings on the Metadata or Gallery page."""
+        if name == "show_prompt_settings":
+            self.ui.promptSettingsCard.setVisible(on)
+        else:
+            self.ui.gallerySettingsLabel.setVisible(on)
+            self.ui.gallerySettingsView.setVisible(on)
+        self.save_timer.start()
+
+    def apply_theme(self):
+        theme.set_mode(self.theme_mode, self.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
+        self.ui.preview.update()
+        self.gallery.fill_list()
+        self.refresh()
+
+    def system_theme_changed(self, *_):
+        if self.theme_mode == "System":
+            self.apply_theme()
+
+    def pick_theme(self, mode):
+        if mode != self.theme_mode:
+            self.theme_mode = mode
+            self.apply_theme()
+            self.save_timer.start()
+
+    def show_app_settings(self):
+        if self.settings_dialog is None:
+            self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
+            for mode in theme.MODES:
+                getattr(dialog, f"theme{mode}Button").clicked.connect(lambda _=False, m=mode: self.pick_theme(m))
+            dialog.showPromptSettingsCheck.toggled.connect(lambda on: self.show_part("show_prompt_settings", on))
+            dialog.showGallerySettingsCheck.toggled.connect(lambda on: self.show_part("show_gallery_settings", on))
+            dialog.closeButton.clicked.connect(dialog.accept)
+        dialog = self.settings_dialog
+        getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
+        dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
+        dialog.showGallerySettingsCheck.setChecked(not self.ui.gallerySettingsView.isHidden())
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    @staticmethod
+    def licenses_folder():
+        """Where the installed program keeps the licence texts."""
+        return Path(sys.executable).resolve().parent / "licenses"
+
+    def show_about(self):
+        if self.about_dialog is None:
+            self.about_dialog = dialog = load_ui("about.ui", self.ui)
+            dialog.aboutVersionLabel.setText(f"Version {__version__}  ·  Free software")
+            folder = self.licenses_folder()
+            dialog.licensesButton.setVisible(folder.is_dir())
+            dialog.licensesButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+            dialog.closeButton.clicked.connect(dialog.accept)
+        self.about_dialog.show()
+        self.about_dialog.raise_()
+        self.about_dialog.activateWindow()
 
     # ----- settings
     def show_active_layer(self, *_):
@@ -350,7 +425,8 @@ class MainWindow(QObject):
         for key, button in self.color_buttons.items():
             ink = "#000000" if QColor(self.colors[key]).lightnessF() > 0.55 else "#ffffff"
             button.setText(self.colors[key])
-            button.setStyleSheet(f"background: {self.colors[key]}; color: {ink}; border: 1px solid #8b93a3;")
+            button.setStyleSheet(f"background: {self.colors[key]}; color: {ink}; "
+                                 f"border: 1px solid {theme.color('#8b93a3').name()};")
 
     def settings(self):
         ui = self.ui
