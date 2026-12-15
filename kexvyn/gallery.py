@@ -4,18 +4,21 @@
     0001/info.json        prompts, settings, and where the file came from
     0001/<the file>       a copy of the video or picture
     0001/thumb*.jpg       one small picture, or three for a video
-    Trash/                removed items
+    Trash/                removed items, where the system has no trash (network and removable drives)
+
+Removed items normally go to the system's trash (the Recycle Bin on Windows), from where Undo can take them back.
 """
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QFile, QSize, Qt
 from PySide6.QtGui import QImageReader
 
 from . import comfy, video
@@ -72,6 +75,39 @@ def make_thumbs(media, folder, times=None):
         times = times or default_times(seconds_of(media) or 0)
         for i in missing:
             grab_frame(media, folder / THUMBS[i], times[i]) or grab_frame(media, folder / THUMBS[i], 0)
+
+
+TRASH_NAME = "Recycle Bin" if sys.platform == "win32" else "Trash"
+
+
+def system_trash_usable(path):
+    """False where the system has no trash. On Windows that is network and removable drives, where
+    "move to the Recycle Bin" would delete for good. Elsewhere Qt reports it, and the gallery's own Trash is used."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    drive = os.path.splitdrive(os.path.abspath(path))[0]
+    if not drive or drive.startswith(("\\\\", "//")):  # \\server\share
+        return False
+    return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 3  # a fixed drive
+
+
+def to_system_trash(folder):
+    """Where the folder went in the system's trash, or None if it could not go there."""
+    moving = QFile(str(folder))
+    return moving.fileName() if moving.moveToTrash() else None
+
+
+def from_system_trash(where, target):
+    """Move something back out of the system's trash, and remove the trash's own note about it."""
+    where = Path(where)
+    if not where.exists():
+        raise ValueError(f"It is no longer in the {TRASH_NAME}.")
+    shutil.move(str(where), str(target))
+    if where.name.startswith("$R"):  # Windows keeps the original name and date in $I...
+        where.with_name("$I" + where.name[2:]).unlink(missing_ok=True)
+    elif where.parent.name == "files":  # Linux: Trash/info/NAME.trashinfo
+        (where.parent.parent / "info" / f"{where.name}.trashinfo").unlink(missing_ok=True)
 
 
 def same(a, b):
@@ -204,43 +240,53 @@ class Gallery:
                             changed = True
         return changed
 
+    def uses_system_trash(self):
+        return system_trash_usable(self.root)
+
     def remove(self, item_id):
-        """Move an item to the gallery's own trash. Returns what restore() needs."""
+        """Move an item to the system's trash, or the gallery's own Trash folder where there is none.
+        Returns what restore() needs: (entry, place in the list, "system" or "gallery", where it went)."""
         with self._lock:
             data = self.load()
             index = next(i for i, item in enumerate(data["items"]) if item["id"] == item_id)
             entry = data["items"].pop(index)
-            folder, name = self.root / item_id, None
-            if folder.is_dir():
-                (self.root / TRASH).mkdir(exist_ok=True)
-                name, number = item_id, 1
-                while (self.root / TRASH / name).exists():
-                    number += 1
-                    name = f"{item_id}-{number}"
-                folder.rename(self.root / TRASH / name)
+            self._save(data)  # first, so a folder can never be gone while the list still shows it
+            folder, how, where = self.root / item_id, "", None
             try:
-                self._save(data)
+                if folder.is_dir():
+                    where = to_system_trash(folder) if self.uses_system_trash() else None
+                    how = "system" if where else "gallery"
+                    if not where:
+                        (self.root / TRASH).mkdir(exist_ok=True)
+                        where, number = item_id, 1
+                        while (self.root / TRASH / where).exists():
+                            number += 1
+                            where = f"{item_id}-{number}"
+                        folder.rename(self.root / TRASH / where)
             except OSError:
-                if name:
-                    (self.root / TRASH / name).rename(folder)
+                data["items"].insert(index, entry)
+                self._save(data)
                 raise
-            return entry, index, name
+            return entry, index, how, where
 
     def restore(self, removed):
         """Put back an item that remove() took away. Returns its id, which is new if the old one was reused."""
-        entry, index, name = removed
+        entry, index, how, where = removed
         with self._lock:
             data = self.load()
             entry = dict(entry)
-            if name:
-                source = self.root / TRASH / name
-                if not source.is_dir():
+            if where:
+                source = Path(where) if how == "system" else self.root / TRASH / where
+                if how == "gallery" and not source.is_dir():
                     raise ValueError("It is no longer in the gallery's Trash folder.")
                 target = self.root / entry["id"]
                 if target.exists():
                     target = self._new_folder(data)
                     target.rmdir()
-                source.rename(target)
+                if how == "system":
+                    from_system_trash(source, target)
+                else:
+                    source.rename(target)
                 entry["id"] = target.name
                 self._update_info(target.name, id=target.name)
             entry["category"] = self._ensure(data["categories"], entry["category"])
@@ -250,6 +296,33 @@ class Gallery:
             data["items"].insert(index, entry)
             self._save(data)
             return entry["id"]
+
+    def adopt(self):
+        """Put back on the list item folders that are there but not listed, such as one restored by
+        hand from the Recycle Bin. Returns their ids."""
+        found = []
+        with self._lock:
+            data = self.load()
+            listed = {item["id"] for item in data["items"]}
+            for folder in sorted(self.root.iterdir()) if self.root.is_dir() else ():
+                if not (folder.is_dir() and re.fullmatch(r"\d{4,}", folder.name) and folder.name not in listed):
+                    continue
+                info = self.info(folder.name)
+                name = Path(str(info.get("file") or "")).name
+                if not name or not (folder / name).is_file():
+                    continue  # not one of ours, or still being added
+                entry = {"id": folder.name, "file": name, "saved": str(info.get("saved") or "")}
+                if isinstance(info.get("seconds"), (int, float)):
+                    entry["seconds"] = info["seconds"]
+                entry["category"] = self._ensure(data["categories"], str(info.get("category") or NO_CATEGORY))
+                sub = str(info.get("subcategory") or "")
+                entry["subcategory"] = self._ensure(data["subcategories"].setdefault(entry["category"], []), sub) if sub else ""
+                data["items"].append(entry)
+                found.append(folder.name)
+            if found:
+                data["items"].sort(key=lambda item: (not item["id"].isdigit(), int(item["id"]) if item["id"].isdigit() else 0))
+                self._save(data)
+        return found
 
     # ----- categories. An empty subcategory means the category itself.
     def add_category(self, name, parent=""):

@@ -1,6 +1,7 @@
 """Runs real exports and drives the real window:  py -m unittest discover tests"""
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, exiftool, gallery_page, theme, video, widgets
+from kexvyn import __version__, exiftool, gallery, gallery_page, theme, video, widgets
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -60,6 +61,19 @@ class AppTest(unittest.TestCase):
         p = patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard)
         p.start()
         self.addCleanup(p.stop)
+        self.bin = self.dir / "bin"  # never the real Recycle Bin; laid out like Windows' own
+        self.bin.mkdir()
+
+        def to_bin(folder):
+            number = len(list(self.bin.glob("$R*"))) + 1
+            where = self.bin / f"$RTEST{number:02d}"
+            Path(folder).rename(where)
+            (self.bin / f"$ITEST{number:02d}").write_text(str(folder))
+            return str(where)
+        for name, fake in (("to_system_trash", to_bin), ("system_trash_usable", lambda path: True)):
+            p = patch.object(gallery, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
         self.state_file = self.dir / "state.json"  # never the real one
         self.open_window()
 
@@ -953,7 +967,9 @@ class AppTest(unittest.TestCase):
         self.assertTrue(ui.galleryUndoButton.property("highlight"))
         self.assertEqual(ui.galleryUndoButton.palette().button().color().name(), "#3b82f6")
         self.assertEqual(self.rows(), ["0001"])
-        self.assertTrue((root / "Trash/0002/b.png").is_file())
+        self.assertTrue((self.bin / "$RTEST01/b.png").is_file())  # 0002 went to the Recycle Bin
+        self.assertIn("Recycle Bin", ui.galleryStatus.text())
+        self.assertFalse((root / "Trash").exists())
         for _ in range(2):
             self.click(ui.galleryUndoButton)
         self.gallery_idle()
@@ -970,6 +986,52 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002", "0004", "0003"])
         self.assertTrue((root / "0004/c.png").is_file() and (root / "0003/d.png").is_file())
         self.assertEqual(self.boxes, [])
+        self.assertEqual(list(self.bin.iterdir()), [])  # taken back, with Windows' notes about them
+
+    def test_gallery_without_a_recycle_bin(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.picture("a.png"))
+        ui.galleryList.setCurrentRow(0)
+        asked = []
+        with patch.object(gallery, "system_trash_usable", lambda path: False), \
+                patch.object(gallery_page.GalleryPage, "confirm", lambda _self, text, action: asked.append(text) or True):
+            self.click(ui.galleryRemoveButton)
+        self.assertIn("no Recycle Bin", asked[0])
+        self.assertTrue((root / "Trash/0001/a.png").is_file())
+        self.assertEqual(list(self.bin.iterdir()), [])
+        self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001"])
+
+    def test_gallery_undo_after_the_bin_was_emptied(self):
+        ui = self.ui
+        self.open_gallery()
+        self.gallery_add(self.picture("a.png"))
+        ui.galleryList.setCurrentRow(0)
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda *a: True):
+            self.click(ui.galleryRemoveButton)
+        for path in self.bin.iterdir():
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+        self.click(ui.galleryUndoButton)
+        self.assertEqual(len(self.boxes), 1)
+        self.assertIn("no longer in the", str(self.boxes[0]))
+        self.assertEqual(self.rows(), [])
+
+    def test_gallery_takes_back_a_folder_restored_by_hand(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cats", sub="Small")
+        ui.galleryList.setCurrentRow(1)
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda *a: True):
+            self.click(ui.galleryRemoveButton)
+        Path(self.bin / "$RTEST01").rename(root / "0002")  # what Restore in the Recycle Bin does
+        (root / "0099").mkdir()  # not one of ours: no info.json
+        self.restart()  # Undo is gone with the old window
+        self.ui.galleryPageButton.click()
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002"])
+        entry = next(item for item in Gallery(root).load()["items"] if item["id"] == "0002")
+        self.assertEqual((entry["file"], entry["category"], entry["subcategory"]), ("b.png", "Cats", "Small"))
+        self.assertIn("Put back 0002", self.ui.galleryStatus.text())
 
     def test_gallery_shows_its_own_copy(self):
         ui, root = self.ui, self.open_gallery()

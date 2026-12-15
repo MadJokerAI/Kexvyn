@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QFileDialog, QInputDialog, QListWidgetItem, QMessa
 
 from . import theme
 from .find import FindBar, TextFinder
-from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, Gallery, default_times, grab_frame, is_image, is_video, same,
+from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, grab_frame, is_image, is_video, same,
                       seconds_of)
 from .video import VIDEO_EXTS
 from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
@@ -352,6 +352,9 @@ class GalleryPage(QObject):
         problem = ""
         if there:
             try:
+                found = self.gallery.adopt()  # e.g. restored by hand from the Recycle Bin
+                if found:
+                    self.say(f"Put back {', '.join(found)}, found in the gallery folder")
                 self.data = self.gallery.load()
             except (OSError, ValueError) as exc:
                 problem = str(exc)
@@ -599,12 +602,19 @@ class GalleryPage(QObject):
 
     def remove(self):
         item = self.current()
-        if item and self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery?\n\n"
-                                 "It is moved to the Trash folder inside the gallery folder. "
-                                 "Undo puts it back.", "Remove"):
+        if not item:
+            return
+        if self.gallery.uses_system_trash():
+            where = f"It is moved to the {TRASH_NAME}. Undo puts it back."
+        else:
+            where = (f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder. "
+                     "Undo puts it back.")
+        if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery?\n\n{where}", "Remove"):
             self.selected = None
             if self.change(lambda: self.removed.append(self.gallery.remove(item["id"]))):
-                self.say(f"Moved {item['id']} to the gallery's Trash folder")
+                how = self.removed[-1][2] if self.removed else ""
+                self.say(f"Moved {item['id']} to the {TRASH_NAME}" if how == "system" else
+                         f"Moved {item['id']} to the gallery's Trash folder")
 
     def undo(self):
         if self.removed:
