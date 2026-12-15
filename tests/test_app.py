@@ -1938,8 +1938,8 @@ class AppTest(unittest.TestCase):
 
         def answer(*buttons):
             def run(dialog):
-                seen.append((dialog.lastButton.isEnabled(), dialog.nameLabel.text(),
-                             [button.isChecked() for button in (dialog.originalButton, dialog.lastButton, dialog.customButton)]))
+                seen.append((dialog.findChild(QPushButton, "lastButton"), dialog.nameLabel.text(),
+                             [button.isChecked() for button in (dialog.originalButton, dialog.customButton)]))
                 for name in buttons:
                     dialog.findChild(QPushButton, name).click()
                 return 0
@@ -1949,7 +1949,7 @@ class AppTest(unittest.TestCase):
             self.click(ui.startButton)
         self.assertIsNone(self.window.worker)
         self.assertFalse((self.dir / "a_logo.mp4").exists())
-        self.assertEqual(seen[-1], (False, "Saved as  a_logo.mp4", [True, False, False]))  # next to the clips, nothing merged yet
+        self.assertEqual(seen[-1], (None, "Saved as  a_logo.mp4", [True, False]))  # next to the clips; two choices
         with answer("mergeButton"):
             self.export()
         self.assertTrue((self.dir / "a_logo.mp4").is_file())
@@ -1957,18 +1957,32 @@ class AppTest(unittest.TestCase):
                 answer("customButton", "mergeButton"):
             self.export()
         self.assertTrue((elsewhere / "a_logo.mp4").is_file())
-        self.assertTrue(seen[-1][0])  # the last merged video's folder can be chosen now
-        with answer("originalButton", "mergeButton"):  # the chosen folder was remembered
+        with answer("mergeButton"):  # the chosen folder was remembered
             self.export()
-        self.assertEqual(seen[-1][2], [False, False, True])
-        with answer("lastButton", "mergeButton"):  # the last one went next to the clips
-            self.export()
-        self.assertEqual(Path(self.window.merge_last_folder), self.dir)
+        self.assertEqual(seen[-1][2], [False, True])
         self.window.save_state()
         self.restart()
-        self.assertEqual((self.window.merge_where, Path(self.window.merge_custom_folder)), ("last", elsewhere))
+        self.assertEqual((self.window.merge_where, Path(self.window.merge_custom_folder)), ("custom", elsewhere))
         self.click(self.ui.videoPageButton)
         self.assertFalse(self.ui.outputFolderEdit.isHidden())
+
+    def test_preview_all(self):
+        ui = self.ui
+        clips = self.merge_clips()
+        self.assertTrue(ui.mergePreviewAllButton.isEnabled())
+        with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
+            self.click(ui.mergePreviewAllButton)
+            self.assertEqual((ui.mergePreviewAllButton.text(), ui.mergePreviewAllButton.isEnabled()), ("Making…", False))
+            self.assertFalse(ui.mergeTryButton.isEnabled())  # one at a time
+            wait_for(lambda: self.window.merge_sample is None, 180)
+        self.assertEqual((ui.mergePreviewAllButton.text(), ui.mergePreviewAllButton.isEnabled()), ("Preview all", True))
+        played = Path(opened.call_args.args[0].toLocalFile())
+        self.assertAlmostEqual(video.probe(played)["duration"], 5.0, delta=0.15)  # 2 + 2 + 3 s, two 1 s fades
+        self.assertNotEqual(played.parent, self.dir)  # nothing saved next to the clips
+        self.assertFalse((self.dir / "a_logo.mp4").exists())
+        for path in clips[1:]:  # one clip: nothing to preview
+            self.window.item_of(path).setCheckState(Qt.CheckState.Unchecked)
+        self.assertFalse(ui.mergePreviewAllButton.isEnabled())
 
     def test_ffmpeg_errors_show_the_cause_first(self):
         lines = ["[Parsed_xfade_3 @ 01] First input link main timebase do not match the second",
