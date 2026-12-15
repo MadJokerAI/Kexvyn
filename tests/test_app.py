@@ -131,9 +131,9 @@ class AppTest(unittest.TestCase):
         with patch.object(kexvyn_app.QFileDialog, "getOpenFileName", lambda *a: (str(self.logo), "")):
             self.click(self.ui.loadLogoButton)
 
-    def export(self):
+    def export(self, seconds=30):
         self.click(self.ui.startButton)
-        wait_for(lambda: self.window.worker is None)
+        wait_for(lambda: self.window.worker is None, seconds)
 
     def saved(self):
         marks = [self.ui.fileList.item(i).data(widgets.MARK_ROLE) for i in range(self.ui.fileList.count())]
@@ -1624,7 +1624,7 @@ class AppTest(unittest.TestCase):
             self.add(clip)
             self.ui.useLogoCheck.setChecked(False)
             getattr(self.ui, f"smooth{choice}Button").click()
-            self.export()
+            self.export(300)  # RIFE without a graphics card (as on GitHub's computers) takes minutes
         return engines
 
     def test_smooth_motion_engine_choices(self):
