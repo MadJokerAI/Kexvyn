@@ -5336,6 +5336,19 @@ QDialog { background: #13151a; }</string>
             <number>10</number>
            </property>
            <item>
+            <spacer name="galleryFindLeftSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>0</width>
+               <height>10</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+           <item>
             <widget class="QLabel" name="galleryFindIcon">
              <property name="iconName" stdset="0">
               <string>search</string>
@@ -5357,6 +5370,12 @@ QDialog { background: #13151a; }</string>
               <size>
                <width>260</width>
                <height>28</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>260</width>
+               <height>16777215</height>
               </size>
              </property>
             </widget>
@@ -5416,20 +5435,10 @@ QDialog { background: #13151a; }</string>
              <property name="muted" stdset="0">
               <bool>true</bool>
              </property>
+             <property name="alignment">
+              <set>Qt::AlignmentFlag::AlignCenter</set>
+             </property>
             </widget>
-           </item>
-           <item>
-            <spacer name="galleryFindSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>10</width>
-               <height>10</height>
-              </size>
-             </property>
-            </spacer>
            </item>
            <item>
             <widget class="QPushButton" name="galleryFindPreviousButton">
@@ -5514,6 +5523,19 @@ QDialog { background: #13151a; }</string>
               <bool>true</bool>
              </property>
             </widget>
+           </item>
+           <item>
+            <spacer name="galleryFindRightSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>0</width>
+               <height>10</height>
+              </size>
+             </property>
+            </spacer>
            </item>
           </layout>
          </widget>

@@ -1,5 +1,6 @@
 """Runs real exports and drives the real window:  py -m unittest discover tests"""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1588,6 +1589,24 @@ class AppTest(unittest.TestCase):
         ui.galleryFindEdit.setText("fox")
         self.assertEqual(ui.galleryList.currentRow(), 0)  # with nothing selected, the first match is shown
         self.assertEqual(self.tree(), ["All (2)", "X (2)"])
+        QApplication.processEvents()
+        bar = ui.galleryFindBar
+        place = lambda: [w.geometry() for w in (ui.galleryFindEdit, ui.galleryFindPreviousButton,  # noqa: E731
+                                                ui.galleryFindCloseButton)]
+        before = place()
+        shot = os.environ.get("KEXVYN_SHOT")
+        if shot:
+            bar.grab().save(shot + "-all.png")
+        self.click(ui.galleryFindThisButton)
+        QApplication.processEvents()
+        if shot:
+            bar.grab().save(shot + "-this.png")
+        self.assertEqual(place(), before)  # nothing moves or changes size
+        left = ui.galleryFindIcon.geometry().left()
+        right = bar.width() - ui.galleryFindCloseButton.geometry().right() - 1
+        self.assertGreater(left, 20)
+        self.assertLessEqual(abs(left - right), 2)  # centred
+        self.click(ui.galleryFindAllButton)
         ui.galleryFindEdit.setText("1234567890123")  # a seed
         self.assertEqual(self.rows(), ["0001", "0003"])
         ui.galleryFindEdit.setText("plain.png")  # a file name: shown, though nothing in the boxes can be marked

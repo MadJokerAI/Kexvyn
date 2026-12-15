@@ -180,6 +180,10 @@ class GalleryPage(QObject):
         self.search_texts = {}  # item id -> everything searchable, lower case
         self.shown_texts = {}  # item id -> the texts its boxes show, lower case, for counting matches
         self.land_on_last = False  # stepping back into an item starts at its last match
+        # room for the longest count, so the centred bar keeps still as the count changes
+        count = ui.galleryFindCount
+        count.ensurePolished()  # take the font from the style sheet
+        count.setFixedWidth(count.fontMetrics().horizontalAdvance("Match 999 of 999 · in 999 of 999 items") + 8)
         self.find.changed.connect(self.search)
         self.find.stepped.connect(self.step_search)
         ui.galleryFindAllButton.toggled.connect(lambda _on: self.search())
