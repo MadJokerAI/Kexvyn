@@ -178,6 +178,8 @@ class GalleryPage(QObject):
         self.finder = TextFinder([ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView])
         self.filter = ""  # lower case; with All files, only items whose text has it are shown
         self.search_texts = {}  # item id -> everything searchable, lower case
+        self.shown_texts = {}  # item id -> the texts its boxes show, lower case, for counting matches
+        self.land_on_last = False  # stepping back into an item starts at its last match
         self.find.changed.connect(self.search)
         self.find.stepped.connect(self.step_search)
         ui.galleryFindAllButton.toggled.connect(lambda _on: self.search())
@@ -304,9 +306,22 @@ class GalleryPage(QObject):
             rows = info.get("settings") if isinstance(info.get("settings"), list) else []
             parts = [item["id"], str(item.get("file") or ""), str(info.get("positive") or ""),
                      str(info.get("negative") or "")]
-            parts += [f"{row[0]} {row[1]}" for row in rows if isinstance(row, list) and len(row) == 2]
-            self.search_texts[item["id"]] = "\n".join(parts).casefold()
+            settings = [f"{row[0]}\n{row[1]}" for row in rows if isinstance(row, list) and len(row) == 2]
+            self.search_texts[item["id"]] = "\n".join(parts + settings).casefold()
+            self.shown_texts[item["id"]] = (parts[2].casefold(), parts[3].casefold(), "\n".join(settings).casefold())
         return self.search_texts[item["id"]]
+
+    def matches_in(self, item, term):
+        """How many matches the item's boxes would mark, the way the finder counts them."""
+        self.search_text(item)
+        positive, negative, settings = self.shown_texts[item["id"]]
+        if not self.ui.gallerySettingsView.isVisibleTo(self.ui.galleryPage):
+            settings = ""
+        return sum(text.count(term) for text in (positive, negative, settings))
+
+    def list_items(self):
+        view = self.ui.galleryList
+        return [view.item(row).data(ROLE) for row in range(view.count())]
 
     def search(self, *_):
         term = self.find.term()
@@ -323,24 +338,62 @@ class GalleryPage(QObject):
     def search_selected(self):
         term = self.find.term()
         found = self.finder.search(term)
+        if self.land_on_last:
+            self.land_on_last = False
+            self.finder.go_to(-1)
+        self.show_search_count()
+        return found
+
+    def show_search_count(self):
+        term = self.find.term()
         if not term:
             self.find.show_count("", True)
         elif self.filter:
-            shown = self.ui.galleryList.count()
-            self.find.show_count(f"{shown} of {len(self.data['items'])} items", bool(shown))
+            items, view = self.list_items(), self.ui.galleryList
+            counts = [self.matches_in(item, self.filter) for item in items]
+            row = view.currentRow()
+            if row >= 0:
+                counts[row] = len(self.finder.matches)  # what is marked, should the two ever differ
+            total = sum(counts)
+            where = f"in {len(items)} of {len(self.data['items'])} items"
+            if row >= 0 and self.finder.matches:
+                self.find.show_count(f"Match {sum(counts[:row]) + self.finder.index + 1} of {total} · {where}", True)
+            elif total:
+                self.find.show_count(f"{total} {'match' if total == 1 else 'matches'} · {where}", True)
+            else:
+                self.find.show_count(where[0].upper() + where[1:] if items else "No matches", bool(items))
         else:
             self.find.show_count(*self.finder.position())
-        return found
 
     def step_search(self, direction):
-        if self.filter:  # the next or previous matching item
-            view = self.ui.galleryList
-            if view.count():
-                view.setCurrentRow((view.currentRow() + direction) % view.count() if view.currentRow() >= 0 else 0)
-        else:
-            self.finder.step(direction)
-            if self.find.term():
-                self.find.show_count(*self.finder.position())
+        """With All files, every match in turn: through the selected item, then on to the next item."""
+        finder = self.finder
+        if not self.filter:
+            finder.step(direction)
+            self.show_search_count()
+            return
+        view = self.ui.galleryList
+        if not view.count():
+            return
+        row = view.currentRow()
+        inside = finder.matches and 0 <= finder.index + direction < len(finder.matches)
+        if row >= 0 and inside:
+            finder.step(direction)
+            self.show_search_count()
+            return
+        items = self.list_items()
+        start = row if row >= 0 else (-1 if direction > 0 else 0)
+        for step in range(1, len(items) + 1):  # the next item with marked matches, round the list
+            other = (start + direction * step) % len(items)
+            if self.matches_in(items[other], self.filter) or step == len(items):
+                if other == row:  # the only item with matches: round within it
+                    finder.go_to(0 if direction > 0 else -1)
+                    self.show_search_count()
+                else:
+                    self.land_on_last = direction < 0
+                    view.setCurrentRow(other)
+                    self.land_on_last = False
+                return
 
     def refresh(self, *_):
         """Read the list again and show it."""
@@ -359,7 +412,7 @@ class GalleryPage(QObject):
             except (OSError, ValueError) as exc:
                 problem = str(exc)
         self.problem = problem
-        self.search_texts = {}
+        self.search_texts, self.shown_texts = {}, {}
         for button in (ui.galleryAddButton, ui.newCategoryButton):
             button.setEnabled(there and not problem)
         self.fill_tree()

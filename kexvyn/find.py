@@ -73,7 +73,7 @@ class TextFinder:
     def search(self, term):
         self.matches = []
         for view in self.views:
-            if not term:
+            if not term or not view.isVisibleTo(view.window()):  # a hidden box has nothing to show
                 continue
             document, cursor = view.document(), QTextCursor(view.document())
             while True:
@@ -90,11 +90,16 @@ class TextFinder:
             self.index = (self.index + direction) % len(self.matches)
             self.paint()
 
+    def go_to(self, index):
+        if self.matches:
+            self.index = index % len(self.matches)
+            self.paint()
+
     def position(self):
-        """("3 of 12", found) for the find bar."""
+        """("Match 3 of 12", found) for the find bar."""
         if not self.matches:
             return "No matches", False
-        return f"{self.index + 1} of {len(self.matches)}", True
+        return f"Match {self.index + 1} of {len(self.matches)}", True
 
     def paint(self):
         every, current = QTextCharFormat(), QTextCharFormat()

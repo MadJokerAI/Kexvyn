@@ -1454,16 +1454,16 @@ class AppTest(unittest.TestCase):
         self.assertFalse(ui.promptFindBar.isHidden())
         self.assertTrue(ui.promptSearchButton.isChecked())
         QTest.keyClicks(ui.promptFindEdit, "SAFETENSORS")  # case is ignored
-        self.assertEqual(ui.promptFindCount.text(), "1 of 2")
+        self.assertEqual(ui.promptFindCount.text(), "Match 1 of 2")
         self.assertEqual(len(ui.promptSettingsView.extraSelections()), 2)
         QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Return)
-        self.assertEqual(ui.promptFindCount.text(), "2 of 2")
+        self.assertEqual(ui.promptFindCount.text(), "Match 2 of 2")
         QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Return)
-        self.assertEqual(ui.promptFindCount.text(), "1 of 2")
+        self.assertEqual(ui.promptFindCount.text(), "Match 1 of 2")
         QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
-        self.assertEqual(ui.promptFindCount.text(), "2 of 2")
+        self.assertEqual(ui.promptFindCount.text(), "Match 2 of 2")
         ui.promptFindEdit.setText("fox")
-        self.assertEqual(ui.promptFindCount.text(), "1 of 1")
+        self.assertEqual(ui.promptFindCount.text(), "Match 1 of 1")
         self.assertEqual(len(ui.positiveView.extraSelections()), 1)
         ui.promptFindEdit.setText("zebra")
         self.assertEqual(ui.promptFindCount.text(), "No matches")
@@ -1486,11 +1486,30 @@ class AppTest(unittest.TestCase):
         self.assertTrue(ui.galleryFindAllButton.isChecked())
         QTest.keyClicks(ui.galleryFindEdit, "Fox")
         self.assertEqual(self.rows(), ["0001", "0003"])
-        self.assertEqual(ui.galleryFindCount.text(), "2 of 3 items")
         self.assertEqual(ui.galleryList.currentItem().text(), "0003")  # still selected, as it matches
+        self.assertEqual(ui.galleryFindCount.text(), "Match 2 of 2 · in 2 of 3 items")
         self.assertTrue(ui.galleryPositiveView.extraSelections())  # with its matches marked
-        QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Return)  # the next matching item, round to the first
+        QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Return)  # the next match is in the next item, round to the first
         self.assertEqual(ui.galleryList.currentItem().text(), "0001")
+        self.assertEqual(ui.galleryFindCount.text(), "Match 1 of 2 · in 2 of 3 items")
+        ui.galleryFindEdit.setText("safetensors")  # twice in each of the two items
+        current = lambda: (ui.galleryList.currentItem().text(), ui.galleryFindCount.text())  # noqa: E731
+        self.assertEqual(current(), ("0001", "Match 1 of 4 · in 2 of 3 items"))
+        steps = []
+        for _ in range(4):
+            QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Return)
+            steps.append(current())
+        self.assertEqual(steps, [("0001", "Match 2 of 4 · in 2 of 3 items"), ("0003", "Match 3 of 4 · in 2 of 3 items"),
+                                 ("0003", "Match 4 of 4 · in 2 of 3 items"), ("0001", "Match 1 of 4 · in 2 of 3 items")])
+        self.click(ui.galleryFindPreviousButton)  # back round, to the last match of the last item
+        self.assertEqual(current(), ("0003", "Match 4 of 4 · in 2 of 3 items"))
+        self.click(ui.galleryFindPreviousButton)
+        self.assertEqual(current(), ("0003", "Match 3 of 4 · in 2 of 3 items"))
+        self.click(ui.galleryFindPreviousButton)
+        self.assertEqual(current(), ("0001", "Match 2 of 4 · in 2 of 3 items"))
+        self.click(ui.galleryFindNextButton)
+        self.assertEqual(current(), ("0003", "Match 3 of 4 · in 2 of 3 items"))
+        ui.galleryFindEdit.setText("fox")
         ui.galleryList.setCurrentRow(-1)
         ui.galleryFindEdit.setText("fo")
         ui.galleryFindEdit.setText("fox")
@@ -1498,8 +1517,9 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.tree(), ["All (2)", "X (2)"])
         ui.galleryFindEdit.setText("1234567890123")  # a seed
         self.assertEqual(self.rows(), ["0001", "0003"])
-        ui.galleryFindEdit.setText("plain.png")  # a file name
+        ui.galleryFindEdit.setText("plain.png")  # a file name: shown, though nothing in the boxes can be marked
         self.assertEqual(self.rows(), ["0002"])
+        self.assertEqual(ui.galleryFindCount.text(), "In 1 of 3 items")
         ui.galleryFindEdit.setText("nothing like this")
         self.assertEqual(self.rows(), [])
         self.assertIn("Nothing matches", ui.galleryEmptyLabel.text())
@@ -1507,7 +1527,7 @@ class AppTest(unittest.TestCase):
         self.click(ui.galleryFindThisButton)
         self.assertEqual(len(self.rows()), 3)  # This file leaves the list alone
         ui.galleryList.setCurrentRow(0)
-        self.assertEqual(ui.galleryFindCount.text(), "1 of 1")
+        self.assertEqual(ui.galleryFindCount.text(), "Match 1 of 1")
         QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Escape)
         self.assertEqual(len(self.rows()), 3)
         self.assertEqual(ui.galleryPositiveView.extraSelections(), [])
