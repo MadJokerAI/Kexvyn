@@ -21,15 +21,33 @@ def tool(name):
     return Path(found).resolve()
 
 
+def exiftool():
+    """ExifTool's program, with exiftool_files beside it on Windows (both are needed), or None."""
+    from kexvyn.exiftool import find
+
+    found = find()
+    if not found:
+        print("Note: ExifTool was not found, so the program shows FFmpeg's shorter metadata list.\n"
+              "      Put exiftool.exe and its exiftool_files folder in tools/exiftool to include it.")
+        return None
+    found = Path(found).resolve()
+    if WINDOWS and not (found.parent / "exiftool_files" / "exiftool.pl").is_file():
+        sys.exit(f"{found} has no exiftool_files folder beside it. Both come from the ExifTool zip.")
+    return found
+
+
 def build():
     ffmpeg, ffprobe = tool("ffmpeg"), tool("ffprobe")
+    exif = exiftool()
+    extra = {"KEXVYN_EXIFTOOL_BUILD": str(exif)} if exif else {}
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
                     "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "Kexvyn.spec")],
-                   check=True, env=os.environ | {"KEXVYN_FFMPEG": str(ffmpeg), "KEXVYN_FFPROBE": str(ffprobe)})
-    licenses(ffmpeg)
+                   check=True, env=os.environ | {"KEXVYN_FFMPEG": str(ffmpeg), "KEXVYN_FFPROBE": str(ffprobe)} | extra)
+    licenses(ffmpeg, exif)
+    return exif
 
 
-def licenses(ffmpeg):
+def licenses(ffmpeg, exif):
     """Put the license texts of what ships with Kexvyn in a licenses folder (opened from About)."""
     import numpy
     import PySide6
@@ -46,6 +64,14 @@ def licenses(ffmpeg):
             print(f"Note: {name} was not found. Add it before sharing the program.")
     for text in (ROOT / "packaging" / "licenses").glob("*.txt"):  # kept in the project, e.g. Qt's LGPL-3.0
         shutil.copy(text, folder / text.name)
+    if exif:
+        (folder / "ExifTool-NOTICE.txt").write_text(
+            "Kexvyn includes ExifTool by Phil Harvey, which reads the full metadata list.\n"
+            "ExifTool is free software; you can redistribute it and/or modify it under the same terms as Perl\n"
+            "itself (the GNU General Public License or the Artistic License).\n"
+            "Source code and license: https://exiftool.org/\n"
+            "On Windows it runs with Strawberry Perl (https://strawberryperl.com/). Its files, with their\n"
+            "license texts, are in _internal/exiftool/exiftool_files.\n", encoding="utf-8")
     numpy_info = Path(numpy.__file__).parent.parent / f"numpy-{numpy.__version__}.dist-info" / "licenses"
     if numpy_info.is_dir():
         shutil.copytree(numpy_info, folder / "NumPy", dirs_exist_ok=True)
@@ -59,7 +85,7 @@ def licenses(ffmpeg):
         "with your own build of the same version.\n", encoding="utf-8")
 
 
-def check(program):
+def check(program, exif):
     """Run the program's self-test without Python or FFmpeg on PATH, as on someone else's computer."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         report = Path(temp) / "report.txt"
@@ -72,6 +98,8 @@ def check(program):
     print(text)
     if code != 0 or str(program.parent).casefold() not in text.casefold():
         sys.exit("The packaged program failed its self-test.")
+    if exif and "ExifTool: ok" not in text:
+        sys.exit("The packaged program could not use its ExifTool.")
 
 
 def installer():
@@ -87,7 +115,6 @@ def installer():
 
 
 if __name__ == "__main__":
-    build()
-    check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"))
+    check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"), build())
     if WINDOWS:
         installer()

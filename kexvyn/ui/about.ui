@@ -77,6 +77,8 @@ Kexvyn is free software. You can use it and share it with anyone, at no cost.
 
 **Qt for Python (PySide6)** draws the windows and plays the preview. It is used under the GNU Lesser General Public License version 3, and you may replace its files in the program folder with your own build. Its source code is at [code.qt.io](https://code.qt.io/).
 
+**ExifTool** by Phil Harvey reads the full metadata list. It is free software, under the same terms as Perl itself (the GNU General Public License or the Artistic License). Its source code is at [exiftool.org](https://exiftool.org/).
+
 **Python** runs Kexvyn, under the [Python Software Foundation License](https://docs.python.org/3/license.html). **NumPy** adjusts the colors in the preview, under the [BSD License](https://numpy.org/doc/stable/license.html).
 
 The license texts are in the *licenses* folder inside the program folder.</string>

@@ -17,6 +17,7 @@ Rebuild of Kexvyn for Windows, Mac and Linux.
 - `kexvyn/gallery_page.py`: the Gallery page (its dialog is `kexvyn/ui/gallery_add.ui`)
 - `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows
 - `kexvyn/theme.py`: dark and light mode
+- `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
@@ -30,7 +31,9 @@ Light mode swaps each dark colour for its partner in `kexvyn/theme.py`, so give 
 ## Build the Windows program
 
 `py packaging/build.py` makes `dist/Kexvyn` (the program), tests it, and makes `dist/Kexvyn-Setup.exe`.
-It needs PyInstaller, FFmpeg and Inno Setup. The version number is in `kexvyn/__init__.py`.
+It needs PyInstaller, FFmpeg and Inno Setup.
+ExifTool is included when `tools/exiftool` holds `exiftool.exe` with its `exiftool_files` folder beside it
+(both from the ExifTool zip; `tools/` is not in Git). Without it, the program shows FFmpeg's shorter list. The version number is in `kexvyn/__init__.py`.
 
 ## Export and tests
 

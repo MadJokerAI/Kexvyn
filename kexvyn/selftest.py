@@ -14,7 +14,7 @@ from PySide6.QtCore import QPoint
 from PySide6.QtGui import QColor, QImage, QImageReader
 from PySide6.QtWidgets import QApplication
 
-from . import __version__, comfy, video
+from . import __version__, comfy, exiftool, video
 from .app import MainWindow
 from .gallery import THUMBS, Gallery
 
@@ -30,7 +30,7 @@ def wait_for(condition, what, seconds=60):
 
 def run(report):
     lines = [f"Kexvyn {__version__}, packaged: {getattr(sys, 'frozen', False)}", f"FFmpeg: {video.FFMPEG}",
-             f"FFprobe: {video.FFPROBE}"]
+             f"FFprobe: {video.FFPROBE}", f"ExifTool: {exiftool.EXIFTOOL}"]
     try:
         with tempfile.TemporaryDirectory(prefix="kexvyn-test-", ignore_cleanup_errors=True) as folder:
             check(Path(folder), lines.append)
@@ -96,6 +96,13 @@ def check(folder, say):
         ui.galleryPageButton.click()
         wait_for(lambda: ui.galleryList.count() == 1 and not window.gallery.waiting, "the gallery is empty")
         say("prompts and gallery: ok")
+
+        if exiftool.EXIFTOOL:
+            named = folder / "klipp å.mp4"
+            named.write_bytes(clip.read_bytes())
+            text = exiftool.read_all(named)
+            assert "klipp å.mp4" in text and "Title" in text and "Old" in text, text[:500]
+            say("ExifTool: ok")
     finally:
         window.shut_down()
         ui.close()

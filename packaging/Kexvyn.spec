@@ -26,11 +26,18 @@ if sys.platform == "win32":
                   StringStruct("ProductVersion", __version__)])]),
               VarFileInfo([VarStruct("Translation", [1033, 1200])])])
 
+DATAS = [(str(ROOT / "kexvyn" / "ui"), "kexvyn/ui"), (str(ROOT / "kexvyn" / "assets"), "kexvyn/assets")]
+EXIFTOOL = os.environ.get("KEXVYN_EXIFTOOL_BUILD")
+if EXIFTOOL:  # exiftool.find looks in exiftool/; exiftool_files must stay beside the program
+    DATAS.append((EXIFTOOL, "exiftool"))
+    if (Path(EXIFTOOL).parent / "exiftool_files").is_dir():
+        DATAS.append((str(Path(EXIFTOOL).parent / "exiftool_files"), "exiftool/exiftool_files"))
+
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
     binaries=[(os.environ["KEXVYN_FFMPEG"], "."), (os.environ["KEXVYN_FFPROBE"], ".")],  # video.find_tool looks there
-    datas=[(str(ROOT / "kexvyn" / "ui"), "kexvyn/ui"), (str(ROOT / "kexvyn" / "assets"), "kexvyn/assets")],
+    datas=DATAS,
     hiddenimports=["kexvyn.selftest"],
     excludes=["tkinter", "PIL", "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick"],
 )

@@ -120,6 +120,7 @@ class AddDialog(QObject):
 
 class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
+    metadataWanted = Signal(str)  # a file whose metadata should be shown
 
     def __init__(self, ui, parent=None):
         super().__init__(parent)
@@ -151,6 +152,7 @@ class GalleryPage(QObject):
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.gallerySourceButton.clicked.connect(self.open_source)
+        ui.galleryMetadataButton.clicked.connect(self.show_metadata)
         ui.galleryRemoveButton.clicked.connect(self.remove)
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
@@ -409,7 +411,7 @@ class GalleryPage(QObject):
         ui.renameCategoryButton.setEnabled(own)
         ui.deleteCategoryButton.setEnabled(own)
         ui.galleryUndoButton.setVisible(bool(self.removed))
-        for button in (ui.galleryOpenButton, ui.gallerySourceButton, ui.galleryRemoveButton):
+        for button in (ui.galleryOpenButton, ui.gallerySourceButton, ui.galleryMetadataButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery.info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
@@ -491,6 +493,11 @@ class GalleryPage(QObject):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(source).parent)))
         elif item:
             self.complain("The folder it came from is no longer there.")
+
+    def show_metadata(self):
+        item = self.current()
+        if item:
+            self.metadataWanted.emit(str(self.gallery.media(item)))
 
     def remove(self):
         item = self.current()

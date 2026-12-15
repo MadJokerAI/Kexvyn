@@ -13,13 +13,14 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMessageBox
+from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
 
-from . import __version__, comfy, state, theme, video
+from . import __version__, comfy, exiftool, state, theme, video
 from .color import Grade
 from .gallery import IMAGE_EXTS
 from .gallery_page import GalleryPage, Task
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
+from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
 from .widgets import load_ui, show_settings
@@ -100,6 +101,10 @@ class MainWindow(QObject):
         self.prompt_threads = []  # the last one is for the file being shown
         self.gallery = GalleryPage(ui, self)
         self.gallery.changed.connect(self.save_timer.start)
+        self.gallery.metadataWanted.connect(self.show_metadata)
+        self.metadata_window = None
+        self.meta_points = 10  # text size of the metadata lists
+        self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
 
         self.audio = QAudioOutput(self)
         self.sink = QVideoSink(self)
@@ -128,6 +133,13 @@ class MainWindow(QObject):
         ui.browseButton.clicked.connect(self.browse_prompt_file)
         ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
         ui.saveToGalleryButton.setEnabled(False)
+        ui.promptMetadataButton.setEnabled(False)
+        ui.promptMetadataButton.clicked.connect(lambda: self.show_metadata(self.prompt_path))
+        ui.fileMetadataButton.setEnabled(False)
+        ui.fileMetadataButton.clicked.connect(lambda: self.show_metadata(self.current))
+        for files in (ui.fileList, ui.savedList):
+            files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            files.customContextMenuRequested.connect(lambda where, f=files: self.file_menu(f, where))
 
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.clearButton.clicked.connect(self.clear_videos)
@@ -225,6 +237,7 @@ class MainWindow(QObject):
                  for name, buttons in choices.items()}
         data |= self.motions["logo"].save() | self.motions["text"].save() | self.colors
         data |= {f"meta_{name}": edit.text() for name, edit in self.metadata_edits.items()}
+        data |= {"meta_text_size": self.meta_points}
         data |= {"meta_date": self.ui.metaDateEdit.text(), "meta_extra": self.ui.metaExtraEdit.toPlainText()}
         data |= {"caption": self.ui.captionEdit.toPlainText(), "text_font": self.ui.textFontCombo.currentFont().family()}
         data |= {"logo_slots": self.logo_slots, "logo_slot": self.logo_slot, "suffix": self.ui.suffixEdit.text(),
@@ -281,6 +294,9 @@ class MainWindow(QObject):
             self.logo_slot = data["logo_slot"]
         self.show_logo()
         self.gallery.restore(data)
+        if type(data.get("meta_text_size")) is int:
+            self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
+        set_text_size(self.ui.metadataView, self.meta_points)
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
@@ -349,6 +365,42 @@ class MainWindow(QObject):
         self.about_dialog.show()
         self.about_dialog.raise_()
         self.about_dialog.activateWindow()
+
+    # ----- every metadata tag
+    def show_metadata(self, path):
+        if not path:
+            return
+        if self.metadata_window is None:
+            self.metadata_window = MetadataWindow(self.ui, self.meta_points, self)
+            self.metadata_window.zoomed.connect(self.metadata_zoomed)
+        self.metadata_window.show_file(path)
+
+    def metadata_zoomed(self, points):
+        self.meta_points = points
+        set_text_size(self.ui.metadataView, points)
+        self.save_timer.start()
+
+    def file_menu(self, files, where):
+        item = files.itemAt(where)
+        if item is None:
+            return
+        menu = QMenu(files)
+        menu.addAction("Show all metadata", lambda: self.show_metadata(item.data(PATH_ROLE)))
+        menu.exec(files.viewport().mapToGlobal(where))
+
+    def read_keep_tags(self, path):
+        """Replace FFmpeg's short list in the Keep tab with ExifTool's full one, when it is there."""
+        if exiftool.EXIFTOOL:
+            self.keep_tasks = [task for task in self.keep_tasks if not task.isFinished()]
+            task = Task(lambda: exiftool.read_all(path), self)
+            task.path = path
+            self.keep_tasks.append(task)
+            task.done.connect(self.show_keep_tags)
+            task.start()
+
+    def show_keep_tags(self, task):
+        if task is self.keep_tasks[-1] and task.path == self.current and task.result:
+            self.show_tags(task.result)
 
     # ----- settings
     def show_active_layer(self, *_):
@@ -510,6 +562,7 @@ class MainWindow(QObject):
             view.setPlainText("Reading…")
         self.prompt_path = path
         ui.saveToGalleryButton.setEnabled(True)
+        ui.promptMetadataButton.setEnabled(True)
         thread = Task(lambda: comfy.read(path), self)
         self.prompt_threads.append(thread)
         # connected to a method of this object, not a lambda: Qt then calls it in the window's own thread
@@ -568,6 +621,7 @@ class MainWindow(QObject):
         self.player.setSource(QUrl())
         self.ui.previewButton.setEnabled(False)
         self.show_tags("Select a video to see its metadata.")
+        self.ui.fileMetadataButton.setEnabled(bool(self.current))
         if not self.current:
             self.ui.preview.set_video((1920, 1080), "Add a video to see it here")
             return
@@ -580,6 +634,7 @@ class MainWindow(QObject):
             self.ui.preview.set_video((1920, 1080), "This video could not be read")
             return
         self.show_tags(describe(info["tags"]))
+        self.read_keep_tags(self.current)
         self.still_ms = int(min(1.0, info["duration"] * 0.1) * 1000)
         self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"], info["luma"])
         self.loading = True
@@ -762,7 +817,7 @@ class MainWindow(QObject):
     def export_saved(self, path):
         item = QListWidgetItem(Path(path).name)
         item.setData(PATH_ROLE, path)
-        item.setToolTip(f"{path}\nDouble-click to play")
+        item.setToolTip(f"{path}\nDouble-click to play. Right-click to see its metadata.")
         self.ui.savedList.addItem(item)
 
     def export_failed(self, path, reason):
@@ -796,8 +851,10 @@ class MainWindow(QObject):
     def shut_down(self):
         self.save_state()
         self.gallery.shut_down()
-        for thread in self.prompt_threads:
+        for thread in self.prompt_threads + self.keep_tasks:
             thread.wait()
+        if self.metadata_window is not None:
+            self.metadata_window.shut_down()
         self.player.setSource(QUrl())
         if self.worker is not None:
             self.worker.cancel()

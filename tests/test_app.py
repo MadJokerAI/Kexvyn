@@ -18,7 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, gallery_page, theme, video
+from kexvyn import __version__, exiftool, gallery_page, theme, video
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1141,6 +1141,64 @@ class AppTest(unittest.TestCase):
         self.assertIs(self.window.about_dialog, about)
         self.click(about.closeButton)
         self.assertFalse(about.isVisible())
+
+    @unittest.skipUnless(exiftool.EXIFTOOL, "ExifTool is not installed")
+    def test_keep_tab_shows_every_tag(self):
+        self.add(self.clip("klipp å.mp4", extra=("-metadata", "title=Hello")))
+        view = self.ui.metadataView
+        wait_for(lambda: "ExifTool Version Number" in view.toPlainText())
+        text = view.toPlainText()
+        self.assertIn("klipp å.mp4", text)
+        self.assertRegex(text, r"Title\s+: Hello")
+        self.assertRegex(text, r"Audio Format\s+: mp4a")
+
+    @unittest.skipUnless(exiftool.EXIFTOOL, "ExifTool is not installed")
+    def test_metadata_window(self):
+        self.assertFalse(self.ui.fileMetadataButton.isEnabled())
+        self.add(self.clip(extra=("-metadata", "comment=" + "x" * 5000)))
+        self.click(self.ui.fileMetadataButton)
+        window = self.window.metadata_window
+        view = window.ui.allMetadataView
+        wait_for(lambda: "Comment" in view.toPlainText())
+        self.assertTrue(window.ui.isVisible())
+        self.assertEqual(window.ui.metadataFileLabel.text(), "clip.mp4")
+        self.assertEqual(window.ui.metadataSourceLabel.text(), "Read with ExifTool")
+        self.assertIn("(5,", view.toPlainText())  # the long comment is cut
+        self.assertLess(max(map(len, view.toPlainText().splitlines())), 2100)
+        for _ in range(3):
+            self.click(window.ui.zoomInButton)
+        self.assertEqual(window.ui.textSizeLabel.text(), "13 pt")
+        self.assertIn("13pt", self.ui.metadataView.styleSheet())
+        for _ in range(20):
+            self.click(window.ui.zoomOutButton)
+        self.assertEqual(window.ui.textSizeLabel.text(), "8 pt")
+        self.click(window.ui.closeButton)
+        self.assertFalse(window.ui.isVisible())
+        self.restart()
+        self.assertIn("8pt", self.ui.metadataView.styleSheet())
+
+    def test_metadata_window_without_exiftool(self):
+        with patch.object(exiftool, "EXIFTOOL", None):
+            self.window.show_metadata(str(self.clip(extra=("-metadata", "title=Hello"))))
+            view = self.window.metadata_window.ui.allMetadataView
+            wait_for(lambda: "Hello" in view.toPlainText())
+        self.assertIn("title: Hello", view.toPlainText())
+        self.assertIn("FFmpeg", self.window.metadata_window.ui.metadataSourceLabel.text())
+        self.window.show_metadata(str(self.dir / "gone.mp4"))
+        wait_for(lambda: "no longer there" in view.toPlainText())
+
+    def test_metadata_buttons_on_the_other_pages(self):
+        shown = []
+        with patch.object(kexvyn_app.MainWindow, "show_metadata", lambda _self, path: shown.append(Path(path).name)):
+            self.assertFalse(self.ui.promptMetadataButton.isEnabled())
+            picture = self.picture("fox.png", prompt=json.dumps(self.GRAPH))
+            self.window.read_prompts(str(picture))
+            self.click(self.ui.promptMetadataButton)
+            self.open_gallery()
+            self.gallery_add(picture)
+            self.ui.galleryList.setCurrentRow(0)
+            self.click(self.ui.galleryMetadataButton)
+        self.assertEqual(shown, ["fox.png", "fox.png"])
 
 
 if __name__ == "__main__":

@@ -5,3 +5,4 @@ build/
 dist/
 *.part
 *.kexvyn-part.mp4
+tools/
