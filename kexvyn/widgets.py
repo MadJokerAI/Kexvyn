@@ -2,6 +2,7 @@
 import html
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QEvent, QFile, QIODevice, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
@@ -95,13 +96,16 @@ class RemoveButtonDelegate(QStyledItemDelegate):
 
 
 COPY_ONE = ("LoRA", "Model", "Seed")  # settings that get their own copy icon
-_shown = {}  # view's objectName -> (view, rows), so the icons can be redrawn for light or dark mode
+_shown = {}  # id(view) -> (view, rows), so the icons can be redrawn for light or dark mode
 
 
 def show_settings(view, rows):
     """ComfyUI settings as headings with a value below; LoRA, Model and Seed can be copied one by one."""
     rows = [(str(name), str(value)) for name, value in rows]
-    _shown[view.objectName()] = (view, rows)
+    for key, (other, _rows) in list(_shown.items()):  # forget views that are gone
+        if not shiboken6.isValid(other):
+            del _shown[key]
+    _shown[id(view)] = (view, rows)
     copy = QUrl.fromLocalFile(icons.file("copy", theme.color("#8b93a3").name())).toString()
     parts = []
     for i, (name, value) in enumerate(rows):
@@ -115,7 +119,8 @@ def show_settings(view, rows):
 
 
 def shown_settings(view):
-    return _shown.get(view.objectName(), (view, []))[1]
+    shown = _shown.get(id(view))
+    return shown[1] if shown and shown[0] is view else []
 
 
 def settings_text(rows):
@@ -125,6 +130,8 @@ def settings_text(rows):
 
 def redraw_settings():
     for view, rows in list(_shown.values()):
+        if not shiboken6.isValid(view):
+            continue
         scroll = view.verticalScrollBar().value()
         show_settings(view, rows)
         view.verticalScrollBar().setValue(scroll)
