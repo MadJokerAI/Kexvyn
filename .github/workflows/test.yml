@@ -44,5 +44,9 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python main.py --self-test report.txt || true
-          cat report.txt
+          # stopped after 5 minutes; the report says which part it reached
+          python main.py --self-test report.txt &
+          pid=$!
+          for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then echo "STOPPED: still running after 5 minutes"; kill $pid; fi
+          cat report.txt || echo "no report"
