@@ -13,7 +13,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
+from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox
 
 from . import __version__, comfy, exiftool, state, theme, video
 from .color import Grade
@@ -110,6 +110,12 @@ class MainWindow(QObject):
         self.sample = None  # the smooth motion sample being made: (Task, Exporter)
         self.smooth_buttons = {"Off": ui.smoothOffButton, "2x": ui.smooth2xButton, "4x": ui.smooth4xButton,
                                "60 fps": ui.smooth60Button}
+        self.quality_buttons = {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
+                                "Small file": ui.qualitySmallButton}
+        for buttons in (self.quality_buttons, self.smooth_buttons):
+            group = QButtonGroup(self)  # one choice per row; both rows are on one tab
+            for button in buttons.values():
+                group.addButton(button)
         for button in self.smooth_buttons.values():
             button.toggled.connect(self.refresh)
         ui.smoothSampleButton.clicked.connect(self.make_sample)
@@ -265,8 +271,7 @@ class MainWindow(QObject):
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
                   "gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck}
-        choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
-                               "Small file": ui.qualitySmallButton}}
+        choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": self.quality_buttons}
         return sliders, checks, choices
 
     def save_state(self):

@@ -1465,6 +1465,25 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.ui.smoothGpuCombo.currentText(), cards[0][1])
         self.assertEqual(self.ui.smoothModelCombo.currentIndex(), self.ui.smoothModelCombo.count() - 1)
 
+    def test_quality_and_smooth_motion_are_separate_choices(self):
+        ui = self.ui
+        tabs = [ui.settingsTabs.tabText(i).replace("&&", "&") for i in range(ui.settingsTabs.count())]
+        self.assertEqual(tabs, ["Logo", "Text", "Audio", "Color", "Metadata", "Quality & Motion", "Save"])
+        self.assertTrue(ui.motionTab.isAncestorOf(ui.qualityHighButton) and ui.motionTab.isAncestorOf(ui.smoothOffButton))
+        self.assertTrue(ui.qualityHighButton.isChecked() and ui.smoothOffButton.isChecked())  # one of each to start
+        ui.qualityBalancedButton.click()
+        for button in (ui.smooth2xButton, ui.smoothOffButton, ui.smooth60Button):
+            button.click()  # once took Quality's choice away, and High was used
+            self.assertTrue(ui.qualityBalancedButton.isChecked())
+        ui.qualityBalancedButton.click()  # the chosen one stays chosen
+        self.assertEqual([b.isChecked() for b in self.window.quality_buttons.values()], [False, True, False])
+        self.assertEqual([b.isChecked() for b in self.window.smooth_buttons.values()], [False, False, False, True])
+        s = self.window.settings()
+        self.assertEqual((s.crf, s.smooth), (video.QUALITY["Balanced"], "60 fps"))
+        self.window.save_state()
+        self.restart()
+        self.assertTrue(self.ui.qualityBalancedButton.isChecked() and self.ui.smooth60Button.isChecked())
+
     def test_smooth_motion_choices(self):
         self.assertEqual(video.smooth_rate("Off", 25), 0)
         self.assertEqual(video.smooth_rate("2x", 25), 50)
