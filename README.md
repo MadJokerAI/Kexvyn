@@ -1,8 +1,66 @@
-# Kexvyn (Qt)
+# Kexvyn
 
-Rebuild of Kexvyn for Windows, Mac and Linux.
+Said "KECKS-vin". A Windows app for finishing videos and pictures before you share them: add a logo or text,
+adjust colour and sound, clean or set metadata, merge clips with transitions, and keep a gallery of your clips
+with the AI prompts that made them.
 
-- Install: `py -m pip install -r requirements.txt` (on Mac and Linux use `python3` instead of `py`)
+## Features
+
+**Video**
+- **Logo**: place a logo on your videos, with size, edge margin, opacity, rotation and position. Choose when it
+  appears and leaves, and let it stay still, slide, drift or bounce. Several logo slots to switch between
+- **Text**: a text box with its own size, position, timing, movement and rotation
+- **Audio**: change the volume up to 200% (a limiter keeps loud sound clean), mute it, or remove the sound track
+- **Colour**: brightness, contrast, saturation and warmth
+- **Metadata**: keep it, remove all of it, or replace it with your own title, author, comment, copyright,
+  description and creation date. Remove the location (GPS), and add extra tags of your own
+- **Quality & Motion**: High, Balanced or Small file. Smooth motion (2×, 4× or 60 fps) makes in-between frames
+  with RIFE on the graphics card, or FFmpeg on the processor. "Try 3 seconds" shows the result before you save
+- **Save**: choose the name ending and the folder; many videos are saved in one go
+- A live preview shows the logo, text and colours while you set them up
+
+**Merge Clips**
+- Put clips on a timeline, drag them into order, and choose a transition for each cut: Cut, Fade, Fade to black,
+  Fade to white, Slide, Wipe, Seamless cut and many more
+- **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
+- **Try transition** plays a few seconds around one cut; **Preview all** plays the whole merged video
+- Clips of other shapes are fitted in whole, with a blurred or black fill; the sound can crossfade with the picture
+- Logo, text, colour, sound and metadata work here too
+
+**Images**
+- The same logo, text, colour and metadata tools for pictures
+- Choose the format, size and sharpening, and place the picture on a canvas
+
+**Metadata**
+- See every metadata tag of a video or picture (with ExifTool)
+
+**Gallery**
+- Keep your videos and pictures in categories, with thumbnails
+- Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
+
+**And also**
+- Dark and light mode
+- Drag and drop files onto the window
+- Checks for new versions in Settings
+
+## Download
+
+Get `Kexvyn-Setup.exe` from [Releases](https://github.com/MadJokerAI/Kexvyn/releases) (Windows).
+
+## About
+
+Kexvyn is made by MadJokerAI.
+
+- GitHub: https://github.com/MadJokerAI/Kexvyn
+- Support this project: https://buymeacoffee.com/madjokerai
+- Kexvyn uses FFmpeg, ExifTool and RIFE (rife-ncnn-vulkan). Their licenses are included with the program,
+  and can be opened from the About window.
+
+## For developers
+
+Kexvyn is written in Python with PySide6 (Qt).
+
+- Install: `py -m pip install -r requirements.txt` 
 - Run the app: `py main.py`
 - Edit the layout: `py design.py`, save in Designer, then restart the app
 - Run the tests: `py -m unittest discover tests`. Their windows are drawn off-screen, so they never take the
