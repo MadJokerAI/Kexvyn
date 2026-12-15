@@ -62,9 +62,9 @@
      <property name="markdown">
       <string>**K** — Keep. Metadata.\
 **E** — Edit. Logo, text, color and sound.\
-**X** — Export.\
-**V** — Video.\
-**Y** — Your clip.\
+**X** — Export. Format, size, quality and motion.\
+**V** — Visuals. Videos and images.\
+**Y** — Yours. Your clips and pictures.\
 **N** — Notes. The prompt and the gallery.
 
 Kexvyn is free software. You can use it and share it with anyone, at no cost.
@@ -73,7 +73,7 @@ Kexvyn is free software. You can use it and share it with anyone, at no cost.
 
 ### Made with
 
-**FFmpeg** stamps the logo and text and saves the videos. It is a separate program, included with Kexvyn, and is free software under the GNU General Public License version 3. Its source code is at [ffmpeg.org](https://ffmpeg.org/download.html), and the Windows build used is from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/).
+**FFmpeg** stamps the logo and text and saves the videos and images. It is a separate program, included with Kexvyn, and is free software under the GNU General Public License version 3. Its source code is at [ffmpeg.org](https://ffmpeg.org/download.html), and the Windows build used is from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/).
 
 **Qt for Python (PySide6)** draws the windows and plays the preview. It is used under the GNU Lesser General Public License version 3, and you may replace its files in the program folder with your own build. Its source code is at [code.qt.io](https://code.qt.io/).
 
