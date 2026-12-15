@@ -638,7 +638,7 @@ class AppTest(unittest.TestCase):
         tags = self.export_tags(source)
         for name, value in self.TAGS.items():
             self.assertTrue(tags[name].startswith(value.rstrip("Z")), (name, tags))
-        self.assertIn("title: Old", self.ui.metadataView.toPlainText())
+        self.assertRegex(self.ui.metadataView.toPlainText(), r"(?i)title\s*: Old")  # FFmpeg's list or ExifTool's
         tags = self.export_tags(self.tagged_clip("custom.mp4", custom=True))
         self.assertEqual((tags["prompt"], tags["com.apple.quicktime.make"], tags["title"]), ("a cat", "Apple", "Old"))
 
