@@ -1,0 +1,62 @@
+"""Small line icons, drawn in any colour.
+
+In Designer, give a button or label a dynamic property  iconName  (one of the names
+below) and, if wanted,  iconColor  (a dark-mode colour such as #8b93a3). theme.restyle
+then draws it, and draws it again in the right colour when light or dark mode changes.
+In a style sheet, write  url(icon:NAME:#rrggbb).
+"""
+import tempfile
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer  # also makes the packaged app include the SVG plugin
+
+# 24 x 24, drawn with lines in COLOR; FILL means a filled shape
+SHAPES = {
+    "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    "check": '<path d="M20 6 9 17l-5-5"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    "x": '<path d="M18 6 6 18M6 6l12 12"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+    "heart": 'FILL<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>',
+    # GitHub's mark (Octicons, MIT licence), used to link to a GitHub page
+    "github": 'FILL<path transform="scale(1.5)" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>',
+}
+_folder = None
+
+
+def svg(name, color):
+    shape = SHAPES[name]
+    if shape.startswith("FILL"):
+        style = f'fill="{color}" stroke="none"'
+        shape = shape[4:]
+    else:
+        style = f'fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" {style}>{shape}</svg>'
+
+
+def pixmap(name, color, size=16, ratio=2.0):
+    picture = QPixmap(round(size * ratio), round(size * ratio))
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    QSvgRenderer(QByteArray(svg(name, color).encode())).render(painter, QRectF(0, 0, picture.width(), picture.height()))
+    painter.end()
+    picture.setDevicePixelRatio(ratio)
+    return picture
+
+
+def icon(name, color, size=16):
+    return QIcon(pixmap(name, color, size))
+
+
+def file(name, color):
+    """An SVG file of the icon, for style sheets."""
+    global _folder
+    if _folder is None:
+        _folder = tempfile.TemporaryDirectory(prefix="kexvyn-icons-", ignore_cleanup_errors=True)
+    path = Path(_folder.name) / f"{name}-{color.lstrip('#')}.svg"
+    if not path.is_file():
+        path.write_text(svg(name, color), encoding="utf-8")
+    return path.as_posix()

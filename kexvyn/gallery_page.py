@@ -14,7 +14,7 @@ from . import theme
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, Gallery, default_times, grab_frame, is_image, is_video, same,
                       seconds_of)
 from .video import VIDEO_EXTS
-from .widgets import load_ui, show_settings
+from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -165,6 +165,14 @@ class GalleryPage(QObject):
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.gallerySourceButton.clicked.connect(self.open_source)
         ui.galleryMetadataButton.clicked.connect(self.show_metadata)
+        self.texts = {"positive": "", "negative": ""}  # of the selected item, for copying
+        ui.galleryCopyPositiveButton.clicked.connect(
+            lambda: copy_text(self.texts["positive"], ui.galleryCopyPositiveButton))
+        ui.galleryCopyNegativeButton.clicked.connect(
+            lambda: copy_text(self.texts["negative"], ui.galleryCopyNegativeButton))
+        ui.galleryCopySettingsButton.clicked.connect(
+            lambda: copy_text(settings_text(shown_settings(ui.gallerySettingsView)), ui.galleryCopySettingsButton))
+        ui.gallerySettingsView.anchorClicked.connect(lambda url: copy_setting(ui.gallerySettingsView, url))
         ui.galleryRemoveButton.clicked.connect(self.remove)
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
@@ -438,6 +446,10 @@ class GalleryPage(QObject):
         rows = info.get("settings")
         show_settings(ui.gallerySettingsView, [row for row in rows if isinstance(row, list) and len(row) == 2]
                       if isinstance(rows, list) else [])
+        self.texts = {"positive": str(info.get("positive") or ""), "negative": str(info.get("negative") or "")}
+        ui.galleryCopyPositiveButton.setEnabled(bool(self.texts["positive"]))
+        ui.galleryCopyNegativeButton.setEnabled(bool(self.texts["negative"]))
+        ui.galleryCopySettingsButton.setEnabled(bool(shown_settings(ui.gallerySettingsView)))
 
     # ----- adding
     def browse(self):

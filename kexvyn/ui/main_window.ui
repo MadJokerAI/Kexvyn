@@ -82,6 +82,10 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QLabel[heading="true"] { font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
+QPushButton[copyButton="true"] { background: transparent; padding: 0px 6px; border-radius: 6px; color: #8b93a3; }
+QPushButton[copyButton="true"]:hover { background: #363b46; }
+QPushButton#githubIconButton, QPushButton#supportIconButton { background: transparent; padding: 0px; }
+QPushButton#githubIconButton:hover, QPushButton#supportIconButton:hover { background: #363b46; }
 QPushButton#galleryUndoButton[highlight="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; padding: 4px 16px; }
 QPushButton#galleryUndoButton[highlight="true"]:hover { background: #2563eb; }
 QPlainTextEdit#metadataView, QPlainTextEdit#allMetadataView { font-family: Consolas, Menlo, "DejaVu Sans Mono", monospace; }
@@ -4193,7 +4197,7 @@ QDialog { background: #13151a; }</string>
                  <item>
                   <widget class="QLabel" name="qualityHint">
                    <property name="text">
-                    <string>High looks closest to the original. Small file is best for uploads.</string>
+                    <string>&lt;b&gt;High:&lt;/b&gt; looks the same as the original, with the largest files. Good for keeping or editing further.&lt;br&gt;&lt;b&gt;Balanced:&lt;/b&gt; looks almost the same, with files about a quarter smaller.&lt;br&gt;&lt;b&gt;Small file:&lt;/b&gt; about half the size, with slightly softer fine detail. Good for uploads with a size limit.&lt;br&gt;All three take the same time to save.</string>
                    </property>
                    <property name="wordWrap">
                     <bool>true</bool>
@@ -4300,16 +4304,6 @@ QDialog { background: #13151a; }</string>
                  </property>
                  <property name="enabled">
                   <bool>false</bool>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QLabel" name="previewHint">
-                 <property name="text">
-                  <string>Picture and sound. Nothing is saved.</string>
-                 </property>
-                 <property name="muted" stdset="0">
-                  <bool>true</bool>
                  </property>
                 </widget>
                </item>
@@ -4608,11 +4602,59 @@ QDialog { background: #13151a; }</string>
               <number>14</number>
              </property>
              <item>
-              <widget class="QLabel" name="positiveLabel">
-               <property name="text">
-                <string>Positive</string>
+              <layout class="QHBoxLayout" name="positiveLabelRow">
+               <property name="spacing">
+                <number>6</number>
                </property>
-              </widget>
+               <item>
+                <widget class="QLabel" name="positiveLabel">
+                 <property name="text">
+                  <string>Positive</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="positiveLabelSpacer">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>10</width>
+                   <height>10</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="copyPositiveButton">
+                 <property name="toolTip">
+                  <string>Copy the positive prompt</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>26</width>
+                   <height>22</height>
+                  </size>
+                 </property>
+                 <property name="maximumSize">
+                  <size>
+                   <width>16777215</width>
+                   <height>22</height>
+                  </size>
+                 </property>
+                 <property name="iconName" stdset="0">
+                  <string>copy</string>
+                 </property>
+                 <property name="iconColor" stdset="0">
+                  <string>#8b93a3</string>
+                 </property>
+                 <property name="copyButton" stdset="0">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+              </layout>
              </item>
              <item>
               <widget class="QPlainTextEdit" name="positiveView">
@@ -4625,11 +4667,59 @@ QDialog { background: #13151a; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="negativeLabel">
-               <property name="text">
-                <string>Negative</string>
+              <layout class="QHBoxLayout" name="negativeLabelRow">
+               <property name="spacing">
+                <number>6</number>
                </property>
-              </widget>
+               <item>
+                <widget class="QLabel" name="negativeLabel">
+                 <property name="text">
+                  <string>Negative</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="negativeLabelSpacer">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>10</width>
+                   <height>10</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="copyNegativeButton">
+                 <property name="toolTip">
+                  <string>Copy the negative prompt</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>26</width>
+                   <height>22</height>
+                  </size>
+                 </property>
+                 <property name="maximumSize">
+                  <size>
+                   <width>16777215</width>
+                   <height>22</height>
+                  </size>
+                 </property>
+                 <property name="iconName" stdset="0">
+                  <string>copy</string>
+                 </property>
+                 <property name="iconColor" stdset="0">
+                  <string>#8b93a3</string>
+                 </property>
+                 <property name="copyButton" stdset="0">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+              </layout>
              </item>
              <item>
               <widget class="QPlainTextEdit" name="negativeView">
@@ -4663,14 +4753,63 @@ QDialog { background: #13151a; }</string>
               <number>14</number>
              </property>
              <item>
-              <widget class="QLabel" name="promptSettingsLabel">
-               <property name="text">
-                <string>Settings</string>
+              <layout class="QHBoxLayout" name="promptSettingsLabelRow">
+               <property name="spacing">
+                <number>6</number>
                </property>
-              </widget>
+               <item>
+                <widget class="QLabel" name="promptSettingsLabel">
+                 <property name="text">
+                  <string>Settings</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="promptSettingsLabelSpacer">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>10</width>
+                   <height>10</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="copySettingsButton">
+                 <property name="toolTip">
+                  <string>Copy all settings</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>26</width>
+                   <height>22</height>
+                  </size>
+                 </property>
+                 <property name="maximumSize">
+                  <size>
+                   <width>16777215</width>
+                   <height>22</height>
+                  </size>
+                 </property>
+                 <property name="iconName" stdset="0">
+                  <string>copy</string>
+                 </property>
+                 <property name="iconColor" stdset="0">
+                  <string>#8b93a3</string>
+                 </property>
+                 <property name="copyButton" stdset="0">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+              </layout>
              </item>
              <item>
-              <widget class="QTextEdit" name="promptSettingsView">
+              <widget class="QTextBrowser" name="promptSettingsView">
+<property name="openLinks"><bool>false</bool></property>
                <property name="readOnly">
                 <bool>true</bool>
                </property>
@@ -5277,11 +5416,59 @@ QDialog { background: #13151a; }</string>
              </layout>
             </item>
             <item>
-             <widget class="QLabel" name="galleryPositiveLabel">
-              <property name="text">
-               <string>Positive</string>
+             <layout class="QHBoxLayout" name="galleryPositiveLabelRow">
+              <property name="spacing">
+               <number>6</number>
               </property>
-             </widget>
+              <item>
+               <widget class="QLabel" name="galleryPositiveLabel">
+                <property name="text">
+                 <string>Positive</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="galleryPositiveLabelSpacer">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>10</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+              <item>
+               <widget class="QPushButton" name="galleryCopyPositiveButton">
+                <property name="toolTip">
+                 <string>Copy the positive prompt</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>26</width>
+                  <height>22</height>
+                 </size>
+                </property>
+                <property name="maximumSize">
+                 <size>
+                  <width>16777215</width>
+                  <height>22</height>
+                 </size>
+                </property>
+                <property name="iconName" stdset="0">
+                 <string>copy</string>
+                </property>
+                <property name="iconColor" stdset="0">
+                 <string>#8b93a3</string>
+                </property>
+                <property name="copyButton" stdset="0">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+             </layout>
             </item>
             <item>
              <widget class="QPlainTextEdit" name="galleryPositiveView">
@@ -5297,11 +5484,59 @@ QDialog { background: #13151a; }</string>
              </widget>
             </item>
             <item>
-             <widget class="QLabel" name="galleryNegativeLabel">
-              <property name="text">
-               <string>Negative</string>
+             <layout class="QHBoxLayout" name="galleryNegativeLabelRow">
+              <property name="spacing">
+               <number>6</number>
               </property>
-             </widget>
+              <item>
+               <widget class="QLabel" name="galleryNegativeLabel">
+                <property name="text">
+                 <string>Negative</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="galleryNegativeLabelSpacer">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>10</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+              <item>
+               <widget class="QPushButton" name="galleryCopyNegativeButton">
+                <property name="toolTip">
+                 <string>Copy the negative prompt</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>26</width>
+                  <height>22</height>
+                 </size>
+                </property>
+                <property name="maximumSize">
+                 <size>
+                  <width>16777215</width>
+                  <height>22</height>
+                 </size>
+                </property>
+                <property name="iconName" stdset="0">
+                 <string>copy</string>
+                </property>
+                <property name="iconColor" stdset="0">
+                 <string>#8b93a3</string>
+                </property>
+                <property name="copyButton" stdset="0">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+             </layout>
             </item>
             <item>
              <widget class="QPlainTextEdit" name="galleryNegativeView">
@@ -5317,14 +5552,63 @@ QDialog { background: #13151a; }</string>
              </widget>
             </item>
             <item>
-             <widget class="QLabel" name="gallerySettingsLabel">
-              <property name="text">
-               <string>Settings</string>
+             <layout class="QHBoxLayout" name="gallerySettingsLabelRow">
+              <property name="spacing">
+               <number>6</number>
               </property>
-             </widget>
+              <item>
+               <widget class="QLabel" name="gallerySettingsLabel">
+                <property name="text">
+                 <string>Settings</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="gallerySettingsLabelSpacer">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>10</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+              <item>
+               <widget class="QPushButton" name="galleryCopySettingsButton">
+                <property name="toolTip">
+                 <string>Copy all settings</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>26</width>
+                  <height>22</height>
+                 </size>
+                </property>
+                <property name="maximumSize">
+                 <size>
+                  <width>16777215</width>
+                  <height>22</height>
+                 </size>
+                </property>
+                <property name="iconName" stdset="0">
+                 <string>copy</string>
+                </property>
+                <property name="iconColor" stdset="0">
+                 <string>#8b93a3</string>
+                </property>
+                <property name="copyButton" stdset="0">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+             </layout>
             </item>
             <item>
-             <widget class="QTextEdit" name="gallerySettingsView">
+             <widget class="QTextBrowser" name="gallerySettingsView">
+<property name="openLinks"><bool>false</bool></property>
               <property name="readOnly">
                <bool>true</bool>
               </property>

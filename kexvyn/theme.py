@@ -6,9 +6,11 @@ partner here to look right in light mode too.
 """
 import re
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import QLabel, QTextBrowser
+from PySide6.QtWidgets import QAbstractButton, QLabel, QTextBrowser
+
+from . import icons
 
 MODES = ("Dark", "Light", "System")
 
@@ -29,8 +31,11 @@ LIGHT = {
     "#4ade80": "#15803d",  # Positive
     "#f87171": "#dc2626",  # Negative
     "#60a5fa": "#2563eb",  # links
+    "#ef4444": "#dc2626",  # heart, removing
 }
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
+_ICON = re.compile(r"url\(icon:([a-z-]+):(#[0-9a-fA-F]{6})\)")
+TEXT = "#e8eaf0"  # icons without their own colour
 _mode = "Dark"
 
 
@@ -48,7 +53,9 @@ def color(dark):
 
 def convert(css):
     """A style sheet with its dark colours swapped for the current mode."""
-    return _HEX.sub(lambda m: LIGHT.get(m.group().lower(), m.group()), css) if light() else css
+    if light():
+        css = _HEX.sub(lambda m: LIGHT.get(m.group().lower(), m.group()), css)
+    return _ICON.sub(lambda m: f"url({icons.file(m.group(1), m.group(2))})", css)
 
 
 def set_mode(mode, *windows):
@@ -80,9 +87,32 @@ def restyle(window):
             label.setProperty("darkText", text)
         if text is not None:
             label.setText(convert(text))
+    for widget in [window, *window.findChildren(QAbstractButton), *window.findChildren(QLabel)]:
+        draw_icon(widget)
     link = color("#60a5fa")
     for browser in window.findChildren(QTextBrowser):  # text from a layout keeps the colour it was loaded with
         color_links(browser.document(), link)
+
+
+def draw_icon(widget):
+    """The icon a widget asks for with its iconName (and iconColor) property."""
+    name = widget.property("iconName")
+    if not name or name not in icons.SHAPES:
+        return
+    ink = color(widget.property("iconColor") or TEXT).name()
+    size = widget.property("iconSize")  # a button's own icon size, or a number on a label
+    size = size.width() if isinstance(size, QSize) else int(size or 16)
+    if isinstance(widget, QAbstractButton):
+        widget.setIcon(icons.icon(name, ink, size))
+    elif isinstance(widget, QLabel):
+        widget.setPixmap(icons.pixmap(name, ink, size))
+
+
+def set_icon(widget, name, dark_color=None):
+    """Give a widget an icon from code; it follows light and dark mode like one set in Designer."""
+    widget.setProperty("iconName", name)
+    widget.setProperty("iconColor", dark_color)
+    draw_icon(widget)
 
 
 def color_links(document, link):

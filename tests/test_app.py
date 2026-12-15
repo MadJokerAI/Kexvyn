@@ -18,7 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, exiftool, gallery_page, theme, video
+from kexvyn import __version__, exiftool, gallery_page, theme, video, widgets
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -55,6 +55,11 @@ class AppTest(unittest.TestCase):
             p = patch.object(kexvyn_app.QMessageBox, kind, lambda *a: self.boxes.append(a[2]))
             p.start()
             self.addCleanup(p.stop)
+        self.copied = []  # never the real clipboard
+        clipboard = type("Clipboard", (), {"setText": lambda _self, text: self.copied.append(text)})()
+        p = patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard)
+        p.start()
+        self.addCleanup(p.stop)
         self.state_file = self.dir / "state.json"  # never the real one
         self.open_window()
 
@@ -1228,6 +1233,79 @@ class AppTest(unittest.TestCase):
             self.ui.galleryList.setCurrentRow(0)
             self.click(self.ui.galleryMetadataButton)
         self.assertEqual(shown, ["fox.png", "fox.png"])
+
+    def test_videos_can_be_removed_one_by_one(self):
+        clips = [self.clip(f"{n}.mp4", seconds=1, audio=False) for n in "abc"]
+        self.add(*clips)
+        files, delegate = self.ui.fileList, self.window.remove_buttons
+        files.setCurrentRow(1)
+        rect = files.visualItemRect(files.item(1))
+        cross = delegate.button_rect(rect).center()
+        QTest.mouseClick(files.viewport(), Qt.MouseButton.LeftButton, pos=cross)
+        self.assertEqual([i.text() for i in self.window.items()], ["a.mp4", "c.mp4"])
+        self.assertEqual(self.window.current, clips[2].as_posix())  # the next one is shown
+        self.assertTrue(all(c.is_file() for c in clips))  # only taken off the list
+        files.setFocus()
+        files.setCurrentRow(0)
+        QTest.keyClick(files, Qt.Key.Key_Delete)
+        self.assertEqual([i.text() for i in self.window.items()], ["c.mp4"])
+        delegate.set_enabled(False)  # as while saving
+        QTest.mouseClick(files.viewport(), Qt.MouseButton.LeftButton, pos=delegate.button_rect(files.visualItemRect(files.item(0))).center())
+        self.assertEqual(files.count(), 1)
+        delegate.set_enabled(True)
+        self.window.worker = object()  # saving
+        self.window.remove_video(0)
+        self.assertEqual(files.count(), 1)
+        self.window.worker = None
+        self.window.remove_video(0)
+        self.assertEqual(files.count(), 0)
+        self.assertEqual(self.window.current, "")
+
+    def test_prompts_and_settings_can_be_copied(self):
+        ui = self.ui
+        for button in (ui.copyPositiveButton, ui.copyNegativeButton, ui.copySettingsButton):
+            self.assertFalse(button.isEnabled())
+        self.window.read_prompts(str(self.picture("fox.png", prompt=json.dumps(self.GRAPH))))
+        wait_for(lambda: ui.copySettingsButton.isEnabled())
+        self.click(ui.copyPositiveButton)
+        self.assertEqual(ui.copyPositiveButton.text(), "Copied")
+        wait_for(lambda: ui.copyPositiveButton.text() == "", 3)
+        self.click(ui.copyNegativeButton)
+        self.click(ui.copySettingsButton)
+        self.assertEqual(self.copied[:2], ["a red fox, {snow}", "blurry"])
+        self.assertIn("Seed: 1234567890123", self.copied[2].splitlines())
+        self.assertIn("LoRA: style.safetensors", self.copied[2].splitlines())
+        html = ui.promptSettingsView.toHtml()
+        self.assertEqual(html.count('href="copy:'), 3)  # LoRA, Model and Seed only
+        rows = widgets.shown_settings(ui.promptSettingsView)
+        seed = next(i for i, (name, _value) in enumerate(rows) if name == "Seed")
+        ui.promptSettingsView.anchorClicked.emit(QUrl(f"copy:{seed}"))
+        self.assertEqual(self.copied[-1], "1234567890123")
+        self.window.read_prompts(str(self.picture("plain.png")))
+        wait_for(lambda: "No positive" in ui.positiveView.toPlainText())
+        self.assertFalse(ui.copyPositiveButton.isEnabled())
+        self.assertFalse(ui.copySettingsButton.isEnabled())
+
+    def test_gallery_texts_can_be_copied(self):
+        ui = self.ui
+        self.open_gallery()
+        self.gallery_add(self.picture("fox.png", prompt=json.dumps(self.GRAPH)))
+        ui.galleryList.setCurrentRow(0)
+        for button in (ui.galleryCopyPositiveButton, ui.galleryCopyNegativeButton, ui.galleryCopySettingsButton):
+            self.click(button)
+        self.assertEqual(self.copied[:2], ["a red fox, {snow}", "blurry"])
+        self.assertIn("Seed: 1234567890123", self.copied[2])
+        self.assertEqual(ui.gallerySettingsView.toHtml().count('href="copy:'), 3)
+
+    def test_about_icons_open_their_pages(self):
+        self.click(self.ui.aboutButton)
+        about, opened = self.window.about_dialog, []
+        self.assertFalse(about.githubIconButton.icon().isNull())
+        self.assertFalse(about.supportIconButton.icon().isNull())
+        with patch.object(kexvyn_app.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())):
+            self.click(about.githubIconButton)
+            self.click(about.supportIconButton)
+        self.assertEqual(opened, ["https://github.com/MadJokerAI/Kexvyn", "https://buymeacoffee.com/madjokerai"])
 
 
 if __name__ == "__main__":

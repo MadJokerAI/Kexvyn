@@ -2,12 +2,12 @@
 import html
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QIODevice, QPointF, QRectF, QSizeF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtCore import QEvent, QFile, QIODevice, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QFrame
+from PySide6.QtWidgets import QFrame, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 
-from . import theme
+from . import icons, theme
 from .color import LUMA, apply
 from .text import render
 from .video import Settings, clamp_area, has_text, logo_layer, text_layer
@@ -35,10 +35,121 @@ def load_ui(name, parent=None):
     return window
 
 
+class RemoveButtonDelegate(QStyledItemDelegate):
+    """Draws a small × at the end of each row of a list; clicking it asks for the row to be removed."""
+
+    removeClicked = Signal(int)  # row
+    SIZE = 22
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.enabled = True
+        view.setMouseTracking(True)  # to show the × in red under the mouse
+        view.viewport().installEventFilter(self)
+
+    def button_rect(self, rect):
+        return QRect(rect.right() - self.SIZE - 4, rect.center().y() - self.SIZE // 2 + 1, self.SIZE, self.SIZE)
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        room = opt.rect.width() - self.SIZE - 40  # keep the name clear of the ×
+        opt.text = opt.fontMetrics.elidedText(opt.text, Qt.TextElideMode.ElideMiddle, max(room, 20))
+        style = self.view.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, self.view)
+        if not self.enabled:
+            return
+        box = self.button_rect(opt.rect)
+        hovered = box.contains(self.view.viewport().mapFromGlobal(QCursor.pos()))
+        if hovered:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(theme.color("#363b46"))
+            painter.drawRoundedRect(box, 5, 5)
+            painter.restore()
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        ink = theme.color("#ef4444" if hovered else "#ffffff" if selected else "#8b93a3").name()
+        painter.drawPixmap(box.adjusted(4, 4, -4, -4), icons.pixmap("x", ink, self.SIZE - 8))
+
+    def editorEvent(self, event, model, option, index):
+        if (self.enabled and event.type() == QEvent.Type.MouseButtonRelease
+                and event.button() == Qt.MouseButton.LeftButton
+                and self.button_rect(option.rect).contains(event.position().toPoint())):
+            self.removeClicked.emit(index.row())
+            return True
+        if (self.enabled and event.type() == QEvent.Type.MouseButtonPress
+                and self.button_rect(option.rect).contains(event.position().toPoint())):
+            return True  # don't select or tick the row on the way
+        return super().editorEvent(event, model, option, index)
+
+    def eventFilter(self, _watched, event):
+        if event.type() in (QEvent.Type.MouseMove, QEvent.Type.Leave):
+            self.view.viewport().update()  # redraw the × under the mouse
+        return False
+
+    def set_enabled(self, on):
+        self.enabled = on
+        self.view.viewport().update()
+
+
+COPY_ONE = ("LoRA", "Model", "Seed")  # settings that get their own copy icon
+_shown = {}  # view's objectName -> (view, rows), so the icons can be redrawn for light or dark mode
+
+
 def show_settings(view, rows):
-    """ComfyUI settings as headings with a value below."""
-    view.setHtml("".join(f"<p><b style='color: {ACCENT.name()}'>{html.escape(str(name))}</b><br>"
-                         f"{html.escape(str(value)).replace(chr(10), '<br>')}</p>" for name, value in rows))
+    """ComfyUI settings as headings with a value below; LoRA, Model and Seed can be copied one by one."""
+    rows = [(str(name), str(value)) for name, value in rows]
+    _shown[view.objectName()] = (view, rows)
+    copy = QUrl.fromLocalFile(icons.file("copy", theme.color("#8b93a3").name())).toString()
+    parts = []
+    for i, (name, value) in enumerate(rows):
+        link = ""
+        if name in COPY_ONE and value and value != "none active":
+            link = (f"&nbsp;&nbsp;<a href='copy:{i}'><img src='{copy}' width='14' height='14'"
+                    f" title='Copy this {html.escape(name)}'></a>")
+        parts.append(f"<p><b style='color: {ACCENT.name()}'>{html.escape(name)}</b>{link}<br>"
+                     f"{html.escape(value).replace(chr(10), '<br>')}</p>")
+    view.setHtml("".join(parts))
+
+
+def shown_settings(view):
+    return _shown.get(view.objectName(), (view, []))[1]
+
+
+def settings_text(rows):
+    """All settings as plain lines, for copying."""
+    return "\n".join(f"{name}: {value.replace(chr(10), ', ')}" for name, value in rows)
+
+
+def redraw_settings():
+    for view, rows in list(_shown.values()):
+        scroll = view.verticalScrollBar().value()
+        show_settings(view, rows)
+        view.verticalScrollBar().setValue(scroll)
+
+
+def copy_text(text, button=None):
+    """Put text on the clipboard; the button shows a check and "Copied" for a moment."""
+    QGuiApplication.clipboard().setText(text)
+    if button is not None:
+        theme.set_icon(button, "check", "#4ade80")
+        button.setText("Copied")
+
+        def back():
+            theme.set_icon(button, "copy", "#8b93a3")
+            button.setText("")
+        QTimer.singleShot(1200, button, back)
+    else:
+        QToolTip.showText(QCursor.pos(), "Copied")
+
+
+def copy_setting(view, url):
+    """A click on a copy icon inside the settings."""
+    rows = shown_settings(view)
+    if url.scheme() == "copy" and url.path().isdigit() and int(url.path()) < len(rows):
+        copy_text(rows[int(url.path())][1])
 
 
 class PreviewWidget(QFrame):

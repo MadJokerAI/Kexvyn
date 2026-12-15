@@ -23,7 +23,7 @@ from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
-from .widgets import load_ui, show_settings
+from .widgets import RemoveButtonDelegate, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
@@ -131,6 +131,13 @@ class MainWindow(QObject):
         ui.aboutButton.clicked.connect(self.show_about)
         QGuiApplication.styleHints().colorSchemeChanged.connect(self.system_theme_changed)
         ui.browseButton.clicked.connect(self.browse_prompt_file)
+        self.prompt_values = {"positive": "", "negative": ""}
+        ui.copyPositiveButton.clicked.connect(lambda: copy_text(self.prompt_values["positive"], ui.copyPositiveButton))
+        ui.copyNegativeButton.clicked.connect(lambda: copy_text(self.prompt_values["negative"], ui.copyNegativeButton))
+        ui.copySettingsButton.clicked.connect(
+            lambda: copy_text(settings_text(shown_settings(ui.promptSettingsView)), ui.copySettingsButton))
+        ui.promptSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.promptSettingsView, url))
+        self.enable_prompt_copies()
         ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
         ui.saveToGalleryButton.setEnabled(False)
         ui.promptMetadataButton.setEnabled(False)
@@ -143,6 +150,10 @@ class MainWindow(QObject):
 
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.clearButton.clicked.connect(self.clear_videos)
+        self.remove_buttons = RemoveButtonDelegate(ui.fileList)
+        ui.fileList.setItemDelegate(self.remove_buttons)
+        self.remove_buttons.removeClicked.connect(self.remove_video)
+        ui.fileList.installEventFilter(self)  # the Delete key
         ui.fileList.currentItemChanged.connect(self.select_video)
         ui.loadLogoButton.clicked.connect(self.load_logo)
         ui.deleteLogoButton.clicked.connect(lambda: self.set_logo(""))
@@ -314,12 +325,14 @@ class MainWindow(QObject):
             self.ui.promptSettingsCard.setVisible(on)
         else:
             self.ui.gallerySettingsLabel.setVisible(on)
+            self.ui.galleryCopySettingsButton.setVisible(on)
             self.ui.gallerySettingsView.setVisible(on)
         self.save_timer.start()
 
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
         self.ui.preview.update()
+        redraw_settings()
         self.gallery.fill_list()
         self.refresh()
 
@@ -361,6 +374,9 @@ class MainWindow(QObject):
             folder = self.licenses_folder()
             dialog.licensesButton.setVisible(folder.is_dir())
             dialog.licensesButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+            for button in (dialog.githubIconButton, dialog.supportIconButton):
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.clicked.connect(lambda _=False, b=button: QDesktopServices.openUrl(QUrl(b.property("url"))))
             dialog.closeButton.clicked.connect(dialog.accept)
         self.about_dialog.show()
         self.about_dialog.raise_()
@@ -524,6 +540,11 @@ class MainWindow(QObject):
             self.gallery.shown()
 
     def eventFilter(self, watched, event):
+        if watched is self.ui.fileList and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.ui.fileList.currentRow() >= 0:
+                self.remove_video(self.ui.fileList.currentRow())
+                return True
+            return False
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.Drop):
             paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
             if paths:
@@ -560,6 +581,10 @@ class MainWindow(QObject):
         ui.promptFileLabel.setToolTip(path)
         for view in (ui.positiveView, ui.negativeView, ui.promptSettingsView):
             view.setPlainText("Reading…")
+        self.prompt_values = {"positive": "", "negative": ""}
+        show_settings(ui.promptSettingsView, [])
+        ui.promptSettingsView.setPlainText("Reading…")
+        self.enable_prompt_copies()
         self.prompt_path = path
         ui.saveToGalleryButton.setEnabled(True)
         ui.promptMetadataButton.setEnabled(True)
@@ -574,12 +599,21 @@ class MainWindow(QObject):
         if thread is self.prompt_threads[-1]:  # otherwise another file was chosen meanwhile
             positive, negative, rows = thread.result or ("", "", [])
             problem = f"This file could not be read.\n\n{thread.error}" if thread.error else ""
+            self.prompt_values = {"positive": positive or "", "negative": negative or ""}
             self.ui.positiveView.setPlainText(positive or problem or "No positive prompt was found in this file.")
             self.ui.negativeView.setPlainText(negative or problem or "No negative prompt was found in this file.")
             if rows:
                 show_settings(self.ui.promptSettingsView, rows)
             else:
+                show_settings(self.ui.promptSettingsView, [])
                 self.ui.promptSettingsView.setPlainText(problem or "No ComfyUI settings were found in this file.")
+            self.enable_prompt_copies()
+
+    def enable_prompt_copies(self):
+        ui = self.ui
+        ui.copyPositiveButton.setEnabled(bool(self.prompt_values["positive"]))
+        ui.copyNegativeButton.setEnabled(bool(self.prompt_values["negative"]))
+        ui.copySettingsButton.setEnabled(bool(shown_settings(ui.promptSettingsView)))
 
     def save_to_gallery(self):
         self.ui.galleryPageButton.click()
@@ -608,6 +642,18 @@ class MainWindow(QObject):
             added = added or item
         if added:
             self.ui.fileList.setCurrentItem(added)
+
+    def remove_video(self, row):
+        """Take one video off the list. The file itself stays."""
+        if self.worker is not None:  # the list must not change while saving
+            return
+        files = self.ui.fileList
+        was_current = row == files.currentRow()
+        files.takeItem(row)
+        if was_current:
+            files.setCurrentRow(min(row, files.count() - 1))
+            if files.count() == 0:
+                self.select_video(None)
 
     def clear_videos(self):
         self.ui.fileList.clear()
@@ -804,6 +850,7 @@ class MainWindow(QObject):
         self.ui.startButton.setEnabled(False)
         self.ui.cancelButton.setEnabled(True)
         self.ui.previewButton.setEnabled(False)
+        self.remove_buttons.set_enabled(False)
         self.worker.start()
 
     def cancel(self):
@@ -827,6 +874,7 @@ class MainWindow(QObject):
         worker, self.worker = self.worker, None
         cancelled = worker.cancelled
         worker.deleteLater()
+        self.remove_buttons.set_enabled(True)
         self.ui.startButton.setEnabled(True)
         self.ui.cancelButton.setEnabled(False)
         loaded = self.player.mediaStatus() not in (QMediaPlayer.MediaStatus.NoMedia,

@@ -13,7 +13,9 @@
   </property>
   <property name="styleSheet">
    <string>QLabel#startShot, QLabel#middleShot, QLabel#endShot { background: #2a2e37; border-radius: 8px; }
-QPushButton#saveButton { background: #3b82f6; color: #ffffff; }</string>
+QPushButton#saveButton { background: #3b82f6; color: #ffffff; }
+QComboBox#categoryCombo::drop-down, QComboBox#subcategoryCombo::drop-down { width: 40px; border: none; }
+QComboBox#categoryCombo::down-arrow, QComboBox#subcategoryCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 16px; height: 16px; }</string>
   </property>
   <layout class="QVBoxLayout" name="dialogLayout">
    <property name="spacing">

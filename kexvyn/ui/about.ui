@@ -86,24 +86,159 @@ The license texts are in the *licenses* folder inside the program folder.</strin
     </widget>
    </item>
    <item>
-    <widget class="QLabel" name="githubLink">
-     <property name="text">
-      <string>&lt;style&gt;a { color: #60a5fa; }&lt;/style&gt;Github: &lt;a href=&quot;https://github.com/MadJokerAI/Kexvyn&quot;&gt;https://github.com/MadJokerAI/Kexvyn&lt;/a&gt;</string>
+    <layout class="QHBoxLayout" name="githubLayout">
+     <property name="spacing">
+      <number>6</number>
      </property>
-     <property name="openExternalLinks">
-      <bool>true</bool>
+     <property name="leftMargin">
+      <number>0</number>
      </property>
-    </widget>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="githubIconButton">
+       <property name="iconSize">
+        <size>
+         <width>18</width>
+         <height>18</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>Open Kexvyn on GitHub</string>
+       </property>
+       <property name="flat">
+        <bool>true</bool>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>26</width>
+         <height>26</height>
+        </size>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>26</width>
+         <height>26</height>
+        </size>
+       </property>
+       <property name="iconName" stdset="0">
+        <string>github</string>
+       </property>
+       <property name="url" stdset="0">
+        <string>https://github.com/MadJokerAI/Kexvyn</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="githubLink">
+       <property name="text">
+        <string>&lt;style&gt;a { color: #60a5fa; }&lt;/style&gt;GitHub: &lt;a href=&quot;https://github.com/MadJokerAI/Kexvyn&quot;&gt;https://github.com/MadJokerAI/Kexvyn&lt;/a&gt;</string>
+       </property>
+       <property name="openExternalLinks">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer4">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>10</width>
+         <height>10</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+    </layout>
    </item>
    <item>
-    <widget class="QLabel" name="supportLink">
-     <property name="text">
-      <string>&lt;style&gt;a { color: #60a5fa; }&lt;/style&gt;Support this project: &lt;a href=&quot;https://buymeacoffee.com/madjokerai&quot;&gt;https://buymeacoffee.com/madjokerai&lt;/a&gt;</string>
+    <layout class="QHBoxLayout" name="supportLayout">
+     <property name="spacing">
+      <number>6</number>
      </property>
-     <property name="openExternalLinks">
-      <bool>true</bool>
+     <property name="leftMargin">
+      <number>0</number>
      </property>
-    </widget>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="supportIconButton">
+       <property name="iconSize">
+        <size>
+         <width>18</width>
+         <height>18</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>Support this project</string>
+       </property>
+       <property name="flat">
+        <bool>true</bool>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>26</width>
+         <height>26</height>
+        </size>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>26</width>
+         <height>26</height>
+        </size>
+       </property>
+       <property name="iconName" stdset="0">
+        <string>heart</string>
+       </property>
+       <property name="iconColor" stdset="0">
+        <string>#ef4444</string>
+       </property>
+       <property name="url" stdset="0">
+        <string>https://buymeacoffee.com/madjokerai</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="supportLink">
+       <property name="text">
+        <string>&lt;style&gt;a { color: #60a5fa; }&lt;/style&gt;Support this project: &lt;a href=&quot;https://buymeacoffee.com/madjokerai&quot;&gt;https://buymeacoffee.com/madjokerai&lt;/a&gt;</string>
+       </property>
+       <property name="openExternalLinks">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer5">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>10</width>
+         <height>10</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+    </layout>
    </item>
    <item>
     <layout class="QHBoxLayout" name="aboutButtonsLayout">
@@ -136,7 +271,7 @@ The license texts are in the *licenses* folder inside the program folder.</strin
       </widget>
      </item>
      <item>
-      <spacer name="spacer4">
+      <spacer name="spacer6">
        <property name="orientation">
         <enum>Qt::Orientation::Horizontal</enum>
        </property>
