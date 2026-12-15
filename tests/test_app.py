@@ -2389,6 +2389,14 @@ class AppTest(unittest.TestCase):
                          {"Title": "Fjäll", "XPTitle": "Fjäll", "Artist": "Åsa", "Keywords": "fox",
                           "DateTimeOriginal": "2026:01:02 03:04:05", "GPSLatitude": "-"})
 
+    def test_formats_this_ffmpeg_cant_make_are_greyed_out(self):
+        with patch.object(images, "_encoders", " V..... libaom-av1  AV1 "):  # an FFmpeg without WebP
+            self.restart()
+            ui = self.ui
+            self.assertFalse(ui.imageFormatWebpButton.isEnabled())
+            self.assertIn("can't save WebP", ui.imageFormatWebpButton.toolTip())
+            self.assertTrue(ui.imageFormatAvifButton.isEnabled() and ui.imageFormatJpegButton.isEnabled())
+
     def test_image_format_size_and_canvas(self):
         ui = self.ui
         big = self.photo("big.jpg", size=(2400, 1200), color="#0000ff")
@@ -2409,6 +2417,8 @@ class AppTest(unittest.TestCase):
         ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index("1:1"))
         for button, ext in ((ui.imageFormatJpegButton, ".jpg"), (ui.imageFormatWebpButton, ".webp"),
                             (ui.imageFormatAvifButton, ".avif")):
+            if not button.isEnabled():  # this FFmpeg can't make the format
+                continue
             button.click()
             self.assertIn(f"photo_logo{ext}", ui.suffixExample.text())
             self.export()

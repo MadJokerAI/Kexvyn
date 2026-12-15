@@ -14,7 +14,7 @@ from PySide6.QtCore import QLibraryInfo, QPoint
 from PySide6.QtGui import QColor, QImage, QImageReader
 from PySide6.QtWidgets import QApplication
 
-from . import __version__, comfy, exiftool, video
+from . import __version__, comfy, exiftool, images, video
 from .app import MainWindow
 from .gallery import THUMBS, Gallery
 from .merge import MergeOptions, Merger
@@ -144,8 +144,13 @@ def check(folder, say):
         ui.imagesPageButton.click()
         window.add_paths([str(folder / "photo.jpg")])
         ui.metadataKeepButton.click()
+        missing = [fmt for fmt in images.ENCODERS if not images.can_save(fmt)]
+        # the program as built must make every format; FFmpeg from elsewhere may lack some
+        assert not (missing and getattr(sys, "frozen", False)), f"this FFmpeg can't save {missing}"
         for button, ext in ((ui.imageFormatJpegButton, ".jpg"), (ui.imageFormatWebpButton, ".webp"),
                             (ui.imageFormatAvifButton, ".avif"), (ui.imageFormatPngButton, ".png")):
+            if not button.isEnabled():
+                continue
             button.click()
             ui.startButton.click()
             wait_for(lambda: window.worker is None, f"the {ext} picture was not saved")
@@ -157,10 +162,10 @@ def check(folder, say):
         picture = QImage(str(folder / "photo_logo.png"))
         x, y, w, h = video.logo_layer(window.settings(), picture.width(), picture.height()).box()
         assert picture.pixelColor(QPoint(x + w // 2, y + h // 2)).red() > 180, "no logo on the picture"
-        if exiftool.EXIFTOOL:
+        if exiftool.EXIFTOOL and images.can_save("AVIF"):
             text = exiftool.read_all(folder / "photo_logo.avif")
             assert "Artist" in text and "Me" in text, text[:500]
-        say("pictures: ok")
+        say("pictures: ok" + (f" (without {', '.join(missing)}: not in this FFmpeg)" if missing else ""))
     finally:
         window.shut_down()
         ui.close()

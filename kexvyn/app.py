@@ -232,6 +232,10 @@ class MainWindow(QObject):
                                                        ui.imageSharpenStrongButton))),
             "image_fill": dict(zip(images.FILLS, (ui.imageFillBlurredButton, ui.imageFillBlackButton,
                                                   ui.imageFillWhiteButton)))}
+        for fmt, button in self.image_buttons["image_format"].items():
+            if not images.can_save(fmt):  # this FFmpeg can't make it
+                button.setEnabled(False)
+                button.setToolTip(f"The FFmpeg Kexvyn uses can't save {fmt} pictures")
         for buttons in self.image_buttons.values():
             group = QButtonGroup(self)
             for button in buttons.values():
@@ -481,7 +485,7 @@ class MainWindow(QObject):
                 check.setChecked(data[name])
         for name, buttons in choices.items():
             for key, button in buttons.items():
-                if data.get(name) == key:
+                if data.get(name) == key and (name != "image_format" or images.can_save(key)):
                     button.setChecked(True)
 
         def text(name):

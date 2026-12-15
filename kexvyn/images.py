@@ -126,6 +126,24 @@ def has_alpha(fmt):
     return fmt in ("PNG", "WebP", "AVIF")
 
 
+ENCODERS = {"WebP": "libwebp", "AVIF": "libaom-av1"}  # FFmpeg's encoders that some FFmpeg builds leave out
+_encoders = None  # FFmpeg's list of encoders, read once
+
+
+def can_save(fmt):
+    """False when this FFmpeg can't make the format (for example an FFmpeg without WebP)."""
+    global _encoders
+    if fmt not in ENCODERS:
+        return True
+    if _encoders is None:
+        try:
+            _encoders = subprocess.run([video.FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True,
+                                       stdin=subprocess.DEVNULL, timeout=20, creationflags=NO_WINDOW).stdout
+        except (OSError, subprocess.SubprocessError, TypeError):  # no FFmpeg at all
+            _encoders = ""
+    return f" {ENCODERS[fmt]} " in _encoders
+
+
 def encoder(fmt, quality):
     level = QUALITIES.index(quality) if quality in QUALITIES else 0
     if fmt == "JPEG":
