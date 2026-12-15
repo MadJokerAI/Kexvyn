@@ -44,7 +44,8 @@ jobs:
       - name: Get ExifTool (it runs with the Perl that Linux has)
         run: |
           version=$(curl -sS https://exiftool.org/ver.txt)
-          curl -sSL -o exiftool.tar.gz "https://exiftool.org/Image-ExifTool-$version.tar.gz"
+          # from SourceForge, where ExifTool keeps every version (exiftool.org keeps only some)
+          curl -sSfL -o exiftool.tar.gz "https://sourceforge.net/projects/exiftool/files/Image-ExifTool-$version.tar.gz/download"
           mkdir -p tools/exiftool exiftool-unpacked
           tar -xzf exiftool.tar.gz -C exiftool-unpacked --strip-components=1
           cp exiftool-unpacked/exiftool tools/exiftool/
