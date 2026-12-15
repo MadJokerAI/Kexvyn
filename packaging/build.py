@@ -44,6 +44,8 @@ def licenses(ffmpeg):
             shutil.copy(place, folder / name)
         else:
             print(f"Note: {name} was not found. Add it before sharing the program.")
+    for text in (ROOT / "packaging" / "licenses").glob("*.txt"):  # kept in the project, e.g. Qt's LGPL-3.0
+        shutil.copy(text, folder / text.name)
     numpy_info = Path(numpy.__file__).parent.parent / f"numpy-{numpy.__version__}.dist-info" / "licenses"
     if numpy_info.is_dir():
         shutil.copytree(numpy_info, folder / "NumPy", dirs_exist_ok=True)
@@ -51,7 +53,7 @@ def licenses(ffmpeg):
         f"Kexvyn uses Qt for Python (PySide6) {PySide6.__version__}, which includes the Qt libraries.\n"
         "They are used under the GNU Lesser General Public License version 3 (LGPL-3.0).\n"
         "The LGPL-3.0 adds to the GNU General Public License version 3, whose text is in FFmpeg-LICENSE.txt.\n\n"
-        "LGPL-3.0 text:   https://www.gnu.org/licenses/lgpl-3.0.txt\n"
+        "LGPL-3.0 text:   LGPL-3.0.txt in this folder (from https://www.gnu.org/licenses/lgpl-3.0.txt)\n"
         "Source code:     https://code.qt.io/  and  https://download.qt.io/official_releases/QtForPython/\n\n"
         "You may replace the Qt files in the program folder (the PySide6 folder and the Qt6*.dll files)\n"
         "with your own build of the same version.\n", encoding="utf-8")
