@@ -40,11 +40,11 @@ draw_off_screen()
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, theme, updates, video, widgets
-from kexvyn import join as joining
+from kexvyn import merge as merging
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1666,7 +1666,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.ui.smoothGpuCombo.currentText(), cards[0][1])
         self.assertEqual(self.ui.smoothModelCombo.currentIndex(), self.ui.smoothModelCombo.count() - 1)
 
-    # ----- Join into one video
+    # ----- Merge Clips
     def visible_tabs(self):
         tabs = self.ui.settingsTabs
         return [tabs.tabText(i).replace("&&", "&") for i in range(tabs.count()) if tabs.isTabVisible(i)]
@@ -1674,88 +1674,206 @@ class AppTest(unittest.TestCase):
     def names_in_list(self):
         return [self.ui.fileList.item(i).text() for i in range(self.ui.fileList.count())]
 
-    def join_clips(self):
+    def merge_clips(self):
         clips = [self.clip("a.mp4", seconds=2, extra=("-metadata", "title=First")),
                  self.clip("b.mp4", size="360x640", seconds=2, audio=False),
                  self.clip("c.mp4", seconds=3)]
+        self.click(self.ui.mergePageButton)
         self.add(*clips)
         self.ui.useLogoCheck.setChecked(False)
-        self.click(self.ui.joinButton)
         wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 3)
-        return clips
+        return [clip.as_posix() for clip in clips]  # as the file dialog gives them
 
-    def test_join_mode_shows_its_controls(self):
+    def right_click(self, rect):
+        """Right-click the middle of a block or a gap on the timeline."""
+        QTest.mouseClick(self.window.timeline.strip, Qt.MouseButton.RightButton, pos=rect.center().toPoint())
+
+    def choose_in_menu(self, *names):
+        """Answer the timeline's menus: they pick each of the named entries in turn, and records what the menu offered."""
+        offered, wanted = [], list(names)
+
+        def fake(menu, *_args):
+            actions = menu.actions() + [a for sub in menu.findChildren(QMenu) for a in sub.actions()]
+            offered.append([a.text() for a in actions])
+            if wanted:
+                name = wanted.pop(0)
+                next(a for a in actions if a.text() == name).trigger()
+        return patch.object(kexvyn_app.MainWindow, "show_menu", lambda _window, menu, _where=None: fake(menu)), offered
+
+    def test_video_page_has_no_merging(self):
         ui = self.ui
-        self.assertNotIn("Join", self.visible_tabs())
-        self.join_clips()
-        self.assertEqual(self.visible_tabs(), ["Logo", "Text", "Audio", "Color", "Metadata", "Join", "Quality & Motion", "Save"])
-        self.assertIs(ui.settingsTabs.currentWidget(), ui.joinTab)
-        self.assertEqual(ui.joinSummaryLabel.text(), "3 videos · 0:05 in all · drag them into order")  # 7 s, two 1 s fades
-        self.assertIn("different sizes", ui.joinSizeHint.text())
-        self.assertEqual(ui.joinNameExample.text(), "Saved as  a_logo.mp4")
-        self.window.pick_transition("Cut")
-        self.assertEqual(ui.joinSummaryLabel.text(), "3 videos · 0:07 in all · drag them into order")
-        self.assertTrue(ui.joinSecondsSlider.isHidden() and not ui.joinTryButton.isEnabled())
-        self.window.pick_transition("Seamless cut")
-        self.assertTrue(ui.joinSecondsSlider.isHidden() and not ui.joinFramesSlider.isHidden())
-        self.assertEqual(ui.joinLengthValue.text(), "4 frames")
-        self.window.pick_transition("Circle")  # from More…
-        self.assertEqual((ui.joinMoreCombo.currentText(), ui.joinFadeButton.isChecked()), ("Circle", False))
-        # the order: numbers for the ticked ones, Alt+Down moves the selected one
+        self.assertNotIn("Merge", self.visible_tabs())
+        self.assertTrue(ui.timelineCard.isHidden() and ui.mergeSummaryLabel.isHidden())
+        self.assertFalse(hasattr(ui, "saveEachButton") or hasattr(ui, "mergeButton"))
+        self.click(ui.mergePageButton)
+        self.assertEqual(self.visible_tabs(), ["Logo", "Text", "Audio", "Color", "Metadata", "Merge", "Quality & Motion", "Save"])
+        self.assertIs(ui.settingsTabs.currentWidget(), ui.mergeTab)
+        self.assertFalse(ui.timelineCard.isHidden())
+        self.click(ui.videoPageButton)
+        self.assertNotIn("Merge", self.visible_tabs())
+        self.click(ui.imagesPageButton)
+        self.assertNotIn("Merge", self.visible_tabs())
+        self.assertTrue(ui.timelineCard.isHidden())
+
+    def test_merge_page_has_its_own_list(self):
+        ui = self.ui
+        self.add(self.clip("video.mp4"))  # on the Video page
+        clips = self.merge_clips()
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual(ui.mergeSummaryLabel.text(), "3 clips · 0:05 in all · drag them into order")  # 7 s, two 1 s fades
+        self.assertIn("different sizes", ui.mergeSizeHint.text())
+        self.assertEqual(ui.mergeNameExample.text(), "Saved as  a_logo.mp4")
+        self.assertEqual([clip.name for clip in self.window.timeline.strip.clips], ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual([gap.name for gap in self.window.timeline.strip.gaps], ["Fade", "Fade"])
+        # the order: Alt+Down moves the selected clip, and the timeline follows
         ui.fileList.setCurrentRow(0)
         QTest.keyClick(ui.fileList, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4"])
-        self.assertEqual(ui.fileList.currentItem().text(), "a.mp4")
-        self.assertEqual(self.window.join_options().transition, "Circle")
-        # a video dropped on the list in this mode is still added
+        self.assertEqual([clip.name for clip in self.window.timeline.strip.clips], ["b.mp4", "a.mp4", "c.mp4"])
+        # a clip dropped on the page is added to it
         self.drop(self.clip("d.mp4"))
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
-        # the Images page has no joining, and Save each hides it all again
-        self.click(ui.imagesPageButton)
-        self.assertTrue(ui.joinButton.isHidden() and "Join" not in self.visible_tabs())
+        # and the Video page still has its own
         self.click(ui.videoPageButton)
-        self.assertIn("Join", self.visible_tabs())
-        ui.joinSecondsSlider.setValue(15)
-        ui.joinSizeCombo.setCurrentIndex(3)
+        self.assertEqual(self.names_in_list(), ["video.mp4"])
+        self.click(ui.mergePageButton)
+        self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
+        self.assertEqual(len(clips), 3)
+
+    def test_each_cut_has_its_own_transition(self):
+        ui = self.ui
+        a, b, c = self.merge_clips()
+        strip = self.window.timeline.strip
+        patcher, offered = self.choose_in_menu("Wipe")
+        with patcher:
+            self.right_click(strip.gap_rect(0))
+        self.assertIn("Seamless cut", offered[0])
+        self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Fade"])  # the other cut keeps the default
+        self.assertEqual(self.window.merge_selected, (a, b))
+        self.assertEqual(ui.mergeCutLabel.text(), "The cut from a.mp4 to b.mp4")
+        self.assertTrue(ui.mergeWipeButton.isChecked())
+        patcher, offered = self.choose_in_menu("Circle")  # from More
+        with patcher:
+            self.right_click(strip.gap_rect(1))
+        self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Circle"])
+        self.assertEqual(ui.mergeMoreCombo.currentText(), "Circle")
+        patcher, offered = self.choose_in_menu("0.5 s")
+        with patcher:
+            self.right_click(strip.gap_rect(1))
+        self.assertIn("Length", offered[0])
+        self.assertEqual([gap.detail for gap in strip.gaps], ["1.0 s", "0.5 s"])
+        self.assertEqual(ui.mergeSummaryLabel.text(), "3 clips · 0:06 in all · drag them into order")  # 7 - 1 - 0.5 = 5.5 s
+        # the Merge tab edits the selected cut; clicking between the cuts and the clips selects them
+        ui.mergeSecondsSlider.setValue(20)
+        self.assertEqual([gap.detail for gap in strip.gaps], ["1.0 s", "2.0 s"])
+        self.assertEqual(self.window.merge_default.transition, "Fade")
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.gap_rect(0).center().toPoint())
+        self.assertEqual((self.window.merge_selected, ui.mergeCutLabel.text()), ((a, b), "The cut from a.mp4 to b.mp4"))
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.clip_rect(c).center().toPoint())
+        self.assertIsNone(self.window.merge_selected)
+        self.assertEqual((self.window.current, ui.mergeCutLabel.text().split(".")[0]), (c, "All the cuts"))
+        # the default changes the cuts that have no choice of their own, "all cuts" resets the rest
+        self.window.pick_transition("Fade to black")
+        self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Circle"])
+        self.window.select_cut(0)  # its Wipe, for every cut
+        self.click(ui.mergeAllCutsButton)
+        self.assertEqual((self.window.merge_cuts, [gap.name for gap in strip.gaps]), ({}, ["Wipe", "Wipe"]))
+        # a cut keeps its transition when the clips are moved, and it is remembered
+        self.window.set_cut(0, transition="Slide")
+        self.window.move_clip(c, 0)
+        self.assertEqual(self.names_in_list(), ["c.mp4", "a.mp4", "b.mp4"])
+        self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Slide"])
         self.window.save_state()
         self.restart()
-        ui = self.ui
-        self.assertTrue(ui.joinButton.isChecked() and "Join" in self.visible_tabs())
-        self.assertEqual(self.window.join_options(), joining.JoinOptions(transition="Circle", seconds=1.5, size="1080x1920"))
-        self.click(ui.saveEachButton)
-        self.assertNotIn("Join", self.visible_tabs())
+        self.click(self.ui.mergePageButton)
+        options = self.window.merge_options()
+        self.assertEqual((options.transition, options.cuts), ("Wipe", ((a, b, "Slide", 1.0, 4),)))
 
-    def test_join_into_one_video(self):
+    def test_clips_are_dragged_on_the_timeline(self):
         ui = self.ui
-        clips = self.join_clips()
+        a, b, c = self.merge_clips()
+        strip = self.window.timeline.strip
+
+        def drag(path, to):
+            start = strip.clip_rect(path).center()
+            QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=start.toPoint())
+            for x in (start.x() + 10, to.x()):
+                QApplication.sendEvent(strip, QMouseEvent(QEvent.Type.MouseMove, QPointF(x, start.y()), QPointF(x, start.y()),
+                                                          Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+            QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(to.x()), round(start.y())))
+
+        drag(a, strip.clip_rect(c).center() + QPointF(20, 0))  # past the last clip
+        self.assertEqual(self.names_in_list(), ["b.mp4", "c.mp4", "a.mp4"])
+        self.assertEqual([clip.name for clip in strip.clips], ["b.mp4", "c.mp4", "a.mp4"])
+        drag(a, strip.clip_rect(b).center() - QPointF(20, 0))  # before the first
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual(self.window.current, a)
+        start = strip.clip_rect(b).center()  # a click is not a drag
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=start.toPoint())
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        # unticked clips are not on the timeline, and a clip menu can leave one out
+        patcher, offered = self.choose_in_menu("Leave out of the merge")
+        with patcher:
+            self.right_click(strip.clip_rect(b))
+        self.assertEqual(offered[0], ["Show in folder", "Leave out of the merge", "Remove from the list"])
+        self.assertEqual([clip.name for clip in strip.clips], ["a.mp4", "c.mp4"])
+        self.assertEqual(ui.fileList.item(1).checkState(), Qt.CheckState.Unchecked)
+
+    def test_merge_into_one_video(self):
+        ui = self.ui
+        clips = self.merge_clips()
         self.export()
         dst = self.dir / "a_logo.mp4"
-        self.assertEqual(self.saved(), [dst, dst, dst])  # every joined video shows the result
-        self.assertTrue(ui.fileList.item(1).toolTip().startswith(f"Joined into {dst}"))
+        self.assertEqual(self.saved(), [dst, dst, dst])  # every merged clip shows the result
+        self.assertTrue(ui.fileList.item(1).toolTip().startswith(f"Merged into {dst}"))
         info = video.probe(dst)
-        self.assertEqual((info["width"], info["height"]), (640, 360))  # the first video's size
+        self.assertEqual((info["width"], info["height"]), (640, 360))  # the first clip's size
         self.assertAlmostEqual(info["duration"], 5.0, delta=0.1)  # 2 + 2 + 3, less two 1 s fades
         self.assertTrue(info["audio_codec"])
-        self.assertEqual(info["tags"].get("title"), "First")  # Keep: the first video's metadata
-        self.assertTrue(all(clip.is_file() for clip in clips))
-        ui.fileList.item(2).setCheckState(Qt.CheckState.Unchecked)  # no longer what was joined
+        self.assertEqual(info["tags"].get("title"), "First")  # Keep: the first clip's metadata
+        self.assertTrue(all(Path(clip).is_file() for clip in clips))
+        ui.fileList.item(2).setCheckState(Qt.CheckState.Unchecked)  # no longer what was merged
         self.assertEqual(self.saved(), [])
         self.window.pick_transition("Cut")
-        ui.joinNameEdit.setText("Holiday")
+        ui.mergeNameEdit.setText("Holiday")
         self.export()
         self.assertEqual(self.saved(), [self.dir / "Holiday.mp4"] * 2)
         self.assertAlmostEqual(video.probe(self.dir / "Holiday.mp4")["duration"], 4.0, delta=0.1)
-        ui.joinNameEdit.setText("a:b")
+        ui.mergeNameEdit.setText("a:b")
         self.click(ui.startButton)
         self.assertIn("can't contain", self.boxes.pop())
-        ui.joinNameEdit.setText("")
+        ui.mergeNameEdit.setText("")
         ui.fileList.item(1).setCheckState(Qt.CheckState.Unchecked)
         self.click(ui.startButton)
-        self.assertEqual(self.boxes.pop(), "Tick at least two videos to join them.")
+        self.assertEqual(self.boxes.pop(), "Tick at least two clips to merge them.")
 
-    def test_join_failure_marks_every_video(self):
+    def test_merge_with_a_transition_for_each_cut(self):
+        self.merge_clips()
+        self.window.set_cut(0, transition="Cut")  # a.mp4 and b.mp4: straight
+        self.window.set_cut(1, transition="Circle", seconds=1.0)  # b.mp4 and c.mp4
+        self.assertEqual(self.ui.mergeSummaryLabel.text(), "3 clips · 0:06 in all · drag them into order")
+        self.export()
+        self.assertAlmostEqual(video.probe(self.dir / "a_logo.mp4")["duration"], 6.0, delta=0.1)
+        self.window.set_cut(0, transition="Wipe", seconds=0.5)
+        self.window.set_cut(1, transition="Cut")
+        self.export()
+        self.assertAlmostEqual(video.probe(self.dir / "a_logo.mp4")["duration"], 6.5, delta=0.1)
+
+    @unittest.skipUnless(video.RIFE, "RIFE is not there")
+    def test_merge_with_seamless_cut_and_a_fade(self):
+        self.merge_clips()
+        self.window.set_cut(0, transition="Seamless cut", frames=6)  # keeps its length
+        self.window.set_cut(1, transition="Fade", seconds=1.0)  # 7 s, less the fade
+        self.export()
+        self.assertAlmostEqual(video.probe(self.dir / "a_logo.mp4")["duration"], 6.0, delta=0.1)
+        self.window.set_cut(1, transition="Seamless cut", frames=6)
+        self.export()
+        frames = video.ffprobe(self.dir / "a_logo.mp4")["streams"][0]
+        self.assertEqual(int(frames.get("nb_frames", 0)), 175)  # 7 s at 25 frames a second: the same length
+
+    def test_merge_failure_marks_every_clip(self):
         ui = self.ui
-        self.join_clips()
+        self.merge_clips()
         broken = self.dir / "broken.mp4"
         broken.write_text("not a video")
         self.add(broken)
@@ -1764,34 +1882,28 @@ class AppTest(unittest.TestCase):
         marks = [ui.fileList.item(i).data(widgets.MARK_ROLE)[0] for i in range(ui.fileList.count())]
         self.assertEqual(marks, ["failed"] * 4)
         self.assertEqual(warned.call_count, 1)
-        self.assertTrue(warned.call_args.args[2].startswith("The joined video was not saved"))
+        self.assertTrue(warned.call_args.args[2].startswith("The merged video was not saved"))
         self.assertFalse((self.dir / "a_logo.mp4").exists())
 
     def test_try_transition(self):
         ui = self.ui
-        self.join_clips()
+        self.merge_clips()
         ui.fileList.setCurrentRow(0)
-        self.assertEqual(ui.joinTryStatus.text(), "Tries the cut from a.mp4 to b.mp4.")
+        self.assertEqual(ui.mergeTryStatus.text(), "Tries the cut from a.mp4 to b.mp4.")
         with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
-            self.click(ui.joinTryButton)
-            wait_for(lambda: self.window.join_sample is None, 120)
+            self.click(ui.mergeTryButton)
+            wait_for(lambda: self.window.merge_sample is None, 120)
         played = Path(opened.call_args.args[0].toLocalFile())
-        self.assertAlmostEqual(video.probe(played)["duration"], 3.0, delta=0.15)  # all of both 2 s videos, a 1 s fade
-        self.assertEqual(ui.joinTryStatus.text(), "Playing in your video player: the cut from a.mp4 to b.mp4.")
-        ui.fileList.setCurrentRow(2)  # the last one: nothing after it
-        self.assertFalse(ui.joinTryButton.isEnabled())
-
-    @unittest.skipUnless(video.RIFE, "RIFE is not there")
-    def test_join_with_seamless_cut(self):
-        ui = self.ui
-        self.join_clips()
-        self.window.pick_transition("Seamless cut")
-        ui.joinFramesSlider.setValue(6)
-        self.export()
-        dst = self.dir / "a_logo.mp4"
-        self.assertEqual(self.saved(), [dst] * 3)
-        frames = video.ffprobe(dst)["streams"][0]
-        self.assertEqual(int(frames.get("nb_frames", 0)), 175)  # 7 s at 25 frames a second: the same length
+        self.assertAlmostEqual(video.probe(played)["duration"], 3.0, delta=0.15)  # all of both 2 s clips, a 1 s fade
+        self.assertEqual(ui.mergeTryStatus.text(), "Playing in your video player: the cut from a.mp4 to b.mp4.")
+        self.window.select_cut(1)  # a cut selected on the timeline is the one that is tried
+        self.assertEqual(ui.mergeTryStatus.text(), "Tries the cut from b.mp4 to c.mp4.")
+        self.window.set_cut(1, transition="Cut")
+        self.assertFalse(ui.mergeTryButton.isEnabled())
+        self.assertEqual(ui.mergeTryStatus.text(), "A plain cut: nothing to try.")
+        self.window.select_all_cuts()
+        ui.fileList.setCurrentRow(2)  # the last clip: nothing after it
+        self.assertFalse(ui.mergeTryButton.isEnabled())
 
     def test_quality_and_smooth_motion_are_separate_choices(self):
         ui = self.ui

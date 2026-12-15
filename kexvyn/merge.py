@@ -1,7 +1,7 @@
-"""Joining videos into one, with a transition at each cut.
+"""Merging videos into one, with a transition at each cut.
 
 The clips are first made alike (size, frame rate, sound), each into a nearly lossless file. Those are
-joined into one more such file, the "master", which is then saved like any single video, so the logo,
+merged into one more such file, the "master", which is then saved like any single video, so the logo,
 text, colour, smooth motion and metadata all work as they do for one clip.
 
 Seamless cut hides a jump inside one shot: a few frames on each side of the cut are replaced by frames
@@ -43,22 +43,75 @@ NEARLY_LOSSLESS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_
 
 
 @dataclass(frozen=True)
-class JoinOptions:
+class Cut:
+    """How two clips meet."""
     transition: str = "Fade"  # a key of TRANSITIONS or MORE
     seconds: float = 1.0  # how long a transition takes
-    frames: int = 4  # Seamless cut: frames made anew around each cut
+    frames: int = 4  # Seamless cut: frames made anew around the cut
+
+    @property
+    def kind(self):
+        return xfade_of(self.transition)
+
+
+@dataclass(frozen=True)
+class MergeOptions:
+    transition: str = "Fade"  # for every cut that has no choice of its own: a key of TRANSITIONS or MORE
+    seconds: float = 1.0
+    frames: int = 4
     crossfade: bool = True  # the sound fades across with the picture
     size: str = "First"  # a key of SIZES
     fill: str = "Blurred"  # around a clip of another shape
-    name: str = ""  # the joined file's name without .mp4; empty: the first clip's name and the ending
+    name: str = ""  # the merged file's name without .mp4; empty: the first clip's name and the ending
+    # a cut's own choice: (the clip before, the clip after, transition, seconds, frames). Keyed by the two clips,
+    # so a cut keeps its transition when the clips around it are moved.
+    cuts: tuple = ()
 
 
 def xfade_of(transition):
     return TRANSITIONS.get(transition) or MORE.get(transition)
 
 
+def cut_for(options, first, second):
+    for before, after, transition, seconds, frames in options.cuts:
+        if before == first and after == second:
+            return Cut(transition, seconds, frames)
+    return Cut(options.transition, options.seconds, options.frames)
+
+
+def cuts_of(clips, options):
+    return [cut_for(options, a, b) for a, b in zip(clips, clips[1:])]
+
+
+def runs_of(lengths, cuts):
+    """Clips are grouped where a Seamless cut or a plain cut joins them: those keep their total length.
+    Returns the groups' [first, end) positions."""
+    runs, start = [], 0
+    for i, cut in enumerate(cuts):
+        if cut.kind not in (None, SEAMLESS):
+            runs.append((start, i + 1))
+            start = i + 1
+    return runs + [(start, len(lengths))]
+
+
+def overlaps(lengths, cuts):
+    """The seconds each transition takes (a transition is never longer than half the shorter side), one for
+    each cut; 0 for a plain or a Seamless cut."""
+    runs = runs_of(lengths, cuts)
+    totals = [sum(lengths[a:b]) for a, b in runs]
+    result = [0.0] * len(cuts)
+    for k in range(len(runs) - 1):
+        cut = cuts[runs[k][1] - 1]
+        result[runs[k][1] - 1] = max(0.04, min(cut.seconds, totals[k] / 2, totals[k + 1] / 2))
+    return result
+
+
+def total_length(lengths, cuts):
+    return sum(lengths) - sum(overlaps(lengths, cuts))
+
+
 def output_path(clips, s, options, taken=()):
-    """Where the joined video goes. Never one of the clips, nor a path in taken."""
+    """Where the merged video goes. Never one of the clips, nor a path in taken."""
     first = Path(clips[0])
     folder = Path(s.outdir) if s.outdir else first.parent
     stem = options.name.strip() or f"{first.stem}{s.suffix}"
@@ -87,16 +140,16 @@ def fit(width, height, fill):
             f"[back][front]overlay=(W-w)/2:(H-h)/2")
 
 
-class Joiner(video.Exporter):
-    """Joins clips, then saves the result as video.Exporter saves one clip. cancel() works throughout."""
+class Merger(video.Exporter):
+    """Merges clips, then saves the result as video.Exporter saves one clip. cancel() works throughout."""
 
     def __init__(self):
         super().__init__()
         self.model, self.gpu = "v4.6", None  # for Seamless cut: as chosen under Smooth motion
 
-    def join(self, clips, dst, s, options, on_progress=lambda fraction: None):
+    def merge(self, clips, dst, s, options, on_progress=lambda fraction: None):
         self.model, self.gpu = s.smooth_model, s.gpu
-        with tempfile.TemporaryDirectory(prefix="kexvyn-join-", ignore_cleanup_errors=True) as temp:
+        with tempfile.TemporaryDirectory(prefix="kexvyn-merge-", ignore_cleanup_errors=True) as temp:
             master = self.master([(clip, None, None) for clip in clips], options, Path(temp),
                                  lambda f: on_progress(f * 0.5))
             self.export(master, dst, s, lambda f: on_progress(0.5 + f * 0.5), metadata_from=clips[0])
@@ -105,20 +158,21 @@ class Joiner(video.Exporter):
         """The cut between two clips, with a little of each: to try a transition before saving it all."""
         self.model, self.gpu = s.smooth_model, s.gpu
         a, b = video.probe(first)["duration"], video.probe(second)["duration"]
-        extra = options.seconds if xfade_of(options.transition) not in (None, SEAMLESS) else 0
+        cut = cut_for(options, first, second)
+        extra = cut.seconds if cut.kind not in (None, SEAMLESS) else 0
         keep = around + extra
         parts = [(first, max(0.0, a - keep), None), (second, 0.0, min(b, keep))]
-        with tempfile.TemporaryDirectory(prefix="kexvyn-join-", ignore_cleanup_errors=True) as temp:
+        with tempfile.TemporaryDirectory(prefix="kexvyn-merge-", ignore_cleanup_errors=True) as temp:
             master = self.master(parts, options, Path(temp), lambda f: on_progress(f * 0.6))
             self.export(master, dst, s, lambda f: on_progress(0.6 + f * 0.4), metadata_from=first)
 
-    # ----- the joined master file
+    # ----- the merged master file
     def master(self, parts, options, temp, on_progress):
-        """parts: (file, start or None, length or None). Returns the joined, nearly lossless file."""
+        """parts: (file, start or None, length or None). Returns the merged, nearly lossless file."""
         if self._cancel.is_set():
             raise video.Cancelled
         if len(parts) < 2:
-            raise RuntimeError("Tick at least two videos to join them.")
+            raise RuntimeError("Tick at least two clips to merge them.")
         infos = [video.probe(path) for path, _start, _length in parts]
         width, height = target_size(options, infos[0])
         fps = infos[0]["fps"] or 30.0
@@ -136,18 +190,38 @@ class Joiner(video.Exporter):
                              lambda f, d=done, w=share: on_progress(d + f * w))
             done += share
             alike.append(out)
-        master = temp / "joined.mkv"
-        kind = xfade_of(options.transition)
-        if kind == SEAMLESS:
-            self._seamless(alike, frames, fps, options.frames, sound, temp, master,
+        cuts = cuts_of([path for path, _start, _length in parts], options)
+        # Seamless cuts first, inside their groups of clips; then the transitions between the groups
+        seconds = [count / fps for count in frames]
+        groups, start = [], 0
+        for i, cut in enumerate(cuts):
+            if cut.kind != SEAMLESS:
+                groups.append((start, i + 1))
+                start = i + 1
+        groups.append((start, len(alike)))
+        master = temp / "merged.mkv"
+        if len(groups) == 1:
+            self._seamless(alike, frames, fps, [cut.frames for cut in cuts], sound, temp, master,
                            lambda f: on_progress(0.85 + f * 0.15))
-        else:
-            self._transitions(alike, frames, fps, kind, options, sound, master,
-                              lambda f: on_progress(0.85 + f * 0.15))
+            return master
+        files, group_frames, between = [], [], [cuts[b - 1] for _a, b in groups[:-1]]
+        for number, (first, end) in enumerate(groups):
+            if end - first == 1:
+                files.append(alike[first])
+            else:
+                folder = temp / f"group{number}"
+                folder.mkdir()
+                out = temp / f"group{number}.mkv"
+                self._seamless(alike[first:end], frames[first:end], fps, [cut.frames for cut in cuts[first:end - 1]],
+                               sound, folder, out, lambda f: on_progress(0.85 + f * 0.1))
+                files.append(out)
+            group_frames.append(sum(frames[first:end]))
+        self._transitions(files, group_frames, fps, between, options, sound, master,
+                          lambda f: on_progress(0.95 + f * 0.05))
         return master
 
     def _make_alike(self, path, start, count, fps, width, height, fill, info, sound, out, on_progress):
-        """One clip at the joined video's size and frame rate, exactly count frames long, with stereo sound
+        """One clip at the merged video's size and frame rate, exactly count frames long, with stereo sound
         (silence when it has none, so every clip has the same streams)."""
         seconds = count / fps
         cmd = [video.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
@@ -167,57 +241,75 @@ class Joiner(video.Exporter):
         self._run(cmd + ["-filter_complex", graph, *maps, *NEARLY_LOSSLESS, "-map_metadata", "-1", str(out)],
                   seconds, on_progress)
 
-    def _transitions(self, alike, frames, fps, kind, options, sound, out, on_progress):
+    def _transitions(self, alike, frames, fps, cuts, options, sound, out, on_progress):
+        """alike: one file for each group of clips; cuts: how each group meets the next (never Seamless)."""
         lengths = [count / fps for count in frames]
         cmd = [video.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
         for path in alike:
             cmd += ["-i", str(path)]
         count = len(alike)
-        steps = []
-        if kind is None:  # plain cuts
-            joined = sum(lengths)
-            inputs = "".join(f"[{i}:v]" + (f"[{i}:a]" if sound else "") for i in range(count))
-            steps.append(f"{inputs}concat=n={count}:v=1:a={int(sound)}[v]" + ("[a]" if sound else ""))
-        else:
-            # never longer than half the shortest clip, or a clip would be all transition
-            seconds = max(0.04, min(options.seconds, min(lengths) / 2))
-            current, joined = "0:v", lengths[0]
-            for i in range(1, count):
-                offset = joined - seconds
-                steps.append(f"[{current}][{i}:v]xfade=transition={kind}:duration={seconds:.4f}:offset={offset:.4f}[x{i}]")
-                current, joined = f"x{i}", joined + lengths[i] - seconds
-            steps.append(f"[{current}]null[v]")
-            if sound and options.crossfade:
-                current = "0:a"
-                for i in range(1, count):
-                    steps.append(f"[{current}][{i}:a]acrossfade=d={seconds:.4f}:c1=tri:c2=tri[ax{i}]")
-                    current = f"ax{i}"
-                steps.append(f"[{current}]anull[a]")
-            elif sound:  # a straight cut in the middle of each transition
-                half = seconds / 2
-                for i in range(count):
-                    keep = f"start={half if i else 0:.4f}" + (f":end={lengths[i] - half:.4f}" if i < count - 1 else "")
-                    steps.append(f"[{i}:a]atrim={keep},asetpts=PTS-STARTPTS[s{i}]")
-                steps.append("".join(f"[s{i}]" for i in range(count)) + f"concat=n={count}:v=0:a=1[a]")
+        # clips that meet with a plain cut stay together: one run
+        runs, start = [], 0
+        for i, cut in enumerate(cuts):
+            if cut.kind is not None:
+                runs.append((start, i + 1))
+                start = i + 1
+        runs.append((start, count))
+        steps, names = [], []
+        for number, (first, end) in enumerate(runs):
+            if end - first == 1:
+                names.append((f"{first}:v", f"{first}:a"))
+            else:
+                inputs = "".join(f"[{i}:v]" + (f"[{i}:a]" if sound else "") for i in range(first, end))
+                steps.append(f"{inputs}concat=n={end - first}:v=1:a={int(sound)}[rv{number}]" + (f"[ra{number}]" if sound else ""))
+                names.append((f"rv{number}", f"ra{number}"))
+        for k, (video_name, audio_name) in enumerate(names):  # the same time base on both sides of a transition
+            steps.append(f"[{video_name}]settb=AVTB,fps={fps:.6g}[nv{k}]")
+            names[k] = (f"nv{k}", audio_name)
+        run_lengths = [sum(lengths[a:b]) for a, b in runs]
+        seconds = [max(0.04, min(cuts[b - 1].seconds, run_lengths[k] / 2, run_lengths[k + 1] / 2))
+                   for k, (_a, b) in enumerate(runs[:-1])]
+        kinds = [cuts[b - 1].kind for _a, b in runs[:-1]]
+        current, joined = names[0][0], run_lengths[0]
+        for k in range(1, len(runs)):
+            offset = joined - seconds[k - 1]
+            steps.append(f"[{current}][{names[k][0]}]xfade=transition={kinds[k - 1]}:duration={seconds[k - 1]:.4f}"
+                         f":offset={offset:.4f}[x{k}]")
+            current, joined = f"x{k}", joined + run_lengths[k] - seconds[k - 1]
+        steps.append(f"[{current}]null[v]")
+        if sound and options.crossfade:
+            current = names[0][1]
+            for k in range(1, len(runs)):
+                steps.append(f"[{current}][{names[k][1]}]acrossfade=d={seconds[k - 1]:.4f}:c1=tri:c2=tri[ax{k}]")
+                current = f"ax{k}"
+            steps.append(f"[{current}]anull[a]")
+        elif sound:  # a straight cut in the middle of each transition
+            for k in range(len(runs)):
+                head = seconds[k - 1] / 2 if k else 0
+                tail = seconds[k] / 2 if k < len(runs) - 1 else 0
+                steps.append(f"[{names[k][1]}]atrim=start={head:.4f}:end={run_lengths[k] - tail:.4f},"
+                             f"asetpts=PTS-STARTPTS[s{k}]")
+            steps.append("".join(f"[s{k}]" for k in range(len(runs))) + f"concat=n={len(runs)}:v=0:a=1[a]")
         maps = ["-map", "[v]"] + (["-map", "[a]", "-c:a", "flac"] if sound else [])
         self._run(cmd + ["-filter_complex", ";".join(steps), *maps, *NEARLY_LOSSLESS, str(out)], joined, on_progress)
 
-    def _seamless(self, alike, frames, fps, made, sound, temp, out, on_progress):
-        """Replace made frames around each cut: made // 2 before it and the rest after it."""
-        before, after = made // 2, made - made // 2
+    def _seamless(self, alike, frames, fps, mades, sound, temp, out, on_progress):
+        """Replace made frames around each cut: made // 2 before it and the rest after it.
+        mades: how many for each cut."""
         count = len(alike)
+        before = [made // 2 for made in mades] + [0]
+        after = [0] + [made - made // 2 for made in mades]
         for i, number in enumerate(frames):
-            cut_off = (after if i else 0) + (before if i < count - 1 else 0)
-            if number - cut_off < 1:
-                raise RuntimeError(f"Clip {i + 1} is too short for Seamless cut with {made} frames. "
+            if number - before[i] - after[i] < 1:
+                raise RuntimeError(f"Clip {i + 1} is too short for Seamless cut with that many frames. "
                                    "Choose fewer frames, or another transition.")
-        keep = [((after if i else 0), number - (before if i < count - 1 else 0)) for i, number in enumerate(frames)]
+        keep = [(after[i], number - before[i]) for i, number in enumerate(frames)]
         cmd = [video.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
         for path in alike:
             cmd += ["-i", str(path)]
         pieces = []
         for i in range(count - 1):
-            middle = self._between(alike[i], keep[i][1] - 1, alike[i + 1], keep[i + 1][0], made, temp / f"cut{i}",
+            middle = self._between(alike[i], keep[i][1] - 1, alike[i + 1], keep[i + 1][0], mades[i], temp / f"cut{i}",
                                    lambda f, i=i: on_progress((i + f) / (count - 1) * 0.6))
             cmd += ["-framerate", f"{fps:.6g}", "-i", str(middle / "%08d.png")]
             pieces.append(count + i)

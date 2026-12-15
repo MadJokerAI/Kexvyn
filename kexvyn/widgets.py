@@ -53,7 +53,7 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         self.view = view
         self.enabled = True
         self.hint = hint
-        self.numbered = False  # Join into one: the ticked rows are numbered in the order they are joined
+        self.numbered = False  # Merge into one: the ticked rows are numbered in the order they are merged
         view.setMouseTracking(True)  # to show the × in red under the mouse
         view.viewport().installEventFilter(self)
 
