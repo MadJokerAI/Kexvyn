@@ -433,6 +433,21 @@ class Cancelled(Exception):
     pass
 
 
+# FFmpeg's lines that only say "it stopped": they come last and hide the line that names the cause
+KNOCK_ON = ("Terminating thread with error", "Task finished with error", "Could not open encoder before EOF",
+            "Nothing was written into output file", "Error while filtering", "Conversion failed",
+            "Error sending frames to consumers", "Error marking filters as finished")
+
+
+def error_text(lines):
+    """The lines of FFmpeg's error output worth showing: the ones naming the cause first, then the rest."""
+    causes = [line for line in lines if not any(text in line for text in KNOCK_ON)]
+    if not causes:
+        return "\n".join(lines[-8:])
+    rest = [line for line in lines if line not in causes]
+    return "\n".join(causes[:6] + (["", "Then:"] + rest[:2] if rest else []))
+
+
 class Exporter:
     """Exports one video at a time. cancel() may be called from another thread."""
 
@@ -570,5 +585,5 @@ class Exporter:
         if self._cancel.is_set():
             raise Cancelled
         if proc.returncode != 0:
-            raise RuntimeError("\n".join(errors[-8:]) or f"FFmpeg stopped with code {proc.returncode}")
+            raise RuntimeError(error_text(errors) or f"FFmpeg stopped with code {proc.returncode}")
         on_progress(1.0)

@@ -1970,6 +1970,16 @@ class AppTest(unittest.TestCase):
         self.click(self.ui.videoPageButton)
         self.assertFalse(self.ui.outputFolderEdit.isHidden())
 
+    def test_ffmpeg_errors_show_the_cause_first(self):
+        lines = ["[Parsed_xfade_3 @ 01] First input link main timebase do not match the second",
+                 "[fc#0 @ 02] Error while filtering: Invalid argument",
+                 *[f"[vost#0:0 @ 03] Terminating thread with error: Invalid argument {i}" for i in range(9)]]
+        text = video.error_text(lines)
+        self.assertTrue(text.startswith("[Parsed_xfade_3 @ 01] First input link"))
+        self.assertLess(len(text.splitlines()), 7)
+        generic = [f"Terminating thread with error {i}" for i in range(12)]
+        self.assertEqual(video.error_text(generic).splitlines(), generic[-8:])  # nothing better to show
+
     def test_merge_failure_marks_every_clip(self):
         ui = self.ui
         self.merge_clips()
