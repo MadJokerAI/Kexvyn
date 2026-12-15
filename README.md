@@ -35,8 +35,18 @@ It needs PyInstaller, FFmpeg and Inno Setup.
 ExifTool is included when `tools/exiftool` holds `exiftool.exe` with its `exiftool_files` folder beside it
 (both from the ExifTool zip; `tools/` is not in Git). Without it, the program shows FFmpeg's shorter list. The version number is in `kexvyn/__init__.py`.
 
+- `tools/ffmpeg`: `ffmpeg.exe`, `ffprobe.exe`, their DLLs and `LICENSE`, from FFmpeg's shared build
+  (`ffmpeg-<version>-full_build-shared.zip` from github.com/GyanD/codexffmpeg; leave out `ffplay.exe`).
+  The program runs from source with it too. Without it, an FFmpeg on PATH is used.
+- `tools/rife`: `rife-ncnn-vulkan.exe`, `vcomp140.dll`, `LICENSE` and the `rife-v4.6` folder, from
+  `rife-ncnn-vulkan-<date>-windows.zip` (github.com/nihui/rife-ncnn-vulkan). Without it, smooth motion
+  uses FFmpeg's slower `minterpolate`.
+
+The build also writes `Kexvyn-Setup.exe.sha256` and `release-notes-<version>.md`. A GitHub release needs both
+files attached and the notes pasted in, for the update check in Settings.
+
 ## Export and tests
 
-- FFmpeg and FFprobe must be installed (found on PATH, or placed next to `main.py`)
+- FFmpeg and FFprobe must be in `tools/ffmpeg`, installed (found on PATH), or placed next to `main.py`
 - `kexvyn/video.py`: reads and exports videos, no interface code
 - Run the tests: `py -m unittest discover tests`
