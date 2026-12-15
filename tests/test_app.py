@@ -372,7 +372,9 @@ class AppTest(unittest.TestCase):
                         boxes.append(exported)
                         for a, b in zip(exported, shown):
                             self.assertAlmostEqual(a, b, delta=3, msg=f"frame {number}: {exported} {shown}")
-                    self.assertEqual(len(set(boxes)) > 1, move != "Still")
+                    # moved: by more than the 1 pixel the encoder may blur an edge by
+                    spread = max(max(box[i] for box in boxes) - min(box[i] for box in boxes) for i in range(4))
+                    self.assertEqual(spread > 1, move != "Still", boxes)
 
     def test_slide2_fades_between_the_two_logos(self):
         self.add(self.clip(size="320x180", seconds=3))
@@ -480,7 +482,9 @@ class AppTest(unittest.TestCase):
                         boxes.append(exported)
                         for a, b in zip(exported, shown):
                             self.assertAlmostEqual(a, b, delta=3, msg=f"frame {number}: {exported} {shown}")
-                    self.assertEqual(len(set(boxes)) > 1, move != "Still")
+                    # moved: by more than the 1 pixel the encoder may blur an edge by
+                    spread = max(max(box[i] for box in boxes) - min(box[i] for box in boxes) for i in range(4))
+                    self.assertEqual(spread > 1, move != "Still", boxes)
 
     def test_text_is_drawn_over_the_logo(self):
         self.add(self.clip(size="320x180"))

@@ -33,13 +33,24 @@ if EXIFTOOL:  # exiftool.find looks in exiftool/; exiftool_files must stay besid
     if (Path(EXIFTOOL).parent / "exiftool_files").is_dir():
         DATAS.append((str(Path(EXIFTOOL).parent / "exiftool_files"), "exiftool/exiftool_files"))
 
+# FFmpeg goes in a folder of its own, with its DLLs, as data so PyInstaller doesn't spread its DLLs among Qt's
+# (PySide6 brings its own avcodec-63.dll). video.find_tool looks in ffmpeg/.
+FFMPEG_DIR = Path(os.environ["KEXVYN_FFMPEG"]).parent
+DATAS += [(os.environ["KEXVYN_FFMPEG"], "ffmpeg"), (os.environ["KEXVYN_FFPROBE"], "ffmpeg")]
+DATAS += [(str(dll), "ffmpeg") for dll in FFMPEG_DIR.glob("*.dll")]  # a shared build's libraries
+RIFE = os.environ.get("KEXVYN_RIFE_BUILD")
+if RIFE:  # video.find_rife looks in rife/
+    DATAS += [(str(Path(RIFE) / name), "rife") for name in ("rife-ncnn-vulkan.exe", "vcomp140.dll")]
+    DATAS.append((str(Path(RIFE) / "rife-v4.6"), "rife/rife-v4.6"))
+
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=[(os.environ["KEXVYN_FFMPEG"], "."), (os.environ["KEXVYN_FFPROBE"], ".")],  # video.find_tool looks there
+    binaries=[],
     datas=DATAS,
     hiddenimports=["kexvyn.selftest"],
-    excludes=["tkinter", "PIL", "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick"],
+    excludes=["tkinter", "PIL", "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtOpenGL",
+              "PySide6.QtOpenGLWidgets", "PySide6.QtPdf"],
 )
 exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="Kexvyn", console=False, upx=False,
           icon=ICON, version=version)

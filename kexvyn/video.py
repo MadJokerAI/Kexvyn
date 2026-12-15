@@ -64,8 +64,10 @@ def find_tool(name):
     exe = f"{name}.exe" if sys.platform == "win32" else name
     folders = []
     if getattr(sys, "frozen", False):
-        folders += [Path(getattr(sys, "_MEIPASS", "")), Path(sys.executable).resolve().parent]
-    folders.append(Path(__file__).resolve().parent.parent)
+        # FFmpeg keeps its own DLLs in a folder of its own, apart from the ones Qt brings
+        here = Path(getattr(sys, "_MEIPASS", ""))
+        folders += [here / "ffmpeg", here, Path(sys.executable).resolve().parent]
+    folders += [Path(__file__).resolve().parent.parent / "tools" / "ffmpeg", Path(__file__).resolve().parent.parent]
     for folder in folders:
         if (folder / exe).is_file():
             return str(folder / exe)

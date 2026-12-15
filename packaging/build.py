@@ -16,10 +16,21 @@ WINDOWS = sys.platform == "win32"
 
 
 def tool(name):
-    found = shutil.which(name)
+    """FFmpeg's shared build in tools/ffmpeg (small programs and their DLLs), or else one on PATH."""
+    own = ROOT / "tools" / "ffmpeg" / (f"{name}.exe" if WINDOWS else name)
+    found = own if own.is_file() else shutil.which(name)
     if not found:
-        sys.exit(f"{name} was not found. Install FFmpeg first.")
+        sys.exit(f"{name} was not found. Put FFmpeg's shared build in tools/ffmpeg, or install FFmpeg.")
     return Path(found).resolve()
+
+
+def rife():
+    """RIFE for smooth motion: its program, DLL, licence and one model, or None."""
+    folder = ROOT / "tools" / "rife"
+    if not (folder / "rife-ncnn-vulkan.exe").is_file() or not (folder / "rife-v4.6").is_dir():
+        print("Note: RIFE was not found in tools/rife, so smooth motion will use FFmpeg's slower way.")
+        return None
+    return folder
 
 
 def exiftool():
@@ -41,11 +52,35 @@ def build():
     ffmpeg, ffprobe = tool("ffmpeg"), tool("ffprobe")
     exif = exiftool()
     extra = {"KEXVYN_EXIFTOOL_BUILD": str(exif)} if exif else {}
+    if rife():
+        extra["KEXVYN_RIFE_BUILD"] = str(rife())
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
                     "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "Kexvyn.spec")],
                    check=True, env=os.environ | {"KEXVYN_FFMPEG": str(ffmpeg), "KEXVYN_FFPROBE": str(ffprobe)} | extra)
     licenses(ffmpeg, exif)
+    trim()
     return exif
+
+
+def trim():
+    """Remove Qt parts Kexvyn never uses. The self-test afterwards shows nothing needed went with them."""
+    qt = DIST / "Kexvyn" / "_internal" / "PySide6"
+    unused = ["opengl32sw.dll",  # drawing without a graphics card, for OpenGL; Kexvyn draws without OpenGL
+              "translations",  # Qt's own texts in other languages; Kexvyn is in English
+              "Qt6Quick.dll", "Qt6Qml.dll", "Qt6QmlModels.dll", "Qt6QmlMeta.dll", "Qt6QmlWorkerScript.dll",
+              "Qt6Pdf.dll", "QtOpenGL.pyd", "Qt6OpenGL.dll", "Qt6OpenGLWidgets.dll", "Qt6VirtualKeyboard.dll",
+              "plugins/imageformats/qpdf.dll", "plugins/platforminputcontexts",
+              "plugins/tls/qopensslbackend.dll", "libcrypto-3-x64.dll", "libssl-3-x64.dll"]  # Windows' own TLS is used
+    saved = 0
+    for name in unused:
+        path = qt / name
+        if path.is_dir():
+            saved += sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+            shutil.rmtree(path)
+        elif path.is_file():
+            saved += path.stat().st_size
+            path.unlink()
+    print(f"Removed {saved / 1e6:.0f} MB of unused Qt parts")
 
 
 def licenses(ffmpeg, exif):
@@ -55,6 +90,13 @@ def licenses(ffmpeg, exif):
 
     folder = DIST / "Kexvyn" / "licenses"
     folder.mkdir(exist_ok=True)
+    if rife():
+        shutil.copy(rife() / "LICENSE", folder / "RIFE-ncnn-vulkan-LICENSE.txt")
+        (folder / "RIFE-NOTICE.txt").write_text(
+            "Smooth motion uses rife-ncnn-vulkan by nihui (MIT License, see RIFE-ncnn-vulkan-LICENSE.txt)\n"
+            "with the RIFE v4.6 model by hzwer et al. (MIT License): https://github.com/nihui/rife-ncnn-vulkan\n"
+            "and https://github.com/hzwer/Practical-RIFE. vcomp140.dll is Microsoft's OpenMP runtime, part of\n"
+            "the Visual C++ Redistributable.\n", encoding="utf-8")
     found = {"FFmpeg-LICENSE.txt": [ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE"],
              "Python-LICENSE.txt": [Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / "LICENSE"]}
     for name, places in found.items():
@@ -101,6 +143,9 @@ def check(program, exif):
         sys.exit("The packaged program failed its self-test.")
     if exif and "ExifTool: ok" not in text:
         sys.exit("The packaged program could not use its ExifTool.")
+    if rife() and "smooth motion: ok, with RIFE" not in text:
+        print("Note: the packaged RIFE did not run here, so smooth motion fell back to FFmpeg. "
+              "That is expected only on a computer without a Vulkan graphics card.")
 
 
 def installer():
