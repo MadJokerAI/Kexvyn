@@ -953,9 +953,15 @@ class AppTest(unittest.TestCase):
             ui.fileList.itemDoubleClicked.emit(first)
             ui.fileList.itemDoubleClicked.emit(second)  # not saved: nothing happens
         self.assertEqual([call.args[0].toLocalFile() for call in opened.call_args_list], [dst.as_posix()])
-        with patch.object(gallery_page.subprocess, "Popen") as popen:
+        with patch.object(gallery_page.subprocess, "Popen") as popen, \
+                patch.object(gallery_page.QDesktopServices, "openUrl") as opened:
             self.window.show_in_folder(str(dst))
-        self.assertEqual(popen.call_args.args[0], f'explorer /select,"{dst.resolve()}"')
+        if sys.platform == "win32":  # each system has its own way to show a file in its folder
+            self.assertEqual(popen.call_args.args[0], f'explorer /select,"{dst.resolve()}"')
+        elif sys.platform == "darwin":
+            self.assertEqual(popen.call_args.args[0], ["open", "-R", str(dst)])
+        else:
+            self.assertEqual(Path(opened.call_args.args[0].toLocalFile()), dst.parent)
         self.click(ui.imagesPageButton)
         self.click(ui.videoPageButton)
         self.assertEqual(ui.fileList.item(0).data(widgets.MARK_ROLE), ("saved", str(dst)))  # kept per page
@@ -1152,7 +1158,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(ui.galleryUndoButton.palette().button().color().name(), "#3b82f6")
         self.assertEqual(self.rows(), ["0001"])
         self.assertTrue((self.bin / "$RTEST01/b.png").is_file())  # 0002 went to the Recycle Bin
-        self.assertIn("Recycle Bin", ui.galleryStatus.text())
+        self.assertIn(gallery.TRASH_NAME, ui.galleryStatus.text())  # "Recycle Bin" on Windows, "Trash" elsewhere
         self.assertFalse((root / "Trash").exists())
         for _ in range(2):
             self.click(ui.galleryUndoButton)
@@ -1180,7 +1186,7 @@ class AppTest(unittest.TestCase):
         with patch.object(gallery, "system_trash_usable", lambda path: False), \
                 patch.object(gallery_page.GalleryPage, "confirm", lambda _self, text, action: asked.append(text) or True):
             self.click(ui.galleryRemoveButton)
-        self.assertIn("no Recycle Bin", asked[0])
+        self.assertIn(f"no {gallery.TRASH_NAME}", asked[0])
         self.assertTrue((root / "Trash/0001/a.png").is_file())
         self.assertEqual(list(self.bin.iterdir()), [])
         self.click(ui.galleryUndoButton)
@@ -1690,6 +1696,10 @@ class AppTest(unittest.TestCase):
         """Right-click the middle of a block or a gap on the timeline."""
         QTest.mouseClick(self.window.timeline.strip, Qt.MouseButton.RightButton, pos=rect.center().toPoint())
 
+    def left_click(self, rect):
+        """Click the middle of a block, or of one of a cut's dropdowns, on the timeline."""
+        QTest.mouseClick(self.window.timeline.strip, Qt.MouseButton.LeftButton, pos=rect.center().toPoint())
+
     def choose_in_menu(self, *names):
         """Answer the timeline's menus: they pick each of the named entries in turn, and records what the menu offered."""
         offered, wanted = [], list(names)
@@ -1747,9 +1757,10 @@ class AppTest(unittest.TestCase):
         ui = self.ui
         a, b, c = self.merge_clips()
         self.assertFalse(ui.mergeSummaryLabel.isHidden())
-        # Try transition is right under the transition buttons, and the sound has its own section
-        self.assertLess(ui.mergeTryButton.mapTo(ui.mergeTab, QPoint()).y(), ui.mergeSecondsSlider.mapTo(ui.mergeTab, QPoint()).y())
-        self.assertLess(ui.mergeSecondsSlider.mapTo(ui.mergeTab, QPoint()).y(), ui.mergeSoundLabel.mapTo(ui.mergeTab, QPoint()).y())
+        # transitions are chosen on the timeline; the Merge tab starts with Try transition, then the sound
+        for name in ("mergeTransitionCombo", "mergeSecondsSlider", "mergeFramesSlider", "mergeHint"):
+            self.assertFalse(hasattr(ui, name), name)
+        self.assertLess(ui.mergeTryButton.mapTo(ui.mergeTab, QPoint()).y(), ui.mergeSoundLabel.mapTo(ui.mergeTab, QPoint()).y())
         strip = self.window.timeline.strip
         middle = strip.clip_rect(b).center()
         self.mouse_move(strip, middle.x(), middle.y())
@@ -1800,33 +1811,49 @@ class AppTest(unittest.TestCase):
         ui = self.ui
         a, b, c = self.merge_clips()
         strip = self.window.timeline.strip
+        # the cut's name is a dropdown of the transitions
         patcher, offered = self.choose_in_menu("Wipe")
         with patcher:
-            self.right_click(strip.gap_rect(0))
+            self.left_click(strip.gap_parts(0)[0])
         self.assertIn("Seamless cut", offered[0])
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Fade"])  # the other cut keeps the default
-        self.assertEqual(self.window.merge_selected, (a, b))
-        self.assertEqual(ui.mergeTransitionCombo.currentText(), "Wipe")  # the Merge tab shows the selected cut
-        patcher, offered = self.choose_in_menu("Circle")  # from More
+        self.assertEqual(self.window.merge_selected, (a, b))  # and it is the one Try transition makes
+        patcher, offered = self.choose_in_menu("Circle")  # from More, in the right-click menu
         with patcher:
             self.right_click(strip.gap_rect(1))
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Circle"])
-        self.assertEqual(ui.mergeTransitionCombo.currentText(), "Circle")
         patcher, offered = self.choose_in_menu("0.5 s")
         with patcher:
             self.right_click(strip.gap_rect(1))
         self.assertIn("Length", offered[0])
         self.assertEqual([gap.detail for gap in strip.gaps], ["1.0 s", "0.5 s"])
         self.assertEqual(ui.mergeSummaryLabel.text(), "3 clips · 0:06 in all · drag them into order")  # 7 - 1 - 0.5 = 5.5 s
-        # the Merge tab edits the selected cut; clicking between the cuts and the clips selects them
-        ui.mergeSecondsSlider.setValue(20)
+        # the length under the name is a dropdown too: seconds, or frames for a Seamless cut
+        patcher, offered = self.choose_in_menu("2 s")
+        with patcher:
+            self.left_click(strip.gap_parts(1)[1])
+        self.assertEqual(offered[0], ["0.3 s", "0.5 s", "1 s", "1.5 s", "2 s", "3 s"])
         self.assertEqual([gap.detail for gap in strip.gaps], ["1.0 s", "2.0 s"])
         self.assertEqual(self.window.merge_default.transition, "Fade")
-        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.gap_rect(0).center().toPoint())
-        self.assertEqual((self.window.merge_selected, ui.mergeTransitionCombo.currentText()), ((a, b), "Wipe"))
-        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.clip_rect(c).center().toPoint())
+        self.window.set_cut(1, transition=merging.SEAMLESS)
+        patcher, offered = self.choose_in_menu("8 frames")
+        with patcher:
+            self.left_click(strip.gap_parts(1)[1])
+        self.assertEqual(offered[0], ["2 frames", "4 frames", "6 frames", "8 frames", "12 frames"])
+        self.assertEqual([gap.detail for gap in strip.gaps], ["1.0 s", "8 frames"])
+        self.window.set_cut(1, transition="Circle")
+        self.window.set_cut(1, seconds=2.0)
+        self.window.set_cut(0, transition="Cut")  # a plain cut has no length to choose
+        self.assertEqual(strip.gaps[0].detail, "")
+        patcher, offered = self.choose_in_menu()
+        with patcher:
+            self.left_click(strip.gap_parts(0)[1])
+        self.assertIn("Wipe", offered[0])  # the transitions, not lengths
+        self.window.set_cut(0, transition="Wipe")
+        # clicking a clip selects it, and no cut
+        self.left_click(strip.clip_rect(c))
         self.assertIsNone(self.window.merge_selected)
-        self.assertEqual((self.window.current, ui.mergeTransitionCombo.currentText()), (c, "Fade"))  # all the cuts
+        self.assertEqual(self.window.current, c)
         # the default changes the cuts that have no choice of their own, "all cuts" resets the rest
         self.window.pick_transition("Fade to black")
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Circle"])
@@ -2385,6 +2412,7 @@ class AppTest(unittest.TestCase):
             button.click()
             self.assertIn(f"photo_logo{ext}", ui.suffixExample.text())
             self.export()
+            self.assertTrue(self.saved(), f"{ext} was not saved: {self.window.failures}")
             self.assertEqual(self.saved()[0].suffix, ext)
             self.assertEqual(self.size_of(self.saved()[0]), (1600, 1600))
         sizes = {}

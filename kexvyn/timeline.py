@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QWidget
 from . import theme
 
 BLOCK_HEIGHT = 62
-GAP_WIDTH = 76
+GAP_WIDTH = 86
 PADDING = 8
 MIN_BLOCK = 64
 DEFAULT_SECONDS = 3.0  # until the clip's length is known
@@ -81,9 +81,23 @@ class Strip(QWidget):
         return next((i for i, rect in enumerate(self.gap_rects) if rect.contains(point)), -1)
 
     # ----- what happens
+    def gap_parts(self, index):
+        """The two dropdowns of a cut: its transition (top) and its length (bottom)."""
+        rect = self.gap_rect(index)
+        pill = QRectF(rect.left() + 8, rect.center().y() - 19, rect.width() - 16, 38)
+        return QRectF(pill.left(), pill.top(), pill.width(), 19), QRectF(pill.left(), pill.top() + 19, pill.width(), 19)
+
     def mousePressEvent(self, event):
         point = event.position()
         clip, gap = self.clip_at(point), self.gap_at(point)
+        if event.button() == Qt.MouseButton.LeftButton and gap >= 0:  # a dropdown opens under the cut
+            name, length = self.gap_parts(gap)
+            where = self.mapToGlobal(QPointF(name.left(), length.bottom() + 2).toPoint())
+            if self.gaps[gap].detail and point.y() >= length.top():
+                self.owner.lengthMenuRequested.emit(gap, where)
+            else:
+                self.owner.cutMenuRequested.emit(gap, where)
+            return
         if event.button() == Qt.MouseButton.RightButton:
             where = event.globalPosition().toPoint()
             if gap >= 0:
@@ -93,9 +107,7 @@ class Strip(QWidget):
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
-        if gap >= 0:
-            self.owner.cutClicked.emit(gap)
-        elif clip >= 0:
+        if clip >= 0:
             self.press = (clip, point)
             self.owner.clipClicked.emit(self.clips[clip].path)
         else:
@@ -222,13 +234,17 @@ class Strip(QWidget):
         metrics = QFontMetrics(font)
         p.setPen(theme.color("#e8eaf0"))
         top = QRectF(pill.left() + 2, pill.top() + 3, pill.width() - 4, 16)
+        arrow = " ▾"  # both lines open a dropdown
         p.drawText(top, Qt.AlignmentFlag.AlignCenter,
-                   metrics.elidedText(gap.name, Qt.TextElideMode.ElideRight, round(top.width())))
-        font.setBold(False)
-        font.setPointSizeF(7.5)
-        p.setFont(font)
-        p.setPen(theme.color("#8b93a3"))
-        p.drawText(QRectF(pill.left(), pill.top() + 19, pill.width(), 14), Qt.AlignmentFlag.AlignCenter, gap.detail)
+                   metrics.elidedText(gap.name, Qt.TextElideMode.ElideRight,
+                                      round(top.width()) - metrics.horizontalAdvance(arrow)) + arrow)
+        if gap.detail:
+            font.setBold(False)
+            font.setPointSizeF(7.5)
+            p.setFont(font)
+            p.setPen(theme.color("#8b93a3"))
+            p.drawText(QRectF(pill.left(), pill.top() + 19, pill.width(), 14), Qt.AlignmentFlag.AlignCenter,
+                       gap.detail + arrow)
 
 
 def clip_tip(clip):
@@ -243,10 +259,10 @@ def length_text(seconds):
 
 class Timeline(QScrollArea):
     clipClicked = Signal(str)
-    cutClicked = Signal(int)
     emptyClicked = Signal()
     clipMoved = Signal(str, int)  # the clip, and its new place in the order
     cutMenuRequested = Signal(int, QPoint)
+    lengthMenuRequested = Signal(int, QPoint)
     clipMenuRequested = Signal(str, QPoint)
 
     def __init__(self, parent=None):

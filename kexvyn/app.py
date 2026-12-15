@@ -245,8 +245,6 @@ class MainWindow(QObject):
         self.merge_default = merging.Cut()  # for every cut that has no choice of its own
         self.merge_cuts = {}  # (the clip before, the clip after) -> the Cut chosen for that one
         self.merge_selected = None  # the pair of the cut being edited; None: the default, for all the cuts
-        self.merge_pick = self.merge_default.transition  # the transition shown in the Merge tab
-        self.loading_cut = False
         self.clip_facts = {}  # video -> probe(), or None when it can't be read: for the merged length and sizes
         self.facts_task = None
         self.clip_frames = set()  # the clips whose frames were asked for
@@ -254,23 +252,11 @@ class MainWindow(QObject):
         self.merge_sample = None  # Try transition being made: (Task, Merger)
         self.merge_where = "original"  # where Merge saves: next to the "original" clips, or the "custom" folder
         self.merge_custom_folder = ""
-        combo = ui.mergeTransitionCombo  # every transition: the usual ones, then FFmpeg's others
-        combo.clear()
-        combo.addItems(list(merging.TRANSITIONS))
-        combo.insertSeparator(combo.count())
-        combo.addItems(list(merging.MORE))
-        if not video.RIFE:
-            seamless = combo.model().item(combo.findText(merging.SEAMLESS))
-            seamless.setEnabled(False)
-            seamless.setToolTip("Needs RIFE, which is not part of this copy of Kexvyn")
-        combo.activated.connect(lambda index: self.pick_transition(combo.itemText(index)))
         self.merge_fill_buttons = dict(zip(merging.FILLS, (ui.mergeFillBlurredButton, ui.mergeFillBlackButton)))
         fills = QButtonGroup(self)
         for button in self.merge_fill_buttons.values():
             fills.addButton(button)
             button.toggled.connect(self.refresh)
-        for widget in (ui.mergeSecondsSlider, ui.mergeFramesSlider):
-            widget.valueChanged.connect(self.edit_cut)
         ui.mergeCrossfadeCheck.toggled.connect(self.refresh)
         ui.mergeSizeCombo.currentIndexChanged.connect(self.refresh)
         ui.mergeNameEdit.textChanged.connect(self.refresh)
@@ -279,10 +265,10 @@ class MainWindow(QObject):
         self.timeline = Timeline(ui.timelineCard)
         ui.timelineLayout.addWidget(self.timeline)
         self.timeline.clipClicked.connect(self.timeline_clip)
-        self.timeline.cutClicked.connect(self.select_cut)
         self.timeline.emptyClicked.connect(self.select_all_cuts)
         self.timeline.clipMoved.connect(self.move_clip)
         self.timeline.cutMenuRequested.connect(self.cut_menu)
+        self.timeline.lengthMenuRequested.connect(self.length_menu)
         self.timeline.clipMenuRequested.connect(self.clip_menu)
         ui.fileList.model().rowsMoved.connect(lambda *_: self.refresh())
         ui.fileList.itemChanged.connect(lambda _item: self.refresh() if self.merging() else None)  # ticked or not
@@ -1394,42 +1380,17 @@ class MainWindow(QObject):
         return merging.cut_for(self.merge_options(), *pair)
 
     def edited_cut(self):
-        """What the Merge tab shows: the selected cut, or the default."""
+        """The selected cut, or the default for the cuts without a choice of their own."""
         return self.cut_of(self.merge_selected) if self.merge_selected else self.merge_default
 
     def pick_transition(self, name):
-        self.merge_pick = name
-        self.show_pick()
-        self.edit_cut()
-
-    def show_pick(self):
-        """Show the chosen transition in the dropdown."""
-        combo = self.ui.mergeTransitionCombo
-        combo.blockSignals(True)
-        combo.setCurrentIndex(max(0, combo.findText(self.merge_pick)))
-        combo.blockSignals(False)
-
-    def show_cut_controls(self):
-        """Put the edited cut's choices in the Merge tab."""
-        cut, ui = self.edited_cut(), self.ui
-        self.loading_cut = True
-        self.merge_pick = cut.transition
-        self.show_pick()
-        ui.mergeSecondsSlider.setValue(round(cut.seconds * 10))
-        ui.mergeFramesSlider.setValue(cut.frames)
-        self.loading_cut = False
-
-    def edit_cut(self, *_):
-        """The Merge tab's controls changed: they are the selected cut's, or the default's."""
-        if self.loading_cut:
-            return
-        ui = self.ui
-        cut = merging.Cut(self.merge_pick, ui.mergeSecondsSlider.value() / 10, ui.mergeFramesSlider.value())
-        if self.merge_selected:
-            self.merge_cuts[self.merge_selected] = cut
+        """Choose the transition of the selected cut, or of every cut without its own choice."""
+        pairs = self.pairs()
+        if self.merge_selected in pairs:
+            self.set_cut(pairs.index(self.merge_selected), transition=name)
         else:
-            self.merge_default = cut
-        self.refresh()
+            self.merge_default = replace(self.merge_default, transition=name)
+            self.refresh()
 
     def set_cut(self, index, transition=None, seconds=None, frames=None):
         """Choose how the cut after the index-th ticked clip is made."""
@@ -1441,14 +1402,12 @@ class MainWindow(QObject):
         self.merge_cuts[pairs[index]] = merging.Cut(transition or before.transition,
                                                     before.seconds if seconds is None else seconds,
                                                     before.frames if frames is None else frames)
-        self.show_cut_controls()
         self.refresh()
 
     def use_for_all(self):
         self.merge_default = self.edited_cut()
         self.merge_cuts.clear()
         self.merge_selected = None
-        self.show_cut_controls()
         self.refresh()
 
     def select_cut(self, index):
@@ -1456,14 +1415,11 @@ class MainWindow(QObject):
         if self.worker is not None or not 0 <= index < len(pairs):
             return
         self.merge_selected = pairs[index]
-        self.show_cut_controls()
-        self.ui.settingsTabs.setCurrentWidget(self.ui.mergeTab)
         self.refresh()
 
     def select_all_cuts(self):
         if self.merge_selected is not None:
             self.merge_selected = None
-            self.show_cut_controls()
             self.refresh()
 
     def restore_cuts(self, data):
@@ -1486,7 +1442,6 @@ class MainWindow(QObject):
                     and known(item[2]) and number(item[3], 0.2, 3) and number(item[4], 2, 12)):
                 self.merge_cuts[(item[0], item[1])] = merging.Cut(item[2], float(item[3]), int(item[4]))
         self.merge_selected = None
-        self.show_cut_controls()
 
     def merge_options(self):
         ui, default = self.ui, self.merge_default
@@ -1532,17 +1487,18 @@ class MainWindow(QObject):
         if item is None:
             return
         self.merge_selected = None
-        self.show_cut_controls()
         self.ui.fileList.setCurrentItem(item)  # the preview shows it
         self.refresh()
 
+    LENGTHS = (0.3, 0.5, 1.0, 1.5, 2.0, 3.0)  # seconds of a transition
+    FRAME_COUNTS = (2, 4, 6, 8, 12)  # frames made anew for a Seamless cut
+
     def cut_menu(self, index, where=None):
-        """Right-click between two clips: how they meet."""
+        """The dropdown between two clips: how they meet."""
         pairs = self.pairs()
         if self.worker is not None or not 0 <= index < len(pairs):
             return
         self.merge_selected = pairs[index]
-        self.show_cut_controls()
         self.refresh()
         cut = self.edited_cut()
         menu = QMenu(self.ui)
@@ -1551,6 +1507,8 @@ class MainWindow(QObject):
             action.setCheckable(True)
             action.setChecked(name == cut.transition)
             action.setEnabled(name != merging.SEAMLESS or bool(video.RIFE))
+            if merging.HINTS.get(name):
+                action.setToolTip(merging.HINTS[name])
             action.triggered.connect(lambda _=False, n=name: self.set_cut(index, transition=n))
         more = menu.addMenu("More")
         for name in merging.MORE:
@@ -1558,17 +1516,42 @@ class MainWindow(QObject):
             action.setCheckable(True)
             action.setChecked(name == cut.transition)
             action.triggered.connect(lambda _=False, n=name: self.set_cut(index, transition=n))
-        if cut.kind not in (None, merging.SEAMLESS):
+        menu.setToolTipsVisible(True)
+        if cut.kind is not None:
             menu.addSeparator()
-            length = menu.addMenu("Length")
-            for seconds in (0.3, 0.5, 1.0, 1.5, 2.0, 3.0):
-                action = length.addAction(f"{seconds:g} s")
-                action.setCheckable(True)
-                action.setChecked(abs(cut.seconds - seconds) < 0.01)
-                action.triggered.connect(lambda _=False, v=seconds: self.set_cut(index, seconds=v))
+            self.add_lengths(menu.addMenu("Length"), index, cut)
         menu.addSeparator()
         menu.addAction("Use this for all cuts").triggered.connect(self.use_for_all)
         self.show_menu(menu, where)
+
+    def length_menu(self, index, where=None):
+        """The dropdown under a cut's transition: how long it lasts."""
+        pairs = self.pairs()
+        if self.worker is not None or not 0 <= index < len(pairs):
+            return
+        self.merge_selected = pairs[index]
+        self.refresh()
+        cut = self.edited_cut()
+        if cut.kind is None:
+            return
+        menu = QMenu(self.ui)
+        self.add_lengths(menu, index, cut)
+        self.show_menu(menu, where)
+
+    def add_lengths(self, menu, index, cut):
+        """Seconds for a transition, or the frames made anew for a Seamless cut."""
+        if cut.kind == merging.SEAMLESS:
+            for frames in self.FRAME_COUNTS:
+                action = menu.addAction(f"{frames} frames")
+                action.setCheckable(True)
+                action.setChecked(cut.frames == frames)
+                action.triggered.connect(lambda _=False, v=frames: self.set_cut(index, frames=v))
+            return
+        for seconds in self.LENGTHS:
+            action = menu.addAction(f"{seconds:g} s")
+            action.setCheckable(True)
+            action.setChecked(abs(cut.seconds - seconds) < 0.01)
+            action.triggered.connect(lambda _=False, v=seconds: self.set_cut(index, seconds=v))
 
     def show_menu(self, menu, where=None):
         """Open a timeline menu where the mouse is. (The tests answer it in its place.)"""
@@ -1615,6 +1598,8 @@ class MainWindow(QObject):
         missing = [path for path in self.ticked() if path not in self.clip_frames]
         if not missing or self.frames_task is not None:
             return
+        if not Path(self.temp.name).is_dir():  # Kexvyn is closing: its temporary folder is gone
+            return
         self.clip_frames.update(missing)
         folder = Path(self.temp.name) / "frames"
         folder.mkdir(exist_ok=True)
@@ -1646,21 +1631,10 @@ class MainWindow(QObject):
         pairs = self.pairs()
         if self.merge_selected and self.merge_selected not in pairs:  # its clips are no longer side by side
             self.merge_selected = None
-            self.show_cut_controls()
         chosen = self.ticked()
-        edited = self.edited_cut()
-        kind = edited.kind
-        seamless = kind == merging.SEAMLESS
-        ui.mergeHint.setText(merging.HINTS.get(edited.transition)
-                             or f"{edited.transition}: one of FFmpeg's transitions. Try transition shows it.")
-        for widget in (ui.mergeLengthLabel, ui.mergeLengthValue):
-            widget.setVisible(kind is not None)
-        ui.mergeSecondsSlider.setVisible(kind is not None and not seamless)
-        ui.mergeFramesSlider.setVisible(seamless)
         crossfades = any(cut.kind not in (None, merging.SEAMLESS) for cut in (self.merge_default, *self.merge_cuts.values()))
         for widget in (ui.mergeSoundLabel, ui.mergeCrossfadeCheck):
             widget.setVisible(crossfades)
-        ui.mergeLengthValue.setText(f"{edited.frames} frames" if seamless else f"{edited.seconds:.1f} s")
         facts = [self.clip_facts.get(path) for path in chosen]
         known = [fact for fact in facts if fact]
         cuts = [merging.cut_for(options, *pair) for pair in pairs]
@@ -1711,8 +1685,10 @@ class MainWindow(QObject):
         gaps = []
         for cut in cuts:
             detail = "" if cut.kind is None else f"{cut.frames} frames" if cut.kind == merging.SEAMLESS else f"{cut.seconds:.1f} s"
+            hint = merging.HINTS.get(cut.transition) or "One of FFmpeg's transitions. Try transition shows it."
             gaps.append(Gap(SHORT_NAMES.get(cut.transition, cut.transition), detail,
-                            f"{cut.transition}{', ' + detail if detail else ''}\nRight-click to choose another."))
+                            f"{cut.transition}{', ' + detail if detail else ''}\n{hint}\n"
+                            f"Click the name to choose another{', or the length to change it' if detail else ''}."))
         self.timeline.set_clips(clips, gaps)
         self.timeline.select(self.current if self.current in chosen else "",
                              pairs.index(self.merge_selected) if self.merge_selected in pairs else -1)
