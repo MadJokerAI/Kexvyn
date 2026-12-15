@@ -814,12 +814,23 @@ class MainWindow(QObject):
             # not inside the drop itself: the dialog would freeze the program the files came from
             QTimer.singleShot(0, lambda: self.gallery.add(paths))
         elif ui.pages.currentWidget() is ui.videoPage and self.mode == "image":
-            self.add_paths([path for path in paths if images.is_image(path)])
+            self.add_paths([path for path in self.with_folders(paths) if images.is_image(path)])
         elif ui.pages.currentWidget() is ui.videoPage:
-            self.add_paths([path for path in paths if path.lower().endswith(video.VIDEO_EXTS)])
-            images = [path for path in paths if path.lower().endswith(IMAGE_EXTS)]
-            if images and ui.settingsTabs.currentWidget() is ui.logoTab:
-                self.use_logo_file(images[0])
+            self.add_paths([path for path in self.with_folders(paths) if path.lower().endswith(video.VIDEO_EXTS)])
+            pictures = [path for path in paths if path.lower().endswith(IMAGE_EXTS)]
+            if pictures and ui.settingsTabs.currentWidget() is ui.logoTab:
+                self.use_logo_file(pictures[0])
+
+    @staticmethod
+    def with_folders(paths):
+        """Dropped files, with a dropped folder replaced by the files in it (not its subfolders), by name."""
+        found = []
+        for path in paths:
+            if Path(path).is_dir():
+                found += sorted((str(child) for child in Path(path).iterdir() if child.is_file()), key=str.casefold)
+            else:
+                found.append(path)
+        return found
 
     # ----- Metadata page
     def browse_prompt_file(self):

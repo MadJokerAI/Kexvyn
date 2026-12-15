@@ -897,6 +897,27 @@ class AppTest(unittest.TestCase):
         self.drop(self.logo)
         self.assertEqual(self.ui.logoLabel.text(), "new logo.png")
 
+    def test_drop_on_the_images_page(self):
+        self.click(self.ui.imagesPageButton)
+        logo_before = self.ui.logoLabel.text()
+        photo, video_file = self.photo(), self.clip()
+        folder = self.dir / "Pictures"
+        folder.mkdir()
+        for name in ("b.png", "A.webp", "notes.txt"):
+            self.picture(name).rename(folder / name) if name != "notes.txt" else (folder / name).write_text("x")
+        (folder / "inside").mkdir()
+        self.picture("deeper.png").rename(folder / "inside" / "deeper.png")
+        self.drop(photo, video_file, folder)  # on the Logo tab: pictures go in the list, not to the logo
+        names = [self.ui.fileList.item(i).text() for i in range(self.ui.fileList.count())]
+        self.assertEqual(names, ["photo.jpg", "A.webp", "b.png"])  # no video, text or subfolder
+        self.assertEqual(self.ui.logoLabel.text(), logo_before)
+        self.assertEqual(self.ui.preview.video_size, (300, 200))  # the first is shown
+        self.drop(photo)
+        self.assertEqual(self.ui.fileList.count(), 3)  # already listed
+        self.click(self.ui.videoPageButton)
+        self.drop(folder)
+        self.assertEqual(self.ui.fileList.count(), 0)  # pictures are not videos
+
     def open_gallery(self, folder="gallery"):
         root = self.dir / folder
         root.mkdir(exist_ok=True)
