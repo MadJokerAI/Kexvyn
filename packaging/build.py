@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -13,6 +14,7 @@ from kexvyn import __version__  # noqa: E402
 
 DIST = ROOT / "dist"
 WINDOWS = sys.platform == "win32"
+LINUX = sys.platform.startswith("linux")
 
 
 def tool(name):
@@ -27,7 +29,8 @@ def tool(name):
 def rife():
     """RIFE for smooth motion: its program, DLL, licence and models (every rife-v* folder), or None."""
     folder = ROOT / "tools" / "rife"
-    if not (folder / "rife-ncnn-vulkan.exe").is_file() or not (folder / "rife-v4.6").is_dir():
+    program = "rife-ncnn-vulkan.exe" if WINDOWS else "rife-ncnn-vulkan"
+    if not (folder / program).is_file() or not (folder / "rife-v4.6").is_dir():
         print("Note: RIFE was not found in tools/rife, so smooth motion will use FFmpeg's slower way.")
         return None
     return folder
@@ -58,7 +61,13 @@ def build():
                     "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "Kexvyn.spec")],
                    check=True, env=os.environ | {"KEXVYN_FFMPEG": str(ffmpeg), "KEXVYN_FFPROBE": str(ffprobe)} | extra)
     licenses(ffmpeg, exif)
-    trim()
+    if WINDOWS:
+        trim()
+    else:  # programs kept as data lose their "may run" mark on the way
+        for folder in ("ffmpeg", "rife", "exiftool"):
+            for path in (DIST / "Kexvyn" / "_internal" / folder).glob("*"):
+                if path.is_file() and path.suffix not in (".bin", ".param", ".txt", ".dll"):
+                    path.chmod(0o755)
     return exif
 
 
@@ -98,7 +107,8 @@ def licenses(ffmpeg, exif):
             "(from https://github.com/nihui/rife-ncnn-vulkan). The RIFE v4.6 and v4.26 models are by\n"
             "hzwer et al. (MIT License): https://github.com/hzwer/Practical-RIFE. vcomp140.dll is\n"
             "Microsoft's OpenMP runtime, part of the Visual C++ Redistributable.\n", encoding="utf-8")
-    found = {"FFmpeg-LICENSE.txt": [ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE"],
+    found = {"FFmpeg-LICENSE.txt": [ffmpeg.parent.parent / "LICENSE", ffmpeg.parent / "LICENSE",
+                                    ffmpeg.parent.parent / "LICENSE.txt"],
              "Python-LICENSE.txt": [Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / "LICENSE"]}
     for name, places in found.items():
         place = next((path for path in places if path.is_file()), None)
@@ -129,8 +139,9 @@ def licenses(ffmpeg, exif):
         "with your own build of the same version.\n", encoding="utf-8")
 
 
-def check(program, exif):
-    """Run the program's self-test without Python or FFmpeg on PATH, as on someone else's computer."""
+def check(program, exif, own_folder=True):
+    """Run the program's self-test without Python or FFmpeg on PATH, as on someone else's computer.
+    own_folder: the report must show the tools were found beside the program (an AppImage runs from elsewhere)."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         report = Path(temp) / "report.txt"
         clean = {key: value for key, value in os.environ.items() if not key.upper().startswith(("PYTHON", "QT_"))}
@@ -139,6 +150,7 @@ def check(program, exif):
             clean["LOCALAPPDATA"] = temp  # where winget's FFmpeg would be found
             clean["QT_QPA_FONTDIR"] = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
         clean["QT_QPA_PLATFORM"] = "offscreen"  # drawn in memory: a build never takes the focus from another window
+        clean["APPIMAGE_EXTRACT_AND_RUN"] = "1"  # an AppImage runs without FUSE, which GitHub's computers lack
         try:
             code = subprocess.run([str(program), "--self-test", str(report)], env=clean, timeout=300, cwd=temp).returncode
         except subprocess.TimeoutExpired:  # run() has stopped it
@@ -147,7 +159,7 @@ def check(program, exif):
         if code == "timeout":
             text += "It stopped answering after the last step above (a message box may have been waiting).\n"
     print(text)
-    if code != 0 or str(program.parent).casefold() not in text.casefold():
+    if code != 0 or own_folder and str(program.parent).casefold() not in text.casefold():
         sys.exit("The packaged program failed its self-test.")
     if exif and "ExifTool: ok" not in text:
         sys.exit("The packaged program could not use its ExifTool.")
@@ -183,7 +195,40 @@ def release_files(setup):
     print(setup, checksum, notes, sep="\n")
 
 
+def appimage():
+    """Linux: pack dist/Kexvyn into one file, dist/Kexvyn-x86_64.AppImage, with appimagetool."""
+    from PySide6.QtGui import QGuiApplication, QIcon
+
+    tool = ROOT / "build" / "appimagetool-x86_64.AppImage"
+    if not tool.is_file():
+        print("Downloading appimagetool …", flush=True)
+        urllib.request.urlretrieve(
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage", tool)
+        tool.chmod(0o755)
+    appdir = ROOT / "build" / "Kexvyn.AppDir"
+    shutil.rmtree(appdir, ignore_errors=True)
+    shutil.copytree(DIST / "Kexvyn", appdir / "usr" / "lib" / "kexvyn", symlinks=True)
+    run = appdir / "AppRun"  # what starts when the AppImage is opened
+    run.write_text('#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/lib/kexvyn/Kexvyn" "$@"\n')
+    run.chmod(0o755)
+    (appdir / "kexvyn.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Kexvyn\nComment=Finish videos and pictures before sharing them\n"
+        "Exec=Kexvyn %F\nIcon=kexvyn\nCategories=AudioVideo;Video;Graphics;\nTerminal=false\n")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    application = QGuiApplication.instance() or QGuiApplication([])  # needed to draw the icon
+    QIcon(str(ROOT / "kexvyn" / "assets" / "app.ico")).pixmap(256, 256).save(str(appdir / "kexvyn.png"))
+    output = DIST / "Kexvyn-x86_64.AppImage"
+    subprocess.run([str(tool), str(appdir), str(output)], check=True,
+                   env=os.environ | {"ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"})
+    return output
+
+
 if __name__ == "__main__":
-    check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"), build())
+    exif = build()
+    check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"), exif)
     if WINDOWS:
         installer()
+    elif LINUX:
+        packed = appimage()
+        check(packed, exif, own_folder=False)  # the finished file too, as someone would open it
+        release_files(packed)

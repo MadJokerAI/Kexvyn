@@ -1,0 +1,73 @@
+# Builds the Linux download, Kexvyn-x86_64.AppImage, on a Linux computer of GitHub's.
+# Start it under Actions → "Build for Linux" → "Run workflow". It also runs when a version tag (v…) is pushed.
+# The finished file is at the bottom of the run's page, under "Artifacts".
+name: Build for Linux
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  appimage:
+    # the older Ubuntu, so the AppImage also runs on Linux versions a few years old
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install what Qt needs (it is packed into the AppImage)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1 libfontconfig1 libdbus-1-3 fonts-dejavu-core \
+            mesa-vulkan-drivers libvulkan1
+
+      - name: Install Kexvyn's Python packages and PyInstaller
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Get FFmpeg 9.1 (a build that needs nothing else)
+        run: |
+          curl -sSL -o ffmpeg.tar.xz https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz
+          mkdir -p tools/ffmpeg unpacked
+          tar -xf ffmpeg.tar.xz -C unpacked --strip-components=1
+          cp unpacked/bin/ffmpeg unpacked/bin/ffprobe tools/ffmpeg/
+          cp unpacked/LICENSE.txt tools/ffmpeg/LICENSE
+          tools/ffmpeg/ffmpeg -hide_banner -version | head -1
+
+      - name: Get ExifTool (it runs with the Perl that Linux has)
+        run: |
+          version=$(curl -sS https://exiftool.org/ver.txt)
+          curl -sSL -o exiftool.tar.gz "https://exiftool.org/Image-ExifTool-$version.tar.gz"
+          mkdir -p tools/exiftool exiftool-unpacked
+          tar -xzf exiftool.tar.gz -C exiftool-unpacked --strip-components=1
+          cp exiftool-unpacked/exiftool tools/exiftool/
+          cp -r exiftool-unpacked/lib tools/exiftool/
+          tools/exiftool/exiftool -ver
+
+      - name: Keep RIFE between runs (it is an 830 MB download)
+        uses: actions/cache@v4
+        with:
+          path: tools/rife
+          key: rife-20250112-${{ runner.os }}-${{ hashFiles('packaging/get_rife.py') }}
+
+      - name: Get RIFE
+        run: python packaging/get_rife.py
+
+      - name: Build, self-test, and pack into an AppImage
+        run: python packaging/build.py
+
+      - name: Keep the AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kexvyn-Linux
+          path: |
+            dist/Kexvyn-x86_64.AppImage
+            dist/Kexvyn-x86_64.AppImage.sha256
+          if-no-files-found: error

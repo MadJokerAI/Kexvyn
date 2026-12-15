@@ -28,10 +28,11 @@ if sys.platform == "win32":
 
 DATAS = [(str(ROOT / "kexvyn" / "ui"), "kexvyn/ui"), (str(ROOT / "kexvyn" / "assets"), "kexvyn/assets")]
 EXIFTOOL = os.environ.get("KEXVYN_EXIFTOOL_BUILD")
-if EXIFTOOL:  # exiftool.find looks in exiftool/; exiftool_files must stay beside the program
+if EXIFTOOL:  # exiftool.find looks in exiftool/; exiftool_files (Windows) or lib (Mac, Linux) stays beside it
     DATAS.append((EXIFTOOL, "exiftool"))
-    if (Path(EXIFTOOL).parent / "exiftool_files").is_dir():
-        DATAS.append((str(Path(EXIFTOOL).parent / "exiftool_files"), "exiftool/exiftool_files"))
+    for folder in ("exiftool_files", "lib"):
+        if (Path(EXIFTOOL).parent / folder).is_dir():
+            DATAS.append((str(Path(EXIFTOOL).parent / folder), f"exiftool/{folder}"))
 
 # FFmpeg goes in a folder of its own, with its DLLs, as data so PyInstaller doesn't spread its DLLs among Qt's
 # (PySide6 brings its own avcodec-63.dll). video.find_tool looks in ffmpeg/.
@@ -40,7 +41,8 @@ DATAS += [(os.environ["KEXVYN_FFMPEG"], "ffmpeg"), (os.environ["KEXVYN_FFPROBE"]
 DATAS += [(str(dll), "ffmpeg") for dll in FFMPEG_DIR.glob("*.dll")]  # a shared build's libraries
 RIFE = os.environ.get("KEXVYN_RIFE_BUILD")
 if RIFE:  # video.find_rife looks in rife/
-    DATAS += [(str(Path(RIFE) / name), "rife") for name in ("rife-ncnn-vulkan.exe", "vcomp140.dll")]
+    DATAS += [(str(Path(RIFE) / name), "rife") for name in ("rife-ncnn-vulkan.exe", "vcomp140.dll", "rife-ncnn-vulkan")
+              if (Path(RIFE) / name).is_file()]
     DATAS += [(str(model), f"rife/{model.name}") for model in Path(RIFE).glob("rife-v*") if model.is_dir()]
 
 a = Analysis(
