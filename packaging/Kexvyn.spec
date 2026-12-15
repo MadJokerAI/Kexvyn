@@ -60,5 +60,9 @@ OWN_FOLDERS = {name.lower() for name in [p.name for p in FFMPEG_DIR.glob("*.dll"
 a.binaries = [entry for entry in a.binaries if entry[0].lower() not in OWN_FOLDERS]
 
 exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="Kexvyn", console=False, upx=False,
-          icon=ICON, version=version)
-COLLECT(exe, a.binaries, a.datas, name="Kexvyn", upx=False)
+          icon=ICON if sys.platform == "win32" else None, version=version)
+folder = COLLECT(exe, a.binaries, a.datas, name="Kexvyn", upx=False)
+if sys.platform == "darwin":  # the Mac app, Kexvyn.app, made from that folder
+    BUNDLE(folder, name="Kexvyn.app", icon=os.environ.get("KEXVYN_ICNS"), bundle_identifier="com.madjokerai.kexvyn",
+           version=__version__, info_plist={"CFBundleDisplayName": "Kexvyn", "NSHighResolutionCapable": True,
+                                            "LSMinimumSystemVersion": "12.0"})

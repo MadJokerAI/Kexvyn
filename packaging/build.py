@@ -15,6 +15,8 @@ from kexvyn import __version__  # noqa: E402
 DIST = ROOT / "dist"
 WINDOWS = sys.platform == "win32"
 LINUX = sys.platform.startswith("linux")
+MAC = sys.platform == "darwin"
+APP = DIST / "Kexvyn.app"  # Mac: the program, as one app
 
 
 def tool(name):
@@ -57,6 +59,8 @@ def build():
     extra = {"KEXVYN_EXIFTOOL_BUILD": str(exif)} if exif else {}
     if rife():
         extra["KEXVYN_RIFE_BUILD"] = str(rife())
+    if MAC and mac_icon():
+        extra["KEXVYN_ICNS"] = str(mac_icon())
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
                     "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "Kexvyn.spec")],
                    check=True, env=os.environ | {"KEXVYN_FFMPEG": str(ffmpeg), "KEXVYN_FFPROBE": str(ffprobe)} | extra)
@@ -64,11 +68,34 @@ def build():
     if WINDOWS:
         trim()
     else:  # programs kept as data lose their "may run" mark on the way
-        for folder in ("ffmpeg", "rife", "exiftool"):
-            for path in (DIST / "Kexvyn" / "_internal" / folder).glob("*"):
-                if path.is_file() and path.suffix not in (".bin", ".param", ".txt", ".dll"):
-                    path.chmod(0o755)
+        places = [DIST / "Kexvyn" / "_internal"]
+        if MAC:
+            places += [APP / "Contents" / "Resources", APP / "Contents" / "Frameworks"]
+        for place in places:
+            for folder in ("ffmpeg", "rife", "exiftool"):
+                for path in (place / folder).glob("*"):
+                    if path.is_file() and not path.is_symlink() and path.suffix not in (".bin", ".param", ".txt", ".dll"):
+                        path.chmod(0o755)
+    if MAC:  # sign it again, without an Apple account ("ad hoc"), after the changes above
+        subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(APP)], check=True)
     return exif
+
+
+def mac_icon():
+    """Mac: the K icon as an .icns file, made from app.ico with Qt. None if Qt can't write .icns."""
+    from PySide6.QtGui import QGuiApplication, QIcon, QImageWriter
+
+    icns = ROOT / "build" / "app.icns"
+    if icns.is_file():
+        return icns
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    application = QGuiApplication.instance() or QGuiApplication([])
+    if b"icns" not in [bytes(name) for name in QImageWriter.supportedImageFormats()]:
+        print("Note: Qt can't write .icns here, so the Mac app gets the standard icon.")
+        return None
+    icns.parent.mkdir(parents=True, exist_ok=True)
+    image = QIcon(str(ROOT / "kexvyn" / "assets" / "app.ico")).pixmap(512, 512).toImage()
+    return icns if QImageWriter(str(icns), b"icns").write(image) else None
 
 
 def trim():
@@ -140,9 +167,10 @@ def licenses(ffmpeg, exif):
         "with your own build of the same version.\n", encoding="utf-8")
 
 
-def check(program, exif, own_folder=True):
+def check(program, exif, home=None):
     """Run the program's self-test without Python or FFmpeg on PATH, as on someone else's computer.
-    own_folder: the report must show the tools were found beside the program (an AppImage runs from elsewhere)."""
+    home: the folder the report must show the tools were found in (normally the program's own);
+    False when it runs from somewhere else, as an AppImage or an app on a mounted .dmg does."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         report = Path(temp) / "report.txt"
         clean = {key: value for key, value in os.environ.items() if not key.upper().startswith(("PYTHON", "QT_"))}
@@ -160,7 +188,8 @@ def check(program, exif, own_folder=True):
         if code == "timeout":
             text += "It stopped answering after the last step above (a message box may have been waiting).\n"
     print(text)
-    if code != 0 or own_folder and str(program.parent).casefold() not in text.casefold():
+    home = program.parent if home is None else home
+    if code != 0 or home and str(home).casefold() not in text.casefold():
         sys.exit("The packaged program failed its self-test.")
     if exif and "ExifTool: ok" not in text:
         sys.exit("The packaged program could not use its ExifTool.")
@@ -224,12 +253,38 @@ def appimage():
     return output
 
 
+def dmg():
+    """Mac: put Kexvyn.app in dist/Kexvyn.dmg, beside a shortcut to Applications to drag it onto."""
+    stage = ROOT / "build" / "dmg"
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    subprocess.run(["ditto", str(APP), str(stage / "Kexvyn.app")], check=True)  # ditto keeps what an app needs
+    (stage / "Applications").symlink_to("/Applications")
+    output = DIST / "Kexvyn.dmg"
+    output.unlink(missing_ok=True)
+    subprocess.run(["hdiutil", "create", "-volname", "Kexvyn", "-srcfolder", str(stage), "-format", "UDZO",
+                    "-ov", str(output)], check=True)
+    return output
+
+
 if __name__ == "__main__":
     exif = build()
-    check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"), exif)
+    if MAC:
+        check(APP / "Contents" / "MacOS" / "Kexvyn", exif, home=APP)
+    else:
+        check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"), exif)
     if WINDOWS:
         installer()
     elif LINUX:
         packed = appimage()
-        check(packed, exif, own_folder=False)  # the finished file too, as someone would open it
+        check(packed, exif, home=False)  # the finished file too, as someone would open it
+        release_files(packed)
+    elif MAC:
+        packed = dmg()
+        mount = ROOT / "build" / "dmg-mounted"
+        subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(packed)], check=True)
+        try:  # the app inside the finished .dmg too, as someone would open it
+            check(mount / "Kexvyn.app" / "Contents" / "MacOS" / "Kexvyn", exif, home=False)
+        finally:
+            subprocess.run(["hdiutil", "detach", str(mount)], check=False)
         release_files(packed)
