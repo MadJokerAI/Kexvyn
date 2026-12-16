@@ -5,8 +5,11 @@ How it keeps up without slowing the window down:
 - Qt's QFileSystemWatcher tells us when a watched folder changes. We then wait a moment (more files
   usually follow) and read the folders again. Reading a folder's list of files is fast; making
   thumbnails is not.
-- Thumbnails are made one at a time by a background thread (ThumbMaker), newest files first, and each
-  one is shown as soon as it is ready. They are kept in memory, so a file is only read once.
+- Thumbnails come from a background thread (ThumbMaker), newest files first, and each one is shown as
+  soon as it is ready. On Windows, the ones File Explorer has already made are taken from Windows'
+  own thumbnail cache (win_thumbs.py), which is very quick. Otherwise the Feed makes its own (quicker
+  than asking Windows to make and store a new one). They are kept
+  in memory, so a file is only read once while the app runs.
 """
 import os
 import tempfile
@@ -19,7 +22,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QImageReader,
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
-from . import comfy, icons, theme, video
+from . import comfy, icons, theme, video, win_thumbs
 from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video
 from .gallery_page import Task, same_folder, show_in_folder
 from .widgets import load_ui
@@ -69,6 +72,9 @@ def scan(folders, depth=3):
 def make_thumb(path, temp):
     """A small picture of the file, at most THUMB_SIDE on its longer side. Null if it can't be read yet
     (a clip that is still being written, say)."""
+    image = win_thumbs.thumbnail(path, THUMB_SIDE, cached_only=True)  # one Windows already made: fastest
+    if not image.isNull():
+        return image
     if is_video(path):
         if not video.FFMPEG:
             return QImage()
@@ -118,6 +124,13 @@ class ThumbMaker(QThread):
         self.temp.cleanup()
 
     def run(self):
+        win_thumbs.start_thread()
+        try:
+            self.make_wanted()
+        finally:
+            win_thumbs.end_thread()
+
+    def make_wanted(self):
         while True:
             with self.lock:
                 while not self.wanted and not self.stopping:
@@ -198,7 +211,9 @@ class FeedPage(QObject):
         for check in (ui.feedImagesCheck, ui.feedVideosCheck, ui.feedHideAddedCheck):
             check.toggled.connect(lambda _on: self.fill_list())
             check.toggled.connect(lambda _on: self.changed.emit())
-        ui.feedSizeSlider.valueChanged.connect(self.resize_thumbs)
+        ui.feedSizeSlider.valueChanged.connect(self.size_moved)
+        self.size_timer = QTimer(self, singleShot=True, interval=150)  # redraw once the slider stops moving
+        self.size_timer.timeout.connect(lambda: self.resize_thumbs(self.ui.feedSizeSlider.value()))
         ui.feedOpenButton.clicked.connect(self.open_file)
         ui.feedShowButton.clicked.connect(self.show_file)
         ui.feedAddButton.clicked.connect(self.add_to_gallery)
@@ -232,6 +247,8 @@ class FeedPage(QObject):
             self.folders = [folder for folder in data["feed_folders"] if isinstance(folder, str) and folder]
         if type(data.get("feed_size")) is int:
             ui.feedSizeSlider.setValue(max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), data["feed_size"])))
+            self.size_timer.stop()
+            self.resize_thumbs(ui.feedSizeSlider.value(), remember=False)  # straight away, not after the pause
         for name, check in (("feed_images", ui.feedImagesCheck), ("feed_videos", ui.feedVideosCheck),
                             ("feed_hide_added", ui.feedHideAddedCheck)):
             if isinstance(data.get(name), bool):
@@ -453,6 +470,10 @@ class FeedPage(QObject):
             row.setIcon(self.icon_for(path, changed))
             if row is self.ui.feedList.currentItem():
                 self.show_preview(path)
+
+    def size_moved(self, value):
+        self.ui.feedSizeLabel.setText(f"{value} px")
+        self.size_timer.start()  # starts again with every step, so the grid is redrawn only when it stops
 
     def resize_thumbs(self, value, remember=True):
         ui = self.ui

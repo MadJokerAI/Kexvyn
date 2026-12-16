@@ -13,12 +13,12 @@ import test_app  # noqa: E402  draws windows off-screen, as all the tests do; al
 from test_app import ffmpeg, wait_for
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import feed_page, gallery, gallery_page
+from kexvyn import feed_page, gallery, gallery_page, win_thumbs
 from kexvyn.gallery import Gallery
 
 GRAPH = test_app.AppTest.GRAPH  # a ComfyUI prompt: "a red fox, {snow}", negative "blurry"
@@ -349,6 +349,67 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedStatus.text(), "Stopped watching a. Nothing was deleted.")
         self.assertTrue((a / "in a.png").is_file())
         self.assertEqual(self.names(), ["in b.png"])
+
+    def two_colour_picture(self, name):
+        """Red on top, blue below, a green strip on the left: shows a thumbnail is the right way round."""
+        image = QImage(600, 400, QImage.Format.Format_RGB32)
+        image.fill(QColor("#ff0000"))
+        painter = QPainter(image)
+        painter.fillRect(0, 200, 600, 200, QColor("#0000ff"))
+        painter.fillRect(0, 0, 100, 400, QColor("#00ff00"))
+        painter.end()
+        path = self.output / name
+        self.assertTrue(image.save(str(path)))
+        return path
+
+    def assert_right_way_round(self, thumb):
+        self.assertEqual(thumb.size().toTuple(), (320, 213))
+        right = thumb.width() - 5
+        for (x, y), want in (((right, 5), (255, 0, 0)), ((right, thumb.height() - 5), (0, 0, 255)),
+                             ((3, thumb.height() // 2), (0, 255, 0))):
+            got = thumb.pixelColor(x, y)
+            self.assertTrue(all(abs(a - b) <= 3 for a, b in zip(got.getRgb()[:3], want)), (x, y, got.name()))
+
+    @unittest.skipUnless(win_thumbs.AVAILABLE, "Windows only")
+    def test_windows_thumbnails(self):
+        win_thumbs.start_thread()
+        self.addCleanup(win_thumbs.end_thread)
+        for name in ("colours.png", "colours.jpg"):
+            path = self.two_colour_picture(name)
+            self.assertTrue(win_thumbs.thumbnail(path, 320, cached_only=True).isNull())  # new: Windows has none yet
+            self.assert_right_way_round(win_thumbs.thumbnail(path, 320))  # Windows makes one and keeps it
+            self.assert_right_way_round(win_thumbs.thumbnail(path, 320, cached_only=True))
+        clip = self.output / "clip.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=480x640:d=1", "-pix_fmt", "yuv420p", clip)
+        self.assertEqual(win_thumbs.thumbnail(clip, 320).height(), 320)  # clips too, without FFmpeg
+        self.assertTrue(win_thumbs.thumbnail(self.output / "missing.png", 320).isNull())
+        (self.output / "notes.txt").write_text("not a picture")
+        self.assertTrue(win_thumbs.thumbnail(self.output / "notes.txt", 320).isNull())  # its icon is not wanted
+
+    def test_own_thumbnails_when_windows_has_none(self):
+        path = self.two_colour_picture("colours.png")
+        with patch.object(win_thumbs, "thumbnail", lambda *a, **k: QImage()):  # as on Mac and Linux
+            self.assert_right_way_round(feed_page.make_thumb(path, str(self.dir)))
+            self.open_feed()
+            self.watch(self.output)
+            self.thumbs_made()
+        self.assertIn(feed_page.file_key(path), self.feed.thumbs)
+
+    def test_size_slider_redraws_when_it_stops(self):
+        self.picture("fox.png")
+        self.open_feed()
+        self.watch(self.output)
+        drawn = []
+        with patch.object(feed_page.FeedPage, "fill_list", lambda page: drawn.append(1)):
+            for value in range(150, 260, 10):  # dragging
+                self.f.feedSizeSlider.setValue(value)
+                QApplication.processEvents()
+            self.assertEqual(self.f.feedSizeLabel.text(), "250 px")  # the number follows at once
+            self.assertEqual(drawn, [])
+            wait_for(lambda: drawn)
+            QTest.qWait(300)
+        self.assertEqual(len(drawn), 1)  # once, when it stopped
+        self.assertEqual(self.f.feedList.iconSize().width(), 250)
 
     def test_a_file_that_cannot_be_read(self):
         (self.output / "broken.png").write_bytes(b"not a picture")
