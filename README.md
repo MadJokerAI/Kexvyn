@@ -16,7 +16,8 @@ with the AI prompts that made them.
 - **Logo**: place a logo on your videos, with size, distance from the edge, opacity, rotation and position. Choose when it
   appears and leaves, and let it stay still, slide, drift or bounce. Several logo slots to switch between
 - **Text**: a text box with its own size, space inside, position, timing, movement and rotation
-- **Audio**: change the volume up to 200% (a limiter keeps loud sound clean), mute it, or remove the sound track
+- **Audio**: change the volume up to 200% (a limiter keeps loud sound clean), mute it, or remove the sound track.
+  Add music or a voice on top, with its own volume, and choose when it starts and how long it plays
 - **Colour**: brightness, contrast, saturation and warmth
 - **Metadata**: keep it, remove all of it, or replace it with your own title, author, comment, copyright,
   description and creation date. Remove the location (GPS), and add extra tags of your own

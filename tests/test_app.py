@@ -107,6 +107,7 @@ class AppTest(unittest.TestCase):
         self.addCleanup(self.window.shut_down)
         self.ui = self.window.ui
         self.window.audio.setMuted(True)
+        self.window.music_audio.setMuted(True)
         self.ui.show()
 
     def restart(self):
@@ -276,6 +277,129 @@ class AppTest(unittest.TestCase):
             self.assertAlmostEqual(self.window.audio.volume(), level, places=3)
         self.ui.muteCheck.setChecked(True)
         self.assertEqual(self.window.audio.volume(), 0)
+
+    # ----- added audio (Audio tab)
+    def music(self, name="music å.wav", seconds=10):
+        path = self.dir / name
+        ffmpeg("-f", "lavfi", "-i", f"sine=frequency=880:duration={seconds}", path)
+        return path
+
+    def add_music(self, path):
+        with patch.object(kexvyn_app.QFileDialog, "getOpenFileName", lambda *a: (str(path), "")):
+            self.click(self.ui.addMusicButton)
+
+    def loudness_between(self, path, start, end):
+        """Mean loudness in dB of the sound from start to end seconds (-91 is silence)."""
+        r = subprocess.run([video.FFMPEG, "-ss", f"{start}", "-t", f"{end - start}", "-i", str(path),
+                            "-af", "volumedetect", "-vn", "-f", "null", "-"], capture_output=True, text=True)
+        return float(re.search(r"mean_volume: (\S+) dB", r.stderr).group(1))
+
+    def test_added_audio_plays_where_chosen(self):
+        ui = self.ui
+        ui.useLogoCheck.setChecked(False)
+        self.add(self.clip(seconds=4, audio=False))
+        wait_for(lambda: self.window.player.duration() > 0)
+        for slider in (ui.musicVolumeSlider, ui.musicStartSlider, ui.musicLengthSlider):
+            self.assertFalse(slider.isEnabled())  # nothing added yet
+        self.assertEqual(ui.musicFileLabel.text(), "No audio added")
+        self.add_music(self.music())
+        self.assertEqual(ui.musicFileLabel.text(), "music å.wav")
+        self.assertTrue(ui.musicLengthSlider.isEnabled())
+        self.assertEqual(ui.musicLengthSlider.maximum(), 40)  # the sliders reach to the end of the 4 s clip
+        self.assertEqual(ui.musicLengthValue.text(), "To the end")
+        ui.musicStartSlider.setValue(10)
+        ui.musicLengthSlider.setValue(20)
+        self.assertEqual((ui.musicStartValue.text(), ui.musicLengthValue.text()), ("1.0 s", "2.0 s"))
+        self.assertIn("Plays from 1.0 s to 3.0 s of this video (4.0 s long)", ui.musicTimeHint.text())
+        self.export()
+        out = self.saved()[0]
+        info = video.probe(out)
+        self.assertEqual(info["audio_codec"], "aac")
+        self.assertAlmostEqual(info["duration"], 4, delta=0.15)
+        self.assertLess(self.loudness_between(out, 0, 0.9), -60)  # silent before it starts
+        self.assertGreater(self.loudness_between(out, 1.6, 2.4), -30)  # heard in the middle
+        self.assertLess(self.loudness_between(out, 3.2, 3.9), -60)  # and silent after it ends
+
+    def test_added_audio_is_mixed_with_the_clip_sound(self):
+        ui = self.ui
+        ui.useLogoCheck.setChecked(False)
+        source = self.clip(seconds=3)
+        self.add(source)
+        wait_for(lambda: self.window.player.duration() > 0)
+        alone = self.loudness(source)[0]
+        self.add_music(self.music(seconds=1))
+        self.assertIn("The audio file is only 1.0 s long", ui.musicTimeHint.text())
+        ui.musicVolumeSlider.setValue(200)
+        self.assertEqual(ui.musicVolumeValue.text(), "200%  (+6.0 dB)")
+        self.export()
+        out = self.saved()[0]
+        self.assertGreater(self.loudness_between(out, 0.2, 0.8), alone + 2)  # both together
+        self.assertAlmostEqual(self.loudness_between(out, 1.5, 2.8), alone, delta=1)  # the clip's own after it
+        self.assertLess(self.loudness(out)[1], 0)  # the limiter stops clipping
+        # with the clip's own sound removed, only the added audio is left
+        ui.muteCheck.setChecked(True)
+        self.export()
+        out = self.saved()[0]
+        self.assertEqual(video.probe(out)["audio_codec"], "aac")
+        self.assertLess(self.loudness_between(out, 1.5, 2.8), -60)
+        # removed again: the video is saved as before
+        ui.muteCheck.setChecked(False)
+        self.click(ui.removeMusicButton)
+        self.assertEqual((self.window.settings().music, ui.musicFileLabel.text()), ("", "No audio added"))
+        self.assertFalse(ui.removeMusicButton.isEnabled())
+
+    def test_added_audio_must_be_sound(self):
+        self.add_music(self.logo)
+        self.assertEqual(len(self.boxes), 1)
+        self.assertIn("can't be used as audio", self.boxes[0])
+        self.assertEqual(self.window.settings().music, "")
+
+    def test_added_audio_survives_a_restart(self):
+        ui = self.ui
+        music = self.music()
+        self.add_music(music)
+        ui.musicVolumeSlider.setValue(70)
+        ui.musicStartSlider.setValue(5)
+        self.window.save_state()
+        self.restart()
+        s = self.window.settings()
+        self.assertEqual((s.music, s.music_volume, s.music_start, s.music_length), (str(music), 70, 0.5, 0.0))
+        # a length that isn't "to the end" is kept in seconds, whatever the slider's reach
+        self.ui.musicLengthSlider.setValue(25)
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.window.settings().music_length, 2.5)
+        # a file that is gone is said, and saving tells why it stops
+        music.unlink()
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.ui.musicFileLabel.text(), "Not found: music å.wav")
+        self.assertEqual(self.boxes, [])
+
+    def test_added_audio_on_merged_clips(self):
+        a, _b, _c = self.merge_clips()
+        self.add_music(self.music())
+        self.assertIn("of the merged video (5.0 s long)", self.ui.musicTimeHint.text())
+        self.export()
+        out = self.dir / "a_logo.mp4"
+        self.assertTrue(out.is_file())
+        self.assertGreater(self.loudness_between(out, 2.2, 2.8), -30)  # b.mp4 has no sound of its own
+
+    def test_preview_plays_the_added_audio(self):
+        self.add(self.clip(seconds=2))
+        wait_for(lambda: self.ui.previewButton.isEnabled())
+        self.add_music(self.music())
+        self.ui.musicStartSlider.setValue(5)
+        self.ui.musicVolumeSlider.setValue(50)
+        self.assertAlmostEqual(self.window.music_audio.volume(), 0.5, places=3)
+        self.click(self.ui.previewButton)
+        self.assertTrue(self.window.music_start_timer.isActive())
+        self.assertEqual(self.window.music_start_timer.interval(), 500)
+        self.assertAlmostEqual(self.window.music_stop_timer.interval(), 2000, delta=100)  # to the end of the clip
+        self.click(self.ui.previewButton)  # Stop
+        self.assertFalse(self.window.music_start_timer.isActive())
+        self.assertFalse(self.window.music_stop_timer.isActive())
+        self.assertTrue(self.window.music_player.source().isEmpty())  # the file is let go of again
 
     def test_folder_name_ending_and_quality(self):
         self.ui.useLogoCheck.setChecked(False)

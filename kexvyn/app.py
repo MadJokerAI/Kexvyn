@@ -35,6 +35,7 @@ ICON_FILE = HERE / "assets" / "app.ico"
 VIDEO_TYPES, IMAGE_TYPES = (" ".join("*" + ext for ext in exts) for exts in (video.VIDEO_EXTS, IMAGE_EXTS))
 VIDEO_FILTER = f"Videos ({VIDEO_TYPES})"
 IMAGE_FILTER = f"Images ({IMAGE_TYPES})"
+MUSIC_FILTER = "Audio (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.opus *.wma);;All files (*)"
 VIDEO_HINT = "Drop videos or logos here"
 IMAGE_HINT = "Drop images here"
 MERGE_HINT = "Drop the clips to merge here"
@@ -169,6 +170,8 @@ class MainWindow(QObject):
         ui.setWindowIcon(QIcon(str(ICON_FILE)))
         self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
         self.logo = QImage()
+        self.music_file = ""  # the added audio (Audio tab), "" for none
+        self.music_seconds = 0.0  # its length, 0 when unknown
         self.logo_file = ""  # the PNG copy of it that FFmpeg reads
         self.logo_cache = {}  # (path, time changed) -> (picture, PNG copy)
         self.logo_slots = [""] * 5  # the files that were chosen
@@ -287,6 +290,15 @@ class MainWindow(QObject):
         self.sink.videoFrameChanged.connect(self.show_frame)
         self.player.mediaStatusChanged.connect(self.media_status)
         self.player.errorOccurred.connect(self.media_error)
+        self.player.durationChanged.connect(lambda _ms: self.refresh())  # the sliders of the added audio fit the clip
+        # the added audio plays beside the clip in the preview: started and stopped by two timers
+        self.music_audio = QAudioOutput(self)
+        self.music_player = QMediaPlayer(self)
+        self.music_player.setAudioOutput(self.music_audio)
+        self.music_start_timer = QTimer(self, singleShot=True)
+        self.music_start_timer.timeout.connect(self.music_player.play)
+        self.music_stop_timer = QTimer(self, singleShot=True)
+        self.music_stop_timer.timeout.connect(self.music_player.stop)
 
         for button, page in ((ui.videoPageButton, ui.videoPage), (ui.imagesPageButton, ui.videoPage),
                              (ui.mergePageButton, ui.videoPage),
@@ -387,6 +399,10 @@ class MainWindow(QObject):
 
         ui.volumeSlider.valueChanged.connect(self.refresh)
         ui.muteCheck.toggled.connect(self.refresh)
+        ui.addMusicButton.clicked.connect(self.add_music)
+        ui.removeMusicButton.clicked.connect(lambda: self.set_music(""))
+        for slider in (ui.musicVolumeSlider, ui.musicStartSlider, ui.musicLengthSlider):
+            slider.valueChanged.connect(self.refresh)
         for percent in VOLUME_PRESETS:
             getattr(ui, f"volume{percent}Button").clicked.connect(
                 lambda _=False, p=percent: ui.volumeSlider.setValue(p))
@@ -416,7 +432,7 @@ class MainWindow(QObject):
                    "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider, "text_padding": ui.textPaddingSlider,
                    "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
-                   "volume": ui.volumeSlider}
+                   "volume": ui.volumeSlider, "music_volume": ui.musicVolumeSlider, "music_start": ui.musicStartSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
                   "drop_location": ui.dropLocationCheck, "merge_crossfade": ui.mergeCrossfadeCheck}
@@ -453,6 +469,8 @@ class MainWindow(QObject):
                  "merge_frames": default.frames,
                  "merge_cuts": [[a, b, cut.transition, cut.seconds, cut.frames] for (a, b), cut in self.merge_cuts.items()],
                  "merge_size": list(merging.SIZES)[ui.mergeSizeCombo.currentIndex()], "merge_name": ui.mergeNameEdit.text()}
+        # Plays for is kept in tenths of a second, and 0 for "to the end", whatever the clip's length
+        data |= {"music": self.music_file, "music_length": round(self.settings().music_length * 10)}
         return data | {"logo_slot": self.logo_slot, "suffix": ui.suffixEdit.text(), "folder": ui.outputFolderEdit.text()}
 
     def save_state(self):
@@ -530,6 +548,12 @@ class MainWindow(QObject):
             ui.mergeNameEdit.setText(text("merge_name"))
         if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
             self.logo_slot = data["logo_slot"]
+        if text("music") is not None:
+            self.set_music(text("music"), quiet=True)
+        if type(data.get("music_length")) is int:
+            length = ui.musicLengthSlider
+            length.setValue(length.maximum() if data["music_length"] <= 0 else
+                            max(length.minimum(), min(length.maximum(), data["music_length"])))
 
     def restore_state(self):
         """The Video page's settings are at the top of the file, the Images page's under "images"."""
@@ -812,6 +836,11 @@ class MainWindow(QObject):
                 padding_pct=ui.textPaddingSlider.value()),
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
+            music=self.music_file, music_volume=ui.musicVolumeSlider.value(),
+            music_start=ui.musicStartSlider.value() / 10,  # the sliders count in tenths of a second
+            # all the way to the right means "to the end of the clip", for clips of any length
+            music_length=0.0 if ui.musicLengthSlider.value() >= ui.musicLengthSlider.maximum()
+            else ui.musicLengthSlider.value() / 10,
             crf=video.QUALITY["Small file" if ui.qualitySmallButton.isChecked() else
                               "Balanced" if ui.qualityBalancedButton.isChecked() else "High"],
             smooth=next((key for key, button in self.smooth_buttons.items() if button.isChecked()), "Off"),
@@ -861,6 +890,7 @@ class MainWindow(QObject):
             "The preview can't play louder than 100%. You'll hear the boost in the finished video."
             if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
         self.audio.setVolume(0 if s.mute else min(1.0, s.volume / 100))
+        self.show_music(s)
         if self.mode == "image":
             o = s.image
             self.ui.imageFormatHint.setText(FORMAT_HINTS[o.format] + (
@@ -1181,6 +1211,7 @@ class MainWindow(QObject):
         self.select_video(None)
 
     def select_video(self, item, _previous=None):
+        self.stop_music()
         self.playing = False
         self.style_play_button()
         self.current = item.data(PATH_ROLE) if item else ""
@@ -1256,6 +1287,7 @@ class MainWindow(QObject):
             self.stop_playback()
 
     def media_error(self, _error, _text):
+        self.stop_music()
         self.playing = False
         self.style_play_button()
         self.ui.previewButton.setEnabled(False)
@@ -1269,8 +1301,10 @@ class MainWindow(QObject):
         self.style_play_button()
         self.player.setPosition(0)
         self.player.play()
+        self.start_music()
 
     def stop_playback(self):
+        self.stop_music()
         if self.playing:
             self.playing = False
             self.style_play_button()
@@ -1279,6 +1313,104 @@ class MainWindow(QObject):
 
     def style_play_button(self):
         self.ui.previewButton.setText("Stop" if self.playing else "Preview")
+
+    # ----- added audio (Audio tab)
+    def add_music(self):
+        start = str(Path(self.music_file).parent) if self.music_file else ""
+        path, _ = QFileDialog.getOpenFileName(self.ui, "Add audio", start, MUSIC_FILTER)
+        if path:
+            self.set_music(path)
+
+    def set_music(self, path, quiet=False):
+        """Use this audio file, or none with "". quiet: no message when it can't be read (when restoring)."""
+        seconds = 0.0
+        if path and video.FFPROBE:
+            try:
+                seconds = video.audio_length(path)
+            except Exception as exc:  # noqa: BLE001  not a sound file, or gone
+                if not quiet:
+                    QMessageBox.warning(self.ui, "Add audio", f"This file can't be used as audio:\n\n{exc}")
+                    return
+        self.stop_playback()
+        self.music_file, self.music_seconds = path, seconds
+        self.refresh()
+
+    def music_room(self):
+        """Seconds the added audio can play in: the merged video's length on Merge Clips, else the
+        selected video's. 0 when not known yet."""
+        if self.merging():
+            facts = [self.clip_facts.get(path) for path in self.ticked()]
+            if len(facts) >= 2 and all(facts):
+                cuts = [merging.cut_for(self.merge_options(), *pair) for pair in self.pairs()]
+                return merging.total_length([fact["duration"] for fact in facts], cuts)
+            return 0.0
+        return self.player.duration() / 1000 if self.current else 0.0
+
+    def show_music(self, s):
+        ui = self.ui
+        room = self.music_room()
+        # the sliders reach to the end of the clip (a minute when its length isn't known yet)
+        tenths = max(10, round(room * 10)) if room else 600
+        for slider in (ui.musicStartSlider, ui.musicLengthSlider):
+            if slider.maximum() != tenths:
+                to_the_end = slider is ui.musicLengthSlider and slider.value() >= slider.maximum()
+                slider.blockSignals(True)
+                slider.setMaximum(tenths)
+                if to_the_end:
+                    slider.setValue(tenths)
+                slider.blockSignals(False)
+                s = self.settings()
+        on = bool(s.music)
+        name = Path(s.music).name
+        ui.musicFileLabel.setText(name if on and self.music_seconds else
+                                  f"Not found: {name}" if on else "No audio added")
+        ui.musicFileLabel.setToolTip(s.music)
+        ui.removeMusicButton.setEnabled(on)
+        for widget in (ui.musicVolumeLabel, ui.musicVolumeValue, ui.musicVolumeSlider, ui.musicStartLabel,
+                       ui.musicStartValue, ui.musicStartSlider, ui.musicLengthLabel, ui.musicLengthValue,
+                       ui.musicLengthSlider):
+            widget.setEnabled(on)
+        ui.musicVolumeValue.setText(volume_text(s.music_volume))
+        ui.musicStartValue.setText(f"{s.music_start:.1f} s")
+        ui.musicLengthValue.setText("To the end" if s.music_length <= 0 else f"{s.music_length:.1f} s")
+        clip = "the merged video" if self.merging() else "this video"
+        if not on:
+            hint = ""
+        elif room:
+            start, length = video.music_window(s, room, self.music_seconds)
+            hint = (f"Plays from {start:.1f} s to {start + length:.1f} s of {clip} ({room:.1f} s long)."
+                    if length > 0 else f"Starts after the end of {clip}, so it isn't heard.")
+            if self.music_seconds and length >= self.music_seconds - 0.05 and start + length < room - 0.05:
+                hint += f" The audio file is only {self.music_seconds:.1f} s long."
+        elif self.merging():
+            hint = "Tick at least two clips to see where it plays."
+        else:
+            hint = "" if self.current else "Select a video to see where it plays."
+        if on and s.music_volume > 100:
+            hint += " The preview can't play it louder than 100%."
+        ui.musicTimeHint.setText(hint)
+        ui.musicTimeHint.setVisible(bool(hint))
+        self.music_audio.setVolume(min(1.0, s.music_volume / 100))
+
+    def start_music(self):
+        """The added audio in the preview, from its start for its length, in time with the clip."""
+        s = self.settings()
+        room = self.player.duration() / 1000
+        if not s.music or not self.music_seconds or room <= 0:
+            return
+        start, length = video.music_window(s, room, self.music_seconds)
+        if length <= 0:
+            return
+        # opened only while the preview plays, so the file can still be moved or deleted meanwhile
+        self.music_player.setSource(QUrl.fromLocalFile(s.music))
+        self.music_start_timer.start(round(start * 1000))
+        self.music_stop_timer.start(round((start + length) * 1000))
+
+    def stop_music(self):
+        self.music_start_timer.stop()
+        self.music_stop_timer.stop()
+        self.music_player.stop()
+        self.music_player.setSource(QUrl())
 
     # ----- logo
     def read_logo(self, path):
@@ -2032,6 +2164,8 @@ class MainWindow(QObject):
         if self.metadata_window is not None:
             self.metadata_window.shut_down()
         self.player.setSource(QUrl())
+        self.stop_music()
+        self.music_player.setSource(QUrl())
         if self.worker is not None:
             self.worker.cancel()
             self.worker.wait()

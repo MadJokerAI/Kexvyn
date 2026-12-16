@@ -64,6 +64,10 @@ class Settings:
     metadata: Metadata = Metadata()
     volume: float = 100.0  # percent
     mute: bool = False
+    music: str = ""  # an audio file mixed in on top of the clip's own sound; "" for none
+    music_volume: float = 100.0  # percent
+    music_start: float = 0.0  # seconds into the clip where the added audio begins
+    music_length: float = 0.0  # seconds it plays; 0 plays it to the end of the clip
     crf: int = QUALITY["High"]
     smooth: str = "Off"  # one of SMOOTH
     smooth_engine: str = "Auto"  # one of ENGINES
@@ -217,7 +221,71 @@ def probe(path):
     return {"width": max(2, w // 2 * 2), "height": max(2, h // 2 * 2), "duration": duration,
             "tags": visible(data), "fps": fps,
             "luma": luma_weights(video.get("color_space"), h),
-            "audio_codec": audio.get("codec_name") if audio else None}
+            "audio_codec": audio.get("codec_name") if audio else None,
+            "audio_channels": int(audio.get("channels") or 2) if audio else 0}
+
+
+def audio_facts(path):
+    """(seconds, channels) of an audio file (music, voice). Raises RuntimeError when it has no sound."""
+    data = ffprobe(path)
+    sound = next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), None)
+    if not sound:
+        raise RuntimeError(f"{Path(path).name} has no sound in it.")
+    try:
+        seconds = float(data.get("format", {}).get("duration") or 0)
+    except ValueError:
+        seconds = 0.0
+    return seconds, int(sound.get("channels") or 2)
+
+
+def audio_length(path):
+    return audio_facts(path)[0]
+
+
+def to_stereo(channels):
+    """Filters that make sound stereo at the same loudness. FFmpeg's own way turns a mono
+    sound 3 dB quieter, so mono is copied to both sides instead."""
+    return ("pan=stereo|c0=c0|c1=c0" if channels == 1 else "aformat=channel_layouts=stereo") + \
+        ",aresample=48000"
+
+
+MUSIC_FADE = 0.5  # seconds the added audio fades out at the end, so it doesn't stop with a click
+
+
+def music_window(s, duration, music_seconds=0.0):
+    """(start, length) in seconds of the added audio inside a clip of this duration.
+    Length is cut short by the end of the clip and by the end of the audio file itself."""
+    start = max(0.0, min(s.music_start, duration))
+    room = duration - start
+    length = room if s.music_length <= 0 else min(s.music_length, room)
+    if music_seconds > 0:
+        length = min(length, music_seconds)
+    return start, max(0.0, length)
+
+
+def music_filters(s, index, info, clip_sound, clip_gain):
+    """The sound part of the filter graph when an audio file is added: input number index is the
+    audio file. It is cut to its length, faded at both ends, moved to its start, and mixed with the
+    clip's own sound (when kept) at full length of the clip. Ends in [a]."""
+    duration = info["duration"]
+    start, length = music_window(s, duration, info["music_seconds"])
+    fade = min(MUSIC_FADE, length / 2)
+    chain = (f"[{index}:a:0]atrim=0:{length:.3f},asetpts=PTS-STARTPTS,{to_stereo(info['music_channels'])},"
+             f"volume={s.music_volume / 100:.3f},afade=t=in:d=0.05,"
+             f"afade=t=out:st={max(0.0, length - fade):.3f}:d={fade:.3f}")
+    if start > 0:
+        chain += f",adelay=delays={round(start * 1000)}:all=1"
+    if clip_sound:
+        steps = [f"{chain}[music]",
+                 f"[0:a:0]{to_stereo(info.get('audio_channels', 2))},volume={clip_gain:.3f}[own]",
+                 # the clip's own sound sets the length; the added audio is padded with silence to fit
+                 "[music]apad[musicpad]",
+                 "[own][musicpad]amix=inputs=2:duration=first:dropout_transition=0:normalize=0"]
+    else:
+        steps = [f"{chain},apad"]
+    # silence to the end of the clip, never longer; the limiter stops clipping where the two add up
+    steps[-1] += f",atrim=0:{duration:.3f},alimiter=limit=0.97:level=false[a]"
+    return ";".join(steps)
 
 
 def rotated_size(w, h, angle):
@@ -419,7 +487,13 @@ def build_command(src, dst, s, info, text_file="", frames=None):
     gain = s.volume / 100
     keep_audio = info["audio_codec"] and not s.mute and gain > 0
     change_volume = keep_audio and gain != 1
-    if change_volume:
+    music = info.get("music_seconds", 0) > 0 and s.music_volume > 0  # export() checks the file
+    if music:
+        cmd += ["-i", s.music]
+        index = len(pictures) + (2 if frames else 1)
+        graph += ";" + music_filters(s, index, info, keep_audio, gain)
+        change_volume = True  # the sound is made anew, so it is mapped from [a] below
+    elif change_volume:
         graph += f";[0:a:0]volume={gain:.3f}"
         if gain > 1:
             graph += ",alimiter=limit=0.97:level=false"  # stops clipping when boosting
@@ -478,6 +552,10 @@ class Exporter:
         if self._cancel.is_set():
             raise Cancelled
         info = probe(src)
+        if s.music:
+            if not Path(s.music).is_file():
+                raise RuntimeError(f"The added audio file was not found:\n{s.music}")
+            info["music_seconds"], info["music_channels"] = audio_facts(s.music)
         if metadata_from:
             info["tags"], info["tags_from_elsewhere"] = read_tags(metadata_from), True
         self.engine = ""  # which smoothing was used: "RIFE", "FFmpeg" or ""
