@@ -340,6 +340,7 @@ class FeedTest(unittest.TestCase):
         self.restart()
         self.assertEqual(self.feed.folders, [str(a), str(b)])
         self.assertEqual((self.f.feedSizeSlider.value(), self.f.feedVideosCheck.isChecked()), (200, True))
+        self.assertTrue(self.f.feedCustomButton.isChecked())  # 200 is none of Small, Medium and Large
         # Remove stops watching; nothing is deleted
         self.f.feedVideosCheck.setChecked(False)
         self.open_feed()
@@ -399,6 +400,7 @@ class FeedTest(unittest.TestCase):
         self.picture("fox.png")
         self.open_feed()
         self.watch(self.output)
+        self.click(self.f.feedCustomButton)
         drawn = []
         with patch.object(feed_page.FeedPage, "fill_list", lambda page: drawn.append(1)):
             for value in range(150, 260, 10):  # dragging
@@ -410,6 +412,36 @@ class FeedTest(unittest.TestCase):
             QTest.qWait(300)
         self.assertEqual(len(drawn), 1)  # once, when it stopped
         self.assertEqual(self.f.feedList.iconSize().width(), 250)
+
+    def test_size_buttons(self):
+        self.picture("fox.png")
+        self.open_feed()
+        self.watch(self.output)
+        f = self.f
+        self.assertTrue(f.feedMediumButton.isChecked())
+        self.assertEqual(f.feedList.iconSize().width(), 140)
+        self.assertFalse(f.feedSizeSlider.isVisible())  # only for Custom
+        self.click(f.feedLargeButton)
+        self.assertEqual(f.feedList.iconSize().width(), 220)  # at once
+        self.click(f.feedSmallButton)
+        self.assertEqual(f.feedList.iconSize().width(), 100)
+        self.click(f.feedCustomButton)
+        self.assertTrue(f.feedSizeSlider.isVisible() and f.feedSizeLabel.isVisible())
+        self.assertEqual(f.feedSizeSlider.value(), 100)  # starts from the size shown
+        self.click(f.feedLargeButton)
+        self.assertFalse(f.feedSizeSlider.isVisible())
+        # remembered, also when a custom size happens to equal a preset
+        self.window.save_state()
+        self.restart()
+        self.open_feed()
+        self.assertTrue(self.f.feedLargeButton.isChecked())
+        self.assertEqual(self.f.feedList.iconSize().width(), 220)
+        self.click(self.f.feedCustomButton)
+        self.window.save_state()
+        self.restart()
+        self.assertTrue(self.f.feedCustomButton.isChecked())
+        self.open_feed()
+        self.assertTrue(self.f.feedSizeSlider.isVisible())
 
     def test_a_file_that_cannot_be_read(self):
         (self.output / "broken.png").write_bytes(b"not a picture")

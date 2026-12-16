@@ -36,6 +36,7 @@ MOST_SHOWN = 3000  # newest files shown; a folder with years of output would oth
 MOST_WATCHED = 300  # subfolders watched for changes, at most
 SCAN_PAUSE = 700  # ms to wait after a change before reading the folders: files often arrive in a burst
 ALL = ""  # the folder list's first row: every watched folder
+SIZES = {"feedSmallButton": 100, "feedMediumButton": 140, "feedLargeButton": 220}  # thumbnail sizes, in pixels
 
 
 def file_key(path):
@@ -212,6 +213,10 @@ class FeedPage(QObject):
             check.toggled.connect(lambda _on: self.fill_list())
             check.toggled.connect(lambda _on: self.changed.emit())
         ui.feedSizeSlider.valueChanged.connect(self.size_moved)
+        for name in SIZES:
+            getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
+        ui.feedCustomButton.clicked.connect(lambda: self.show_size_slider(True))
+        self.show_size_slider(False)
         self.size_timer = QTimer(self, singleShot=True, interval=150)  # redraw once the slider stops moving
         self.size_timer.timeout.connect(lambda: self.resize_thumbs(self.ui.feedSizeSlider.value()))
         ui.feedOpenButton.clicked.connect(self.open_file)
@@ -238,6 +243,7 @@ class FeedPage(QObject):
     def save(self):
         ui = self.ui
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
+                "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked()}
 
@@ -249,6 +255,11 @@ class FeedPage(QObject):
             ui.feedSizeSlider.setValue(max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), data["feed_size"])))
             self.size_timer.stop()
             self.resize_thumbs(ui.feedSizeSlider.value(), remember=False)  # straight away, not after the pause
+            # the button for that size; Custom when it was chosen, or the size is none of the three
+            preset = next((name for name, side in SIZES.items() if side == ui.feedSizeSlider.value()), None)
+            custom = data.get("feed_size_custom") is True or preset is None
+            getattr(ui, "feedCustomButton" if custom else preset).setChecked(True)
+            self.show_size_slider(custom)
         for name, check in (("feed_images", ui.feedImagesCheck), ("feed_videos", ui.feedVideosCheck),
                             ("feed_hide_added", ui.feedHideAddedCheck)):
             if isinstance(data.get(name), bool):
@@ -470,6 +481,23 @@ class FeedPage(QObject):
             row.setIcon(self.icon_for(path, changed))
             if row is self.ui.feedList.currentItem():
                 self.show_preview(path)
+
+    def pick_size(self, name):
+        """Small, Medium or Large: that size at once, without the slider."""
+        self.show_size_slider(False)
+        slider = self.ui.feedSizeSlider
+        slider.blockSignals(True)  # no redraw for each step: one, right away
+        slider.setValue(SIZES[name])
+        slider.blockSignals(False)
+        self.size_timer.stop()
+        self.resize_thumbs(SIZES[name])
+
+    def show_size_slider(self, shown):
+        """The slider and its number are only shown for Custom."""
+        self.ui.feedSizeSlider.setVisible(shown)
+        self.ui.feedSizeLabel.setVisible(shown)
+        if shown:
+            self.changed.emit()  # Custom is remembered
 
     def size_moved(self, value):
         self.ui.feedSizeLabel.setText(f"{value} px")
