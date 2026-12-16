@@ -16,14 +16,18 @@ from time import localtime, strftime
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QImageReader, QPainter, QPixmap
-from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyledItemDelegate
+from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem)
 
 from . import comfy, icons, theme, video
-from .gallery import Gallery, grab_frame, is_image, is_video
+from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video
 from .gallery_page import Task, same_folder, show_in_folder
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
+ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a gallery
+GREEN = "#4ade80"  # the tick of a file already in a gallery
+TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
 THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
 MOST_SHOWN = 3000  # newest files shown; a folder with years of output would otherwise make a huge list
 MOST_WATCHED = 300  # subfolders watched for changes, at most
@@ -128,6 +132,26 @@ class ThumbMaker(QThread):
             self.made.emit(path, image, changed)
 
 
+class TickDelegate(QStyledItemDelegate):
+    """Draws a file in the grid as usual, with a green tick in front of its name when it is in a gallery."""
+
+    def paint(self, painter, option, index):
+        if not index.data(ADDED_ROLE):
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = TICK_ROOM + opt.text  # leave room for the tick
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        # where the name was drawn: centred in its box, or cut short with … when it is too long
+        box = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, opt, opt.widget)
+        shown = opt.fontMetrics.elidedText(opt.text, opt.textElideMode, box.width() - 6)
+        left = box.left() + max(0, (box.width() - opt.fontMetrics.horizontalAdvance(shown)) // 2)
+        size = opt.fontMetrics.height() - 2
+        painter.drawPixmap(left + 1, box.center().y() - size // 2 + 1, icons.pixmap("check", theme.color(GREEN).name(), size))
+
+
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
 
@@ -139,14 +163,12 @@ class FeedPage(QObject):
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
         self.thumbs = {}  # file_key(path) -> (time changed, thumbnail)
         self.failed = {}  # file_key(path) -> (time changed, size) of files whose thumbnail couldn't be made yet
-        self.known = {}  # file_key(source) -> "Cats 0003": files already in a gallery
+        self.known = {}  # file_key(source) -> (gallery folder, id): files already in a gallery
         self.rows = {}  # file_key(path) -> its row in the list
         self.scanned = False
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
         self.closing = False
-        self.adding = set()  # file_key of files being added to the gallery from here
-        self.added = []  # for Undo: the last add only, as [(gallery folder, [(file, its id in the gallery), ...])]
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
@@ -164,6 +186,9 @@ class FeedPage(QObject):
         view.setWordWrap(False)
         view.setSelectionMode(QListView.SelectionMode.ExtendedSelection)  # Ctrl or Shift to add several at once
         view.setSpacing(4)
+        view.setItemDelegate(TickDelegate(view))
+        ui.feedTitleTick.setProperty("iconSize", 16)
+        theme.set_icon(ui.feedTitleTick, "check", GREEN)  # in front of the name of a file that is in a gallery
         view.currentItemChanged.connect(lambda *_: self.show_details())
         view.itemSelectionChanged.connect(self.show_buttons)
         view.itemDoubleClicked.connect(lambda _row: self.open_file())
@@ -177,7 +202,7 @@ class FeedPage(QObject):
         ui.feedOpenButton.clicked.connect(self.open_file)
         ui.feedShowButton.clicked.connect(self.show_file)
         ui.feedAddButton.clicked.connect(self.add_to_gallery)
-        ui.feedUndoButton.clicked.connect(self.undo_add)
+        ui.feedRemoveButton.clicked.connect(self.remove_from_gallery)
         ui.feedPreview.installEventFilter(self)  # double-click opens the file
         ui.feedGalleryCombo.activated.connect(self.gallery_picked)
         ui.feedGalleryCombo.setItemDelegate(QStyledItemDelegate(ui.feedGalleryCombo))
@@ -187,7 +212,6 @@ class FeedPage(QObject):
         self.show_folders()
         self.show_galleries()
         self.show_details()
-        self.show_undo()
 
     def eventFilter(self, watched, event):
         if watched is self.ui.feedPreview and event.type() == QEvent.Type.MouseButtonDblClick:
@@ -340,8 +364,9 @@ class FeedPage(QObject):
         self.rows = {}
         waiting = []
         for path, _root, changed, _size in shown:
-            row = QListWidgetItem(self.icon_for(path, changed), self.row_text(path), view)
+            row = QListWidgetItem(self.icon_for(path, changed), Path(path).name, view)
             row.setData(PATH_ROLE, path)
+            row.setData(ADDED_ROLE, file_key(path) in self.known)
             row.setToolTip(self.tip_for(path))
             row.setSizeHint(self.cell())
             self.rows[file_key(path)] = row
@@ -369,12 +394,13 @@ class FeedPage(QObject):
         self.show_details()
         self.show_buttons()
 
-    def row_text(self, path):
-        """The file's name, with a tick when it is already in a gallery."""
-        return ("✓ " if file_key(path) in self.known else "") + Path(path).name
+    def where(self, path):
+        """The gallery a file is in, as "Cats 0003", or ""."""
+        found = self.known.get(file_key(path))
+        return f"{Path(found[0]).name} {found[1]}" if found else ""
 
     def tip_for(self, path):
-        where = self.known.get(file_key(path))
+        where = self.where(path)
         return path + (f"\nAlready in the gallery: {where}" if where else "")
 
     def cell(self):
@@ -450,10 +476,23 @@ class FeedPage(QObject):
         row = self.ui.feedList.currentItem()
         return row.data(PATH_ROLE) if row else None
 
+    def in_gallery(self):
+        """The selected files that are in a gallery, as (file, gallery folder, id)."""
+        return [(path, *self.known[file_key(path)]) for path in self.chosen() if file_key(path) in self.known]
+
     def show_buttons(self):
         ui, chosen = self.ui, self.chosen()
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedAddButton.setText(f"Add {len(chosen)} files to Gallery" if len(chosen) > 1 else "Add to Gallery")
+        # Remove from (gallery): only for files that are in one
+        found = self.in_gallery()
+        galleries = {file_key(root): Path(root).name for _path, root, _id in found}
+        button = ui.feedRemoveButton
+        button.setEnabled(bool(found))
+        button.setText(f"Remove from {next(iter(galleries.values()))}" if len(galleries) == 1 else
+                       "Remove from galleries" if galleries else "Remove from gallery")
+        button.setToolTip("The gallery's copy is removed; your own file here is not touched." if found else
+                          "Select a file that is in a gallery (it has a green tick)")
 
     def show_details(self):
         ui, path = self.ui, self.current()
@@ -464,6 +503,7 @@ class FeedPage(QObject):
             ui.feedPreview.clear()
             ui.feedTitle.setText("Nothing selected")
             ui.feedTitle.setToolTip("")
+            ui.feedTitleTick.hide()
             ui.feedMeta.setText("")
             ui.feedPositiveView.setPlainText("")
             ui.feedNegativeView.setPlainText("")
@@ -472,6 +512,7 @@ class FeedPage(QObject):
             return
         ui.feedTitle.setText(Path(path).name)
         ui.feedTitle.setToolTip(path)
+        ui.feedTitleTick.setVisible(file_key(path) in self.known)
         found = next((entry for entry in self.files if entry[0] == path), None)
         parts = []
         if found:
@@ -480,7 +521,7 @@ class FeedPage(QObject):
             parts.append(Path(root).name + ("" if same_folder(inside, root) else f" / {inside.relative_to(root)}"))
             parts.append(strftime("%Y-%m-%d %H:%M", localtime(changed)))
             parts.append(f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} KB")
-        where = self.known.get(file_key(path))
+        where = self.where(path)
         if where:
             parts.append(f"In the gallery: {where}")
         ui.feedMeta.setText("   ·   ".join(parts))
@@ -567,55 +608,48 @@ class FeedPage(QObject):
             if not self.gallery.gallery:
                 return
         self.say("Adding…")
-        if self.gallery.add(paths):
-            self.adding |= {file_key(path) for path in paths}
-        else:
+        if not self.gallery.add(paths):
             self.say("")  # cancelled in the category window
 
     def files_added(self, root, pairs):
         name = Path(root).name
-        mine = [(source, item_id) for source, item_id in pairs if file_key(source) in self.adding]
-        self.adding -= {file_key(source) for source, _item_id in mine}
-        if mine:  # added from here, not from the Gallery page: Undo can take them back
-            self.added = [(root, mine)]  # Undo takes back only the last add
-            self.show_undo()
         for source, item_id in pairs:
-            self.known[file_key(source)] = f"{name} {item_id}"
-        for source, _item_id in pairs:
+            self.known[file_key(source)] = (root, item_id)
             row = self.rows.get(file_key(source))
             if row is not None:
-                row.setText(self.row_text(source))
+                row.setData(ADDED_ROLE, True)
                 row.setToolTip(self.tip_for(source))
         self.say(f"Added {len(pairs)} file{'s' if len(pairs) != 1 else ''} to {name}.")
         if self.ui.feedHideAddedCheck.isChecked():
             self.fill_list()
         else:
             self.show_details()
+            self.show_buttons()
 
-    def show_undo(self):
-        button = self.ui.feedUndoButton
-        button.setEnabled(bool(self.added))
-        if self.added:
-            root, pairs = self.added[-1]
-            count = f"{len(pairs)} files" if len(pairs) != 1 else Path(pairs[0][0]).name
-            button.setToolTip(f"Take {count} back out of {Path(root).name}. Your own files are not touched.")
-        else:
-            button.setToolTip("Nothing to undo yet")
-
-    def undo_add(self):
-        """Take the last files added from here back out of the gallery. The gallery's copies go where the
-        Gallery's Remove puts them, so its Undo can still put them back."""
-        if not self.added:
+    def remove_from_gallery(self):
+        """Take the selected files out of the gallery they are in. The gallery's copies go where the
+        Gallery's Remove puts them, so its Undo can put them back. The files here are not touched."""
+        found = self.in_gallery()
+        if not found:
             return
-        root, pairs = self.added.pop()
-        done = set(self.gallery.take_back(root, [item_id for _source, item_id in pairs]))
-        for source, item_id in pairs:
-            if item_id in done:
-                self.known.pop(file_key(source), None)
-        self.show_undo()
-        name = Path(root).name
-        self.say(f"Took {len(done)} file{'s' if len(done) != 1 else ''} back out of {name}." if done else
-                 f"Those files were no longer in {name}.")
+        names = Path(found[0][0]).name if len(found) == 1 else f"{len(found)} files"
+        galleries = sorted({Path(root).name for _path, root, _id in found})
+        if not self.gallery.confirm(f"Remove {names} from {' and '.join(galleries)}?\n\n"
+                                    f"The gallery's copy is moved to the {TRASH_NAME}; Undo on the Gallery page "
+                                    "puts it back. Your own file here is not touched.", "Remove"):
+            return
+        by_gallery = {}
+        for path, root, item_id in found:
+            by_gallery.setdefault(root, []).append((path, item_id))
+        removed = 0
+        for root, pairs in by_gallery.items():
+            done = set(self.gallery.take_back(root, [item_id for _path, item_id in pairs]))
+            for path, item_id in pairs:
+                if item_id in done or not Path(root).is_dir():
+                    self.known.pop(file_key(path), None)
+                    removed += item_id in done
+        self.say(f"Removed {removed} file{'s' if removed != 1 else ''} from {' and '.join(galleries)}." if removed else
+                 "Those files were no longer in the gallery.")
         self.fill_list()
         self.find_known()  # a file may also be in another gallery folder: it keeps its tick then
 
@@ -636,7 +670,7 @@ class FeedPage(QObject):
                 for item in items:
                     source = gallery.info(item["id"]).get("source")
                     if isinstance(source, str) and source:
-                        known[file_key(source)] = f"{Path(folder).name} {item['id']}"
+                        known[file_key(source)] = (folder, item["id"])
             return known
         self.tasks = [task for task in self.tasks if not task.isFinished()]
         task = Task(work, self)

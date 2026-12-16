@@ -92,7 +92,9 @@ class FeedTest(unittest.TestCase):
 
     def names(self):
         view = self.f.feedList
-        return [view.item(i).text() for i in range(view.count())] if view.isVisible() else []
+        # "✓ " marks a file with the green tick: one already in a gallery
+        return [("✓ " if view.item(i).data(feed_page.ADDED_ROLE) else "") + view.item(i).text()
+                for i in range(view.count())] if view.isVisible() else []
 
     def thumbs_made(self):
         wait_for(lambda: all(feed_page.file_key(view_path) in self.feed.thumbs or
@@ -220,37 +222,58 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedStatus.text(), "")
         self.assertEqual(len(Gallery(root).load()["items"]), 2)
 
-    def test_undo_add(self):
-        root = self.make_gallery("Pets")
+    def test_remove_from_gallery(self):
+        pets = self.make_gallery("Pets")
+        birds = self.make_gallery("Birds")
         self.picture("cat.png", age=30)
         self.picture("dog.png", age=20)
+        self.picture("bird.png", age=10)
         self.open_feed()
         self.watch(self.output)
-        self.assertFalse(self.f.feedUndoButton.isEnabled())
-        for name in ("cat.png", "dog.png"):  # two adds: Undo takes back only the last one
+        button = self.f.feedRemoveButton
+        self.assertEqual((button.text(), button.isEnabled()), ("Remove from gallery", False))
+        self.assertTrue(self.f.feedTitleTick.isHidden())
+        for name, folder in (("cat.png", "Pets"), ("dog.png", "Pets"), ("bird.png", "Birds")):
+            index = self.f.feedGalleryCombo.findText(folder)
+            self.f.feedGalleryCombo.setCurrentIndex(index)
+            self.f.feedGalleryCombo.activated.emit(index)
             self.select(name)
             with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
                 self.click(self.f.feedAddButton)
             self.gallery_idle()
-        self.assertEqual(self.names(), ["✓ dog.png", "✓ cat.png"])
-        self.assertEqual(self.f.feedUndoButton.toolTip(), "Take dog.png back out of Pets. Your own files are not touched.")
-        self.click(self.f.feedUndoButton)
-        self.assertEqual([item["file"] for item in Gallery(root).load()["items"]], ["cat.png"])
-        self.assertEqual(self.f.feedStatus.text(), "Took 1 file back out of Pets.")
-        self.assertEqual(self.names(), ["dog.png", "✓ cat.png"])
-        self.assertTrue((self.output / "dog.png").is_file())  # the original is not touched
-        self.assertFalse(self.f.feedUndoButton.isEnabled())  # only the last add: cat.png stays
-        self.assertEqual(self.f.feedUndoButton.toolTip(), "Nothing to undo yet")
-        # the Gallery page's own Undo can still put it back
+        self.assertEqual(self.names(), ["✓ bird.png", "✓ dog.png", "✓ cat.png"])
+        # the button names the gallery of what is selected, and the tick shows in front of the title
+        self.select("dog.png")
+        self.assertEqual((button.text(), button.isEnabled()), ("Remove from Pets", True))
+        self.assertFalse(self.f.feedTitleTick.isHidden())
+        self.select("dog.png", "bird.png")
+        self.assertEqual(button.text(), "Remove from galleries")
+        # asks first; No keeps it
+        asked = []
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda page, text, action: asked.append(text) or False):
+            self.select("dog.png")
+            self.click(button)
+        self.assertTrue(asked[0].startswith("Remove dog.png from Pets?"))
+        self.assertEqual(len(Gallery(pets).load()["items"]), 2)
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda page, text, action: True):
+            self.click(button)
+        self.assertEqual([item["file"] for item in Gallery(pets).load()["items"]], ["cat.png"])
+        self.assertEqual(self.f.feedStatus.text(), "Removed 1 file from Pets.")
+        self.assertEqual(self.names(), ["✓ bird.png", "dog.png", "✓ cat.png"])
+        self.assertTrue((self.output / "dog.png").is_file())  # the file here is not touched
+        self.assertEqual((button.text(), button.isEnabled()), ("Remove from gallery", False))  # dog.png is still selected
+        self.assertTrue(self.f.feedTitleTick.isHidden())
+        # several at once, from two galleries
+        self.select("cat.png", "bird.png")
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda page, text, action: True):
+            self.click(button)
+        self.assertEqual((Gallery(pets).load()["items"], Gallery(birds).load()["items"]), ([], []))
+        self.assertEqual(self.f.feedStatus.text(), "Removed 2 files from Birds and Pets.")
+        # the Gallery page's own Undo can put one back
         self.click(self.ui.galleryPageButton)
         self.click(self.ui.galleryUndoButton)
-        self.assertEqual(len(Gallery(root).load()["items"]), 2)
-        # an add made on the Gallery page itself is not the Feed's to undo
         self.open_feed()
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
-            self.window.gallery.add([str(self.picture("bird.png"))])
-        self.gallery_idle()
-        self.assertFalse(self.f.feedUndoButton.isEnabled())
+        wait_for(lambda: sum(name.startswith("✓ ") for name in self.names()) == 1)  # its tick is back
 
     def test_double_click_the_preview_opens_the_file(self):
         self.picture("fox.png")

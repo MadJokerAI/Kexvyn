@@ -183,12 +183,22 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
        </widget>
       </item>
       <item>
-       <widget class="QLabel" name="feedTitle">
-        <property name="text"><string>Nothing selected</string></property>
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy>
-        </property>
-       </widget>
+       <layout class="QHBoxLayout" name="feedTitleLayout" stretch="0,1">
+        <property name="spacing"><number>6</number></property>
+        <item>
+         <widget class="QLabel" name="feedTitleTick">
+          <property name="toolTip"><string>Already in a gallery</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="feedTitle">
+          <property name="text"><string>Nothing selected</string></property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy>
+          </property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <widget class="QLabel" name="feedMeta">
@@ -257,10 +267,9 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
        </widget>
       </item>
       <item>
-       <widget class="QPushButton" name="feedUndoButton">
-        <property name="text"><string>Undo add</string></property>
+       <widget class="QPushButton" name="feedRemoveButton">
+        <property name="text"><string>Remove from gallery</string></property>
         <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Nothing to undo yet</string></property>
        </widget>
       </item>
       <item>
