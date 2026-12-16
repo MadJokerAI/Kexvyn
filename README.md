@@ -4,6 +4,10 @@ Said "KECKS-vin". A Windows, Mac and Linux app for finishing videos and pictures
 adjust colour and sound, clean or set metadata, merge clips with transitions, and keep a gallery of your clips
 with the AI prompts that made them.
 
+> **Early version:** Kexvyn works, but it's still young and you may run into bugs. The Mac and Linux versions are
+> the newest and least tested. If something goes wrong, please tell me in
+> [Issues](https://github.com/MadJokerAI/Kexvyn/issues). It helps a lot.
+
 ![Kexvyn's Video page: a text box that slides from Start to End across a clip of a tiger](docs/screenshots/video-text.png)
 
 ## Features
