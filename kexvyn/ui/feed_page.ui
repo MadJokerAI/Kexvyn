@@ -175,6 +175,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
       <property name="bottomMargin"><number>14</number></property>
       <item>
        <widget class="QLabel" name="feedPreview">
+        <property name="toolTip"><string>Double-click to open it</string></property>
         <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
         <property name="maximumSize"><size><width>16777215</width><height>200</height></size></property>
         <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
@@ -253,6 +254,13 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         <property name="text"><string>Add to Gallery</string></property>
         <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
         <property name="primary" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="feedUndoButton">
+        <property name="text"><string>Undo add</string></property>
+        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+        <property name="toolTip"><string>Nothing to undo yet</string></property>
        </widget>
       </item>
       <item>

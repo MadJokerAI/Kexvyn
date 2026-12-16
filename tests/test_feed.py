@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however t
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
 from test_app import ffmpeg, wait_for
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -218,6 +219,64 @@ class FeedTest(unittest.TestCase):
             self.click(self.f.feedAddButton)
         self.assertEqual(self.f.feedStatus.text(), "")
         self.assertEqual(len(Gallery(root).load()["items"]), 2)
+
+    def test_undo_add(self):
+        root = self.make_gallery("Pets")
+        self.picture("cat.png", age=30)
+        self.picture("dog.png", age=20)
+        self.open_feed()
+        self.watch(self.output)
+        self.assertFalse(self.f.feedUndoButton.isEnabled())
+        for name in ("cat.png", "dog.png"):  # two adds: Undo takes back the last one first
+            self.select(name)
+            with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+                self.click(self.f.feedAddButton)
+            self.gallery_idle()
+        self.assertEqual(self.names(), ["✓ dog.png", "✓ cat.png"])
+        self.assertEqual(self.f.feedUndoButton.toolTip(), "Take dog.png back out of Pets. Your own files are not touched.")
+        self.click(self.f.feedUndoButton)
+        self.assertEqual([item["file"] for item in Gallery(root).load()["items"]], ["cat.png"])
+        self.assertEqual(self.f.feedStatus.text(), "Took 1 file back out of Pets.")
+        self.assertEqual(self.names(), ["dog.png", "✓ cat.png"])
+        self.assertTrue((self.output / "dog.png").is_file())  # the original is not touched
+        # the Gallery page's own Undo can still put it back
+        self.click(self.ui.galleryPageButton)
+        self.click(self.ui.galleryUndoButton)
+        self.assertEqual(len(Gallery(root).load()["items"]), 2)
+        # an add made on the Gallery page itself is not the Feed's to undo
+        self.open_feed()
+        self.click(self.f.feedUndoButton)  # takes back cat.png, the Feed's other add
+        self.assertFalse(self.f.feedUndoButton.isEnabled())
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            self.window.gallery.add([str(self.picture("bird.png"))])
+        self.gallery_idle()
+        self.assertFalse(self.f.feedUndoButton.isEnabled())
+
+    def test_double_click_the_preview_opens_the_file(self):
+        self.picture("fox.png")
+        self.open_feed()
+        self.watch(self.output)
+        opened = []
+        with patch.object(feed_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
+            QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
+            self.assertEqual(opened, [])  # nothing chosen yet
+            self.select("fox.png")
+            QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
+        self.assertEqual([Path(path) for path in opened], [self.output / "fox.png"])
+
+    def test_badges_show_image_or_clip(self):
+        self.picture("white.png", color="#ffffff")
+        self.open_feed()
+        self.watch(self.output)
+        self.thumbs_made()
+        icon = self.f.feedList.item(0).icon().pixmap(self.f.feedList.iconSize()).toImage()
+        ratio = icon.devicePixelRatio()
+        # the picture is 3:2, so it sits in the middle of the square; the badge is in its lower left corner
+        side = icon.width()
+        bottom = side // 2 + round(side / 3)
+        corner = icon.pixelColor(round(8 * ratio), bottom - round(16 * ratio))  # inside the badge, beside its mark
+        self.assertLess(corner.lightness(), 140)  # dark badge on the white picture
+        self.assertEqual(icon.pixelColor(side // 2, side // 2).name(), "#ffffff")  # the middle is the picture
 
     def test_add_to_another_gallery_folder(self):
         cats = self.make_gallery("Cats")

@@ -14,11 +14,11 @@ import threading
 from pathlib import Path
 from time import localtime, strftime
 
-from PySide6.QtCore import QFileSystemWatcher, QItemSelectionModel, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QImage, QImageReader, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyledItemDelegate
 
-from . import comfy, theme, video
+from . import comfy, icons, theme, video
 from .gallery import Gallery, grab_frame, is_image, is_video
 from .gallery_page import Task, same_folder, show_in_folder
 from .widgets import load_ui
@@ -145,6 +145,8 @@ class FeedPage(QObject):
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
         self.closing = False
+        self.adding = set()  # file_key of files being added to the gallery from here
+        self.added = []  # for Undo: (gallery folder, [(file, its id in the gallery), ...]), the last add last
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
@@ -175,6 +177,8 @@ class FeedPage(QObject):
         ui.feedOpenButton.clicked.connect(self.open_file)
         ui.feedShowButton.clicked.connect(self.show_file)
         ui.feedAddButton.clicked.connect(self.add_to_gallery)
+        ui.feedUndoButton.clicked.connect(self.undo_add)
+        ui.feedPreview.installEventFilter(self)  # double-click opens the file
         ui.feedGalleryCombo.activated.connect(self.gallery_picked)
         ui.feedGalleryCombo.setItemDelegate(QStyledItemDelegate(ui.feedGalleryCombo))
         self.gallery.changed.connect(self.show_galleries)  # its folder list may have changed
@@ -183,6 +187,13 @@ class FeedPage(QObject):
         self.show_folders()
         self.show_galleries()
         self.show_details()
+        self.show_undo()
+
+    def eventFilter(self, watched, event):
+        if watched is self.ui.feedPreview and event.type() == QEvent.Type.MouseButtonDblClick:
+            self.open_file()
+            return True
+        return False
 
     # ----- remembered between runs
     def save(self):
@@ -377,14 +388,29 @@ class FeedPage(QObject):
         square.fill(Qt.GlobalColor.transparent)
         thumb = self.thumbs.get(file_key(path))
         painter = QPainter(square)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if thumb and thumb[0] == changed and not thumb[1].isNull():
             image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
-            painter.drawImage((square.width() - image.width()) // 2, (square.height() - image.height()) // 2, image)
+            left, top = (square.width() - image.width()) // 2, (square.height() - image.height()) // 2
+            painter.drawImage(left, top, image)
+            picture = image.rect().translated(left, top)
         else:  # not made yet, or it can't be read
             painter.fillRect(square.rect(), theme.color("#1d2027"))
             painter.setPen(theme.color("#6b7280"))
             painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if is_video(path) else "Image")
+            picture = square.rect()
+        # a small badge in the picture's lower left corner: a camera for a clip, a picture for an image
+        badge, gap = round(22 * ratio), round(5 * ratio)
+        if picture.width() > badge + 2 * gap and picture.height() > badge + 2 * gap:
+            box = picture.adjusted(gap, picture.height() - badge - gap, 0, 0)
+            box.setSize(QSize(badge, badge))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 150))  # dark see-through, readable on light and dark pictures
+            painter.drawRoundedRect(box, 6 * ratio, 6 * ratio)
+            mark = icons.pixmap("video" if is_video(path) else "image", "#ffffff", 14, ratio)
+            mark.setDevicePixelRatio(1)  # this square is drawn in real pixels until it is finished
+            painter.drawPixmap(box.x() + (badge - mark.width()) // 2, box.y() + (badge - mark.height()) // 2, mark)
         painter.end()
         square.setDevicePixelRatio(ratio)
         return QIcon(square)
@@ -433,6 +459,7 @@ class FeedPage(QObject):
         ui, path = self.ui, self.current()
         for button in (ui.feedOpenButton, ui.feedShowButton):
             button.setEnabled(bool(path))
+        ui.feedPreview.setToolTip("Double-click to open it" if path else "")
         if not path:
             ui.feedPreview.clear()
             ui.feedTitle.setText("Nothing selected")
@@ -540,11 +567,18 @@ class FeedPage(QObject):
             if not self.gallery.gallery:
                 return
         self.say("Adding…")
-        if not self.gallery.add(paths):
+        if self.gallery.add(paths):
+            self.adding |= {file_key(path) for path in paths}
+        else:
             self.say("")  # cancelled in the category window
 
     def files_added(self, root, pairs):
         name = Path(root).name
+        mine = [(source, item_id) for source, item_id in pairs if file_key(source) in self.adding]
+        self.adding -= {file_key(source) for source, _item_id in mine}
+        if mine:  # added from here, not from the Gallery page: Undo can take them back
+            self.added.append((root, mine))
+            self.show_undo()
         for source, item_id in pairs:
             self.known[file_key(source)] = f"{name} {item_id}"
         for source, _item_id in pairs:
@@ -557,6 +591,33 @@ class FeedPage(QObject):
             self.fill_list()
         else:
             self.show_details()
+
+    def show_undo(self):
+        button = self.ui.feedUndoButton
+        button.setEnabled(bool(self.added))
+        if self.added:
+            root, pairs = self.added[-1]
+            count = f"{len(pairs)} files" if len(pairs) != 1 else Path(pairs[0][0]).name
+            button.setToolTip(f"Take {count} back out of {Path(root).name}. Your own files are not touched.")
+        else:
+            button.setToolTip("Nothing to undo yet")
+
+    def undo_add(self):
+        """Take the last files added from here back out of the gallery. The gallery's copies go where the
+        Gallery's Remove puts them, so its Undo can still put them back."""
+        if not self.added:
+            return
+        root, pairs = self.added.pop()
+        done = set(self.gallery.take_back(root, [item_id for _source, item_id in pairs]))
+        for source, item_id in pairs:
+            if item_id in done:
+                self.known.pop(file_key(source), None)
+        self.show_undo()
+        name = Path(root).name
+        self.say(f"Took {len(done)} file{'s' if len(done) != 1 else ''} back out of {name}." if done else
+                 f"Those files were no longer in {name}.")
+        self.fill_list()
+        self.find_known()  # a file may also be in another gallery folder: it keeps its tick then
 
     def find_known(self):
         """Which files are already in a gallery: read from every gallery folder's notes, in the background."""

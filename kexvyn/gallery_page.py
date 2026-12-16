@@ -906,6 +906,23 @@ class GalleryPage(QObject):
                 self.say(f"Moved {item['id']} to the {TRASH_NAME}" if how == "system" else
                          f"Moved {item['id']} to the gallery's Trash folder")
 
+    def take_back(self, root, ids):
+        """Remove items that were just added (the Feed's Undo). They go where Remove puts them, so the
+        Gallery's own Undo can still put them back. Returns the ids taken out."""
+        gallery = self.gallery if self.gallery and same_folder(self.gallery.root, root) else Gallery(root)
+        done = []
+
+        def remove():
+            there = {item["id"] for item in gallery.load()["items"]}  # one removed here meanwhile is skipped
+            for item_id in ids:
+                if item_id in there:
+                    self.removed.append((gallery, gallery.remove(item_id)))
+                    done.append(item_id)
+        if self.selected in ids:
+            self.selected = None
+        self.change(remove)
+        return done
+
     def undo(self):
         if self.removed:
             gallery, removed = self.removed.pop()
