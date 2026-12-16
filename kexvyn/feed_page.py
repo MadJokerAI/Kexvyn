@@ -443,7 +443,7 @@ class FeedPage(QObject):
             painter.setPen(theme.color("#6b7280"))
             painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if is_video(path) else "Image")
             picture = square.rect()
-        # a small badge in the picture's top right corner: a camera for a clip, a picture for an image
+        # a small badge in the picture's top right corner: a film frame for a clip, a picture for an image
         badge, gap = round(22 * ratio), round(5 * ratio)
         if picture.width() > badge + 2 * gap and picture.height() > badge + 2 * gap:
             box = picture.adjusted(picture.width() - badge - gap, gap, 0, 0)
@@ -451,7 +451,7 @@ class FeedPage(QObject):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 150))  # dark see-through, readable on light and dark pictures
             painter.drawRoundedRect(box, 6 * ratio, 6 * ratio)
-            mark = icons.pixmap("video" if is_video(path) else "image", "#ffffff", 14, ratio)
+            mark = icons.pixmap("film" if is_video(path) else "image", "#ffffff", 14, ratio)
             mark.setDevicePixelRatio(1)  # this square is drawn in real pixels until it is finished
             painter.drawPixmap(box.x() + (badge - mark.width()) // 2, box.y() + (badge - mark.height()) // 2, mark)
         painter.end()
