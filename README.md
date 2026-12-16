@@ -4,6 +4,10 @@ Said "KECKS-vin". A Windows, Mac and Linux app for finishing videos and pictures
 adjust colour and sound, clean or set metadata, merge clips with transitions, and keep a gallery of your clips
 with the AI prompts that made them.
 
+**Made for AI-created content.** For now, Kexvyn is built for people who make pictures and clips with AI,
+especially **ComfyUI** users. The Gallery reads the prompts saved inside ComfyUI files, and the Feed page watches
+your ComfyUI output folders. It works on any video or picture, but that's who it's made for first.
+
 > **Early version:** Kexvyn works, but it's still young and you may run into bugs. The Mac and Linux versions are
 > the newest and least tested. If something goes wrong, please tell me in
 > [Issues](https://github.com/MadJokerAI/Kexvyn/issues). It helps a lot.
