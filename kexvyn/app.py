@@ -887,7 +887,8 @@ class MainWindow(QObject):
         self.ui.smoothModelCombo.setEnabled(rife and self.ui.smoothModelCombo.count() > 1)
         self.ui.smoothGpuCombo.setEnabled(rife and self.ui.smoothGpuCombo.count() > 1)
         self.ui.volumeHint.setText(
-            "The preview can't play louder than 100%. You'll hear the boost in the finished video."
+            "Above 100%, a limiter keeps the sound from clipping. The preview can't play louder than 100%; "
+            "you'll hear the boost in the finished video."
             if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
         self.audio.setVolume(0 if s.mute else min(1.0, s.volume / 100))
         self.show_music(s)
