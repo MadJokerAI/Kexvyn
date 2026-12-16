@@ -152,9 +152,11 @@ class GalleryPage(QObject):
         self.ui = ui
         self.gallery = None
         self.data = {"categories": [], "subcategories": {}, "items": []}
-        self.selected = None  # item id
+        self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
         self.view = "", ""  # category, subcategory
-        self.removed = []  # for undo
+        self.removed = []  # for undo: (gallery, what its remove() returned)
+        self.everywhere = False  # searching every gallery folder, with All folders
+        self.others = {}  # folder -> Gallery, for the other folders' items found while searching
         self.problem = ""
         self.tried = set()  # folders that complete() has been through
         self.tasks = []
@@ -196,8 +198,8 @@ class GalleryPage(QObject):
         self.filter = ""  # lower case; with All files, only items whose text has it are shown, from every category
         self.kind = 0  # what All files looks through: 0 every file, 1 images, 2 videos (KINDS)
         self.view_before = None  # the category to go back to when the search ends
-        self.search_texts = {}  # item id -> everything searchable, lower case
-        self.shown_texts = {}  # item id -> the texts its boxes show, lower case, for counting matches
+        self.search_texts = {}  # key(item) -> everything searchable, lower case
+        self.shown_texts = {}  # key(item) -> the texts its boxes show, lower case, for counting matches
         self.land_on_last = False  # stepping back into an item starts at its last match
         # room for the longest count, so the centred bar keeps still as the count changes
         count = ui.galleryFindCount
@@ -207,6 +209,8 @@ class GalleryPage(QObject):
         self.find.stepped.connect(self.step_search)
         ui.galleryFindThisButton.toggled.connect(self.pick_scope)
         ui.galleryFindScopeCombo.activated.connect(self.scope_chosen)
+        ui.galleryFindFoldersButton.toggled.connect(self.search)
+        ui.galleryFindFoldersButton.toggled.connect(lambda _on: self.changed.emit())
         # its list draws with the style sheet's item colours, not the white of the blue box
         ui.galleryFindScopeCombo.setItemDelegate(QStyledItemDelegate(ui.galleryFindScopeCombo))
         ui.galleryRemoveButton.clicked.connect(self.remove)
@@ -221,6 +225,7 @@ class GalleryPage(QObject):
     # ----- remembered between runs
     def save(self):
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
+                "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
                 "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString()}
 
     def restore(self, data):
@@ -230,6 +235,8 @@ class GalleryPage(QObject):
                 self.ui.gallerySplitter.restoreState(QByteArray(base64.b64decode(split, validate=True)))
             except (binascii.Error, ValueError):
                 pass
+        if isinstance(data.get("gallery_search_all_folders"), bool):
+            self.ui.galleryFindFoldersButton.setChecked(data["gallery_search_all_folders"])
         folders = data.get("gallery_folders")
         if isinstance(folders, list):
             self.folders = [folder for folder in folders if isinstance(folder, str) and folder]
@@ -294,6 +301,22 @@ class GalleryPage(QObject):
             if not self.listed(folder):
                 self.folders.append(str(Path(folder)))
             self.switch_to(self.listed(folder))
+
+    def gallery_of(self, item):
+        """The gallery an item belongs to: the one shown, or, while searching All folders, another one."""
+        root = item.get("root")
+        if not root:
+            return self.gallery
+        if root not in self.others:
+            self.others[root] = Gallery(root)
+        return self.others[root]
+
+    @staticmethod
+    def key(item, root=""):
+        """What tells items apart: the id, and the folder for an item of a folder that isn't shown
+        (two folders can both have a 0001)."""
+        root = root or item.get("root") or ""
+        return f"{root}|{item['id']}" if root else item["id"]
 
     def listed(self, folder):
         """The list's own spelling of this folder, or None when it isn't on the list."""
@@ -364,7 +387,9 @@ class GalleryPage(QObject):
         """Make missing thumbnails and lengths, in the background."""
         if self.gallery and self.gallery.root.is_dir():
             gallery = self.gallery
-            items = [item for item in self.data["items"] if gallery.root / item["id"] not in self.tried]
+            # only the shown folder's own items: the others are just looked at while searching
+            items = [item for item in self.data["items"]
+                     if not item.get("root") and gallery.root / item["id"] not in self.tried]
             self.tried.update(gallery.root / item["id"] for item in items)
             if not items:
                 return
@@ -400,20 +425,22 @@ class GalleryPage(QObject):
     # ----- find
     def search_text(self, item):
         """The item's file name, prompts and settings, read once."""
-        if item["id"] not in self.search_texts:
-            info = self.gallery.info(item["id"]) if self.gallery else {}
+        key = self.key(item)
+        if key not in self.search_texts:
+            gallery = self.gallery_of(item)
+            info = gallery.info(item["id"]) if gallery else {}
             rows = info.get("settings") if isinstance(info.get("settings"), list) else []
             parts = [item["id"], str(item.get("file") or ""), str(info.get("positive") or ""),
                      str(info.get("negative") or "")]
             settings = [f"{row[0]}\n{row[1]}" for row in rows if isinstance(row, list) and len(row) == 2]
-            self.search_texts[item["id"]] = "\n".join(parts + settings).casefold()
-            self.shown_texts[item["id"]] = (parts[2].casefold(), parts[3].casefold(), "\n".join(settings).casefold())
-        return self.search_texts[item["id"]]
+            self.search_texts[key] = "\n".join(parts + settings).casefold()
+            self.shown_texts[key] = (parts[2].casefold(), parts[3].casefold(), "\n".join(settings).casefold())
+        return self.search_texts[key]
 
     def matches_in(self, item, term):
         """How many matches the item's boxes would mark, the way the finder counts them."""
         self.search_text(item)
-        positive, negative, settings = self.shown_texts[item["id"]]
+        positive, negative, settings = self.shown_texts[self.key(item)]
         if not self.ui.gallerySettingsView.isVisibleTo(self.ui.galleryPage):
             settings = ""
         return sum(text.count(term) for text in (positive, negative, settings))
@@ -426,6 +453,7 @@ class GalleryPage(QObject):
         """This file, or the All files dropdown; the one in use is blue."""
         combo = self.ui.galleryFindScopeCombo
         active = not self.ui.galleryFindThisButton.isChecked()
+        self.ui.galleryFindFoldersButton.setEnabled(active)  # This file looks in one item only
         if combo.property("active") != active:
             combo.setProperty("active", active)
             combo.style().unpolish(combo)  # so the style sheet sees the change
@@ -443,18 +471,23 @@ class GalleryPage(QObject):
         ui, term = self.ui, self.find.term()
         every = term.casefold() if not ui.galleryFindThisButton.isChecked() else ""
         kind = ui.galleryFindScopeCombo.currentIndex() if every else 0
-        if (every, kind) != (self.filter, self.kind):
+        everywhere = bool(every) and ui.galleryFindFoldersButton.isChecked()
+        if (every, kind, everywhere) != (self.filter, self.kind, self.everywhere):
             if every and not self.filter:  # a search starts: look in every category
                 self.view_before, self.view = self.view, ("", "")
             elif self.filter and not every:  # it ends: back to where it began
                 if self.view_before is not None:
                     self.view = self.view_before
                 self.view_before = None
-            self.filter, self.kind = every, kind
+            other_folders = everywhere != self.everywhere
+            self.filter, self.kind, self.everywhere = every, kind, everywhere
             for check in (ui.galleryImagesCheck, ui.galleryVideosCheck):
                 check.setEnabled(not every)  # the dropdown chooses while searching
-            self.fill_tree()
-            self.fill_list()  # also searches the selected item, through show_details
+            if other_folders:
+                self.refresh()  # reads the other folders' items, or leaves them again
+            else:
+                self.fill_tree()
+                self.fill_list()  # also searches the selected item, through show_details
             if self.filter and self.ui.galleryList.currentRow() < 0 and self.ui.galleryList.count():
                 self.ui.galleryList.setCurrentRow(0)  # so its matches show
         else:
@@ -540,12 +573,39 @@ class GalleryPage(QObject):
                 self.data = self.gallery.load()
             except (OSError, ValueError) as exc:
                 problem = str(exc)
-        self.problem = problem
+        if self.everywhere:
+            self.data["items"] += self.other_folders_items()
+        self.problem = problem if not self.everywhere else ""  # the other folders may still have matches
         self.search_texts, self.shown_texts = {}, {}
         for button in (ui.galleryAddButton, ui.newCategoryButton):
             button.setEnabled(there and not problem)
+        # each folder has its own categories, so they can't be picked while searching them all
+        ui.galleryTree.setEnabled(not self.everywhere)
         self.fill_tree()
         self.fill_list()
+
+    def other_folders_items(self):
+        """While searching All folders: the items of every other folder on the list, each marked with its
+        folder. Only read, never changed; a folder that is gone or can't be read is left out."""
+        items = []
+        for folder in self.folders:
+            if self.gallery and same_folder(folder, self.gallery.root) or not Path(folder).is_dir():
+                continue
+            try:
+                found = self.gallery_of({"root": folder}).load()["items"]
+            except (OSError, ValueError):
+                continue
+            items += [item | {"root": folder} for item in found]
+        return items
+
+    def row_text(self, item):
+        """A list row: its id and length, and while searching All folders, its folder's name first."""
+        seconds = item.get("seconds")
+        text = f"{item['id']} - {round(seconds)}s" if isinstance(seconds, (int, float)) else item["id"]
+        if self.everywhere:
+            root = item.get("root") or (self.gallery.root if self.gallery else "")
+            text = f"{Path(root).name} · {text}"
+        return text
 
     def fill_tree(self):
         tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
@@ -589,17 +649,16 @@ class GalleryPage(QObject):
         for item in self.data["items"]:
             if not self.wanted(item) or category and item["category"] != category or sub and item["subcategory"] != sub:
                 continue
-            seconds = item.get("seconds")
-            text = f"{item['id']} - {round(seconds)}s" if isinstance(seconds, (int, float)) else item["id"]
-            row = QListWidgetItem(QIcon(blank), text, view)
+            row = QListWidgetItem(QIcon(blank), self.row_text(item), view)
             row.setData(ROLE, item)
-            row.setToolTip(str(item.get("file") or ""))
+            row.setToolTip(str(item.get("file") or "") + (f"\nin {item['root']}" if item.get("root") else ""))
             self.waiting.append(row)
-            if item["id"] == self.selected:
+            if self.key(item) == self.selected:
                 chosen = row
         self.ui.galleryEmptyLabel.setText(self.problem or ("" if self.waiting else
-                                          (f"No {KINDS[self.kind]} match “{self.find.term()}”." if self.kind else
-                                           f"Nothing matches “{self.find.term()}”.") if self.filter else
+                                          (f"No {KINDS[self.kind]} match “{self.find.term()}”" if self.kind else
+                                           f"Nothing matches “{self.find.term()}”") +
+                                          (" in any gallery folder." if self.everywhere else ".") if self.filter else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)
@@ -624,7 +683,7 @@ class GalleryPage(QObject):
 
     def picture(self, item):
         """The item's thumbnails, side by side."""
-        folder, ratio = self.gallery.root / item["id"], self.ui.devicePixelRatioF()
+        folder, ratio = self.gallery_of(item).root / item["id"], self.ui.devicePixelRatioF()
         height = round(self.ui.gallerySizeSlider.value() * ratio)
         names = THUMBS if is_video(item.get("file") or "") else THUMBS[:1]
         images = [image.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation)
@@ -660,7 +719,7 @@ class GalleryPage(QObject):
 
     def pick_item(self, row, _previous=None):
         if not self.filling:
-            self.selected = row.data(ROLE)["id"] if row else None
+            self.selected = self.key(row.data(ROLE)) if row else None
             self.show_details()
 
     def current(self):
@@ -682,8 +741,10 @@ class GalleryPage(QObject):
         for button in (ui.galleryOpenButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
-        info = self.gallery.info(item["id"]) if item else {}
+        info = self.gallery_of(item).info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
+        if item and item.get("root"):  # found in another gallery folder
+            ui.galleryTitle.setText(f"{ui.galleryTitle.text()}   ·   in {Path(item['root']).name}")
         ui.galleryMeta.setText("   ·   ".join(
             str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
@@ -774,7 +835,7 @@ class GalleryPage(QObject):
     def open_item(self):
         item = self.current()
         if item:
-            path = self.gallery.media(item)
+            path = self.gallery_of(item).media(item)
             if not path.is_file():
                 self.complain("That file is no longer there.")
             else:
@@ -784,7 +845,7 @@ class GalleryPage(QObject):
         """The gallery's own copy, not the file it was added from."""
         item = self.current()
         if item:
-            path = self.gallery.media(item)
+            path = self.gallery_of(item).media(item)
             if path.is_file():
                 show_in_folder(path)
             elif path.parent.is_dir():
@@ -797,21 +858,22 @@ class GalleryPage(QObject):
         item = self.current()
         if not item:
             return
-        path = self.gallery.media(item)
+        gallery = self.gallery_of(item)
+        path = gallery.media(item)
         name, accepted = QInputDialog.getText(
             self.ui, "Rename file", f"New name for the gallery's copy of {path.name}.\n"
             "The file it was added from keeps its name.", text=path.stem)
         if not accepted or name.strip() in ("", path.stem, path.name):
             return
-        self.selected = item["id"]
+        self.selected = self.key(item)
         renamed = []
-        if self.change(lambda: renamed.append(self.gallery.rename_file(item["id"], name))):
+        if self.change(lambda: renamed.append(gallery.rename_file(item["id"], name))):
             self.say(f"Renamed {item['id']} to {renamed[0]}")
 
     def show_metadata(self):
         item = self.current()
         if item:
-            self.metadataWanted.emit(str(self.gallery.media(item)))
+            self.metadataWanted.emit(str(self.gallery_of(item).media(item)))
 
     def confirm(self, text, action):
         box = QMessageBox(QMessageBox.Icon.Warning, "Gallery", text, parent=self.ui)
@@ -824,26 +886,32 @@ class GalleryPage(QObject):
         item = self.current()
         if not item:
             return
-        if self.gallery.uses_system_trash():
+        gallery = self.gallery_of(item)
+        if gallery.uses_system_trash():
             where = f"It is moved to the {TRASH_NAME}. Undo puts it back."
         else:
             where = (f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder. "
                      "Undo puts it back.")
-        if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery?\n\n{where}", "Remove"):
+        folder = f" in {gallery.root.name}" if item.get("root") else ""
+        if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery{folder}?\n\n{where}", "Remove"):
             self.selected = None
-            if self.change(lambda: self.removed.append(self.gallery.remove(item["id"]))):
-                how = self.removed[-1][2] if self.removed else ""
+            if self.change(lambda: self.removed.append((gallery, gallery.remove(item["id"])))):
+                how = self.removed[-1][1][2] if self.removed else ""
                 self.say(f"Moved {item['id']} to the {TRASH_NAME}" if how == "system" else
                          f"Moved {item['id']} to the gallery's Trash folder")
 
     def undo(self):
         if self.removed:
-            removed = self.removed.pop()
+            gallery, removed = self.removed.pop()
+            put_back = []
 
             def restore():
-                self.selected = self.gallery.restore(removed)
+                put_back.append(gallery.restore(removed))
+                # it is selected again, in whichever folder it went back to
+                root = next((folder for folder, other in self.others.items() if other is gallery), "")
+                self.selected = self.key({"id": put_back[0]}, "" if gallery is self.gallery else root)
             if self.change(restore):
-                self.say(f"Restored {self.selected}")
+                self.say(f"Restored {put_back[0]}")
 
     # ----- categories
     def ask_name(self, title, text=""):

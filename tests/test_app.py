@@ -1236,6 +1236,62 @@ class AppTest(unittest.TestCase):
         self.open_window()
         self.assertEqual(self.folder_choices(), ["Old gallery", "", "Remove “Old gallery” from the list…"])
 
+    def test_search_all_gallery_folders(self):
+        ui = self.ui
+        cats = self.open_gallery("Cats")
+        fox = self.picture("fox.png", prompt=json.dumps(self.GRAPH))  # "fox" is in its prompt
+        self.gallery_add(fox, self.picture("plain.png"), category="Animals")
+        dogs = self.open_gallery("Dogs")
+        self.gallery_add(self.picture("plain.png"), fox)
+        self.pick_folder_choice("Cats")
+        self.click(ui.gallerySearchButton)
+        self.assertFalse(ui.galleryFindFoldersButton.isChecked())  # off at first: only the folder shown
+        QTest.keyClicks(ui.galleryFindEdit, "fox")
+        self.assertEqual(self.rows(), ["0001"])
+        self.assertEqual(ui.galleryFindCount.text(), "Match 1 of 1 · in 1 of 2 items")
+        # every folder on the list, each row with its folder's name
+        self.click(ui.galleryFindFoldersButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["Cats · 0001", "Dogs · 0002"])
+        self.assertEqual(ui.galleryFindCount.text(), "Match 1 of 2 · in 2 of 4 items")
+        self.assertFalse(ui.galleryTree.isEnabled())
+        QTest.keyClick(ui.galleryFindEdit, Qt.Key.Key_Return)  # on to the other folder's match
+        self.assertEqual(ui.galleryList.currentItem().text(), "Dogs · 0002")
+        self.assertEqual(ui.galleryTitle.text(), "0002   fox.png   ·   in Dogs")
+        self.assertIn("fox", ui.galleryPositiveView.toPlainText().casefold())
+        self.assertFalse(ui.galleryList.currentItem().icon().isNull())
+        # the buttons work on that folder's copy
+        opened = []
+        with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
+            self.click(ui.galleryOpenButton)
+        self.assertEqual(Path(opened[0]), dogs / "0002" / "fox.png")
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: ("dog fox", True)):
+            self.click(ui.galleryRenameFileButton)
+        self.assertTrue((dogs / "0002" / "dog fox.png").is_file())
+        self.assertEqual(ui.galleryList.currentItem().text(), "Dogs · 0002")  # still selected
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda *a: True):
+            self.click(ui.galleryRemoveButton)
+        self.assertFalse((dogs / "0002").exists())
+        self.assertEqual(self.rows(), ["Cats · 0001"])
+        self.assertTrue((cats / "0001").is_dir())  # the shown folder is untouched
+        self.click(ui.galleryUndoButton)
+        self.assertTrue((dogs / "0002" / "dog fox.png").is_file())
+        self.assertEqual(ui.galleryList.currentItem().text(), "Dogs · 0002")
+        # nothing found anywhere
+        ui.galleryFindEdit.setText("zebra")
+        self.assertEqual(ui.galleryEmptyLabel.text(), "Nothing matches “zebra” in any gallery folder.")
+        # the search ends: back to the folder shown, with its categories
+        ui.galleryFindEdit.clear()
+        self.assertEqual(self.rows(), ["0001", "0002"])
+        self.assertTrue(ui.galleryTree.isEnabled())
+        self.assertEqual(self.tree()[:2], ["All (2)", "Animals (2)"])
+        # This file looks in one item, so All folders can't be used with it; the choice is remembered
+        self.click(ui.galleryFindThisButton)
+        self.assertFalse(ui.galleryFindFoldersButton.isEnabled())
+        self.window.save_state()
+        self.restart()
+        self.assertTrue(self.ui.galleryFindFoldersButton.isChecked())
+
     def open_gallery(self, folder="gallery"):
         root = self.dir / folder
         root.mkdir(exist_ok=True)
