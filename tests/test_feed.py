@@ -443,6 +443,28 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.assertTrue(self.f.feedSizeSlider.isVisible())
 
+    def test_opening_stays_quick(self):
+        """Waiting files share one drawn placeholder, and the green ticks don't rebuild the grid."""
+        self.make_gallery("Pets")
+        for i in range(3):
+            self.picture(f"p{i}.png", age=i)
+        with patch.object(feed_page.ThumbMaker, "want", lambda maker, files: None):  # no thumbnails yet
+            self.open_feed()
+            self.watch(self.output)
+            icons = {self.f.feedList.item(i).icon().cacheKey() for i in range(3)}
+            self.assertEqual(len(icons), 1)  # one placeholder, drawn once
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            self.window.gallery.add([str(self.output / "p1.png")])
+        self.gallery_idle()
+        self.window.save_state()
+        self.restart()
+        built = []
+        real = feed_page.FeedPage.fill_list
+        with patch.object(feed_page.FeedPage, "fill_list", lambda page: (built.append(1), real(page))):
+            self.open_feed()
+            wait_for(lambda: self.names() == ["p0.png", "✓ p1.png", "p2.png"])
+        self.assertEqual(len(built), 1)  # built once; the tick was added to its row
+
     def test_a_file_that_cannot_be_read(self):
         (self.output / "broken.png").write_bytes(b"not a picture")
         self.picture("fine.png", age=30)

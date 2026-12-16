@@ -179,6 +179,7 @@ class FeedPage(QObject):
         self.failed = {}  # file_key(path) -> (time changed, size) of files whose thumbnail couldn't be made yet
         self.known = {}  # file_key(source) -> (gallery folder, id): files already in a gallery
         self.rows = {}  # file_key(path) -> its row in the list
+        self.drawn = {}  # drawn once, used for every file: placeholder squares and badge marks
         self.scanned = False
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
@@ -436,14 +437,20 @@ class FeedPage(QObject):
         return QSize(side + 12, side + 34)
 
     def icon_for(self, path, changed):
-        """The thumbnail, centred in a square, so the grid stays even whatever the picture's shape."""
+        """The thumbnail, centred in a square, so the grid stays even whatever the picture's shape.
+        A file still waiting for its thumbnail gets a grey square that is drawn once and shared."""
         side, ratio = self.ui.feedSizeSlider.value(), self.ui.devicePixelRatioF()
+        kind = "film" if is_video(path) else "image"
+        thumb = self.thumbs.get(file_key(path))
+        waiting = not (thumb and thumb[0] == changed and not thumb[1].isNull())
+        shared = ("square", kind, side, ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
+        if waiting and shared in self.drawn:
+            return self.drawn[shared]
         square = QPixmap(round(side * ratio), round(side * ratio))
         square.fill(Qt.GlobalColor.transparent)
-        thumb = self.thumbs.get(file_key(path))
         painter = QPainter(square)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if thumb and thumb[0] == changed and not thumb[1].isNull():
+        if not waiting:
             image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
             left, top = (square.width() - image.width()) // 2, (square.height() - image.height()) // 2
@@ -452,7 +459,7 @@ class FeedPage(QObject):
         else:  # not made yet, or it can't be read
             painter.fillRect(square.rect(), theme.color("#1d2027"))
             painter.setPen(theme.color("#6b7280"))
-            painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if is_video(path) else "Image")
+            painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if kind == "film" else "Image")
             picture = square.rect()
         # a small badge in the picture's top right corner: a film frame for a clip, a picture for an image
         badge, gap = round(22 * ratio), round(5 * ratio)
@@ -462,11 +469,17 @@ class FeedPage(QObject):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 150))  # dark see-through, readable on light and dark pictures
             painter.drawRoundedRect(box, 6 * ratio, 6 * ratio)
-            mark = icons.pixmap("film" if is_video(path) else "image", "#ffffff", 14, ratio)
-            mark.setDevicePixelRatio(1)  # this square is drawn in real pixels until it is finished
+            mark = self.drawn.get(("mark", kind, ratio))
+            if mark is None:  # drawn from its shape once, then reused
+                mark = icons.pixmap(kind, "#ffffff", 14, ratio)
+                mark.setDevicePixelRatio(1)  # this square is drawn in real pixels until it is finished
+                self.drawn[("mark", kind, ratio)] = mark
             painter.drawPixmap(box.x() + (badge - mark.width()) // 2, box.y() + (badge - mark.height()) // 2, mark)
         painter.end()
         square.setDevicePixelRatio(ratio)
+        if waiting:
+            self.drawn[shared] = QIcon(square)
+            return self.drawn[shared]
         return QIcon(square)
 
     def thumb_made(self, path, image, changed):
@@ -732,4 +745,17 @@ class FeedPage(QObject):
             return
         if task.result != self.known:
             self.known = task.result
-            self.fill_list()
+            if self.ui.feedHideAddedCheck.isChecked():
+                self.fill_list()  # files come and go
+            else:
+                self.show_known()
+
+    def show_known(self):
+        """Put the green ticks where they belong, without building the grid again."""
+        for key, row in self.rows.items():
+            added = key in self.known
+            if bool(row.data(ADDED_ROLE)) != added:
+                row.setData(ADDED_ROLE, added)
+                row.setToolTip(self.tip_for(row.data(PATH_ROLE)))
+        self.show_details()
+        self.show_buttons()
