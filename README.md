@@ -4,6 +4,8 @@ Said "KECKS-vin". A Windows, Mac and Linux app for finishing videos and pictures
 adjust colour and sound, clean or set metadata, merge clips with transitions, and keep a gallery of your clips
 with the AI prompts that made them.
 
+![Kexvyn's Video page: a text box that slides from Start to End across a clip of a tiger](docs/screenshots/video-text.png)
+
 ## Features
 
 **Video**
@@ -37,6 +39,10 @@ with the AI prompts that made them.
 **Gallery**
 - Keep your videos and pictures in categories, with thumbnails
 - Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
+
+![Adding a clip to the Gallery: pick a category and the start, middle and end frames](docs/screenshots/gallery-add.png)
+
+![A clip in the Gallery, with the ComfyUI prompt and settings that made it](docs/screenshots/gallery-prompt.png)
 
 **And also**
 - Dark and light mode
