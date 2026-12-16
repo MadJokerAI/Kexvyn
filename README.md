@@ -50,6 +50,10 @@ with the AI prompts that made them.
 
 ![A clip in the Gallery, with the ComfyUI prompt and settings that made it](docs/screenshots/gallery-prompt.png)
 
+**Feed**
+- Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
+- See a file's prompt, and add one or several to the Gallery; files already added get a tick
+
 **And also**
 - Dark and light mode
 - Drag and drop files onto the window
@@ -98,6 +102,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialog is `kexvyn/ui/gallery_add.ui`)
+- `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`
 - `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows
 - `kexvyn/theme.py`: dark and light mode
 - `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)

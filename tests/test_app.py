@@ -1695,7 +1695,7 @@ class AppTest(unittest.TestCase):
 
     def test_every_dark_colour_has_a_light_partner(self):
         layouts = Path(kexvyn_app.HERE / "ui").glob("*.ui")
-        used = {c.lower() for path in layouts for c in re.findall(r"#[0-9a-fA-F]{6}", path.read_text(encoding="utf-8"))}
+        used = {c.lower() for path in layouts for c in re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text(encoding="utf-8"))}
         same = {"#3b82f6", "#2563eb", "#ffffff"}  # blue and white look right on both
         self.assertEqual(used - same - set(theme.LIGHT), set())
 

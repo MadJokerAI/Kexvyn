@@ -146,6 +146,7 @@ class AddDialog(QObject):
 class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
+    filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
     def __init__(self, ui, parent=None):
         super().__init__(parent)
@@ -768,34 +769,39 @@ class GalleryPage(QObject):
         self.add(paths)
 
     def add(self, paths):
+        """Ask for a category, then copy the files in, in the background. False if nothing was started."""
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
         if not paths or not self.ready():
-            return
+            return False
         if self.problem:
             self.complain(self.problem)
-            return
+            return False
         answer = AddDialog(self.ui, paths, self.data, *self.view).ask()
         if answer is None:
-            return
+            return False
         category, sub, times = answer
         gallery = self.gallery
         self.say("Saving…")
 
         def work():
-            added, failed = [], []
+            added, failed, sources = [], [], []
             for path in paths:
                 if self.closing:
                     break
                 try:
                     added.append(gallery.add(path, category, sub, times))
+                    sources.append(str(path))
                 except Exception as exc:  # noqa: BLE001  one bad file must not stop the rest
                     failed.append(f"{Path(path).name}: {exc}")
-            return added, failed
-        self.run(work, self.added)
+            return added, failed, sources
+        self.run(work, lambda task: self.added(task, gallery))
+        return True
 
-    def added(self, task):
-        added, failed = task.result or ([], [task.error])
-        if added:
+    def added(self, task, gallery=None):
+        added, failed, sources = task.result or ([], [task.error], [])
+        if added and gallery is not None:
+            self.filesAdded.emit(str(gallery.root), list(zip(sources, added)))
+        if added and gallery is self.gallery:
             self.selected = added[-1]
             # show it, also when it went into another category
             items = {item["id"]: item for item in self.reload()}

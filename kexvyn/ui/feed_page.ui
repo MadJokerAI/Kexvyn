@@ -1,0 +1,272 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>FeedPage</class>
+ <widget class="QWidget" name="feedPage">
+  <property name="styleSheet">
+   <string notr="true">QFrame#feedSideCard, QFrame#feedListCard, QFrame#feedDetailCard { background: #1d2027; border-radius: 14px; }
+QListWidget#feedList { outline: none; }
+QListWidget#feedList::item { padding: 4px; border-radius: 8px; }
+QListWidget#feedList::item:selected { background: #2563eb; color: #ffffff; }
+QLabel#feedPreview { background: #0d0f12; border-radius: 10px; }
+QLabel#feedPositiveLabel { color: #4ade80; }
+QLabel#feedNegativeLabel { color: #f87171; }
+QLabel#feedTitle { font-weight: bold; }
+QComboBox#feedGalleryCombo { combobox-popup: 0; padding: 4px 12px; }
+QComboBox#feedGalleryCombo:hover { background: #363b46; }
+QComboBox#feedGalleryCombo::drop-down { width: 28px; border: none; }
+QComboBox#feedGalleryCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox#feedGalleryCombo QAbstractItemView { padding: 4px; outline: none; }
+QComboBox#feedGalleryCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }</string>
+  </property>
+  <layout class="QHBoxLayout" name="feedPageLayout" stretch="0,1,0">
+   <property name="spacing"><number>8</number></property>
+   <property name="leftMargin"><number>0</number></property>
+   <property name="topMargin"><number>0</number></property>
+   <property name="rightMargin"><number>0</number></property>
+   <property name="bottomMargin"><number>0</number></property>
+   <item>
+    <widget class="QFrame" name="feedSideCard">
+     <property name="minimumSize"><size><width>250</width><height>0</height></size></property>
+     <property name="maximumSize"><size><width>250</width><height>16777215</height></size></property>
+     <layout class="QVBoxLayout" name="feedSideLayout">
+      <property name="spacing"><number>8</number></property>
+      <property name="leftMargin"><number>14</number></property>
+      <property name="topMargin"><number>14</number></property>
+      <property name="rightMargin"><number>14</number></property>
+      <property name="bottomMargin"><number>14</number></property>
+      <item>
+       <widget class="QLabel" name="feedFoldersTitle">
+        <property name="text"><string>Watched folders</string></property>
+        <property name="heading" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QListWidget" name="feedFolderList">
+        <property name="toolTip"><string>Pick a folder to show only its files</string></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="feedFolderButtons">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="feedAddFolderButton">
+          <property name="text"><string>Add folder…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedRemoveFolderButton">
+          <property name="text"><string>Remove</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Stop watching the selected folder. Nothing is deleted.</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedFoldersHint">
+        <property name="text"><string>New pictures and clips in these folders, and in their subfolders, show up here by themselves. Add your ComfyUI output folder.</string></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="feedKindLayout">
+        <property name="spacing"><number>12</number></property>
+        <item>
+         <widget class="QCheckBox" name="feedImagesCheck">
+          <property name="text"><string>Images</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="feedVideosCheck">
+          <property name="text"><string>Videos</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="feedKindSpacer">
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="feedHideAddedCheck">
+        <property name="text"><string>Hide files already in a gallery</string></property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="feedListCard">
+     <layout class="QVBoxLayout" name="feedListLayout">
+      <property name="spacing"><number>8</number></property>
+      <property name="leftMargin"><number>14</number></property>
+      <property name="topMargin"><number>14</number></property>
+      <property name="rightMargin"><number>14</number></property>
+      <property name="bottomMargin"><number>14</number></property>
+      <item>
+       <layout class="QHBoxLayout" name="feedListTop">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="feedCountLabel">
+          <property name="text"><string/></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="feedListTopSpacer">
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="feedSizeTitle">
+          <property name="text"><string>Size</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSlider" name="feedSizeSlider">
+          <property name="minimum"><number>80</number></property>
+          <property name="maximum"><number>320</number></property>
+          <property name="value"><number>140</number></property>
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="minimumSize"><size><width>120</width><height>0</height></size></property>
+          <property name="maximumSize"><size><width>160</width><height>16777215</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="feedSizeLabel">
+          <property name="text"><string>140 px</string></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QListWidget" name="feedList"/>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedEmptyLabel">
+        <property name="text"><string/></property>
+        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Preferred" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="feedDetailCard">
+     <property name="minimumSize"><size><width>340</width><height>0</height></size></property>
+     <property name="maximumSize"><size><width>340</width><height>16777215</height></size></property>
+     <layout class="QVBoxLayout" name="feedDetailLayout">
+      <property name="spacing"><number>8</number></property>
+      <property name="leftMargin"><number>14</number></property>
+      <property name="topMargin"><number>14</number></property>
+      <property name="rightMargin"><number>14</number></property>
+      <property name="bottomMargin"><number>14</number></property>
+      <item>
+       <widget class="QLabel" name="feedPreview">
+        <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>200</height></size></property>
+        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+        <property name="text"><string/></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedTitle">
+        <property name="text"><string>Nothing selected</string></property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedMeta">
+        <property name="text"><string/></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="feedFileButtons">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="feedOpenButton">
+          <property name="text"><string>Open</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedShowButton">
+          <property name="text"><string>Show in folder</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedPositiveLabel">
+        <property name="text"><string>Positive</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPlainTextEdit" name="feedPositiveView">
+        <property name="minimumSize"><size><width>0</width><height>50</height></size></property>
+        <property name="readOnly"><bool>true</bool></property>
+        <property name="placeholderText"><string/></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedNegativeLabel">
+        <property name="text"><string>Negative</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPlainTextEdit" name="feedNegativeView">
+        <property name="minimumSize"><size><width>0</width><height>50</height></size></property>
+        <property name="readOnly"><bool>true</bool></property>
+        <property name="maximumSize"><size><width>16777215</width><height>90</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedGalleryTitle">
+        <property name="text"><string>Add to gallery folder</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QComboBox" name="feedGalleryCombo">
+        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+        <property name="toolTip"><string>The gallery folder the files go into. It is the same folder the Gallery page shows.</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="feedAddButton">
+        <property name="text"><string>Add to Gallery</string></property>
+        <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
+        <property name="primary" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedStatus">
+        <property name="text"><string/></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

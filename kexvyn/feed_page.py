@@ -1,0 +1,591 @@
+"""The Feed page: watches folders, such as ComfyUI's output folder, and shows their newest pictures
+and clips as thumbnails, ready to be added to the Gallery.
+
+How it keeps up without slowing the window down:
+- Qt's QFileSystemWatcher tells us when a watched folder changes. We then wait a moment (more files
+  usually follow) and read the folders again. Reading a folder's list of files is fast; making
+  thumbnails is not.
+- Thumbnails are made one at a time by a background thread (ThumbMaker), newest files first, and each
+  one is shown as soon as it is ready. They are kept in memory, so a file is only read once.
+"""
+import os
+import tempfile
+import threading
+from pathlib import Path
+from time import localtime, strftime
+
+from PySide6.QtCore import QFileSystemWatcher, QItemSelectionModel, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QImage, QImageReader, QPainter, QPixmap
+from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyledItemDelegate
+
+from . import comfy, theme, video
+from .gallery import Gallery, grab_frame, is_image, is_video
+from .gallery_page import Task, same_folder, show_in_folder
+from .widgets import load_ui
+
+PATH_ROLE = Qt.ItemDataRole.UserRole
+THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
+MOST_SHOWN = 3000  # newest files shown; a folder with years of output would otherwise make a huge list
+MOST_WATCHED = 300  # subfolders watched for changes, at most
+SCAN_PAUSE = 700  # ms to wait after a change before reading the folders: files often arrive in a burst
+ALL = ""  # the folder list's first row: every watched folder
+
+
+def file_key(path):
+    """The same file, however its path is written (C:/a and c:\\A on Windows)."""
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def scan(folders, depth=3):
+    """Every picture and clip in these folders and their subfolders (up to depth levels down), as
+    (path, the watched folder it is in, time changed, size), and the subfolders found, for watching."""
+    files, subfolders = [], []
+
+    def walk(folder, root, level):
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:  # gone, or not allowed in
+            return
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if level < depth and not entry.name.startswith("."):
+                        subfolders.append(entry.path)
+                        walk(entry.path, root, level + 1)
+                elif is_image(entry.name) or is_video(entry.name):
+                    stat = entry.stat()
+                    files.append((entry.path, root, stat.st_mtime, stat.st_size))
+            except OSError:  # removed while we were looking
+                continue
+    for folder in folders:
+        walk(folder, folder, 0)
+    return files, subfolders
+
+
+def make_thumb(path, temp):
+    """A small picture of the file, at most THUMB_SIDE on its longer side. Null if it can't be read yet
+    (a clip that is still being written, say)."""
+    if is_video(path):
+        if not video.FFMPEG:
+            return QImage()
+        frame = Path(temp) / f"frame{threading.get_ident()}.jpg"
+        frame.unlink(missing_ok=True)
+        if not (grab_frame(path, frame, 0.5) or grab_frame(path, frame, 0)):
+            return QImage()
+        image = QImage(str(frame))
+    else:
+        reader = QImageReader(str(path))
+        reader.setAutoTransform(True)
+        size = reader.size()
+        if size.isValid() and max(size.width(), size.height()) > THUMB_SIDE:
+            # read at the small size straight away: much faster than reading it whole and shrinking it
+            reader.setScaledSize(size.scaled(THUMB_SIDE, THUMB_SIDE, Qt.AspectRatioMode.KeepAspectRatio))
+        image = reader.read()
+    if image.isNull():
+        return image
+    if max(image.width(), image.height()) > THUMB_SIDE:
+        image = image.scaled(THUMB_SIDE, THUMB_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    return image
+
+
+class ThumbMaker(QThread):
+    """Makes thumbnails in the background, one at a time, in the order asked for."""
+    made = Signal(str, QImage, float)  # path, its thumbnail (null when it couldn't be read), its time changed
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.wanted = []  # (path, time changed), the first one next
+        self.lock = threading.Condition()
+        self.stopping = False
+        self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-feed-", ignore_cleanup_errors=True)
+
+    def want(self, files):
+        """Replace the list of thumbnails to make: what is no longer shown is not made."""
+        with self.lock:
+            self.wanted = list(files)
+            self.lock.notify()
+
+    def stop(self):
+        with self.lock:
+            self.stopping = True
+            self.lock.notify()
+        self.wait()
+        self.temp.cleanup()
+
+    def run(self):
+        while True:
+            with self.lock:
+                while not self.wanted and not self.stopping:
+                    self.lock.wait()
+                if self.stopping:
+                    return
+                path, changed = self.wanted.pop(0)
+            try:
+                image = make_thumb(path, self.temp.name)
+            except Exception:  # noqa: BLE001  one bad file must not stop the rest
+                image = QImage()
+            self.made.emit(path, image, changed)
+
+
+class FeedPage(QObject):
+    changed = Signal()  # something worth remembering
+
+    def __init__(self, gallery_page, parent_ui):
+        super().__init__(parent_ui)
+        self.gallery = gallery_page  # the Gallery page: where files are added, and its list of gallery folders
+        self.ui = ui = load_ui("feed_page.ui", parent_ui)
+        self.folders = []  # the watched folders, as text
+        self.files = []  # (path, watched folder, time changed, size), newest first: everything found
+        self.thumbs = {}  # file_key(path) -> (time changed, thumbnail)
+        self.failed = {}  # file_key(path) -> (time changed, size) of files whose thumbnail couldn't be made yet
+        self.known = {}  # file_key(source) -> "Cats 0003": files already in a gallery
+        self.rows = {}  # file_key(path) -> its row in the list
+        self.scanned = False
+        self.dirty = True  # something changed while the page wasn't shown
+        self.tasks = []
+        self.closing = False
+
+        self.watcher = QFileSystemWatcher(self)
+        self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
+        self.scan_timer = QTimer(self, singleShot=True, interval=SCAN_PAUSE)
+        self.scan_timer.timeout.connect(self.rescan)
+        self.maker = ThumbMaker(self)
+        self.maker.made.connect(self.thumb_made)
+        self.maker.start()
+
+        view = ui.feedList
+        view.setViewMode(QListView.ViewMode.IconMode)
+        view.setResizeMode(QListView.ResizeMode.Adjust)  # the grid reflows when the window is resized
+        view.setMovement(QListView.Movement.Static)
+        view.setUniformItemSizes(True)
+        view.setWordWrap(False)
+        view.setSelectionMode(QListView.SelectionMode.ExtendedSelection)  # Ctrl or Shift to add several at once
+        view.setSpacing(4)
+        view.currentItemChanged.connect(lambda *_: self.show_details())
+        view.itemSelectionChanged.connect(self.show_buttons)
+        view.itemDoubleClicked.connect(lambda _row: self.open_file())
+        ui.feedFolderList.currentRowChanged.connect(lambda _row: self.fill_list())
+        ui.feedAddFolderButton.clicked.connect(self.add_folder)
+        ui.feedRemoveFolderButton.clicked.connect(self.remove_folder)
+        for check in (ui.feedImagesCheck, ui.feedVideosCheck, ui.feedHideAddedCheck):
+            check.toggled.connect(lambda _on: self.fill_list())
+            check.toggled.connect(lambda _on: self.changed.emit())
+        ui.feedSizeSlider.valueChanged.connect(self.resize_thumbs)
+        ui.feedOpenButton.clicked.connect(self.open_file)
+        ui.feedShowButton.clicked.connect(self.show_file)
+        ui.feedAddButton.clicked.connect(self.add_to_gallery)
+        ui.feedGalleryCombo.activated.connect(self.gallery_picked)
+        ui.feedGalleryCombo.setItemDelegate(QStyledItemDelegate(ui.feedGalleryCombo))
+        self.gallery.changed.connect(self.show_galleries)  # its folder list may have changed
+        self.gallery.filesAdded.connect(self.files_added)
+        self.resize_thumbs(ui.feedSizeSlider.value(), remember=False)
+        self.show_folders()
+        self.show_galleries()
+        self.show_details()
+
+    # ----- remembered between runs
+    def save(self):
+        ui = self.ui
+        return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
+                "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
+                "feed_hide_added": ui.feedHideAddedCheck.isChecked()}
+
+    def restore(self, data):
+        ui = self.ui
+        if isinstance(data.get("feed_folders"), list):
+            self.folders = [folder for folder in data["feed_folders"] if isinstance(folder, str) and folder]
+        if type(data.get("feed_size")) is int:
+            ui.feedSizeSlider.setValue(max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), data["feed_size"])))
+        for name, check in (("feed_images", ui.feedImagesCheck), ("feed_videos", ui.feedVideosCheck),
+                            ("feed_hide_added", ui.feedHideAddedCheck)):
+            if isinstance(data.get(name), bool):
+                check.blockSignals(True)
+                check.setChecked(data[name])
+                check.blockSignals(False)
+        self.show_folders()
+        self.watch()
+
+    def shut_down(self):
+        self.closing = True
+        self.scan_timer.stop()
+        self.maker.stop()
+        for task in self.tasks:
+            task.wait()
+
+    def shown(self):
+        """The page came into view: catch up on what changed meanwhile."""
+        self.show_galleries()
+        self.find_known()
+        if self.dirty or not self.scanned:
+            self.rescan()
+
+    # ----- watched folders
+    def add_folder(self):
+        start = self.folders[-1] if self.folders else ""
+        folder = QFileDialog.getExistingDirectory(self.ui, "Watch a folder, such as ComfyUI's output folder", start)
+        if not folder:
+            return
+        folder = str(Path(folder))
+        if not any(same_folder(folder, known) for known in self.folders):
+            self.folders.append(folder)
+        self.show_folders(select=folder)
+        self.watch()
+        self.rescan()
+        self.changed.emit()
+
+    def remove_folder(self):
+        row = self.ui.feedFolderList.currentItem()
+        folder = row.data(PATH_ROLE) if row else ALL
+        if folder == ALL:
+            return
+        self.folders.remove(folder)
+        self.show_folders()
+        self.watch()
+        self.rescan()
+        self.say(f"Stopped watching {Path(folder).name}. Nothing was deleted.")
+        self.changed.emit()
+
+    def show_folders(self, select=None):
+        """The folder list: All folders first, then each watched folder by name, with its whole path on hover."""
+        view = self.ui.feedFolderList
+        before = view.currentItem().data(PATH_ROLE) if view.currentItem() else ALL
+        select = before if select is None else select
+        view.blockSignals(True)
+        view.clear()
+        if self.folders:
+            QListWidgetItem("All folders", view).setData(PATH_ROLE, ALL)
+        for folder in self.folders:
+            row = QListWidgetItem(Path(folder).name or folder, view)
+            row.setData(PATH_ROLE, folder)
+            row.setToolTip(folder if Path(folder).is_dir() else f"Not found: {folder}")
+            if not Path(folder).is_dir():
+                row.setText(f"{row.text()}  (not found)")
+        rows = [view.item(i) for i in range(view.count())]
+        view.setCurrentItem(next((row for row in rows if row.data(PATH_ROLE) == select), rows[0] if rows else None))
+        view.blockSignals(False)
+        self.ui.feedRemoveFolderButton.setEnabled(bool(self.folders))
+
+    def chosen_folder(self):
+        row = self.ui.feedFolderList.currentItem()
+        return row.data(PATH_ROLE) if row else ALL
+
+    def watch(self, subfolders=()):
+        """Tell the watcher which folders to keep an eye on: the watched ones and their subfolders."""
+        wanted = [folder for folder in self.folders if Path(folder).is_dir()] + list(subfolders)[:MOST_WATCHED]
+        old = self.watcher.directories()
+        # the watcher writes folders its own way (C:/a), so they are compared by file_key
+        wanted_keys, old_keys = {file_key(folder) for folder in wanted}, {file_key(folder) for folder in old}
+        gone = [folder for folder in old if file_key(folder) not in wanted_keys]
+        new = [folder for folder in wanted if file_key(folder) not in old_keys]
+        if gone:
+            self.watcher.removePaths(gone)
+        if new:
+            self.watcher.addPaths(new)
+
+    def rescan(self):
+        """Read the watched folders again, and show what is new. Only while the page is in view;
+        otherwise it is done when the page is shown."""
+        if self.closing:
+            return
+        if not self.ui.isVisible():
+            self.dirty = True
+            return
+        self.dirty = False
+        self.scanned = True
+        files, subfolders = scan([folder for folder in self.folders if Path(folder).is_dir()])
+        files.sort(key=lambda found: found[2], reverse=True)  # newest first
+        self.files = files
+        self.watch(subfolders)
+        self.fill_list()
+
+    # ----- the list of files
+    def wanted(self):
+        """The files to show: of the chosen folder and kind, newest first."""
+        ui, folder = self.ui, self.chosen_folder()
+        images, videos = ui.feedImagesCheck.isChecked(), ui.feedVideosCheck.isChecked()
+        hide_added = ui.feedHideAddedCheck.isChecked()
+        shown = []
+        for path, root, changed, size in self.files:
+            if folder != ALL and root != folder:
+                continue
+            if images != videos and not (is_image if images else is_video)(path):
+                continue
+            if hide_added and file_key(path) in self.known:
+                continue
+            shown.append((path, root, changed, size))
+        return shown
+
+    def fill_list(self):
+        ui, view = self.ui, self.ui.feedList
+        shown = self.wanted()
+        total = len(shown)
+        shown = shown[:MOST_SHOWN]
+        selected = {row.data(PATH_ROLE) for row in view.selectedItems()}
+        current = view.currentItem().data(PATH_ROLE) if view.currentItem() else None
+        scroll = view.verticalScrollBar().value()
+        view.blockSignals(True)
+        view.clear()
+        self.rows = {}
+        waiting = []
+        for path, _root, changed, _size in shown:
+            row = QListWidgetItem(self.icon_for(path, changed), self.row_text(path), view)
+            row.setData(PATH_ROLE, path)
+            row.setToolTip(self.tip_for(path))
+            row.setSizeHint(self.cell())
+            self.rows[file_key(path)] = row
+            if path in selected:
+                row.setSelected(True)
+            if path == current:
+                view.setCurrentItem(row, QItemSelectionModel.SelectionFlag.NoUpdate)  # keeps the selection as it is
+            thumb = self.thumbs.get(file_key(path))
+            if (not thumb or thumb[0] != changed) and self.failed.get(file_key(path), (None,))[0] != changed:
+                waiting.append((path, changed))
+        view.blockSignals(False)
+        view.verticalScrollBar().setValue(scroll)
+        self.maker.want(waiting)
+        empty = not shown
+        view.setVisible(not empty)
+        ui.feedEmptyLabel.setVisible(empty)
+        ui.feedEmptyLabel.setText(
+            "Add a folder to watch, such as ComfyUI's output folder." if not self.folders else
+            "No pictures or clips here yet. New ones show up by themselves." if not self.files else
+            "Nothing to show with these choices.")
+        count = f"{total} file{'s' if total != 1 else ''}" if self.folders else ""
+        if total > MOST_SHOWN:
+            count = f"The newest {MOST_SHOWN} of {total} files"
+        ui.feedCountLabel.setText(count + ("  ·  newest first" if total > 1 else ""))
+        self.show_details()
+        self.show_buttons()
+
+    def row_text(self, path):
+        """The file's name, with a tick when it is already in a gallery."""
+        return ("✓ " if file_key(path) in self.known else "") + Path(path).name
+
+    def tip_for(self, path):
+        where = self.known.get(file_key(path))
+        return path + (f"\nAlready in the gallery: {where}" if where else "")
+
+    def cell(self):
+        side = self.ui.feedSizeSlider.value()
+        return QSize(side + 12, side + 34)
+
+    def icon_for(self, path, changed):
+        """The thumbnail, centred in a square, so the grid stays even whatever the picture's shape."""
+        side, ratio = self.ui.feedSizeSlider.value(), self.ui.devicePixelRatioF()
+        square = QPixmap(round(side * ratio), round(side * ratio))
+        square.fill(Qt.GlobalColor.transparent)
+        thumb = self.thumbs.get(file_key(path))
+        painter = QPainter(square)
+        if thumb and thumb[0] == changed and not thumb[1].isNull():
+            image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation)
+            painter.drawImage((square.width() - image.width()) // 2, (square.height() - image.height()) // 2, image)
+        else:  # not made yet, or it can't be read
+            painter.fillRect(square.rect(), theme.color("#1d2027"))
+            painter.setPen(theme.color("#6b7280"))
+            painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if is_video(path) else "Image")
+        painter.end()
+        square.setDevicePixelRatio(ratio)
+        return QIcon(square)
+
+    def thumb_made(self, path, image, changed):
+        key = file_key(path)
+        if image.isNull():
+            self.failed[key] = (changed, None)  # tried again when the file changes (still being written)
+            return
+        self.thumbs[key] = (changed, image)
+        self.failed.pop(key, None)
+        row = self.rows.get(key)
+        if row is not None:
+            row.setIcon(self.icon_for(path, changed))
+            if row is self.ui.feedList.currentItem():
+                self.show_preview(path)
+
+    def resize_thumbs(self, value, remember=True):
+        ui = self.ui
+        ui.feedSizeLabel.setText(f"{value} px")
+        ui.feedList.setIconSize(QSize(value, value))
+        ui.feedList.setGridSize(QSize(value + 16, value + 38))
+        for row in self.rows.values():
+            row.setSizeHint(self.cell())
+        if self.rows:
+            self.fill_list()
+        if remember:
+            self.changed.emit()
+
+    # ----- the chosen file
+    def chosen(self):
+        """The selected files, in the order shown."""
+        view = self.ui.feedList
+        return [view.item(i).data(PATH_ROLE) for i in range(view.count()) if view.item(i).isSelected()]
+
+    def current(self):
+        row = self.ui.feedList.currentItem()
+        return row.data(PATH_ROLE) if row else None
+
+    def show_buttons(self):
+        ui, chosen = self.ui, self.chosen()
+        ui.feedAddButton.setEnabled(bool(chosen))
+        ui.feedAddButton.setText(f"Add {len(chosen)} files to Gallery" if len(chosen) > 1 else "Add to Gallery")
+
+    def show_details(self):
+        ui, path = self.ui, self.current()
+        for button in (ui.feedOpenButton, ui.feedShowButton):
+            button.setEnabled(bool(path))
+        if not path:
+            ui.feedPreview.clear()
+            ui.feedTitle.setText("Nothing selected")
+            ui.feedTitle.setToolTip("")
+            ui.feedMeta.setText("")
+            ui.feedPositiveView.setPlainText("")
+            ui.feedNegativeView.setPlainText("")
+            for view in (ui.feedPositiveView, ui.feedNegativeView):
+                view.setPlaceholderText("")
+            return
+        ui.feedTitle.setText(Path(path).name)
+        ui.feedTitle.setToolTip(path)
+        found = next((entry for entry in self.files if entry[0] == path), None)
+        parts = []
+        if found:
+            _path, root, changed, size = found
+            inside = Path(path).parent
+            parts.append(Path(root).name + ("" if same_folder(inside, root) else f" / {inside.relative_to(root)}"))
+            parts.append(strftime("%Y-%m-%d %H:%M", localtime(changed)))
+            parts.append(f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} KB")
+        where = self.known.get(file_key(path))
+        if where:
+            parts.append(f"In the gallery: {where}")
+        ui.feedMeta.setText("   ·   ".join(parts))
+        try:
+            positive, negative, _rows = comfy.read(path)
+        except Exception:  # noqa: BLE001  a file being written, or not one ComfyUI made
+            positive, negative = "", ""
+        ui.feedPositiveView.setPlainText(positive)
+        ui.feedNegativeView.setPlainText(negative)
+        ui.feedPositiveView.setPlaceholderText("No prompt found in this file")
+        ui.feedNegativeView.setPlaceholderText("No negative prompt found in this file")
+        self.show_preview(path)
+
+    def show_preview(self, path):
+        """The selected file, bigger. A picture is read again at this size; a clip shows its thumbnail."""
+        label = self.ui.feedPreview
+        ratio = label.devicePixelRatioF()
+        box = QSize(max(1, label.width() - 8), max(1, label.height() - 8)) * ratio
+        image = QImage()
+        if is_image(path):
+            reader = QImageReader(path)
+            reader.setAutoTransform(True)
+            if reader.size().isValid():
+                reader.setScaledSize(reader.size().scaled(box, Qt.AspectRatioMode.KeepAspectRatio))
+            image = reader.read()
+        if image.isNull():
+            thumb = self.thumbs.get(file_key(path))
+            image = thumb[1] if thumb else QImage()
+        if image.isNull():
+            label.setText("Loading…" if is_video(path) else "This file can't be shown")
+            return
+        picture = QPixmap.fromImage(image.scaled(box, Qt.AspectRatioMode.KeepAspectRatio,
+                                                 Qt.TransformationMode.SmoothTransformation))
+        picture.setDevicePixelRatio(ratio)
+        label.setPixmap(picture)
+
+    def open_file(self):
+        path = self.current()
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def show_file(self):
+        path = self.current()
+        if path:
+            show_in_folder(path)
+
+    def say(self, text):
+        self.ui.feedStatus.setText(text)
+
+    # ----- the Gallery
+    def show_galleries(self):
+        """The gallery folders to add to: the Gallery page's list, with the folder it shows chosen."""
+        combo, gallery = self.ui.feedGalleryCombo, self.gallery
+        combo.blockSignals(True)
+        combo.clear()
+        for folder in gallery.folders:
+            combo.addItem(Path(folder).name or folder, folder)
+            combo.setItemData(combo.count() - 1, folder, Qt.ItemDataRole.ToolTipRole)
+        if not gallery.folders:
+            combo.addItem("No gallery folder yet: add one", "")
+        shown = gallery.listed(gallery.gallery.root) if gallery.gallery else None
+        if shown:
+            combo.setCurrentIndex(gallery.folders.index(shown))
+        combo.blockSignals(False)
+
+    def gallery_picked(self, index):
+        folder = self.ui.feedGalleryCombo.itemData(index)
+        if folder:
+            self.gallery.switch_to(folder)  # the Gallery page shows the same folder
+        else:
+            self.gallery.choose_folder()
+        self.show_galleries()
+
+    def add_to_gallery(self):
+        """Add the selected files to the chosen gallery folder. The Gallery asks for the category, and
+        copies them in the background; files_added() then ticks them here."""
+        paths = [path for path in self.chosen() if Path(path).is_file()]
+        if not paths:
+            return
+        if not self.gallery.gallery:
+            QMessageBox.information(self.ui, "Feed", "Choose a gallery folder to add to first.")
+            self.gallery.choose_folder()
+            self.show_galleries()
+            if not self.gallery.gallery:
+                return
+        self.say("Adding…")
+        if not self.gallery.add(paths):
+            self.say("")  # cancelled in the category window
+
+    def files_added(self, root, pairs):
+        name = Path(root).name
+        for source, item_id in pairs:
+            self.known[file_key(source)] = f"{name} {item_id}"
+        for source, _item_id in pairs:
+            row = self.rows.get(file_key(source))
+            if row is not None:
+                row.setText(self.row_text(source))
+                row.setToolTip(self.tip_for(source))
+        self.say(f"Added {len(pairs)} file{'s' if len(pairs) != 1 else ''} to {name}.")
+        if self.ui.feedHideAddedCheck.isChecked():
+            self.fill_list()
+        else:
+            self.show_details()
+
+    def find_known(self):
+        """Which files are already in a gallery: read from every gallery folder's notes, in the background."""
+        folders = list(self.gallery.folders)
+
+        def work():
+            known = {}
+            for folder in folders:
+                if self.closing:
+                    break
+                gallery = Gallery(folder)
+                try:
+                    items = gallery.load()["items"]
+                except (OSError, ValueError):
+                    continue
+                for item in items:
+                    source = gallery.info(item["id"]).get("source")
+                    if isinstance(source, str) and source:
+                        known[file_key(source)] = f"{Path(folder).name} {item['id']}"
+            return known
+        self.tasks = [task for task in self.tasks if not task.isFinished()]
+        task = Task(work, self)
+        self.tasks.append(task)
+        task.done.connect(self.known_found)
+        task.start()
+
+    def known_found(self, task):
+        if self.closing or task.result is None:
+            return
+        if task.result != self.known:
+            self.known = task.result
+            self.fill_list()

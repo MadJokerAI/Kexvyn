@@ -21,6 +21,7 @@ from . import merge as merging
 from .color import Grade
 from .gallery import IMAGE_EXTS, default_times, grab_frame, seconds_of
 from .find import FindBar, TextFinder
+from .feed_page import FeedPage
 from .gallery_page import GalleryPage, Task, show_in_folder
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
@@ -197,6 +198,10 @@ class MainWindow(QObject):
         self.gallery = GalleryPage(ui, self)
         self.gallery.changed.connect(self.save_timer.start)
         self.gallery.metadataWanted.connect(self.show_metadata)
+        # the Feed page lives in its own files (feed_page.py and ui/feed_page.ui) and is added to the pages here
+        self.feed = FeedPage(self.gallery, ui)
+        ui.pages.addWidget(self.feed.ui)
+        self.feed.changed.connect(self.save_timer.start)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
         self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
@@ -303,7 +308,8 @@ class MainWindow(QObject):
         for button, page in ((ui.videoPageButton, ui.videoPage), (ui.imagesPageButton, ui.videoPage),
                              (ui.mergePageButton, ui.videoPage),
                              (ui.metadataPageButton, ui.metadataPage),
-                             (ui.galleryPageButton, ui.galleryPage)):
+                             (ui.galleryPageButton, ui.galleryPage),
+                             (ui.feedPageButton, self.feed.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
         ui.pages.setCurrentWidget(ui.videoPage)
         ui.videoPageButton.setChecked(True)
@@ -489,7 +495,7 @@ class MainWindow(QObject):
                  "check_updates_at_start": self.check_updates_at_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
-        state.save(self.state_file, data | self.gallery.save())
+        state.save(self.state_file, data | self.gallery.save() | self.feed.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -580,6 +586,7 @@ class MainWindow(QObject):
             self.logo_slots[0] = data["logo"]
         self.show_logo()
         self.gallery.restore(data)
+        self.feed.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
@@ -611,7 +618,8 @@ class MainWindow(QObject):
         self.save_timer.start()
 
     def apply_theme(self):
-        theme.set_mode(self.theme_mode, self.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
+        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
+        self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
         self.find_prompts()
@@ -919,6 +927,8 @@ class MainWindow(QObject):
         self.ui.pages.setCurrentWidget(page)
         if page is self.ui.galleryPage:
             self.gallery.shown()
+        if page is self.feed.ui:
+            self.feed.shown()
 
     def set_mode(self, mode):
         """Video or Images: one page with the same controls, each with its own settings and list."""
@@ -2150,6 +2160,7 @@ class MainWindow(QObject):
     def shut_down(self):
         self.save_state()
         self.gallery.shut_down()
+        self.feed.shut_down()
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()
