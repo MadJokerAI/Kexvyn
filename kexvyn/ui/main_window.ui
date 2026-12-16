@@ -5286,12 +5286,34 @@ QDialog { background: #13151a; }</string>
             </widget>
            </item>
            <item>
+            <widget class="QComboBox" name="galleryFolderCombo">
+             <property name="toolTip">
+              <string>Switch to another gallery folder</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>180</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="sizeAdjustPolicy">
+              <enum>QComboBox::SizeAdjustPolicy::AdjustToContents</enum>
+             </property>
+            </widget>
+           </item>
+           <item>
             <widget class="QLabel" name="galleryFolderLabel">
              <property name="text">
               <string>No folder chosen</string>
              </property>
              <property name="muted" stdset="0">
               <bool>true</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+               <horstretch>1</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
              </property>
             </widget>
            </item>
@@ -5333,7 +5355,7 @@ QDialog { background: #13151a; }</string>
            <item>
             <widget class="QPushButton" name="galleryFolderButton">
              <property name="text">
-              <string>Choose folder</string>
+              <string>Add folder…</string>
              </property>
              <property name="minimumSize">
               <size>

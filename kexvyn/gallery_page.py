@@ -1,6 +1,7 @@
 """The Gallery page: saved videos and pictures, with the prompts that made them."""
 import base64
 import binascii
+import os
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,12 @@ KINDS = ("items", "images", "videos")  # the All files dropdown, for the find ba
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
+REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
+
+
+def same_folder(a, b):
+    """Two spellings of one folder (C:/a and c:\\A on Windows)."""
+    return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
 
 
 def show_in_folder(path):
@@ -157,7 +164,11 @@ class GalleryPage(QObject):
         self.picture_timer = QTimer(self, interval=0)
         self.picture_timer.timeout.connect(self.load_some_pictures)
 
+        self.folders = []  # every gallery folder the user has added, as text; self.gallery is the one shown
         ui.galleryFolderButton.clicked.connect(self.choose_folder)
+        ui.galleryFolderCombo.activated.connect(self.folder_picked)
+        # its list draws with the style sheet's item colours, not the white of the blue box
+        ui.galleryFolderCombo.setItemDelegate(QStyledItemDelegate(ui.galleryFolderCombo))
         ui.galleryAddButton.clicked.connect(self.browse)
         ui.galleryImagesCheck.toggled.connect(self.refresh)
         ui.galleryVideosCheck.toggled.connect(self.refresh)
@@ -209,7 +220,7 @@ class GalleryPage(QObject):
 
     # ----- remembered between runs
     def save(self):
-        return {"gallery": str(self.gallery.root) if self.gallery else "",
+        return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString()}
 
     def restore(self, data):
@@ -219,8 +230,13 @@ class GalleryPage(QObject):
                 self.ui.gallerySplitter.restoreState(QByteArray(base64.b64decode(split, validate=True)))
             except (binascii.Error, ValueError):
                 pass
+        folders = data.get("gallery_folders")
+        if isinstance(folders, list):
+            self.folders = [folder for folder in folders if isinstance(folder, str) and folder]
         if isinstance(data.get("gallery"), str) and data["gallery"]:
             self.gallery = Gallery(data["gallery"])
+            if not self.listed(data["gallery"]):  # saved before there was a list
+                self.folders.insert(0, data["gallery"])
         self.refresh()
 
     def shut_down(self):
@@ -271,14 +287,77 @@ class GalleryPage(QObject):
 
     # ----- folder
     def choose_folder(self):
-        start = str(self.gallery.root) if self.gallery else ""
-        folder = QFileDialog.getExistingDirectory(self.ui, "Folder for the gallery", start)
+        """Add folder: a new gallery folder joins the list and is shown."""
+        start = str(self.gallery.root.parent) if self.gallery else ""
+        folder = QFileDialog.getExistingDirectory(self.ui, "Add a gallery folder", start)
         if folder:
+            if not self.listed(folder):
+                self.folders.append(str(Path(folder)))
+            self.switch_to(self.listed(folder))
+
+    def listed(self, folder):
+        """The list's own spelling of this folder, or None when it isn't on the list."""
+        return next((known for known in self.folders if same_folder(known, folder)), None)
+
+    def switch_to(self, folder):
+        """Show another gallery folder. Nothing in the folder that was shown changes."""
+        if not (self.gallery and same_folder(self.gallery.root, folder)):
             self.gallery = Gallery(folder)
             self.view, self.selected, self.removed = ("", ""), None, []
             self.say("")
+        self.refresh()
+        self.complete()
+        self.changed.emit()
+
+    def show_folders(self):
+        """The folder dropdown: each gallery folder by its name, then a way to take the shown one off the list."""
+        combo = self.ui.galleryFolderCombo
+        combo.blockSignals(True)
+        combo.clear()
+        names = [Path(folder).name or folder for folder in self.folders]
+        for folder, name in zip(self.folders, names):
+            if names.count(name) > 1:  # two folders of the same name: their parent folders tell them apart
+                name = f"{name}  ({Path(folder).parent.name})"
+            if not Path(folder).is_dir():
+                name += "  (not found)"
+            combo.addItem(name, folder)
+            combo.setItemData(combo.count() - 1, folder, Qt.ItemDataRole.ToolTipRole)
+        shown = self.listed(self.gallery.root) if self.gallery else None
+        if shown:
+            combo.setCurrentIndex(self.folders.index(shown))
+            combo.insertSeparator(combo.count())
+            combo.addItem(f"Remove “{combo.currentText().split('  (')[0]}” from the list…", REMOVE_FOLDER)
+        if not self.folders:
+            combo.addItem("No folders yet")
+        combo.setEnabled(bool(self.folders))
+        combo.blockSignals(False)
+
+    def folder_picked(self, index):
+        picked = self.ui.galleryFolderCombo.itemData(index)
+        if picked == REMOVE_FOLDER:
+            self.remove_folder()
+        elif picked:
+            self.switch_to(picked)
+
+    def remove_folder(self):
+        """Take the shown folder off the list. Its files and gallery stay where they are."""
+        shown = self.listed(self.gallery.root)
+        answer = QMessageBox.question(
+            self.ui, "Remove from the list",
+            f"Take this folder off the gallery list?\n\n{shown}\n\n"
+            "Nothing is deleted: its files and gallery stay in the folder, and you can add it again with Add folder.")
+        if answer != QMessageBox.StandardButton.Yes:
+            self.refresh()  # the dropdown goes back to the folder shown
+            return
+        place = self.folders.index(shown)
+        self.folders.remove(shown)
+        if self.folders:  # the next one down, or the one above when it was the last
+            self.switch_to(self.folders[min(place, len(self.folders) - 1)])
+        else:
+            self.gallery = None
+            self.view, self.selected, self.removed = ("", ""), None, []
+            self.say("")
             self.refresh()
-            self.complete()
             self.changed.emit()
 
     def complete(self):
@@ -449,6 +528,8 @@ class GalleryPage(QObject):
         there = bool(self.gallery) and self.gallery.root.is_dir()
         ui.galleryFolderLabel.setText("No folder chosen" if not self.gallery else
                                       str(self.gallery.root) if there else f"Folder not found: {self.gallery.root}")
+        ui.galleryFolderLabel.setToolTip(ui.galleryFolderLabel.text())  # in full, when the window cuts it short
+        self.show_folders()
         self.data = {"categories": [], "subcategories": {}, "items": []}
         problem = ""
         if there:

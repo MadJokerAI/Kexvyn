@@ -43,6 +43,7 @@ with the AI prompts that made them.
 
 **Gallery**
 - Keep your videos and pictures in categories, with thumbnails
+- Keep several gallery folders and switch between them from the dropdown at the top
 - Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
 
 ![Adding a clip to the Gallery: pick a category and the start, middle and end frames](docs/screenshots/gallery-add.png)

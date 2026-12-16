@@ -1158,6 +1158,84 @@ class AppTest(unittest.TestCase):
         self.assertEqual(asked, [("What are these pictures for?", "2 pictures, starting with A.webp", True)])
         self.assertEqual(self.ui.fileList.count(), 0)  # pictures are not videos
 
+    def folder_choices(self):
+        combo = self.ui.galleryFolderCombo
+        return [combo.itemText(i) for i in range(combo.count())]
+
+    def pick_folder_choice(self, text):
+        """Choose an entry of the gallery folder dropdown, as a click on it does."""
+        combo = self.ui.galleryFolderCombo
+        index = self.folder_choices().index(text)
+        combo.setCurrentIndex(index)
+        combo.activated.emit(index)
+        self.gallery_idle()
+
+    def test_several_gallery_folders(self):
+        ui = self.ui
+        self.click(ui.galleryPageButton)
+        self.assertEqual(self.folder_choices(), ["No folders yet"])
+        self.assertFalse(ui.galleryFolderCombo.isEnabled())
+        cats = self.open_gallery("Cats")
+        self.gallery_add(self.logo)
+        self.assertEqual(len(self.rows()), 1)
+        dogs = self.open_gallery("Dogs")
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.folder_choices(), ["Cats", "Dogs", "", "Remove “Dogs” from the list…"])
+        self.assertEqual(ui.galleryFolderCombo.currentText(), "Dogs")
+        self.assertEqual(ui.galleryFolderLabel.text(), str(dogs))
+        # switching shows the other folder's gallery
+        self.pick_folder_choice("Cats")
+        self.assertEqual((len(self.rows()), ui.galleryFolderLabel.text()), (1, str(cats)))
+        self.assertEqual(self.folder_choices()[-1], "Remove “Cats” from the list…")
+        # adding a folder that is already there only switches to it
+        self.open_gallery("Dogs")
+        self.assertEqual(self.folder_choices()[:2], ["Cats", "Dogs"])
+        self.assertEqual(len(self.window.gallery.folders), 2)
+        # the list and the folder shown are remembered
+        self.pick_folder_choice("Cats")
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.folder_choices()[:2], ["Cats", "Dogs"])
+        self.assertEqual(self.ui.galleryFolderCombo.currentText(), "Cats")
+        # taking a folder off the list asks first, and deletes nothing
+        answers = []
+        with patch.object(gallery_page.QMessageBox, "question",
+                          lambda *a: answers.append(a[2]) or gallery_page.QMessageBox.StandardButton.No):
+            self.pick_folder_choice("Remove “Cats” from the list…")
+        self.assertIn("Nothing is deleted", answers[0])
+        self.assertEqual((self.folder_choices()[:2], self.ui.galleryFolderCombo.currentText()), (["Cats", "Dogs"], "Cats"))
+        with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
+            self.pick_folder_choice("Remove “Cats” from the list…")
+        self.assertEqual(self.folder_choices(), ["Dogs", "", "Remove “Dogs” from the list…"])
+        self.assertEqual(self.ui.galleryFolderLabel.text(), str(dogs))  # the next one is shown
+        self.assertTrue(any(cats.iterdir()))  # its files stay
+        with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
+            self.pick_folder_choice("Remove “Dogs” from the list…")
+        self.assertEqual((self.folder_choices(), self.ui.galleryFolderLabel.text()), (["No folders yet"], "No folder chosen"))
+        self.assertFalse(self.ui.galleryAddButton.isEnabled())
+
+    def test_gallery_folders_of_the_same_name_and_missing_ones(self):
+        (self.dir / "a").mkdir()
+        (self.dir / "b").mkdir()
+        self.open_gallery("a/Pets")
+        b = self.open_gallery("b/Pets")
+        self.assertEqual(self.folder_choices()[:2], ["Pets  (a)", "Pets  (b)"])
+        self.pick_folder_choice("Pets  (a)")
+        shutil.rmtree(b)
+        self.window.gallery.refresh()
+        self.assertEqual(self.folder_choices()[:2], ["Pets  (a)", "Pets  (b)  (not found)"])
+        self.pick_folder_choice("Pets  (b)  (not found)")
+        self.assertTrue(self.ui.galleryFolderLabel.text().startswith("Folder not found"))
+
+    def test_gallery_folder_saved_before_the_list_is_kept(self):
+        old = self.dir / "Old gallery"
+        old.mkdir()
+        self.window.shut_down()  # it saves its own settings as it closes
+        self.ui.close()
+        self.state_file.write_text(json.dumps({"gallery": str(old)}), encoding="utf-8")
+        self.open_window()
+        self.assertEqual(self.folder_choices(), ["Old gallery", "", "Remove “Old gallery” from the list…"])
+
     def open_gallery(self, folder="gallery"):
         root = self.dir / folder
         root.mkdir(exist_ok=True)
