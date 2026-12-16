@@ -38,6 +38,13 @@ class Motion:
     area: tuple = (0.0, 0.0, 1.0, 1.0)  # x, y, width, height that Bounce stays in, as fractions
     angle: int = 0  # degrees, clockwise
 
+    def uses_edge_distance(self):
+        """True when the distance from the edge moves something: only a place on one of the
+        position buttons (not the centre, not a dragged spot) keeps that distance. Bounce has no places."""
+        places = {"Still": [self.position], "Drift": [self.position], "Slide": [self.position, self.end],
+                  "Slide2": [self.position, self.end, self.appear, self.finish]}.get(self.move, [])
+        return any(isinstance(place, str) and place not in ("c", "mc") for place in places)
+
 
 @dataclass(frozen=True)
 class Settings:

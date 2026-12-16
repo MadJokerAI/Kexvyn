@@ -16,6 +16,7 @@ class TextStyle:
     box_color: str = "#111827"
     opacity: float = 100.0
     box_opacity: float = 100.0
+    padding_pct: float = 65.0  # space between the text and the box's sides, % of the letter height
 
 
 def wrap(text, width_of, limit):
@@ -53,7 +54,9 @@ def render(style, vw, vh):
     font = QFont(style.font) if style.font else QFont()
     font.setPixelSize(font_px)
     metrics = QFontMetricsF(font)
-    pad_x, pad_y = max(10, round(font_px * 0.65)), max(8, round(font_px * 0.42))
+    # above and below gets about two thirds of the space at the sides, as it always had (0.42 to 0.65)
+    pad_x = round(font_px * style.padding_pct / 100)
+    pad_y = round(font_px * style.padding_pct / 100 * 0.65)
     longest = max((metrics.horizontalAdvance(word) for word in text.split()), default=0)
     wanted = max(longest, vw * style.box_pct / 100 - pad_x * 2)
     inner = max(font_px, min(wanted + 1, vw - pad_x * 2))

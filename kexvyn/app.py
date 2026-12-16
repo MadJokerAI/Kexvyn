@@ -368,7 +368,7 @@ class MainWindow(QObject):
         ui.useTextCheck.clicked.connect(lambda on: ui.captionEdit.setFocus() if on else None)
         ui.captionEdit.textChanged.connect(self.refresh)
         ui.textFontCombo.currentFontChanged.connect(self.refresh)
-        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
+        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider, ui.textMarginSlider,
                        ui.textOpacitySlider, ui.boxOpacitySlider):
             slider.valueChanged.connect(self.refresh)
         self.colors = {"text_color": "#ffffff", "box_color": "#111827"}
@@ -413,7 +413,7 @@ class MainWindow(QObject):
         """Widgets whose value each page keeps between sessions, by the name used in the file."""
         ui = self.ui
         sliders = {"size": ui.sizeSlider, "margin": ui.marginSlider, "opacity": ui.opacitySlider,
-                   "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider,
+                   "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider, "text_padding": ui.textPaddingSlider,
                    "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
                    "volume": ui.volumeSlider}
@@ -749,11 +749,14 @@ class MainWindow(QObject):
         ui = self.ui
         self.motions["logo"].show_state(s.use_logo)
         self.motions["text"].show_state(s.use_text)
-        for widget in (*self.slot_buttons, ui.loadLogoButton, ui.sizeSlider, ui.marginSlider, ui.opacitySlider):
+        for widget in (*self.slot_buttons, ui.loadLogoButton, ui.sizeSlider, ui.opacitySlider):
             widget.setEnabled(s.use_logo)
-        for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider,
+        for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider,
                        ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
             widget.setEnabled(s.use_text)
+        # the distance from the edge only matters on the position buttons, so it is greyed out otherwise
+        self.show_edge_distance(ui.marginSlider, ui.marginLabel, ui.marginValue, s.use_logo, s.motion)
+        self.show_edge_distance(ui.textMarginSlider, ui.textMarginLabel, ui.textMarginValue, s.use_text, s.text_motion)
         mode = next((m for m, button in self.metadata_buttons.items() if button.isChecked()), "Keep")
         ui.metadataStack.setCurrentIndex(MODES.index(mode))
         ui.metaDateEdit.setEnabled(not ui.metaOwnDateCheck.isChecked())
@@ -770,6 +773,7 @@ class MainWindow(QObject):
         ui.opacityValue.setText(f"{s.opacity}%")
         ui.textSizeValue.setText(f"{s.text.size_pct:.1f}% of height")
         ui.textBoxSizeValue.setText(f"{s.text.box_pct}% of width")
+        ui.textPaddingValue.setText(f"{s.text.padding_pct:.0f}% of text size")
         ui.textMarginValue.setText(f"{s.text_margin_pct:.1f}%")
         ui.textOpacityValue.setText(f"{s.text.opacity}%")
         ui.boxOpacityValue.setText(f"{s.text.box_opacity}%")
@@ -778,6 +782,15 @@ class MainWindow(QObject):
             button.setText(self.colors[key])
             button.setStyleSheet(f"background: {self.colors[key]}; color: {ink}; "
                                  f"border: 1px solid {theme.color('#8b93a3').name()};")
+
+    @staticmethod
+    def show_edge_distance(slider, label, value, on, motion):
+        usable = on and motion.uses_edge_distance()
+        for widget in (slider, label, value):
+            widget.setEnabled(usable)
+        hint = "" if usable or not on else "Works when the position buttons are used (not the centre, a dragged spot or Bounce)."
+        for widget in (slider, label, value):
+            widget.setToolTip(hint)
 
     def settings(self):
         ui = self.ui
@@ -795,7 +808,8 @@ class MainWindow(QObject):
                 caption=ui.captionEdit.toPlainText(), font=ui.textFontCombo.currentFont().family(),
                 size_pct=ui.textSizeSlider.value() / 10, box_pct=ui.textBoxSizeSlider.value(),
                 color=self.colors["text_color"], box_color=self.colors["box_color"],
-                opacity=ui.textOpacitySlider.value(), box_opacity=ui.boxOpacitySlider.value()),
+                opacity=ui.textOpacitySlider.value(), box_opacity=ui.boxOpacitySlider.value(),
+                padding_pct=ui.textPaddingSlider.value()),
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
             crf=video.QUALITY["Small file" if ui.qualitySmallButton.isChecked() else

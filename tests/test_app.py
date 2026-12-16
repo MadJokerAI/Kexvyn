@@ -535,6 +535,34 @@ class AppTest(unittest.TestCase):
         lines = wrap("aa bb cc\n\ndddddddd", len, 5)
         self.assertEqual(lines, ["aa bb", "cc", "", "ddddd", "ddd"])
 
+    def test_space_inside_the_text_box(self):
+        # Box size sets the whole width, so the space only widens a box whose word is wider than that
+        word = TextStyle(caption="Hello", box_pct=10)
+        tight, roomy = render(replace(word, padding_pct=0), 640, 1080), render(replace(word, padding_pct=150), 640, 1080)
+        letters = round(1080 * word.size_pct / 100)
+        self.assertEqual(roomy.width() - tight.width(), 2 * round(letters * 1.5))
+        self.assertGreater(roomy.height(), tight.height())
+        self.add_text()
+        self.ui.textPaddingSlider.setValue(120)
+        self.assertEqual(self.window.settings().text.padding_pct, 120)
+        self.assertEqual(self.ui.textPaddingValue.text(), "120% of text size")
+
+    def test_distance_from_edge_is_greyed_out_when_it_does_nothing(self):
+        self.assertTrue(video.Motion(position="br").uses_edge_distance())
+        self.assertFalse(video.Motion(position="c").uses_edge_distance())
+        self.assertFalse(video.Motion(position=(0.2, 0.3)).uses_edge_distance())
+        self.assertFalse(video.Motion(position="br", move="Bounce").uses_edge_distance())
+        self.assertTrue(video.Motion(position=(0.2, 0.3), move="Slide", end="tl").uses_edge_distance())
+        self.add_text()
+        controls = self.window.motions["text"]
+        controls.set_place("start", "bl")
+        self.assertTrue(self.ui.textMarginSlider.isEnabled())
+        controls.set_place("start", (0.3, 0.4))  # dragged in the preview
+        self.assertFalse(self.ui.textMarginSlider.isEnabled())
+        self.assertFalse(self.ui.textMarginLabel.isEnabled())
+        self.assertIn("position buttons", self.ui.textMarginSlider.toolTip())
+        self.assertEqual(self.ui.textMarginLabel.text(), "Distance from edge")
+
     def test_dragging_text_switches_to_its_tab(self):
         self.add_logo()
         self.add_text()

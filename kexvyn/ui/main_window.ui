@@ -920,7 +920,7 @@ QDialog { background: #13151a; }</string>
                      <item>
                       <widget class="QLabel" name="marginLabel">
                        <property name="text">
-                        <string>Edge margin</string>
+                        <string>Distance from edge</string>
                        </property>
                       </widget>
                      </item>
@@ -1997,6 +1997,90 @@ QDialog { background: #13151a; }</string>
                   </layout>
                  </item>
                  <item>
+                  <layout class="QVBoxLayout" name="textPaddingLayout">
+                   <property name="spacing">
+                    <number>4</number>
+                   </property>
+                   <property name="leftMargin">
+                    <number>0</number>
+                   </property>
+                   <property name="topMargin">
+                    <number>0</number>
+                   </property>
+                   <property name="rightMargin">
+                    <number>0</number>
+                   </property>
+                   <property name="bottomMargin">
+                    <number>0</number>
+                   </property>
+                   <item>
+                    <layout class="QHBoxLayout" name="textPaddingRow">
+                     <property name="spacing">
+                      <number>8</number>
+                     </property>
+                     <property name="leftMargin">
+                      <number>0</number>
+                     </property>
+                     <property name="topMargin">
+                      <number>0</number>
+                     </property>
+                     <property name="rightMargin">
+                      <number>0</number>
+                     </property>
+                     <property name="bottomMargin">
+                      <number>0</number>
+                     </property>
+                     <item>
+                      <widget class="QLabel" name="textPaddingLabel">
+                       <property name="text">
+                        <string>Space inside the box</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <spacer name="textPaddingSpacer">
+                       <property name="orientation">
+                        <enum>Qt::Orientation::Horizontal</enum>
+                       </property>
+                       <property name="sizeHint" stdset="0">
+                        <size>
+                         <width>10</width>
+                         <height>10</height>
+                        </size>
+                       </property>
+                      </spacer>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="textPaddingValue">
+                       <property name="text">
+                        <string />
+                       </property>
+                       <property name="muted" stdset="0">
+                        <bool>true</bool>
+                       </property>
+                      </widget>
+                     </item>
+                    </layout>
+                   </item>
+                   <item>
+                    <widget class="QSlider" name="textPaddingSlider">
+                     <property name="minimum">
+                      <number>0</number>
+                     </property>
+                     <property name="maximum">
+                      <number>150</number>
+                     </property>
+                     <property name="value">
+                      <number>65</number>
+                     </property>
+                     <property name="orientation">
+                      <enum>Qt::Orientation::Horizontal</enum>
+                     </property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </item>
+                 <item>
                   <layout class="QVBoxLayout" name="textMarginLayout">
                    <property name="spacing">
                     <number>4</number>
@@ -2033,7 +2117,7 @@ QDialog { background: #13151a; }</string>
                      <item>
                       <widget class="QLabel" name="textMarginLabel">
                        <property name="text">
-                        <string>Edge margin</string>
+                        <string>Distance from edge</string>
                        </property>
                       </widget>
                      </item>
