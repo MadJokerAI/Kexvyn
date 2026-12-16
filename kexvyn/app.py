@@ -1420,6 +1420,8 @@ class MainWindow(QObject):
     def stop_music(self):
         self.music_start_timer.stop()
         self.music_stop_timer.stop()
+        if self.music_player.source().isEmpty():
+            return  # nothing loaded: left alone (on a computer without sound, asking it to stop can hang)
         self.music_player.stop()
         self.music_player.setSource(QUrl())
 
@@ -2176,8 +2178,7 @@ class MainWindow(QObject):
         if self.metadata_window is not None:
             self.metadata_window.shut_down()
         self.player.setSource(QUrl())
-        self.stop_music()
-        self.music_player.setSource(QUrl())
+        self.stop_music()  # also lets go of the added audio file
         if self.worker is not None:
             self.worker.cancel()
             self.worker.wait()
