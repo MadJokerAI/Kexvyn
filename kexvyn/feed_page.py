@@ -146,7 +146,7 @@ class FeedPage(QObject):
         self.tasks = []
         self.closing = False
         self.adding = set()  # file_key of files being added to the gallery from here
-        self.added = []  # for Undo: (gallery folder, [(file, its id in the gallery), ...]), the last add last
+        self.added = []  # for Undo: the last add only, as [(gallery folder, [(file, its id in the gallery), ...])]
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
@@ -400,10 +400,10 @@ class FeedPage(QObject):
             painter.setPen(theme.color("#6b7280"))
             painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if is_video(path) else "Image")
             picture = square.rect()
-        # a small badge in the picture's lower left corner: a camera for a clip, a picture for an image
+        # a small badge in the picture's top right corner: a camera for a clip, a picture for an image
         badge, gap = round(22 * ratio), round(5 * ratio)
         if picture.width() > badge + 2 * gap and picture.height() > badge + 2 * gap:
-            box = picture.adjusted(gap, picture.height() - badge - gap, 0, 0)
+            box = picture.adjusted(picture.width() - badge - gap, gap, 0, 0)
             box.setSize(QSize(badge, badge))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 150))  # dark see-through, readable on light and dark pictures
@@ -577,7 +577,7 @@ class FeedPage(QObject):
         mine = [(source, item_id) for source, item_id in pairs if file_key(source) in self.adding]
         self.adding -= {file_key(source) for source, _item_id in mine}
         if mine:  # added from here, not from the Gallery page: Undo can take them back
-            self.added.append((root, mine))
+            self.added = [(root, mine)]  # Undo takes back only the last add
             self.show_undo()
         for source, item_id in pairs:
             self.known[file_key(source)] = f"{name} {item_id}"

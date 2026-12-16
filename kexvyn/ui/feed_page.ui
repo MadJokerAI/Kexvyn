@@ -42,6 +42,32 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
        </widget>
       </item>
       <item>
+       <layout class="QHBoxLayout" name="feedKindLayout">
+        <property name="spacing"><number>12</number></property>
+        <item>
+         <widget class="QCheckBox" name="feedImagesCheck">
+          <property name="text"><string>Images</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="feedVideosCheck">
+          <property name="text"><string>Videos</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="feedKindSpacer">
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="feedHideAddedCheck">
+        <property name="text"><string>Hide files already in a gallery</string></property>
+       </widget>
+      </item>
+      <item>
        <widget class="QListWidget" name="feedFolderList">
         <property name="toolTip"><string>Pick a folder to show only its files</string></property>
        </widget>
@@ -69,32 +95,6 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         <property name="text"><string>New pictures and clips in these folders, and in their subfolders, show up here by themselves. Add your ComfyUI output folder.</string></property>
         <property name="wordWrap"><bool>true</bool></property>
         <property name="muted" stdset="0"><bool>true</bool></property>
-       </widget>
-      </item>
-      <item>
-       <layout class="QHBoxLayout" name="feedKindLayout">
-        <property name="spacing"><number>12</number></property>
-        <item>
-         <widget class="QCheckBox" name="feedImagesCheck">
-          <property name="text"><string>Images</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QCheckBox" name="feedVideosCheck">
-          <property name="text"><string>Videos</string></property>
-         </widget>
-        </item>
-        <item>
-         <spacer name="feedKindSpacer">
-          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
-         </spacer>
-        </item>
-       </layout>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="feedHideAddedCheck">
-        <property name="text"><string>Hide files already in a gallery</string></property>
        </widget>
       </item>
      </layout>

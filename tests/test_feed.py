@@ -227,7 +227,7 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.watch(self.output)
         self.assertFalse(self.f.feedUndoButton.isEnabled())
-        for name in ("cat.png", "dog.png"):  # two adds: Undo takes back the last one first
+        for name in ("cat.png", "dog.png"):  # two adds: Undo takes back only the last one
             self.select(name)
             with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
                 self.click(self.f.feedAddButton)
@@ -239,14 +239,14 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedStatus.text(), "Took 1 file back out of Pets.")
         self.assertEqual(self.names(), ["dog.png", "✓ cat.png"])
         self.assertTrue((self.output / "dog.png").is_file())  # the original is not touched
+        self.assertFalse(self.f.feedUndoButton.isEnabled())  # only the last add: cat.png stays
+        self.assertEqual(self.f.feedUndoButton.toolTip(), "Nothing to undo yet")
         # the Gallery page's own Undo can still put it back
         self.click(self.ui.galleryPageButton)
         self.click(self.ui.galleryUndoButton)
         self.assertEqual(len(Gallery(root).load()["items"]), 2)
         # an add made on the Gallery page itself is not the Feed's to undo
         self.open_feed()
-        self.click(self.f.feedUndoButton)  # takes back cat.png, the Feed's other add
-        self.assertFalse(self.f.feedUndoButton.isEnabled())
         with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
             self.window.gallery.add([str(self.picture("bird.png"))])
         self.gallery_idle()
@@ -271,10 +271,10 @@ class FeedTest(unittest.TestCase):
         self.thumbs_made()
         icon = self.f.feedList.item(0).icon().pixmap(self.f.feedList.iconSize()).toImage()
         ratio = icon.devicePixelRatio()
-        # the picture is 3:2, so it sits in the middle of the square; the badge is in its lower left corner
+        # the picture is 3:2, so it sits in the middle of the square; the badge is in its top right corner
         side = icon.width()
-        bottom = side // 2 + round(side / 3)
-        corner = icon.pixelColor(round(8 * ratio), bottom - round(16 * ratio))  # inside the badge, beside its mark
+        top = side // 2 - round(side / 3)
+        corner = icon.pixelColor(side - round(8 * ratio), top + round(16 * ratio))  # inside the badge, beside its mark
         self.assertLess(corner.lightness(), 140)  # dark badge on the white picture
         self.assertEqual(icon.pixelColor(side // 2, side // 2).name(), "#ffffff")  # the middle is the picture
 
