@@ -7,9 +7,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QStyledItemDelegate,
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QDrag, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QStyledItemDelegate,
                                QTreeWidgetItem)
 
 from . import comfy, theme
@@ -24,6 +24,7 @@ KINDS = ("items", "images", "videos")  # the All files dropdown, for the find ba
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
+GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
 
 
@@ -229,6 +230,7 @@ class GalleryPage(QObject):
         ui.galleryModelsList.itemClicked.connect(lambda row: self.pick_use("model", row))
         ui.galleryLorasList.itemClicked.connect(lambda row: self.pick_use("lora", row))
         ui.galleryModelsClearButton.clicked.connect(self.show_every_use)
+        self.drag_from = None  # where the mouse was pressed on a thumbnail, to drag the file out
         ui.galleryList.viewport().installEventFilter(self)
         self.refresh()
 
@@ -263,9 +265,38 @@ class GalleryPage(QObject):
             task.wait()
 
     def eventFilter(self, _watched, event):
-        if event.type() == QEvent.Type.Resize:
+        kind = event.type()
+        if kind == QEvent.Type.Resize:
             QTimer.singleShot(0, self, self.fit)
+        elif kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            self.drag_from = event.position().toPoint()
+        elif kind == QEvent.Type.MouseButtonRelease:
+            self.drag_from = None
+        elif (kind == QEvent.Type.MouseMove and self.drag_from is not None
+              and event.buttons() & Qt.MouseButton.LeftButton
+              and (event.position().toPoint() - self.drag_from).manhattanLength() >= QApplication.startDragDistance()):
+            row = self.ui.galleryList.itemAt(self.drag_from)
+            self.drag_from = None
+            if row is not None:
+                self.drag_out(row)
+                return True
         return False
+
+    def drag_out(self, row):
+        """Drag the gallery's copy of the file to another program, for example ComfyUI in the browser,
+        which then opens the workflow saved in it. The file is copied there, never moved."""
+        item = row.data(ROLE)
+        gallery = self.gallery_of(item)
+        path = gallery.media(item) if gallery else None
+        if path is None or not Path(path).is_file():
+            return
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(path))])
+        data.setData(GALLERY_DRAG, QByteArray(b"1"))
+        drag = QDrag(self.ui.galleryList)
+        drag.setMimeData(data)
+        drag.setPixmap(row.icon().pixmap(96, 96))
+        drag.exec(Qt.DropAction.CopyAction)
 
     def shown(self):
         self.refresh()  # the old Kexvyn may have changed it

@@ -22,7 +22,7 @@ from .color import Grade
 from .gallery import IMAGE_EXTS, default_times, grab_frame, seconds_of
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
-from .gallery_page import GalleryPage, Task, show_in_folder
+from .gallery_page import GALLERY_DRAG, GalleryPage, Task, show_in_folder
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
@@ -1017,6 +1017,9 @@ class MainWindow(QObject):
                 return True
             return False
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.Drop):
+            if (event.mimeData().hasFormat(GALLERY_DRAG)
+                    and self.ui.pages.currentWidget() is self.ui.galleryPage):
+                return False  # dragged from the Gallery and let go on it again: nothing to add
             paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
             if paths:
                 event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are

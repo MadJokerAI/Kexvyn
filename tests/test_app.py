@@ -1478,6 +1478,38 @@ class AppTest(unittest.TestCase):
         self.assertFalse(ui.galleryTree.isHidden())
         self.assertEqual(self.tree(), ["All (4)", "Animals (4)", "Uncategorized (0)"])
 
+    def test_gallery_file_can_be_dragged_out(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.picture("fox.png", prompt=json.dumps(self.GRAPH)))
+        view = ui.galleryList
+        start = view.visualItemRect(view.item(0)).center()
+        dragged = []
+
+        def drag(drag_object, *_args):
+            dragged.append(drag_object.mimeData())
+            return Qt.DropAction.CopyAction
+        with patch.object(gallery_page.QDrag, "exec", drag):
+            QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+            far = QPointF(start.x() + 40, start.y())
+            QApplication.sendEvent(view.viewport(), QMouseEvent(
+                QEvent.Type.MouseMove, far, view.viewport().mapToGlobal(far), Qt.MouseButton.NoButton,
+                Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+            QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=far.toPoint())
+        data, = dragged  # one drag, with the gallery's own copy: ComfyUI reads the workflow from it
+        self.assertEqual([Path(url.toLocalFile()) for url in data.urls()], [root / "0001" / "fox.png"])
+        self.assertTrue(data.hasFormat(gallery_page.GALLERY_DRAG))
+        # let go on the Gallery again: not added a second time
+        rest = Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        enter = QDragEnterEvent(QPoint(50, 50), *rest)
+        QApplication.sendEvent(self.ui, enter)
+        self.assertFalse(enter.isAccepted())
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001"])
+        # a click without moving is still a click
+        view.setCurrentItem(None)
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+        self.assertEqual(view.currentRow(), 0)
+
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")
