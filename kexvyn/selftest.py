@@ -93,7 +93,7 @@ def check(folder, say):
         ui.metadataRemoveButton.click()
         ui.startButton.click()
         wait_for(lambda: window.worker is None, "the export did not finish")
-        assert len(saved(ui)) == 1, f"nothing was saved: {ui.progressBar.format()}"
+        assert len(saved(ui)) == 1, f"nothing was saved: {ui.statusLabel.text()}"
         output, = [path for path in folder.glob("*.mp4") if path != clip]
         info = video.probe(output)
         assert (info["width"], info["height"], info["audio_codec"], info["tags"]) == (640, 360, "aac", {}), info

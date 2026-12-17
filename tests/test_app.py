@@ -165,7 +165,7 @@ class AppTest(unittest.TestCase):
                 self.click(self.window.motions["logo"].positions[code])
                 self.export()
                 self.assertEqual(self.boxes, [])
-                self.assertEqual(self.ui.progressBar.format(), "Completed")
+                self.assertEqual(self.ui.statusLabel.text(), "Completed")
                 out, = self.saved()
                 self.assertEqual(out.name, "clip_logo.mp4")
                 self.check_logo(self.frame(out), video.logo_layer(self.window.settings(), 640, 360).box())
@@ -211,11 +211,16 @@ class AppTest(unittest.TestCase):
         earlier = self.dir / "long_logo.mp4"
         earlier.write_bytes(b"earlier")
         self.click(self.ui.startButton)
-        wait_for(lambda: self.ui.progressBar.value() > 0)
+        self.assertTrue(self.ui.cancelButton.isVisible())  # only there while saving
+        wait_for(lambda: self.window.progress.fraction > 0)
         self.assertFalse(self.ui.startButton.isEnabled())
+        self.assertRegex(self.ui.startButton.text(), r"^Saving \d+%$")  # the button fills up as it goes
+        self.assertIn("qlineargradient", self.ui.startButton.styleSheet())
         self.click(self.ui.cancelButton)
         wait_for(lambda: self.window.worker is None, 5)
-        self.assertEqual(self.ui.progressBar.format(), "Cancelled")
+        self.assertEqual(self.ui.statusLabel.text(), "Cancelled")
+        self.assertEqual((self.ui.startButton.text(), self.ui.startButton.styleSheet()), ("Start", ""))
+        self.assertTrue(self.ui.cancelButton.isHidden())
         self.assertEqual(earlier.read_bytes(), b"earlier")
         self.assertEqual(list(self.dir.glob("*part*")), [])
         self.assertTrue(self.ui.startButton.isEnabled())
@@ -2118,14 +2123,15 @@ class AppTest(unittest.TestCase):
         button, player = self.ui.previewButton, self.window.player
         wait_for(lambda: button.isEnabled() and not self.ui.preview.frame.isNull())
         self.click(button)
-        self.assertEqual(button.text(), "Stop")
+        self.assertEqual(button.toolTip(), "Stop")
         wait_for(lambda: player.position() > 600)
+        self.assertRegex(self.ui.previewTimeLabel.text(), r"^0:0\d / 0:02$")
         self.click(button)
-        self.assertEqual(button.text(), "Preview")
+        self.assertEqual(button.toolTip(), "Preview")
         wait_for(lambda: player.position() == self.window.still_ms)
         self.click(button)
         wait_for(lambda: player.position() > 600)
-        wait_for(lambda: button.text() == "Preview", 10)
+        wait_for(lambda: button.toolTip() == "Preview", 10)
         self.assertFalse(self.ui.preview.frame.isNull())
         self.click(self.ui.clearButton)
         QTest.qWait(200)
@@ -2487,6 +2493,20 @@ class AppTest(unittest.TestCase):
             self.click(ui.metaExtraHelpButton)
         self.assertEqual(tip.showText.call_args.args[1], kexvyn_app.EXTRA_TAGS_HELP)
         self.assertIn("comment=Made with ComfyUI", kexvyn_app.EXTRA_TAGS_HELP)
+
+    def test_control_bar_between_preview_and_timeline(self):
+        ui = self.ui
+        self.merge_clips()
+        for name in ("runCard", "progressBar", "timelineHint"):
+            self.assertFalse(hasattr(ui, name), name)
+        y = {name: getattr(ui, name).mapTo(ui, QPoint()).y() for name in ("previewCard", "controlBar", "timelineCard")}
+        self.assertLess(y["previewCard"], y["controlBar"])
+        self.assertLess(y["controlBar"], y["timelineCard"])
+        bar = [ui.previewButton, ui.previewTimeLabel, ui.statusLabel, ui.startButton]
+        self.assertEqual(sorted(bar, key=lambda widget: widget.mapTo(ui, QPoint()).x()), bar)  # left to right
+        self.assertEqual((ui.previewButton.width(), ui.previewButton.text(), ui.startButton.text()), (32, "", "Merge"))
+        self.assertTrue(ui.cancelButton.isHidden())
+        self.assertIn("Drag a clip", ui.timelineCard.toolTip())
 
     def test_merge_words_and_place(self):
         ui = self.ui

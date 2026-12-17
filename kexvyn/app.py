@@ -29,7 +29,7 @@ from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
 from .timeline import Clip, Gap, Timeline
-from .widgets import MARK_ROLE, RemoveButtonDelegate, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
+from .widgets import MARK_ROLE, RemoveButtonDelegate, StartProgress, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
@@ -447,8 +447,10 @@ class MainWindow(QObject):
         ui.cancelButton.clicked.connect(self.cancel)
         ui.startButton.setEnabled(True)
         ui.cancelButton.setEnabled(False)
-        ui.progressBar.setRange(0, 1000)
-        ui.progressBar.setValue(0)
+        ui.cancelButton.hide()  # only there while saving
+        self.progress = StartProgress(ui.startButton, ui.statusLabel)
+        self.player.positionChanged.connect(self.show_time)
+        self.player.durationChanged.connect(self.show_time)
         self.restore_state()
         if self.video_kind == "merge":  # the Video page opens as it was left
             self.set_mode("merge")
@@ -1019,8 +1021,7 @@ class MainWindow(QObject):
             ui.settingsTabs.setCurrentWidget(ui.mergeTab)
             self.probe_clips()
             self.load_frames()
-        ui.progressBar.setValue(0)
-        ui.progressBar.setFormat("%p%")
+        self.progress.clear()
         self.show_logo()  # its slot may differ, and it refreshes
 
     def show_mode(self):
@@ -1035,7 +1036,7 @@ class MainWindow(QObject):
             ui.moveStillButton.setChecked(True)
             ui.textMoveStillButton.setChecked(True)
         for name in ("moveLabel", "movePicker", "moveHint", "textMoveLabel", "textMovePicker", "textMoveHint",
-                     "previewButton"):
+                     "previewButton", "previewTimeLabel"):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
         self.show_merge_mode()
@@ -1420,7 +1421,16 @@ class MainWindow(QObject):
             self.show_still()
 
     def style_play_button(self):
-        self.ui.previewButton.setText("Stop" if self.playing else "Preview")
+        """The small button left of the time: play, or stop while playing."""
+        button = self.ui.previewButton
+        theme.set_icon(button, "stop" if self.playing else "play")
+        button.setToolTip("Stop" if self.playing else "Preview")
+
+    def show_time(self, *_):
+        """Where the preview is, beside the play button: 0:03 / 0:12."""
+        length = self.player.duration()
+        self.ui.previewTimeLabel.setText(f"{clock(self.player.position() / 1000)} / {clock(length / 1000)}"
+                                         if self.current and length > 0 else "")
 
     # ----- added audio (Audio tab)
     def add_music(self):
@@ -2254,8 +2264,6 @@ class MainWindow(QObject):
         self.failures = []
         self.clear_marks()
         self.marks_with = self.fingerprint()
-        self.ui.progressBar.setFormat("%p%")
-        self.ui.progressBar.setValue(0)
         if self.merging():
             self.worker = MergeThread(chosen, settings, self.merge_options(), self)
         else:
@@ -2264,8 +2272,10 @@ class MainWindow(QObject):
         self.worker.saved.connect(self.export_saved)
         self.worker.failed.connect(self.export_failed)
         self.worker.finished.connect(self.export_finished)
+        self.progress.begin("Merging" if self.merging() else "Saving")
         self.ui.startButton.setEnabled(False)
         self.ui.cancelButton.setEnabled(True)
+        self.ui.cancelButton.show()
         self.ui.previewButton.setEnabled(False)
         self.remove_buttons.set_enabled(False)
         self.ui.smoothSampleButton.setEnabled(False)
@@ -2277,7 +2287,7 @@ class MainWindow(QObject):
             self.worker.cancel()
 
     def export_progress(self, fraction):
-        self.ui.progressBar.setValue(round(fraction * 1000))
+        self.progress.set(fraction)
 
     def item_of(self, path):
         return next((item for item in self.items() if item.data(PATH_ROLE) == path), None)
@@ -2315,19 +2325,19 @@ class MainWindow(QObject):
         self.refresh()
         self.ui.startButton.setEnabled(True)
         self.ui.cancelButton.setEnabled(False)
+        self.ui.cancelButton.hide()
         loaded = self.player.mediaStatus() not in (QMediaPlayer.MediaStatus.NoMedia,
                                                    QMediaPlayer.MediaStatus.InvalidMedia)
         self.ui.previewButton.setEnabled(loaded)
         if cancelled:
-            self.ui.progressBar.setValue(0)
-            self.ui.progressBar.setFormat("Cancelled")
+            self.progress.end("Cancelled")
         elif self.failures:
-            self.ui.progressBar.setFormat("Finished with errors")
+            self.progress.end("Finished with errors")
             QMessageBox.warning(self.ui, "Kexvyn", f"The merged video was not saved:\n\n{self.failures[0]}"
                                 if isinstance(worker, MergeThread) else
                                 f"Some {self.noun(True)} were not saved:\n\n" + "\n\n".join(self.failures))
         else:
-            self.ui.progressBar.setFormat("Completed")
+            self.progress.end("Completed")
 
     def open_saved(self, item):
         """Double-click or the menu: open what the row was saved as."""

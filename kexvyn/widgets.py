@@ -40,6 +40,55 @@ CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state,
 MARK_ROLE = Qt.ItemDataRole.UserRole + 1  # ("saved", saved file) or ("failed", reason), after Start
 
 
+class StartProgress:
+    """How far saving is, shown in the Start button itself: while working it reads "Saving 42%" and fills
+    up from the left. The words afterwards ("Completed", "Cancelled") stand in the label beside it."""
+
+    def __init__(self, button, status):
+        self.button, self.status = button, status
+        self.fraction, self.text = 0.0, ""
+        self.working, self.word, self.idle_text = False, "", ""
+
+    def begin(self, word):
+        """Saving starts: word is "Saving" or "Merging"."""
+        self.working, self.word, self.idle_text = True, word, self.button.text()
+        self.text = ""
+        self.set(0.0)
+
+    def set(self, fraction):
+        self.fraction = max(0.0, min(1.0, fraction))
+        self.show()
+
+    def end(self, text):
+        """Saving is over: the button is itself again, and text says how it went."""
+        self.working, self.text = False, text
+        self.button.setText(self.idle_text)
+        self.button.setStyleSheet("")
+        self.show()
+
+    def clear(self):
+        if not self.working:
+            self.fraction, self.text = 0.0, ""
+            self.show()
+
+    def show(self):
+        self.status.setText(self.text)
+        if not self.working:
+            return
+        self.button.setText(f"{self.word} {round(self.fraction * 100)}%")
+        done, rest = theme.color("#3b82f6").name(), theme.color("#1e3a5f").name()
+        if self.fraction <= 0:
+            fill = rest
+        elif self.fraction >= 1:
+            fill = done
+        else:  # a hard edge: blue up to the fraction, dark after it
+            edge = f"{self.fraction:.3f}"
+            fill = (f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {done}, stop:{edge} {done}, "
+                    f"stop:{min(self.fraction + 0.001, 1):.3f} {rest}, stop:1 {rest})")
+        # the button is disabled while working; this keeps it from greying out
+        self.button.setStyleSheet(f"QPushButton, QPushButton:disabled {{ background: {fill}; color: #ffffff; }}")
+
+
 class RemoveButtonDelegate(QStyledItemDelegate):
     """Draws a small × at the end of each row of a list; clicking it asks for the row to be removed.
     A row that was saved gets a green tick before the ×, one that failed a red warning sign.
