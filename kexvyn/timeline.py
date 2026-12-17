@@ -12,7 +12,8 @@ from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QWidget
 
 from . import icons, theme
 
-BLOCK_HEIGHT = 62
+BLOCK_HEIGHT = 62  # the smallest: the blocks grow with the timeline (drag the handle above the control bar)
+MAX_BLOCK_HEIGHT = 180  # the frames are about this tall; bigger would only blur them
 GAP_WIDTH = 86
 PADDING = 8
 MIN_BLOCK = 64
@@ -23,6 +24,7 @@ EDGE = 60  # while dragging this close to the edge of the view, it scrolls
 GRIP = 7  # this close to a block's side, dragging trims the clip instead of moving it
 HANDLE = 22  # the round handle on top of the playhead: drag it along the clips; click it to play (or, with Split on, to split)
 TOP = 14  # room above the blocks for the handle
+SCROLLBAR = 14  # room below the blocks for the scroll bar
 
 
 @dataclass(frozen=True)
@@ -56,11 +58,19 @@ class Strip(QWidget):
         self.cutting = False  # Split is on: the handle is scissors, and a click on it splits
         self.playing = False  # the preview plays: the play handle shows stop
         self.per_second = 6.0
+        self.block_height = BLOCK_HEIGHT
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # after a click, the arrow keys move the handle
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(TOP + BLOCK_HEIGHT + 2 * PADDING)
         self.layout_blocks()
+
+    def set_block_height(self, height):
+        height = max(BLOCK_HEIGHT, min(MAX_BLOCK_HEIGHT, round(height)))
+        if height != self.block_height:
+            self.block_height = height
+            self.setFixedHeight(TOP + height + 2 * PADDING)
+            self.layout_blocks()
 
     # ----- where everything is
     def layout_blocks(self):
@@ -72,10 +82,10 @@ class Strip(QWidget):
         x, self.block_rects, self.gap_rects = PADDING, [], []
         for index, length in enumerate(seconds):
             width = max(MIN_BLOCK, length * per_second)
-            self.block_rects.append(QRectF(x, TOP + PADDING, width, BLOCK_HEIGHT))
+            self.block_rects.append(QRectF(x, TOP + PADDING, width, self.block_height))
             x += width
             if index < count - 1:
-                self.gap_rects.append(QRectF(x, TOP + PADDING, GAP_WIDTH, BLOCK_HEIGHT))
+                self.gap_rects.append(QRectF(x, TOP + PADDING, GAP_WIDTH, self.block_height))
                 x += GAP_WIDTH
         self.setMinimumWidth(round(x + PADDING))
         self.update()
@@ -450,7 +460,9 @@ class Timeline(QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.strip = Strip(self)
         self.setWidget(self.strip)
-        self.setFixedHeight(self.strip.height() + 14)
+        self.setMinimumHeight(self.strip.height() + SCROLLBAR)  # taller when the handle above it is dragged up
+        self.setMaximumHeight(TOP + MAX_BLOCK_HEIGHT + 2 * PADDING + SCROLLBAR)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.setStyleSheet("QScrollArea { background: transparent; } QWidget { background: transparent; }")
 
     def set_clips(self, clips, gaps):
@@ -485,5 +497,6 @@ class Timeline(QScrollArea):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.strip.set_block_height(self.height() - SCROLLBAR - TOP - 2 * PADDING)  # the blocks fill the height
         self.strip.layout_blocks()
         self.strip.resize(max(self.strip.minimumWidth(), self.viewport().width()), self.strip.height())

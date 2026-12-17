@@ -2672,6 +2672,49 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: not window.loading and abs(window.player.position() - 1000) < 80)
         self.assertEqual(len(self.names_in_list()), 4)  # dragging doesn't split
 
+    def test_drag_handle_makes_the_timeline_taller(self):
+        ui, window = self.ui, self.window
+        ui.resize(1300, 900)
+        a, _b, _c = self.merge_clips()
+        QTest.qWait(50)
+        splitter, strip = ui.previewSplitter, window.timeline.strip
+        handle = splitter.handle(1)
+        self.assertTrue(handle.isEnabled())
+        before_preview, before_block = ui.previewCard.height(), strip.clip_rect(a).height()
+        self.assertEqual(before_block, 62)  # as small as they go
+        def drag(up):  # the handle follows the mouse on the screen
+            middle = handle.rect().center()
+            QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=middle)
+            to = QPointF(middle.x(), middle.y() - up)
+            QApplication.sendEvent(handle, QMouseEvent(QEvent.Type.MouseMove, to, QPointF(handle.mapToGlobal(to.toPoint())),
+                                                       Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                                                       Qt.KeyboardModifier.NoModifier))
+            QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=to.toPoint())
+            QTest.qWait(50)
+        # dragged 100 px up: a taller timeline with bigger blocks, a smaller preview
+        drag(100)
+        self.assertAlmostEqual(ui.previewCard.height(), before_preview - 100, delta=4)
+        self.assertAlmostEqual(strip.clip_rect(a).height(), before_block + 100, delta=4)
+        # no further than the biggest blocks
+        drag(500)
+        self.assertEqual(strip.clip_rect(a).height(), 180)
+        tallest = window.timeline_height
+        # Save each: only the control bar, and nothing to drag; back to Merge into one: as tall as it was
+        self.click(ui.saveEachButton)
+        QTest.qWait(50)
+        self.assertFalse(handle.isEnabled())
+        self.assertEqual(ui.previewSplitter.sizes()[1], ui.controlBar.height())  # the bar right above the footer
+        self.assertLessEqual(ui.timelinePane.height(), ui.controlBar.height() + 2)
+        self.click(ui.mergeIntoOneButton)
+        QTest.qWait(50)
+        self.assertEqual(ui.previewSplitter.sizes()[1], tallest)
+        # and after a restart
+        self.restart()
+        self.assertEqual(self.window.timeline_height, tallest)
+        self.click(self.ui.mergeIntoOneButton)
+        QTest.qWait(50)
+        self.assertEqual(self.ui.previewSplitter.sizes()[1], tallest)
+
     def test_save_each_and_merge_share_the_list(self):
         ui = self.ui
         clips = self.merge_clips()

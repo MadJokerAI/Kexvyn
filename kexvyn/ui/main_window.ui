@@ -4536,7 +4536,7 @@ QDialog { background: #13151a; }</string>
          </widget>
         </item>
         <item>
-         <layout class="QVBoxLayout" name="rightPanel" stretch="1,0,0">
+         <layout class="QVBoxLayout" name="rightPanel" stretch="1">
           <property name="spacing">
            <number>12</number>
           </property>
@@ -4553,7 +4553,8 @@ QDialog { background: #13151a; }</string>
            <number>0</number>
           </property>
           <item>
-           <widget class="QFrame" name="previewCard">
+           <widget class="QSplitter" name="previewSplitter"><property name="orientation"><enum>Qt::Orientation::Vertical</enum></property><property name="childrenCollapsible"><bool>false</bool></property><property name="handleWidth"><number>12</number></property><property name="toolTip"><string></string></property>
+<widget class="QFrame" name="previewCard">
             <layout class="QVBoxLayout" name="layout37">
              <property name="spacing">
               <number>8</number>
@@ -4582,9 +4583,8 @@ QDialog { background: #13151a; }</string>
              </item>
             </layout>
            </widget>
-          </item>
-          <item>
-           <widget class="QWidget" name="controlBar">
+            <widget class="QWidget" name="timelinePane"><layout class="QVBoxLayout" name="timelinePaneLayout" stretch="0,1"><property name="spacing"><number>12</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+             <item><widget class="QWidget" name="controlBar">
             <layout class="QHBoxLayout" name="controlBarLayout">
              <property name="spacing">
               <number>8</number>
@@ -4778,13 +4778,13 @@ QDialog { background: #13151a; }</string>
                 </widget>
                </item>
             </layout>
-           </widget>
-          </item>
-          <item>
-           <widget class="QFrame" name="timelineCard"><property name="toolTip"><string>Drag a clip to move it. Click between two clips to choose how they meet. Right-click for more.</string></property>
+           </widget></item>
+             <item><widget class="QFrame" name="timelineCard"><property name="toolTip"><string>Drag a clip to move it. Click between two clips to choose how they meet. Right-click for more.</string></property>
             <layout class="QVBoxLayout" name="timelineLayout"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>10</number></property><property name="topMargin"><number>10</number></property><property name="rightMargin"><number>10</number></property><property name="bottomMargin"><number>10</number></property>
 
             </layout>
+           </widget></item>
+            </layout></widget>
            </widget>
           </item>
          </layout>

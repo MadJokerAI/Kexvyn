@@ -11,8 +11,8 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRectF, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox, QToolTip
 
@@ -314,6 +314,15 @@ class MainWindow(QObject):
         self.timeline.clipTrimmed.connect(self.trim_piece)
         self.timeline.splitRequested.connect(self.split_piece)
         self.timeline.playRequested.connect(self.play_from_handle)
+        # the handle between the preview and the control bar: drag it to make the timeline taller or shorter
+        self.timeline_height = 0  # the height of the bar and timeline as last dragged; 0: as small as they go
+        splitter = ui.previewSplitter
+        splitter.setStretchFactor(0, 1)  # a bigger window: the preview grows
+        splitter.setStretchFactor(1, 0)
+        handle = self.split_handle = splitter.handle(1)  # kept: looked up while closing, the splitter may be gone
+        handle.setToolTip("Drag up for a taller timeline, down for a bigger preview")
+        handle.installEventFilter(self)  # it draws a small grip
+        splitter.splitterMoved.connect(self.timeline_dragged)
         self.timeline.playheadNudged.connect(self.nudge_playhead)
         ui.splitButton.toggled.connect(self.timeline.set_cutting)  # on: the handle on the timeline is scissors
         ui.playAllButton.clicked.connect(self.play_all)
@@ -528,7 +537,7 @@ class MainWindow(QObject):
                  # only the cuts between whole files: the list itself isn't kept, so pieces would mean nothing
                  "merge_cuts": [[a, b, cut.transition, cut.seconds, cut.frames] for (a, b), cut in self.merge_cuts.items()
                                 if PIECE not in a + b],
-                 "merge_name": ui.mergeNameEdit.text()}
+                 "merge_name": ui.mergeNameEdit.text(), "timeline_height": self.timeline_height}
         # Plays for is kept in tenths of a second, and 0 for "to the end", whatever the clip's length
         data |= {"music": self.music_file, "music_length": round(self.settings().music_length * 10)}
         return data | {"logo_slot": self.logo_slot, "suffix": ui.suffixEdit.text(), "folder": ui.outputFolderEdit.text()}
@@ -603,6 +612,9 @@ class MainWindow(QObject):
         if text("image_canvas") in images.CANVASES:
             ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index(text("image_canvas")))
         self.restore_cuts(data)
+        if type(data.get("timeline_height")) is int and 0 <= data["timeline_height"] <= 2000:
+            self.timeline_height = data["timeline_height"]
+            self.fit_timeline()
         if text("merge_name") is not None:
             ui.mergeNameEdit.setText(text("merge_name"))
         if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
@@ -1083,6 +1095,15 @@ class MainWindow(QObject):
         return word + "s" if plural else word
 
     def eventFilter(self, watched, event):
+        if watched is self.ui and event.type() == QEvent.Type.Show:
+            QTimer.singleShot(0, self.fit_timeline)  # the sizes are known once it is shown
+        if watched is self.split_handle:
+            if event.type() == QEvent.Type.Paint:
+                self.paint_grip(watched)
+                return True
+            if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+                watched.update()
+            return False
         if watched is self.ui.fileList and event.type() == QEvent.Type.KeyPress:
             if (self.merging() and event.modifiers() == Qt.KeyboardModifier.AltModifier
                     and event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)):
@@ -1777,6 +1798,39 @@ class MainWindow(QObject):
     def merging(self):
         return self.mode == "merge"
 
+    def paint_grip(self, handle):
+        """A short line in the middle of the handle above the control bar: blue under the mouse."""
+        if not handle.isEnabled():
+            return
+        painter = QPainter(handle)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(theme.color("#3b82f6" if handle.underMouse() else "#4b5263"))
+        painter.drawRoundedRect(QRectF(handle.width() / 2 - 22, handle.height() / 2 - 2, 44, 4), 2, 2)
+        painter.end()
+
+    def timeline_dragged(self, *_):
+        if self.merging():
+            self.timeline_height = self.ui.previewSplitter.sizes()[1]
+
+    def fit_timeline(self):
+        """With Merge into one, the timeline as tall as it was last dragged; otherwise only the control bar,
+        and nothing to drag."""
+        ui = self.ui
+        splitter, pane, merging_now = ui.previewSplitter, ui.timelinePane, self.merging()
+        splitter.handle(1).setEnabled(merging_now)
+        splitter.handle(1).setCursor(Qt.CursorShape.SplitVCursor if merging_now else Qt.CursorShape.ArrowCursor)
+        if merging_now:  # as tall as the biggest blocks, and no taller
+            grow = self.timeline.maximumHeight() - self.timeline.minimumHeight()
+            pane.setMaximumHeight(pane.minimumSizeHint().height() + grow)
+        else:
+            pane.setMaximumHeight(ui.controlBar.sizeHint().height())
+        total = sum(splitter.sizes())
+        # Merge into one: the timeline as tall as it was dragged. Otherwise only the bar, right above the footer
+        wanted = max(pane.minimumSizeHint().height(), self.timeline_height) if merging_now else pane.maximumHeight()
+        if total > wanted:
+            splitter.setSizes([total - wanted, wanted])
+
     def show_merge_mode(self):
         """What is only there with Merge into one."""
         ui, merging_now = self.ui, self.merging()
@@ -1793,6 +1847,7 @@ class MainWindow(QObject):
                                     else ui.fileList.DragDropMode.NoDragDrop)
         ui.fileList.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.remove_buttons.set_numbered(merging_now)
+        self.fit_timeline()
 
     def pairs(self):
         chosen = self.ticked()
