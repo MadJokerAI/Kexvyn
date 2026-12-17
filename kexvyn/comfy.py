@@ -427,6 +427,20 @@ def _raw(path):
     return [data.decode("utf-8", "replace"), data.replace(b"\0", b"").decode("utf-8", "replace")]
 
 
+def names_used(rows):
+    """The models and LoRAs among a file's settings, as read() gives them: ([models], [LoRAs]), each once."""
+    models, loras = [], []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) != 2 or not isinstance(row[1], str):
+            continue
+        label, value = row
+        if label == "Model":
+            models += [name.strip() for name in value.splitlines() if name.strip()]  # several: one a line
+        elif label == "LoRA" and value.strip() and value != "none active":
+            loras.append(value.strip())
+    return list(dict.fromkeys(models)), list(dict.fromkeys(loras))
+
+
 def read(path):
     """(positive prompt, negative prompt, [(setting, value), ...]), empty where nothing was found."""
     prompt, workflow = _find_graphs(_tags(path))

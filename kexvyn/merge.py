@@ -133,11 +133,14 @@ def fit(width, height, fill):
     """Filters that fit any picture into width x height, without cutting anything off."""
     upright = "scale=trunc(iw*sar/2)*2:ih,setsar=1"  # pixels that aren't square made square first
     inside = f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+    # Resizing rounds the size to whole, even pixels, and FFmpeg then marks the pixels as a tiny bit
+    # non-square to make up for it. setsar=1 at the end makes them square again, so every clip matches
+    # and the clips can be joined.
     if fill == "Black":
-        return f"{upright},{inside},pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
+        return f"{upright},{inside},pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
     return (f"{upright},split[back][front];[back]scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},gblur=sigma=40[back];[front]{inside}[front];"
-            f"[back][front]overlay=(W-w)/2:(H-h)/2")
+            f"[back][front]overlay=(W-w)/2:(H-h)/2,setsar=1")
 
 
 class Merger(video.Exporter):

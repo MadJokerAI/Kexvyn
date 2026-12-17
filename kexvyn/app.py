@@ -1883,8 +1883,13 @@ class MainWindow(QObject):
             label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 410))
         show_folder(dialog.originalFolder, str(first))
         show_folder(dialog.customFolder, self.merge_custom_folder, "Opens a folder picker")
-        name = merging.output_path(chosen, replace(settings, outdir=""), self.merge_options()).name
-        dialog.nameLabel.setText(f"Saved as  {name}")
+        # the name can be changed here; it starts as the name the merged video would get
+        suggested = merging.output_path(chosen, replace(settings, outdir=""), self.merge_options()).stem
+        automatic = merging.output_path(chosen, replace(settings, outdir=""),
+                                        replace(self.merge_options(), name="")).stem
+        dialog.nameEdit.setText(suggested)
+        dialog.nameEdit.setPlaceholderText(automatic)
+        dialog.nameEdit.selectAll()
         choice = ["custom" if self.merge_where == "custom" and self.merge_custom_folder else "original"]
 
         def pick(key):
@@ -1902,7 +1907,20 @@ class MainWindow(QObject):
             button.clicked.connect(lambda _=False, k=key: pick(k))
         buttons[choice[0]].setChecked(True)
         merge = []
-        dialog.mergeButton.clicked.connect(lambda: (merge.append(True), dialog.accept()))
+
+        def merge_now():
+            name = dialog.nameEdit.text().strip()
+            if name.lower().endswith(".mp4"):
+                name = name[:-4].strip()
+            if any(char in NOT_IN_NAMES for char in name):
+                QMessageBox.information(dialog, "Kexvyn", f"The merged video's name can't contain any of these:  "
+                                                          f"{' '.join(NOT_IN_NAMES)}")
+                return
+            if name != suggested:  # changed: it goes into the Merge tab's name box too (empty: the suggested name)
+                self.ui.mergeNameEdit.setText("" if name == automatic else name)
+            merge.append(True)
+            dialog.accept()
+        dialog.mergeButton.clicked.connect(merge_now)
         dialog.cancelButton.clicked.connect(dialog.reject)
         dialog.adjustSize()
         dialog.exec()

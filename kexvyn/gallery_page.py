@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPi
 from PySide6.QtWidgets import (QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QStyledItemDelegate,
                                QTreeWidgetItem)
 
-from . import theme
+from . import comfy, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, grab_frame, is_image, is_video, same,
                       seconds_of)
@@ -220,6 +220,15 @@ class GalleryPage(QObject):
         ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         for check in (ui.galleryImagesCheck, ui.galleryVideosCheck):
             check.toggled.connect(lambda _on: self.changed.emit())
+        # Models: the models and LoRAs the files were made with; clicking one shows only its files
+        self.model, self.lora = "", ""  # the ones picked; "" shows every file
+        self.uses = {}  # key(item) -> ([models], [LoRAs]), read from its saved settings once
+        ui.galleryModelsPanel.setVisible(False)
+        ui.galleryModelsButton.toggled.connect(self.show_models_panel)
+        ui.galleryModelsSearch.textChanged.connect(self.fill_models)
+        ui.galleryModelsList.itemClicked.connect(lambda row: self.pick_use("model", row))
+        ui.galleryLorasList.itemClicked.connect(lambda row: self.pick_use("lora", row))
+        ui.galleryModelsClearButton.clicked.connect(self.show_every_use)
         ui.galleryList.viewport().installEventFilter(self)
         self.refresh()
 
@@ -414,10 +423,98 @@ class GalleryPage(QObject):
     # ----- showing
     def wanted(self, item):
         file = item.get("file") or ""
+        if not self.made_with(item):
+            return False
         if self.filter:  # the search's own choice of files, not the Images and Videos boxes
             return self.filter in self.search_text(item) and self.of_kind(item)
         images, videos = self.ui.galleryImagesCheck.isChecked(), self.ui.galleryVideosCheck.isChecked()
         return images == videos or (is_image if images else is_video)(file)
+
+    # ----- models and LoRAs
+    def uses_of(self, item):
+        """The models and LoRAs the item was made with, from the settings saved when it was added."""
+        key = self.key(item)
+        if key not in self.uses:
+            gallery = self.gallery_of(item)
+            rows = gallery.info(item["id"]).get("settings") if gallery else None
+            self.uses[key] = comfy.names_used(rows if isinstance(rows, list) else [])
+        return self.uses[key]
+
+    def made_with(self, item, model=None, lora=None):
+        """True if the item was made with the picked model and LoRA (or the ones given)."""
+        model = self.model if model is None else model
+        lora = self.lora if lora is None else lora
+        if not model and not lora:
+            return True
+        models, loras = self.uses_of(item)
+        return (not model or model in models) and (not lora or lora in loras)
+
+    def show_models_panel(self, on):
+        """Models on: the lists take the place of the categories, and every category is shown."""
+        ui = self.ui
+        ui.galleryModelsPanel.setVisible(on)
+        for widget in (ui.galleryTree, ui.newCategoryButton, ui.newSubcategoryButton,
+                       ui.renameCategoryButton, ui.deleteCategoryButton):
+            widget.setVisible(not on)
+        if on:
+            self.view = "", ""
+            self.fill_models()
+            ui.galleryModelsSearch.setFocus()
+        else:
+            ui.galleryModelsSearch.clear()
+            self.model = self.lora = ""
+        self.show_filtered()
+
+    def pick_use(self, kind, row):
+        """Clicking a name shows only its files; clicking the picked one again shows them all."""
+        name = row.data(ROLE)
+        setattr(self, kind, "" if getattr(self, kind) == name else name)
+        self.show_filtered()
+
+    def show_every_use(self):
+        self.model = self.lora = ""
+        self.show_filtered()
+
+    def show_filtered(self):
+        self.fill_tree()
+        self.fill_list()
+        self.fill_models()
+
+    def fill_models(self, *_):
+        """The two lists, each name with how many files used it. A picked model counts only the files that
+        also have the picked LoRA, and the other way round, so the numbers say what a click would show."""
+        ui = self.ui
+        if not ui.galleryModelsPanel.isVisibleTo(ui.galleryPage):
+            return
+        term = ui.galleryModelsSearch.text().strip().casefold()
+        images, videos = ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()
+        items = [item for item in self.data["items"]
+                 if images == videos or (is_image if images else is_video)(item.get("file") or "")]
+        for kind, view, picked in (("model", ui.galleryModelsList, self.model), ("lora", ui.galleryLorasList, self.lora)):
+            counts = {}
+            for item in items:
+                if not (self.made_with(item, model="") if kind == "model" else self.made_with(item, lora="")):
+                    continue
+                for name in self.uses_of(item)[0 if kind == "model" else 1]:
+                    counts[name] = counts.get(name, 0) + 1
+            if picked:
+                counts.setdefault(picked, 0)  # stays on the list while picked, so it can be clicked off
+            view.clear()
+            for name in sorted(counts, key=str.casefold):
+                if term and term not in name.casefold() and name != picked:
+                    continue
+                row = QListWidgetItem(f"{name}  ({counts[name]})", view)
+                row.setData(ROLE, name)
+                row.setToolTip(name)
+                if name == picked:
+                    row.setSelected(True)
+                    view.setCurrentItem(row)
+            if not view.count():
+                row = QListWidgetItem("Nothing found" if term else
+                                      ("No models found in these files" if kind == "model" else
+                                       "No LoRAs found in these files"), view)
+                row.setFlags(Qt.ItemFlag.NoItemFlags)
+        ui.galleryModelsClearButton.setEnabled(bool(self.model or self.lora))
 
     def of_kind(self, item):
         file = item.get("file") or ""
@@ -577,13 +674,14 @@ class GalleryPage(QObject):
         if self.everywhere:
             self.data["items"] += self.other_folders_items()
         self.problem = problem if not self.everywhere else ""  # the other folders may still have matches
-        self.search_texts, self.shown_texts = {}, {}
+        self.search_texts, self.shown_texts, self.uses = {}, {}, {}
         for button in (ui.galleryAddButton, ui.newCategoryButton):
             button.setEnabled(there and not problem)
         # each folder has its own categories, so they can't be picked while searching them all
         ui.galleryTree.setEnabled(not self.everywhere)
         self.fill_tree()
         self.fill_list()
+        self.fill_models()
 
     def other_folders_items(self):
         """While searching All folders: the items of every other folder on the list, each marked with its
@@ -660,6 +758,9 @@ class GalleryPage(QObject):
                                           (f"No {KINDS[self.kind]} match “{self.find.term()}”" if self.kind else
                                            f"Nothing matches “{self.find.term()}”") +
                                           (" in any gallery folder." if self.everywhere else ".") if self.filter else
+                                          "No files here were made with the picked model and LoRA." if self.model and self.lora else
+                                          "No files here were made with the picked model." if self.model else
+                                          "No files here were made with the picked LoRA." if self.lora else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)

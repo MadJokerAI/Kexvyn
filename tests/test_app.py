@@ -1419,6 +1419,65 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002 - 2s"])
         self.assertEqual(self.ui.gallerySizeSlider.value(), 160)
 
+    def test_gallery_models_and_loras(self):
+        ui = self.ui
+        self.open_gallery()
+        flux = json.loads(json.dumps(self.GRAPH))
+        flux["1"]["inputs"]["ckpt_name"] = "flux-dev.safetensors"
+        flux["5"]["inputs"]["lora_name"] = "anime.safetensors"
+        same_model = json.loads(json.dumps(self.GRAPH))
+        same_model["5"]["inputs"]["lora_name"] = "anime.safetensors"
+        self.gallery_add(self.picture("fox.png", prompt=json.dumps(self.GRAPH)),  # wan <2> + style
+                         self.picture("cat.png", prompt=json.dumps(flux)),  # flux-dev + anime
+                         self.picture("owl.png", prompt=json.dumps(same_model)),  # wan <2> + anime
+                         self.picture("plain.png"), category="Animals")  # none
+
+        def names(view):
+            return [view.item(i).text() for i in range(view.count())]
+        models, loras = ui.galleryModelsList, ui.galleryLorasList
+        self.assertTrue(ui.galleryModelsPanel.isHidden())
+        self.click(ui.galleryModelsButton)
+        self.assertFalse(ui.galleryModelsPanel.isHidden())
+        self.assertTrue(ui.galleryTree.isHidden())  # the lists take the categories' place
+        self.assertEqual(names(models), ["flux-dev.safetensors  (1)", "wan <2>.safetensors  (2)"])
+        self.assertEqual(names(loras), ["anime.safetensors  (2)", "style.safetensors  (1)"])
+        self.assertFalse(ui.galleryModelsClearButton.isEnabled())
+        # a model: only its files, and the LoRAs counted among them
+        models.itemClicked.emit(models.item(1))
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0003"])
+        self.assertEqual(names(loras), ["anime.safetensors  (1)", "style.safetensors  (1)"])
+        self.assertTrue(models.item(1).isSelected())
+        # and a LoRA too: both must have been used
+        loras.itemClicked.emit(loras.item(0))
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0003"])
+        self.assertEqual(names(models), ["flux-dev.safetensors  (1)", "wan <2>.safetensors  (1)"])
+        loras.itemClicked.emit(loras.item(0))  # clicked again: off
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0003"])
+        # the search narrows both lists; a picked name stays so it can be clicked off
+        QTest.keyClicks(ui.galleryModelsSearch, "FLUX")
+        self.assertEqual(names(models), ["flux-dev.safetensors  (1)", "wan <2>.safetensors  (2)"])
+        self.assertEqual(names(loras), ["Nothing found"])
+        ui.galleryModelsSearch.clear()
+        self.click(ui.galleryModelsClearButton)  # Show all
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002", "0003", "0004"])
+        # a model none of the shown files used: says so
+        models.itemClicked.emit(models.item(0))
+        ui.galleryVideosCheck.setChecked(True)  # videos only: there are none
+        self.gallery_idle()
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(ui.galleryEmptyLabel.text(), "No files here were made with the picked model.")
+        ui.galleryVideosCheck.setChecked(False)
+        # Models off: every file and the categories again
+        self.click(ui.galleryModelsButton)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002", "0003", "0004"])
+        self.assertFalse(ui.galleryTree.isHidden())
+        self.assertEqual(self.tree(), ["All (4)", "Animals (4)", "Uncategorized (0)"])
+
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")
@@ -2217,6 +2276,24 @@ class AppTest(unittest.TestCase):
         self.click(ui.startButton)
         self.assertEqual(self.boxes.pop(), "Tick at least two clips to merge them.")
 
+    def test_merge_clips_of_nearly_the_same_size(self):
+        # fitting 416x608 or 608x416 into 540x540 leaves pixels that aren't quite square: they must match the rest
+        self.enterContext(patch.object(kexvyn_app.MainWindow, "ask_where_to_merge", lambda _window, _chosen, _s: ""))
+        clips = [self.clip("a.mp4", size="540x540"), self.clip("b.mp4", size="416x608"), self.clip("c.mp4", size="608x416")]
+        self.click(self.ui.mergePageButton)
+        self.add(*clips)
+        self.ui.useLogoCheck.setChecked(False)
+        wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 3)
+        for fill in ("Blurred", "Black"):
+            self.window.set_cut(0, transition="Cut")
+            self.window.set_cut(1, transition="Cut")
+            self.click(self.ui.mergeFillBlackButton if fill == "Black" else self.ui.mergeFillBlurredButton)
+            self.export()
+            self.assertEqual(self.boxes, [], fill)
+            info = video.probe(self.dir / "a_logo.mp4")
+            self.assertEqual((info["width"], info["height"]), (540, 540))
+            self.assertAlmostEqual(info["duration"], 6.0, delta=0.1)
+
     def test_merge_with_a_transition_for_each_cut(self):
         self.merge_clips()
         self.window.set_cut(0, transition="Cut")  # a.mp4 and b.mp4: straight
@@ -2249,12 +2326,14 @@ class AppTest(unittest.TestCase):
         elsewhere.mkdir()
         seen = []
 
-        def answer(*buttons):
+        def answer(*buttons, name=None):
             def run(dialog):
-                seen.append((dialog.findChild(QPushButton, "lastButton"), dialog.nameLabel.text(),
+                seen.append((dialog.findChild(QPushButton, "lastButton"), dialog.nameEdit.text(),
                              [button.isChecked() for button in (dialog.originalButton, dialog.customButton)]))
-                for name in buttons:
-                    dialog.findChild(QPushButton, name).click()
+                if name is not None:
+                    dialog.nameEdit.setText(name)
+                for name_ in buttons:
+                    dialog.findChild(QPushButton, name_).click()
                 return 0
             return patch.object(QDialog, "exec", run)
 
@@ -2262,7 +2341,7 @@ class AppTest(unittest.TestCase):
             self.click(ui.startButton)
         self.assertIsNone(self.window.worker)
         self.assertFalse((self.dir / "a_logo.mp4").exists())
-        self.assertEqual(seen[-1], (None, "Saved as  a_logo.mp4", [True, False]))  # next to the clips; two choices
+        self.assertEqual(seen[-1], (None, "a_logo", [True, False]))  # next to the clips; two choices
         with answer("mergeButton"):
             self.export()
         self.assertTrue((self.dir / "a_logo.mp4").is_file())
@@ -2273,6 +2352,22 @@ class AppTest(unittest.TestCase):
         with answer("mergeButton"):  # the chosen folder was remembered
             self.export()
         self.assertEqual(seen[-1][2], [False, True])
+        with answer("mergeButton", name="Holiday.mp4"):  # renamed in the popup
+            self.export()
+        self.assertTrue((elsewhere / "Holiday.mp4").is_file())
+        self.assertEqual(ui.mergeNameEdit.text(), "Holiday")  # the Merge tab shows the same name
+        with answer("cancelButton"):
+            self.click(ui.startButton)
+        self.assertEqual(seen[-1][1], "Holiday")
+        with answer("mergeButton", name="a:b"):  # not a name Windows allows: the popup stays and says why
+            self.click(ui.startButton)
+        self.assertIsNone(self.window.worker)
+        self.assertIn("can't contain", self.boxes.pop())
+        self.assertEqual(ui.mergeNameEdit.text(), "Holiday")
+        with answer("mergeButton", name=""):  # empty: the suggested name again
+            self.export()
+        self.assertEqual(ui.mergeNameEdit.text(), "")
+        self.assertTrue((elsewhere / "a_logo.mp4").is_file())
         self.window.save_state()
         self.restart()
         self.assertEqual((self.window.merge_where, Path(self.window.merge_custom_folder)), ("custom", elsewhere))

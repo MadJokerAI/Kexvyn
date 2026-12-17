@@ -5363,6 +5363,28 @@ QDialog { background: #13151a; }</string>
             </spacer>
            </item>
            <item>
+            <widget class="QPushButton" name="galleryModelsButton">
+             <property name="text">
+              <string>Models</string>
+             </property>
+             <property name="toolTip">
+              <string>The models and LoRAs your files were made with</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="iconName" stdset="0">
+              <string>layers</string>
+             </property>
+            </widget>
+           </item>
+           <item>
             <widget class="QPushButton" name="gallerySearchButton">
              <property name="text">
               <string>Search</string>
@@ -5685,7 +5707,7 @@ QDialog { background: #13151a; }</string>
              <height>0</height>
             </size>
            </property>
-           <layout class="QVBoxLayout" name="gallerySideLayout" stretch="0,1,0,0">
+           <layout class="QVBoxLayout" name="gallerySideLayout" stretch="0,1,1,0,0">
             <property name="spacing">
              <number>8</number>
             </property>
@@ -5763,6 +5785,84 @@ QDialog { background: #13151a; }</string>
                 <string>Category</string>
                </property>
               </column>
+             </widget>
+            </item>
+            <item>
+             <widget class="QFrame" name="galleryModelsPanel">
+              <layout class="QVBoxLayout" name="galleryModelsLayout" stretch="0,0,1,0,1,0">
+                <property name="spacing">
+                 <number>6</number>
+                </property>
+                <property name="leftMargin">
+                 <number>0</number>
+                </property>
+                <property name="topMargin">
+                 <number>0</number>
+                </property>
+                <property name="rightMargin">
+                 <number>0</number>
+                </property>
+                <property name="bottomMargin">
+                 <number>0</number>
+                </property>
+              <item>
+                <widget class="QLineEdit" name="galleryModelsSearch">
+                 <property name="placeholderText">
+                  <string>Search models and LoRAs</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+              </item>
+              <item>
+                <widget class="QLabel" name="galleryModelsLabel">
+                 <property name="text">
+                  <string>Models</string>
+                 </property>
+                </widget>
+              </item>
+              <item>
+                <widget class="QListWidget" name="galleryModelsList">
+                 <property name="toolTip">
+                  <string>Click a model to show only the files made with it. Click it again to show all</string>
+                 </property>
+                </widget>
+              </item>
+              <item>
+                <widget class="QLabel" name="galleryLorasLabel">
+                 <property name="text">
+                  <string>LoRAs</string>
+                 </property>
+                </widget>
+              </item>
+              <item>
+                <widget class="QListWidget" name="galleryLorasList">
+                 <property name="toolTip">
+                  <string>Click a LoRA to show only the files made with it. Click it again to show all</string>
+                 </property>
+                </widget>
+              </item>
+              <item>
+                <widget class="QPushButton" name="galleryModelsClearButton">
+                 <property name="text">
+                  <string>Show all</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                </widget>
+              </item>
+              </layout>
              </widget>
             </item>
             <item>
