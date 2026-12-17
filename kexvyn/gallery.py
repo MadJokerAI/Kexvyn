@@ -152,6 +152,14 @@ def export_name(name, ending=""):
     return name
 
 
+def export_file(path, folder, name=""):
+    """Copy one file to folder, as name (without its ending; empty keeps its own). Never overwrites."""
+    path = Path(path)
+    target = free_path(folder, (name or path.stem) + path.suffix)
+    shutil.copy2(path, target)
+    return target
+
+
 def same(a, b):
     return a.casefold() == b.casefold()
 
@@ -227,6 +235,89 @@ class Gallery:
                     self._save(data)
                     return True
             return False
+
+    def _find_edit(self, data, item_id, path):
+        """The list entry of an item, and the place in its edits of the version at path."""
+        item = next((item for item in data["items"] if item["id"] == item_id), None)
+        if item is None:
+            raise ValueError("That item is no longer in the gallery.")
+        edits = item.get("edits") if isinstance(item.get("edits"), list) else []
+        for index, edit in enumerate(edits):
+            if isinstance(edit, dict) and isinstance(edit.get("path"), str) and \
+                    same(os.path.normcase(str(self.edit_path(item, edit))), os.path.normcase(str(path))):
+                return item, index
+        raise ValueError("That version is no longer on the list.")
+
+    def remove_edit(self, item_id, path):
+        """Take a version off the item's list. One in the item's versions folder goes to the system's trash
+        (or the gallery's Trash folder); one elsewhere is the user's own file and stays where it is.
+        Returns what restore_edit() needs."""
+        with self._lock:
+            data = self.load()
+            item, index = self._find_edit(data, item_id, path)
+            edit = item["edits"].pop(index)
+            if not item["edits"]:
+                del item["edits"]
+            self._save(data)
+            how, where = "", None
+            path = Path(path)
+            if not Path(edit["path"]).is_absolute() and path.is_file():  # inside the item
+                try:
+                    where = to_system_trash(path) if self.uses_system_trash() else None
+                    how = "system" if where else "gallery"
+                    if not where:
+                        (self.root / TRASH).mkdir(exist_ok=True)
+                        where = free_path(self.root / TRASH, f"{item_id}-{path.name}").name
+                        path.rename(self.root / TRASH / where)
+                except OSError:
+                    item.setdefault("edits", []).insert(index, edit)
+                    self._save(data)
+                    raise
+            return "version", item_id, edit, index, how, where
+
+    def restore_edit(self, removed):
+        """Put back a version that remove_edit() took away."""
+        _kind, item_id, edit, index, how, where = removed
+        with self._lock:
+            data = self.load()
+            item = next((item for item in data["items"] if item["id"] == item_id), None)
+            if item is None:
+                raise ValueError("Its item is no longer in the gallery.")
+            if where:
+                source = Path(where) if how == "system" else self.root / TRASH / where
+                target = self.edit_path(item, edit)
+                if target.exists():
+                    raise ValueError(f"A file called {target.name} is there again.")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if how == "system":
+                    from_system_trash(source, target)
+                elif source.is_file():
+                    source.rename(target)
+                else:
+                    raise ValueError("It is no longer in the gallery's Trash folder.")
+            edits = item.get("edits") if isinstance(item.get("edits"), list) else []
+            edits.insert(min(index, len(edits)), edit)
+            item["edits"] = edits
+            self._save(data)
+            return item_id
+
+    def rename_edit(self, item_id, path, name):
+        """Give a version's file a new name in the same folder; its extension stays. Returns the new name."""
+        path = Path(path)
+        name = export_name(name, path.suffix)
+        with self._lock:
+            data = self.load()
+            item, index = self._find_edit(data, item_id, path)
+            new = path.with_name(name + path.suffix)
+            if new == path:
+                return new.name
+            if new.exists() and not same(str(new), str(path)):
+                raise ValueError(f"There is already a file called {new.name} there.")
+            path.rename(new)
+            edit = item["edits"][index]
+            edit["path"] = f"{VERSIONS}/{new.name}" if not Path(edit["path"]).is_absolute() else str(new)
+            self._save(data)
+            return new.name
 
     def edit_path(self, item, edit):
         """Where an edited version is: versions/name is inside the item's folder."""

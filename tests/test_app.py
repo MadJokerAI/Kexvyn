@@ -1665,13 +1665,14 @@ class AppTest(unittest.TestCase):
         self.assertTrue(versions.item(0).text().startswith("Original"))
         self.assertIn("in other", versions.item(1).toolTip())
         self.assertTrue(versions.item(1).text().startswith("clip_logo.mp4\n"))
-        self.assertEqual(versions.currentRow(), 1)
-        self.assertTrue(ui.galleryVersionOpenButton.isEnabled())
+        self.assertEqual(versions.currentRow(), 0)  # the original: the buttons work on the item
+        versions.setCurrentRow(1)  # a version: now they work on it
+        self.assertTrue(ui.galleryOpenButton.isEnabled())
         opened = []
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())), \
                 patch.object(gallery_page, "show_in_folder", lambda path: opened.append(f"folder {Path(path).name}")):
-            self.click(ui.galleryVersionOpenButton)
-            self.click(ui.galleryVersionFolderButton)
+            self.click(ui.galleryOpenButton)
+            self.click(ui.gallerySourceButton)
         self.assertEqual([Path(opened[0]), opened[1]], [other / "clip_logo.mp4", "folder clip_logo.mp4"])
         # a version moved away: shown as not found, and can't be opened
         (out / "clip_logo.mp4").unlink()
@@ -1679,7 +1680,8 @@ class AppTest(unittest.TestCase):
         ui.galleryList.setCurrentRow(0)
         self.assertIn("not found", versions.item(2).text())
         versions.setCurrentRow(2)
-        self.assertFalse(ui.galleryVersionOpenButton.isEnabled())
+        self.assertFalse(ui.galleryOpenButton.isEnabled())
+        self.assertTrue(ui.galleryRemoveButton.isEnabled())  # a missing one can still be taken off the list
         # the Edited filter: only items with versions, remembered
         self.assertEqual(len(self.rows()), 2)
         ui.galleryEditedCheck.setChecked(True)
@@ -1783,6 +1785,99 @@ class AppTest(unittest.TestCase):
         self.open_gallery("moved")
         self.ui.galleryList.setCurrentRow(0)
         self.assertNotIn("not found", self.ui.galleryVersionsList.item(2).text())
+
+    def test_gallery_buttons_work_on_a_picked_version(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.clip())
+        ui.galleryList.setCurrentRow(0)
+        self.click(ui.galleryEditButton)
+        self.add_logo()
+        self.save_from_gallery("item")
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        self.save_from_gallery("custom", elsewhere)
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        ui.galleryList.setCurrentRow(0)
+        versions, page = ui.galleryVersionsList, self.window.gallery
+
+        def pick(path):
+            for index in range(versions.count()):
+                if Path(versions.item(index).data(gallery_page.ROLE)) == path:
+                    versions.setCurrentRow(index)
+                    return
+            self.fail(f"{path} is not in the strip")
+        inside, outside = root / "0001" / "versions" / "clip_logo.mp4", elsewhere / "clip_logo.mp4"
+        pick(inside)
+        self.assertIn("version clip_logo.mp4", ui.galleryTitle.text())
+        # Metadata: the version's own file
+        shown = []
+        page.metadataWanted.connect(shown.append)
+        self.click(ui.galleryMetadataButton)
+        self.assertEqual(Path(shown[-1]), inside)
+        # Rename: the file and the list, and it stays picked
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: ("Sunset", True)):
+            self.click(ui.galleryRenameFileButton)
+        renamed = root / "0001" / "versions" / "Sunset.mp4"
+        self.assertTrue(renamed.is_file())
+        self.assertFalse(inside.exists())
+        self.assertEqual(Path(versions.currentItem().data(gallery_page.ROLE)), renamed)
+        self.assertEqual(page.data["items"][0]["edits"][0]["path"], "versions/Sunset.mp4")
+        # Export: only the file, under the name typed
+        out = self.dir / "exported"
+        out.mkdir()
+
+        def export(dialog):
+            self.assertFalse(dialog.allButton.isVisibleTo(dialog))
+            self.assertFalse(dialog.includeVersionsCheck.isVisibleTo(dialog))
+            dialog.nameEdit.setText("Shared")
+            dialog.exportButton.click()
+            return 0
+        with patch.object(QDialog, "exec", export), \
+                patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(out)):
+            self.click(ui.galleryExportButton)
+        self.assertEqual([p.name for p in out.iterdir()], ["Shared.mp4"])
+        # Edit in Video: the version goes to the list, and what is saved becomes another version of the item
+        self.click(ui.galleryEditButton)
+        self.assertEqual(Path(ui.fileList.currentItem().data(kexvyn_app.PATH_ROLE)), renamed)
+        for index in range(ui.fileList.count()):  # only the version is saved
+            item = ui.fileList.item(index)
+            item.setCheckState(Qt.CheckState.Checked if Path(item.data(kexvyn_app.PATH_ROLE)) == renamed
+                               else Qt.CheckState.Unchecked)
+        self.save_from_gallery("item")
+        self.assertEqual(self.saved(), [root / "0001" / "versions" / "Sunset_logo.mp4"])
+        self.assertEqual(len(page.data["items"][0]["edits"]), 3)
+        # Remove a version inside the item: to the trash, and Undo puts it back
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        ui.galleryList.setCurrentRow(0)
+        pick(renamed)
+        asked = []
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda _self, text, _action: asked.append(text) or True):
+            self.click(ui.galleryRemoveButton)
+        self.assertIn("moved to the", asked[-1])
+        self.assertFalse(renamed.exists())
+        self.assertEqual(len(page.data["items"][0]["edits"]), 2)
+        self.assertTrue((root / "0001" / "clip.mp4").is_file())  # the item itself stays
+        self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertTrue(renamed.is_file())
+        self.assertEqual(len(page.data["items"][0]["edits"]), 3)
+        # Remove a version elsewhere: only off the list, the file stays; Undo puts it back on the list
+        ui.galleryList.setCurrentRow(0)
+        pick(outside)
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda _self, text, _action: asked.append(text) or True):
+            self.click(ui.galleryRemoveButton)
+        self.assertIn("only taken off the list", asked[-1])
+        self.assertTrue(outside.is_file())
+        self.assertEqual(len(page.data["items"][0]["edits"]), 2)
+        self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertEqual(len(page.data["items"][0]["edits"]), 3)
+        # the original picked again: the buttons work on the item
+        ui.galleryList.setCurrentRow(0)
+        versions.setCurrentRow(0)
+        self.assertNotIn("version", ui.galleryTitle.text())
 
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()

@@ -6344,6 +6344,16 @@ QDialog { background: #13151a; }</string>
                   </widget>
                  </item>
                  <item>
+                  <widget class="QLabel" name="galleryVersionsHint">
+                   <property name="text">
+                    <string>·  click one to use the buttons above on it</string>
+                   </property>
+                   <property name="muted" stdset="0">
+                    <bool>true</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <spacer name="galleryVersionsSpacer">
                    <property name="orientation">
                     <enum>Qt::Orientation::Horizontal</enum>
@@ -6355,38 +6365,6 @@ QDialog { background: #13151a; }</string>
                     </size>
                    </property>
                   </spacer>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="galleryVersionOpenButton">
-                   <property name="text">
-                    <string>Open</string>
-                   </property>
-                   <property name="toolTip">
-                    <string>Open the selected version</string>
-                   </property>
-                   <property name="minimumSize">
-                    <size>
-                     <width>0</width>
-                     <height>28</height>
-                    </size>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="galleryVersionFolderButton">
-                   <property name="text">
-                    <string>Show in folder</string>
-                   </property>
-                   <property name="toolTip">
-                    <string>Show the selected version in its folder</string>
-                   </property>
-                   <property name="minimumSize">
-                    <size>
-                     <width>0</width>
-                     <height>28</height>
-                    </size>
-                   </property>
-                  </widget>
                  </item>
                 </layout>
                </item>

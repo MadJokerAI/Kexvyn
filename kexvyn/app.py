@@ -205,8 +205,10 @@ class MainWindow(QObject):
         self.gallery.changed.connect(self.save_timer.start)
         self.gallery.metadataWanted.connect(self.show_metadata)
         self.gallery.editWanted.connect(self.edit_from_gallery)
+        self.gallery.letGoWanted.connect(self.let_go)
         self.outside_gallery = ""  # where files from the gallery were last saved: never into the gallery itself
         self.edits_saved = False  # a save noted an edited version in a gallery
+        self.from_gallery = {}  # a file sent by Edit in Video / Images -> (its gallery folder, its item id)
         # the Feed page lives in its own files (feed_page.py and ui/feed_page.ui) and is added to the pages here
         self.feed = FeedPage(self.gallery, ui)
         ui.pages.addWidget(self.feed.ui)
@@ -1198,8 +1200,19 @@ class MainWindow(QObject):
     def items(self):
         return [self.ui.fileList.item(i) for i in range(self.ui.fileList.count())]
 
-    def edit_from_gallery(self, path, mode):
+    def gallery_item_of(self, path):
+        """The gallery and item a file belongs to: one sent by Edit in Video / Images (also a version),
+        or the gallery's own copy of an item. None for any other file."""
+        known = self.from_gallery.get(os.path.normcase(os.path.abspath(path)))
+        if known:
+            return known
+        if in_a_gallery(path):
+            return str(Path(path).parent.parent), Path(path).parent.name
+        return None
+
+    def edit_from_gallery(self, path, mode, root, item_id):
         """Edit in Video / Edit in Images: switch to that page, add the file and select it."""
+        self.from_gallery[os.path.normcase(os.path.abspath(path))] = (root, item_id)
         button = getattr(self.ui, MODE_BUTTONS[mode])
         button.click()
         if self.mode != mode or self.ui.pages.currentWidget() is not self.ui.videoPage:
@@ -1247,6 +1260,21 @@ class MainWindow(QObject):
             files.setCurrentRow(min(row, files.count() - 1))
             if files.count() == 0:
                 self.select_video(None)
+
+    def let_go(self, path):
+        """Before the Gallery removes a file or an item's folder: take it off the Video, Images and Merge
+        lists, so the player here doesn't hold it open (Windows can't move a file that is open)."""
+        gone = os.path.normcase(os.path.abspath(path))
+
+        def inside(other):
+            other = os.path.normcase(os.path.abspath(other))
+            return other == gone or other.startswith(gone + os.sep)
+        for row in reversed(range(self.ui.fileList.count())):
+            if inside(self.ui.fileList.item(row).data(PATH_ROLE)):
+                self.remove_video(row)
+        for mode, (files, row, marks_with) in self.page_files.items():  # the lists of the other pages
+            kept = [entry for entry in files if not inside(entry[0])]
+            self.page_files[mode] = (kept, min(row, len(kept) - 1), marks_with)
 
     def clear_videos(self):
         self.ui.fileList.clear()
@@ -1902,7 +1930,7 @@ class MainWindow(QObject):
         """Saving files that came from the Gallery: in each item's versions folder, or in a chosen folder
         outside the gallery. Returns "item", the folder, or None when cancelled."""
         dialog = load_ui("version_save.ui", self.ui)
-        from_gallery = [path for path in chosen if in_a_gallery(path)]
+        from_gallery = [path for path in chosen if self.gallery_item_of(path)]
         others = len(chosen) - len(from_gallery)
         dialog.filesLabel.setText(
             (f"{len(from_gallery)} files from the Gallery" if len(from_gallery) > 1 else f"{Path(from_gallery[0]).name} is from the Gallery")
@@ -2166,13 +2194,14 @@ class MainWindow(QObject):
                 return
             settings = replace(settings, outdir=folder)
         folders = {}
-        if not self.merging() and not settings.outdir and any(in_a_gallery(path) for path in chosen):
+        if not self.merging() and not settings.outdir and any(self.gallery_item_of(path) for path in chosen):
             # "next to the file" would put the result among the gallery item's own files: ask where instead
             where = self.ask_where_to_save_versions(chosen)
             if where is None:
                 return
             if where == "item":
-                folders = {path: str(Path(path).parent / VERSIONS) for path in chosen if in_a_gallery(path)}
+                folders = {path: str(Path(*self.gallery_item_of(path), VERSIONS))  # gallery / item / versions
+                           for path in chosen if self.gallery_item_of(path)}
             else:
                 settings = replace(settings, outdir=where)
         if settings.outdir:
@@ -2216,9 +2245,10 @@ class MainWindow(QObject):
         return next((item for item in self.items() if item.data(PATH_ROLE) == path), None)
 
     def export_saved(self, src, dst):
-        if not isinstance(self.worker, MergeThread) and in_a_gallery(src):
+        belongs = None if isinstance(self.worker, MergeThread) else self.gallery_item_of(src)
+        if belongs:
             try:  # an edited version: the Gallery shows it with the item it came from
-                if Gallery(Path(src).parent.parent).add_edit(Path(src).parent.name, dst):
+                if Gallery(belongs[0]).add_edit(belongs[1], dst):
                     self.edits_saved = True
             except (OSError, ValueError):
                 pass  # the saved file is fine; only the note in the gallery is missing

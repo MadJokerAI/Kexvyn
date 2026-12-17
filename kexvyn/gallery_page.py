@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDi
 
 from . import comfy, icons, theme
 from .find import FindBar, TextFinder
-from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, export_name, grab_frame, is_image,
-                      is_video, same, seconds_of)
+from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, export_file, export_name,
+                      grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
 
@@ -149,7 +149,8 @@ class AddDialog(QObject):
 class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
-    editWanted = Signal(str, str)  # a file to edit, and on which page: "video" or "image"
+    letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
+    editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
     def __init__(self, ui, parent=None):
@@ -190,7 +191,9 @@ class GalleryPage(QObject):
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.galleryEditButton.clicked.connect(self.edit_item)
-        ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.show_version_buttons())
+        self.item_title = ""  # the title line of the selected item, before a version is picked
+        self.picked = (None, "")  # (the item, the version picked in its strip), kept when the list is filled again
+        ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.version_picked())
         strip = ui.galleryVersionsList
         strip.setIconSize(QSize(VERSION_WIDTH - 8, VERSION_THUMB))
         strip.setSpacing(4)
@@ -201,9 +204,7 @@ class GalleryPage(QObject):
         strip.horizontalScrollBar().valueChanged.connect(lambda *_: self.show_version_arrows())
         self.version_thumbs = {}  # (file, when it changed) -> its small picture, made once
         self.version_temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
-        ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_version())
-        ui.galleryVersionOpenButton.clicked.connect(self.open_version)
-        ui.galleryVersionFolderButton.clicked.connect(lambda: self.open_version(in_folder=True))
+        ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_item())
         ui.gallerySourceButton.clicked.connect(self.open_source)
         ui.galleryRenameFileButton.clicked.connect(self.rename_file)
         ui.galleryMetadataButton.clicked.connect(self.show_metadata)
@@ -941,15 +942,13 @@ class GalleryPage(QObject):
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
-        self.fill_versions(item)
-        picture = bool(item) and is_image(item.get("file", ""))
-        ui.galleryEditButton.setText("Edit in Images" if picture else "Edit in Video")
-        ui.galleryEditButton.setToolTip(f"Add the gallery's copy to the {'Images' if picture else 'Video'} page "
-                                        "to add a logo, text or colour. The result is saved outside the gallery")
         info = self.gallery_of(item).info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
         if item and item.get("root"):  # found in another gallery folder
             ui.galleryTitle.setText(f"{ui.galleryTitle.text()}   ·   in {Path(item['root']).name}")
+        self.item_title = ui.galleryTitle.text()
+        self.fill_versions(item)
+        self.version_picked()  # the buttons, and the Edit button's words, for the item or a picked version
         ui.galleryMeta.setText("   ·   ".join(
             str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
@@ -1045,17 +1044,17 @@ class GalleryPage(QObject):
     def open_item(self):
         item = self.current()
         if item:
-            path = self.gallery_of(item).media(item)
+            path = self.version() or self.gallery_of(item).media(item)
             if not path.is_file():
                 self.complain("That file is no longer there.")
             else:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def open_source(self):
-        """The gallery's own copy, not the file it was added from."""
+        """The gallery's own copy (or the picked version), not the file it was added from."""
         item = self.current()
         if item:
-            path = self.gallery_of(item).media(item)
+            path = self.version() or self.gallery_of(item).media(item)
             if path.is_file():
                 show_in_folder(path)
             elif path.parent.is_dir():
@@ -1069,6 +1068,9 @@ class GalleryPage(QObject):
         if not item:
             return
         gallery = self.gallery_of(item)
+        if self.version():
+            self.rename_version(item, gallery, self.version())
+            return
         path = gallery.media(item)
         name, accepted = QInputDialog.getText(
             self.ui, "Rename file", f"New name for the gallery's copy of {path.name}.\n"
@@ -1080,15 +1082,29 @@ class GalleryPage(QObject):
         if self.change(lambda: renamed.append(gallery.rename_file(item["id"], name))):
             self.say(f"Renamed {item['id']} to {renamed[0]}")
 
+    def rename_version(self, item, gallery, path):
+        name, accepted = QInputDialog.getText(self.ui, "Rename file", f"New name for the version {path.name}:",
+                                              text=path.stem)
+        if not accepted or name.strip() in ("", path.stem, path.name):
+            return
+        self.selected = self.key(item)
+        renamed = []
+        if self.change(lambda: renamed.append(gallery.rename_edit(item["id"], path, name))):
+            self.picked = (self.key(item), str(path.with_name(renamed[0])))
+            self.fill_versions(self.current())  # read again: the list now has the new name
+            self.version_picked()
+            self.say(f"Renamed the version to {renamed[0]}")
+
     def show_metadata(self):
         item = self.current()
         if item:
-            self.metadataWanted.emit(str(self.gallery_of(item).media(item)))
+            self.metadataWanted.emit(str(self.version() or self.gallery_of(item).media(item)))
 
     def fill_versions(self, item):
         """The Versions list: the gallery's copy, then each edited version, newest first. Shown only when
         there is at least one edited version."""
         view = self.ui.galleryVersionsList
+        wanted = self.picked  # clearing the strip picks nothing for a moment, which forgets it
         view.clear()
         edits = self.edits_of(item) if item else []
         self.ui.galleryVersionsBox.setVisible(bool(edits))
@@ -1112,8 +1128,10 @@ class GalleryPage(QObject):
             view.item(index).setSizeHint(QSize(VERSION_WIDTH, VERSION_THUMB + 56))  # two lines of text below
             self.show_version_thumb(view.item(index), item, original=index == 0)
         view.doItemsLayout()  # place them with those sizes, side by side
-        view.setCurrentRow(1)  # the newest version
-        self.show_version_buttons()
+        rows = [view.item(index).data(ROLE) for index in range(view.count())]
+        again = wanted[0] == self.key(item) and wanted[1] in rows
+        # the original, so the buttons work on the item, unless a version of it was picked before
+        view.setCurrentRow(rows.index(wanted[1]) if again else 0)
         self.show_version_arrows()
 
     def show_version_thumb(self, row, item, original=False):
@@ -1172,23 +1190,31 @@ class GalleryPage(QObject):
             button.setVisible(more)
             button.setEnabled(can)
 
-    def show_version_buttons(self):
-        row = self.ui.galleryVersionsList.currentItem()
-        there = bool(row) and Path(row.data(ROLE)).is_file()
-        self.ui.galleryVersionOpenButton.setEnabled(there)
-        self.ui.galleryVersionFolderButton.setEnabled(there)
+    def version(self):
+        """The version picked in the strip, or None while the original is: the buttons work on that."""
+        item, view = self.current(), self.ui.galleryVersionsList
+        if not item or self.ui.galleryVersionsBox.isHidden() or view.currentRow() <= 0:
+            return None
+        return Path(view.currentItem().data(ROLE))
 
-    def open_version(self, in_folder=False):
-        row = self.ui.galleryVersionsList.currentItem()
-        if row is None:
+    def version_picked(self):
+        """The title line and the buttons follow the picked version, or the item for the original."""
+        ui, item, path = self.ui, self.current(), self.version()
+        if not item:
             return
-        path = Path(row.data(ROLE))
-        if not path.is_file():
-            self.say(f"{path.name} was not found. It may have been moved or deleted.")
-        elif in_folder:
-            show_in_folder(path)
-        else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        self.picked = (self.key(item), str(path) if path else "")
+        file = path if path else Path(str(item.get("file") or ""))
+        ui.galleryTitle.setText(f"{self.item_title}   ·   version {path.name}" if path else self.item_title)
+        there = path is None or path.is_file()
+        for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
+                       ui.galleryMetadataButton, ui.galleryExportButton):
+            button.setEnabled(there)
+        ui.galleryRemoveButton.setEnabled(True)
+        picture = is_image(file)
+        ui.galleryEditButton.setText("Edit in Images" if picture else "Edit in Video")
+        what = "this version" if path else "the gallery's copy"
+        ui.galleryEditButton.setToolTip(f"Add {what} to the {'Images' if picture else 'Video'} page to add a logo, "
+                                        "text or colour. The result becomes a version of this item")
 
     def edit_item(self):
         """Edit in Video or Edit in Images: the gallery's copy goes to that page's list."""
@@ -1196,11 +1222,12 @@ class GalleryPage(QObject):
         gallery = self.gallery_of(item) if item else None
         if gallery is None:
             return
-        path = gallery.media(item)
+        path = self.version() or gallery.media(item)
         if not path.is_file():
-            self.complain(f"{path.name} is missing from the gallery folder.")
+            self.complain(f"{path.name} is no longer there.")
             return
-        self.editWanted.emit(str(path), "image" if is_image(path) else "video")
+        # the gallery and item go along, so what is saved from it becomes a version of this item
+        self.editWanted.emit(str(path), "image" if is_image(path) else "video", str(gallery.root), item["id"])
 
     def export_item(self):
         """Export: a copy of the selected item somewhere else, as only the file, all its files, or a zip."""
@@ -1208,15 +1235,20 @@ class GalleryPage(QObject):
         gallery = self.gallery_of(item) if item else None
         if gallery is None:
             return
-        media = gallery.media(item)
+        picked = self.version()
+        media = picked or gallery.media(item)
         dialog = load_ui("gallery_export.ui", self.ui)
-        dialog.nameLabel.setText(f"{item['id']}   {item.get('file', '')}")
+        dialog.nameLabel.setText(f"{item['id']}   version {media.name}" if picked else f"{item['id']}   {item.get('file', '')}")
         dialog.nameEdit.setText(media.stem)
         dialog.nameEdit.setPlaceholderText(media.stem)
         dialog.nameEdit.selectAll()
         choices = {"file": dialog.fileButton, "all": dialog.allButton, "zip": dialog.zipButton}
         endings = {"file": media.suffix, "all": "(folder)", "zip": ".zip"}  # shown after the name
         versions = [path for path in (gallery.edit_path(item, edit) for edit in self.edits_of(item)) if path.is_file()]
+        if picked:  # a version is one file: no thumbnails or versions of its own
+            versions = []
+            for widget in (dialog.allButton, dialog.allHint, dialog.zipButton, dialog.zipHint):
+                widget.hide()
         dialog.includeVersionsCheck.setVisible(bool(versions))
         dialog.includeVersionsCheck.setText(f"Include versions ({len(versions)})")
         group = QButtonGroup(dialog)  # one choice at a time
@@ -1228,7 +1260,7 @@ class GalleryPage(QObject):
             group.addButton(button)
             button.toggled.connect(lambda: (dialog.nameEnding.setText(endings[how()]),
                                             dialog.includeVersionsCheck.setEnabled(how() != "file")))
-        choices[self.export_how].setChecked(True)
+        choices["file" if picked else self.export_how].setChecked(True)
         dialog.nameEnding.setText(endings[how()])
         dialog.includeVersionsCheck.setEnabled(how() != "file")
         chosen = []
@@ -1252,7 +1284,8 @@ class GalleryPage(QObject):
         if not chosen:
             return
         name, how = chosen[0], chosen_how
-        self.export_how = how
+        if not picked:
+            self.export_how = how
         folder = QFileDialog.getExistingDirectory(self.ui, "Export to", self.export_folder or str(Path.home()))
         if not folder:
             return
@@ -1262,7 +1295,8 @@ class GalleryPage(QObject):
             self.complain("Choose a folder outside the gallery folder.")
             return
         try:
-            target = gallery.export(item, folder, how, name, versions if with_versions else ())
+            target = (export_file(picked, folder, name) if picked else
+                      gallery.export(item, folder, how, name, versions if with_versions else ()))
         except (OSError, ValueError) as exc:
             self.complain(f"Could not export {item.get('file', '')}:\n{exc}")
             return
@@ -1282,6 +1316,9 @@ class GalleryPage(QObject):
         if not item:
             return
         gallery = self.gallery_of(item)
+        if self.version():
+            self.remove_version(item, gallery, self.version())
+            return
         if gallery.uses_system_trash():
             where = f"It is moved to the {TRASH_NAME}. Undo puts it back."
         else:
@@ -1295,10 +1332,29 @@ class GalleryPage(QObject):
         if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery{folder}?{versions}\n\n{where}",
                         "Remove"):
             self.selected = None
+            self.letGoWanted.emit(str(gallery.root / item["id"]))
             if self.change(lambda: self.removed.append((gallery, gallery.remove(item["id"])))):
                 how = self.removed[-1][1][2] if self.removed else ""
                 self.say(f"Moved {item['id']} to the {TRASH_NAME}" if how == "system" else
                          f"Moved {item['id']} to the gallery's Trash folder")
+
+    def remove_version(self, item, gallery, path):
+        """A version in the item's versions folder goes to the trash; one elsewhere is the user's own file,
+        so it is only taken off the list and stays where it is. Undo puts either back."""
+        inside = any(not Path(edit["path"]).is_absolute() and same_folder(gallery.edit_path(item, edit), path)
+                     for edit in self.edits_of(item))
+        if inside:
+            where = (f"It is moved to the {TRASH_NAME}." if gallery.uses_system_trash() else
+                     f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder.")
+        else:
+            where = f"It is only taken off the list. The file stays where it is:\n{path.parent}"
+        if not self.confirm(f"Remove the version {path.name} from {item['id']}?\n\n{where} Undo puts it back.", "Remove"):
+            return
+        self.selected = self.key(item)
+        self.picked = (None, "")
+        self.letGoWanted.emit(str(path))
+        if self.change(lambda: self.removed.append((gallery, gallery.remove_edit(item["id"], path)))):
+            self.say(f"Removed the version {path.name}" + ("" if inside else " from the list; the file is still there"))
 
     def take_back(self, root, ids):
         """Remove items that were just added (the Feed's Undo). They go where Remove puts them, so the
@@ -1323,12 +1379,13 @@ class GalleryPage(QObject):
             put_back = []
 
             def restore():
-                put_back.append(gallery.restore(removed))
+                is_version = removed[0] == "version"  # what remove_edit() returns starts with "version"
+                put_back.append(gallery.restore_edit(removed) if is_version else gallery.restore(removed))
                 # it is selected again, in whichever folder it went back to
                 root = next((folder for folder, other in self.others.items() if other is gallery), "")
                 self.selected = self.key({"id": put_back[0]}, "" if gallery is self.gallery else root)
             if self.change(restore):
-                self.say(f"Restored {put_back[0]}")
+                self.say(f"Restored the version in {put_back[0]}" if removed[0] == "version" else f"Restored {put_back[0]}")
 
     # ----- categories
     def ask_name(self, title, text=""):
