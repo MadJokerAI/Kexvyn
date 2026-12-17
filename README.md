@@ -91,6 +91,13 @@ Kexvyn is made by MadJokerAI.
 - Kexvyn uses FFmpeg, ExifTool and RIFE (rife-ncnn-vulkan). Their licenses are included with the program,
   and can be opened from the About window.
 
+## Privacy
+
+Kexvyn works on your own computer: no account, no tracking, no usage statistics. Your files, prompts and
+settings are never sent anywhere. The only network use is the update check, which asks GitHub for the newest
+version, and only when you click Check for updates (or at start, if you turn that on in Settings). More in the
+[Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
+
 ## License
 
 Kexvyn is free software under the GNU General Public License version 3 (GPL-3.0): you may use, share and
