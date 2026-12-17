@@ -30,8 +30,9 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Save**: choose the name ending and the folder; many videos are saved in one go
 - A live preview shows the logo, text and colours while you set them up
 
-**Merge into one** (on the Video page)
-- The switch above the list chooses **Save each** (a finished file for every video) or **Merge into one**
+**Merge / Edit** (on the Video page)
+- The switch above the list chooses **Single / Batch** (a finished file for every video) or **Merge / Edit**
+  (edit the clips on a timeline and join them into one video)
 - Put clips on a timeline, drag them into order, and choose a transition for each cut: Cut, Fade, Fade to black,
   Fade to white, Slide, Wipe, Seamless cut and many more
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
@@ -39,7 +40,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Split** turns the handle into scissors: click it to split a clip there; drag a clip's side to trim it; Undo takes it back
 - The merged video is the first clip's size; a clip of another size is marked, and fits blurred, with black bars or filled
 - The sound can crossfade with the picture
-- Logo, text, colour, sound and metadata work here too, with the same settings and list as Save each
+- Logo, text, colour, sound and metadata work here too, with the same settings and list as Single / Batch
 
 **Images**
 - The same logo, text, colour and metadata tools for pictures
@@ -90,6 +91,13 @@ Kexvyn is made by MadJokerAI.
 - Kexvyn uses FFmpeg, ExifTool and RIFE (rife-ncnn-vulkan). Their licenses are included with the program,
   and can be opened from the About window.
 
+## License
+
+Kexvyn is free software under the GNU General Public License version 3 (GPL-3.0): you may use, share and
+change it, and a changed version you share must stay under the same license. See [LICENSE](LICENSE).
+
+Copyright (C) 2026 MadJokerAI
+
 ## For developers
 
 Kexvyn is written in Python with PySide6 (Qt).
@@ -115,7 +123,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/theme.py`: dark and light mode
 - `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
-- `kexvyn/merge.py`: Merge into one's saving: makes the clips alike, joins them with each cut's transition
+- `kexvyn/merge.py`: Merge / Edit's saving: makes the clips alike, joins them with each cut's transition
   (FFmpeg's xfade, or Seamless cut with RIFE), then saves the result like a single video.
   The page uses the Video page's controls with its own settings and list, kept under `merge_page` in the settings file
 - `kexvyn/timeline.py`: the strip on the Merge Clips page: the clips as blocks, and the cuts between them

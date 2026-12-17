@@ -126,6 +126,7 @@ def licenses(ffmpeg, exif):
 
     folder = DIST / "Kexvyn" / "licenses"
     folder.mkdir(exist_ok=True)
+    shutil.copy(ROOT / "LICENSE", folder / "Kexvyn-LICENSE.txt")  # Kexvyn's own: GPL-3.0
     if rife():
         shutil.copy(rife() / "LICENSE", folder / "RIFE-ncnn-vulkan-LICENSE.txt")
         (folder / "RIFE-NOTICE.txt").write_text(

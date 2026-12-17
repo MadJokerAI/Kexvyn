@@ -102,7 +102,7 @@ def span_text(start, end):
 
 
 def page_of(mode):
-    """The page a mode is on: Save each and Merge into one are both the Video page."""
+    """The page a mode is on: Single / Batch and Merge / Edit are both the Video page."""
     return "image" if mode == "image" else "video"
 
 
@@ -213,8 +213,8 @@ class MainWindow(QObject):
         self.playing_all = False  # Play all: the ticked pieces one after another
         self.next_piece = False  # Play all is moving on to the next piece: selecting it doesn't stop it
         self.marks_with = None  # the settings the marks in the list were saved with
-        # "video" (Save each), "merge" (Merge into one) or "image": all use the same controls.
-        # Save each and Merge into one are both the Video page: one list and one set of settings.
+        # "video" (Single / Batch), "merge" (Merge / Edit) or "image": all use the same controls.
+        # Single / Batch and Merge / Edit are both the Video page: one list and one set of settings.
         self.mode = "video"
         self.video_kind = "video"  # which of the two the Video page shows
         self.page_data = {}  # the other page's settings, as saved in the settings file
@@ -222,7 +222,7 @@ class MainWindow(QObject):
         self.page_files = {"video": ([], -1, None), "image": ([], -1, None)}
         self.picture = QImage()  # the selected picture, upright
         self.picture_shown = None  # the options its canvas in the preview was made with
-        self.video_texts = {}  # the Video page's texts, put back when leaving the Images page or Merge into one
+        self.video_texts = {}  # the Video page's texts, put back when leaving the Images page or Merge / Edit
         self.playing = False
         self.loading = False
         self.still_ms = 0
@@ -328,7 +328,8 @@ class MainWindow(QObject):
         ui.playAllButton.clicked.connect(self.play_all)
         ui.undoPiecesButton.clicked.connect(self.undo_pieces)
         self.piece_count = 1  # for the names of new pieces
-        self.piece_undo = []  # the list as it was before each Split or Trim: for Ctrl+Z
+        self.piece_undo = []  # the list as it was before each Split, Trim, Paste or Delete: for Ctrl+Z
+        self.copied_piece = None  # Ctrl+C on a piece: (its file, its (start, end) or None). Kexvyn's own, not the clipboard
         self.timeline.cutMenuRequested.connect(self.cut_menu)
         self.timeline.lengthMenuRequested.connect(self.length_menu)
         self.timeline.clipMenuRequested.connect(self.clip_menu)
@@ -393,6 +394,12 @@ class MainWindow(QObject):
         QShortcut(QKeySequence("S"), ui.videoPage, self.split_piece, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), ui.videoPage, self.undo_pieces,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), ui.videoPage, self.copy_piece,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), ui.videoPage, self.paste_piece,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key.Key_Delete), self.timeline, self.delete_piece,  # the list has its own
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
         ui.saveToGalleryButton.setEnabled(False)
         ui.promptMetadataButton.setEnabled(False)
@@ -410,7 +417,7 @@ class MainWindow(QObject):
         self.remove_buttons = RemoveButtonDelegate(ui.fileList, VIDEO_HINT)
         ui.fileList.setItemDelegate(self.remove_buttons)
         self.show_merge_mode()
-        self.remove_buttons.removeClicked.connect(self.remove_video)
+        self.remove_buttons.removeClicked.connect(lambda row: self.remove_video(row, undoable=self.merging()))
         self.remove_buttons.warnClicked.connect(self.fill_menu)
         ui.fileList.installEventFilter(self)  # the Delete key
         ui.fileList.currentItemChanged.connect(self.select_video)
@@ -1002,8 +1009,8 @@ class MainWindow(QObject):
             self.feed.shown()
 
     def set_mode(self, mode):
-        """Video (Save each or Merge into one) or Images: one page with the same controls. Video and Images
-        each have their own settings and list; Save each and Merge into one share the Video page's."""
+        """Video (Single / Batch or Merge / Edit) or Images: one page with the same controls. Video and Images
+        each have their own settings and list; Single / Batch and Merge / Edit share the Video page's."""
         ui = self.ui
         if mode == self.mode:
             return
@@ -1015,7 +1022,7 @@ class MainWindow(QObject):
         self.stop_playback()
         if mode != "image":
             self.video_kind = mode
-        if page_of(mode) == page_of(self.mode):  # Save each <-> Merge into one: the same list stays
+        if page_of(mode) == page_of(self.mode):  # Single / Batch <-> Merge / Edit: the same list stays
             self.mode = mode
             self.show_mode()
             if self.merging():
@@ -1110,7 +1117,7 @@ class MainWindow(QObject):
                 self.move_video(-1 if event.key() == Qt.Key.Key_Up else 1)
                 return True
             if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.ui.fileList.currentRow() >= 0:
-                self.remove_video(self.ui.fileList.currentRow())
+                self.remove_video(self.ui.fileList.currentRow(), undoable=self.merging())
                 return True
             return False
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.Drop):
@@ -1337,7 +1344,7 @@ class MainWindow(QObject):
         """Edit in Video / Edit in Images: switch to that page, add the file and select it."""
         self.from_gallery[os.path.normcase(os.path.abspath(path))] = (root, item_id)
         getattr(self.ui, MODE_BUTTONS[mode]).click()
-        if mode == "video":  # a saved version is made by Save each, not by Merge into one
+        if mode == "video":  # a saved version is made by Single / Batch, not by Merge / Edit
             self.set_mode("video")
         if self.mode != mode or self.ui.pages.currentWidget() is not self.ui.videoPage:
             return  # busy saving: the page can't change now
@@ -1380,13 +1387,16 @@ class MainWindow(QObject):
         item.setCheckState(Qt.CheckState.Checked)
         return item
 
-    def remove_video(self, row):
-        """Take one video off the list. The file itself stays."""
+    def remove_video(self, row, undoable=False):
+        """Take one video off the list. The file itself stays. Undoable: with Merge / Edit, Ctrl+Z brings it back."""
         if self.worker is not None:  # the list must not change while saving
             return
         files = self.ui.fileList
         was_current = row == files.currentRow()
-        self.piece_undo.clear()
+        if undoable:
+            self.remember_pieces()
+        else:
+            self.piece_undo.clear()
         files.takeItem(row)
         if was_current:
             files.setCurrentRow(min(row, files.count() - 1))
@@ -1627,7 +1637,7 @@ class MainWindow(QObject):
         self.refresh()
 
     def music_room(self):
-        """Seconds the added audio can play in: the merged video's length with Merge into one, else the
+        """Seconds the added audio can play in: the merged video's length with Merge / Edit, else the
         selected video's. 0 when not known yet."""
         if self.merging():
             lengths = [self.piece_seconds(item) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
@@ -1814,7 +1824,7 @@ class MainWindow(QObject):
             self.timeline_height = self.ui.previewSplitter.sizes()[1]
 
     def fit_timeline(self):
-        """With Merge into one, the timeline as tall as it was last dragged; otherwise only the control bar,
+        """With Merge / Edit, the timeline as tall as it was last dragged; otherwise only the control bar,
         and nothing to drag."""
         ui = self.ui
         splitter, pane, merging_now = ui.previewSplitter, ui.timelinePane, self.merging()
@@ -1826,13 +1836,13 @@ class MainWindow(QObject):
         else:
             pane.setMaximumHeight(ui.controlBar.sizeHint().height())
         total = sum(splitter.sizes())
-        # Merge into one: the timeline as tall as it was dragged. Otherwise only the bar, right above the footer
+        # Merge / Edit: the timeline as tall as it was dragged. Otherwise only the bar, right above the footer
         wanted = max(pane.minimumSizeHint().height(), self.timeline_height) if merging_now else pane.maximumHeight()
         if total > wanted:
             splitter.setSizes([total - wanted, wanted])
 
     def show_merge_mode(self):
-        """What is only there with Merge into one."""
+        """What is only there with Merge / Edit."""
         ui, merging_now = self.ui, self.merging()
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
                        ui.splitButton, ui.undoPiecesButton, ui.playAllButton):
@@ -1930,7 +1940,7 @@ class MainWindow(QObject):
             cuts=tuple((a, b, cut.transition, cut.seconds, cut.frames) for (a, b), cut in self.merge_cuts.items()))
 
     def ticked(self):
-        """The ticked rows, by name (see KEY_ROLE): with Save each, simply their files."""
+        """The ticked rows, by name (see KEY_ROLE): with Single / Batch, simply their files."""
         return [self.key_of(item) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
 
     def move_video(self, step):
@@ -2048,13 +2058,54 @@ class MainWindow(QObject):
                 self.show_still()
         self.refresh()
 
+    def copy_piece(self, key=None):
+        """Ctrl+C: remember the selected piece (or the one named), to paste a copy of it."""
+        item = self.item_of(key) if key else self.ui.fileList.currentItem()
+        if not self.merging() or item is None:
+            return
+        self.copied_piece = (item.data(PATH_ROLE), item.data(SPAN_ROLE))
+        name = item.text()
+        self.ui.statusLabel.setText(f"Copied {name}. Ctrl+V puts it after the selected clip")
+
+    def paste_piece(self):
+        """Ctrl+V: a copy of the copied piece right after the selected one (at the end when none is selected).
+        Like Split, the cut that came after the selected piece now comes after the copy."""
+        if not self.merging() or self.copied_piece is None or self.worker is not None:
+            return
+        path, span = self.copied_piece
+        files, item = self.ui.fileList, self.ui.fileList.currentItem()
+        self.remember_pieces()
+        self.piece_count += 1
+        copy = self.new_row(path, f"{path}{PIECE}{self.piece_count}")
+        files.blockSignals(True)
+        files.insertItem(files.row(item) + 1 if item is not None else files.count(), copy)
+        if span:
+            self.set_span(copy, *span)
+        files.blockSignals(False)
+        if item is not None:
+            key = self.key_of(item)
+            for (before, after), cut in list(self.merge_cuts.items()):
+                if before == key:
+                    self.merge_cuts[(self.key_of(copy), after)] = self.merge_cuts.pop((before, after))
+        self.merge_selected = None
+        files.setCurrentItem(copy)  # the preview shows the copy
+        self.probe_clips()
+        self.load_frames()
+        self.refresh()
+
+    def delete_piece(self, key=None):
+        """Delete on the timeline: the selected piece (or the one named) off the list. Ctrl+Z brings it back."""
+        item = self.item_of(key) if key else self.ui.fileList.currentItem()
+        if self.merging() and item is not None:
+            self.remove_video(self.ui.fileList.row(item), undoable=True)
+
     def remember_pieces(self):
         rows = [(item.data(PATH_ROLE), self.key_of(item), item.data(SPAN_ROLE), item.checkState()) for item in self.items()]
         self.piece_undo.append((rows, self.ui.fileList.currentRow(), dict(self.merge_cuts)))
         del self.piece_undo[:-50]
 
     def undo_pieces(self):
-        """Ctrl+Z: the list as it was before the last Split or Trim."""
+        """Ctrl+Z: the list as it was before the last Split, Trim, Paste or Delete."""
         if not self.piece_undo or self.worker is not None or not self.merging():
             return
         rows, current, self.merge_cuts = self.piece_undo.pop()
@@ -2147,9 +2198,14 @@ class MainWindow(QObject):
         menu = QMenu(self.ui)
         menu.addAction("Show in folder").triggered.connect(lambda: self.show_in_folder(file_of(path)))
         menu.addAction("Leave out of the merge").triggered.connect(lambda: item.setCheckState(Qt.CheckState.Unchecked))
-        remove = menu.addAction("Remove from the list")
+        menu.addSeparator()
+        menu.addAction("Copy\tCtrl+C").triggered.connect(lambda: self.copy_piece(path))
+        paste = menu.addAction("Paste after\tCtrl+V")
+        paste.setEnabled(self.copied_piece is not None and self.worker is None)
+        paste.triggered.connect(lambda: (self.ui.fileList.setCurrentItem(item), self.paste_piece()))
+        remove = menu.addAction("Delete\tDel")
         remove.setEnabled(self.worker is None)
-        remove.triggered.connect(lambda: self.remove_video(self.ui.fileList.row(item)))
+        remove.triggered.connect(lambda: self.delete_piece(path))
         self.show_menu(menu, where)
 
     def check_sizes(self, rows, facts):
@@ -2518,7 +2574,7 @@ class MainWindow(QObject):
             QMessageBox.critical(self.ui, "Kexvyn", "FFmpeg was not found. Install it, then restart Kexvyn.")
             return
         sources = [item.data(PATH_ROLE) for item in self.items()]
-        # each file once: with Save each, a file split into pieces is saved whole
+        # each file once: with Single / Batch, a file split into pieces is saved whole
         chosen = list(dict.fromkeys(item.data(PATH_ROLE) for item in self.items()
                                     if item.checkState() == Qt.CheckState.Checked))
         if not chosen:

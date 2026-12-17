@@ -2194,7 +2194,8 @@ class AppTest(unittest.TestCase):
         self.assertTrue(about.isVisible())
         self.assertIn(__version__, about.aboutVersionLabel.text())
         text = about.aboutText.toPlainText()
-        for name in ("FFmpeg", "GNU General Public License", "Qt for Python", "Lesser General Public License"):
+        for name in ("FFmpeg", "GNU General Public License", "Qt for Python", "Lesser General Public License",
+                     "GPL-3.0", "© MadJokerAI 2026", "github.com/MadJokerAI/Kexvyn"):
             self.assertIn(name, text)
         self.assertFalse(about.licensesButton.isVisible())  # only the installed program has the folder
         self.click(self.ui.aboutButton)  # a second click brings back the same window
@@ -2517,7 +2518,7 @@ class AppTest(unittest.TestCase):
         self.assertFalse(hasattr(ui, "mergePageButton"))  # merging is part of the Video page
         order = sorted((ui.videoPageButton, ui.imagesPageButton), key=lambda button: button.x())
         self.assertEqual([button.text() for button in order], ["Video", "Images"])
-        self.assertEqual([ui.saveEachButton.text(), ui.mergeIntoOneButton.text()], ["Save each", "Merge into one"])
+        self.assertEqual([ui.saveEachButton.text(), ui.mergeIntoOneButton.text()], ["Single / Batch", "Merge / Edit"])
         self.assertLess(ui.saveEachButton.mapTo(ui, QPoint()).y(), ui.fileList.mapTo(ui, QPoint()).y())
         self.click(ui.mergeIntoOneButton)
         self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add clips", "Merge"))
@@ -2699,7 +2700,7 @@ class AppTest(unittest.TestCase):
         drag(500)
         self.assertEqual(strip.clip_rect(a).height(), 180)
         tallest = window.timeline_height
-        # Save each: only the control bar, and nothing to drag; back to Merge into one: as tall as it was
+        # Single / Batch: only the control bar, and nothing to drag; back to Merge / Edit: as tall as it was
         self.click(ui.saveEachButton)
         QTest.qWait(50)
         self.assertFalse(handle.isEnabled())
@@ -2714,6 +2715,54 @@ class AppTest(unittest.TestCase):
         self.click(self.ui.mergeIntoOneButton)
         QTest.qWait(50)
         self.assertEqual(self.ui.previewSplitter.sizes()[1], tallest)
+
+    def test_copy_paste_and_delete_pieces(self):
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()
+        strip = window.timeline.strip
+        window.set_cut(0, transition="Wipe")  # a.mp4 to b.mp4
+        # Ctrl+C on a, Ctrl+V twice: two copies right after it; the Wipe moves on to after the last copy
+        ui.fileList.setCurrentRow(0)
+        strip.setFocus()
+        QTest.keyClick(strip, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(window.copied_piece, (a, None))
+        QTest.keyClick(strip, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClick(strip, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(self.names_in_list(), ["a.mp4", "a.mp4", "a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual(ui.fileList.currentRow(), 2)  # the newest copy is selected
+        self.assertEqual([gap.name for gap in strip.gaps], ["Fade", "Fade", "Wipe", "Fade"])
+        wait_for(lambda: window.facts_task is None)
+        self.assertEqual(ui.mergeSummaryLabel.text(), "5 clips · 0:07 in all · drag them into order")  # 11 s, four fades
+        # a split piece is copied with its part of the file
+        window.undo_pieces()
+        window.undo_pieces()
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Fade"])
+        ui.fileList.setCurrentRow(2)
+        window.set_span(ui.fileList.item(2), 1.0, 2.0)
+        window.copy_piece()
+        ui.fileList.setCurrentRow(0)
+        window.paste_piece()
+        self.assertEqual(self.names_in_list(), ["a.mp4", "c.mp4  ·  1.0–2.0 s", "b.mp4", "c.mp4  ·  1.0–2.0 s"])
+        # Delete on the timeline takes the selected piece off; Ctrl+Z brings it back. The file stays.
+        ui.fileList.setCurrentRow(2)
+        strip.setFocus()
+        QTest.keyClick(strip, Qt.Key.Key_Delete)
+        self.assertEqual(self.names_in_list(), ["a.mp4", "c.mp4  ·  1.0–2.0 s", "c.mp4  ·  1.0–2.0 s"])
+        self.assertTrue(Path(b).is_file())
+        self.assertTrue(ui.undoPiecesButton.isEnabled())
+        self.click(ui.undoPiecesButton)
+        self.assertEqual(self.names_in_list(), ["a.mp4", "c.mp4  ·  1.0–2.0 s", "b.mp4", "c.mp4  ·  1.0–2.0 s"])
+        # the right-click menu does the same
+        patcher, _offered = self.choose_in_menu("Delete\tDel")
+        with patcher:
+            self.right_click(strip.clip_rect(window.key_of(ui.fileList.item(0))))
+        self.assertEqual(self.names_in_list(), ["c.mp4  ·  1.0–2.0 s", "b.mp4", "c.mp4  ·  1.0–2.0 s"])
+        # with Single / Batch, Ctrl+V doesn't add anything
+        self.click(ui.saveEachButton)
+        ui.fileList.setFocus()
+        QTest.keyClick(ui.fileList, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(ui.fileList.count(), 3)
 
     def test_save_each_and_merge_share_the_list(self):
         ui = self.ui
@@ -2735,7 +2784,7 @@ class AppTest(unittest.TestCase):
         # a clip dropped on the page is added to it
         self.drop(self.clip("d.mp4"))
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
-        # Save each keeps the same list, in the same order, and so does coming back
+        # Single / Batch keeps the same list, in the same order, and so does coming back
         self.click(ui.saveEachButton)
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
         self.assertFalse(self.window.remove_buttons.numbered)
@@ -2769,7 +2818,7 @@ class AppTest(unittest.TestCase):
         window.move_video(-1)
         self.assertEqual([view.item(i).data(widgets.WARN_ROLE) for i in range(3)], [None, (640, 360), (640, 360)])
         self.assertIn("2 clips aren’t the size of the first (360 × 640)", ui.mergeSizeWarning.text())
-        # Save each has no warning
+        # Single / Batch has no warning
         self.click(ui.saveEachButton)
         self.assertTrue(ui.mergeSizeWarning.isHidden())
 
@@ -2882,7 +2931,8 @@ class AppTest(unittest.TestCase):
         patcher, offered = self.choose_in_menu("Leave out of the merge")
         with patcher:
             self.right_click(strip.clip_rect(b))
-        self.assertEqual(offered[0], ["Show in folder", "Leave out of the merge", "Remove from the list"])
+        self.assertEqual(offered[0], ["Show in folder", "Leave out of the merge", "", "Copy\tCtrl+C", "Paste after\tCtrl+V",
+                                      "Delete\tDel"])
         self.assertEqual([clip.name for clip in strip.clips], ["a.mp4", "c.mp4"])
         self.assertEqual(ui.fileList.item(1).checkState(), Qt.CheckState.Unchecked)
 

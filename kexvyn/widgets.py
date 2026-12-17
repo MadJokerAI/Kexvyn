@@ -38,7 +38,7 @@ def load_ui(name, parent=None):
 
 CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state, as an enum or as a number
 MARK_ROLE = Qt.ItemDataRole.UserRole + 1  # ("saved", saved file) or ("failed", reason), after Start
-WARN_ROLE = Qt.ItemDataRole.UserRole + 4  # Merge into one: (width, height) of a clip that isn't the first clip's size
+WARN_ROLE = Qt.ItemDataRole.UserRole + 4  # Merge / Edit: (width, height) of a clip that isn't the first clip's size
 
 
 class StartProgress:
@@ -105,7 +105,7 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         self.view = view
         self.enabled = True
         self.hint = hint
-        self.numbered = False  # Merge into one: the ticked rows are numbered in the order they are merged
+        self.numbered = False  # Merge / Edit: the ticked rows are numbered in the order they are merged
         view.setMouseTracking(True)  # to show the × in red under the mouse
         view.viewport().installEventFilter(self)
 

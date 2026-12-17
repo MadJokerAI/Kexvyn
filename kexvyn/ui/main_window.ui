@@ -383,7 +383,7 @@ QDialog { background: #13151a; }</string>
                 <item>
                  <widget class="QPushButton" name="saveEachButton">
                   <property name="text">
-                   <string>Save each</string>
+                   <string>Single / Batch</string>
                   </property>
                   <property name="minimumSize">
                    <size>
@@ -408,7 +408,7 @@ QDialog { background: #13151a; }</string>
                 <item>
                  <widget class="QPushButton" name="mergeIntoOneButton">
                   <property name="text">
-                   <string>Merge into one</string>
+                   <string>Merge / Edit</string>
                   </property>
                   <property name="minimumSize">
                    <size>
@@ -423,7 +423,7 @@ QDialog { background: #13151a; }</string>
                    <bool>true</bool>
                   </property>
                   <property name="toolTip">
-                   <string>The ticked clips become one video, in the order of the list, with a transition between each two</string>
+                   <string>Edit and join the ticked clips on the timeline: split, trim, copy and choose a transition between each two. They become one video, in the order of the list</string>
                   </property>
                  </widget>
                 </item>
