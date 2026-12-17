@@ -124,6 +124,21 @@ def free_path(folder, name):
     return path
 
 
+def export_name(name, ending=""):
+    """A typed name for an export, checked: without its ending, or a ValueError saying what is wrong."""
+    name = name.strip()
+    if ending and name.lower().endswith(ending.lower()):
+        name = name[:-len(ending)]  # typed with its ending
+    name = name.rstrip(". ")  # Windows drops these from the end of a name
+    if not name:
+        raise ValueError("Type a name.")
+    if any(char in name for char in NOT_IN_NAMES.split()) or any(ord(char) < 32 for char in name):
+        raise ValueError(f"A name can't contain any of these:  {NOT_IN_NAMES}")
+    if name.split(".")[0].strip().lower() in RESERVED_NAMES:
+        raise ValueError(f"Windows doesn't allow “{name}” as a name.")
+    return name
+
+
 def same(a, b):
     return a.casefold() == b.casefold()
 
@@ -224,34 +239,39 @@ class Gallery:
     def media(self, item):
         return self.root / item["id"] / Path(str(item.get("file") or "")).name
 
-    def export(self, item, folder, how):
+    def export(self, item, folder, how, name=""):
         """Copy an item somewhere else and return where it went. how: "file" only the file, "all" the file and
-        its thumbnails in a folder of their own, "zip" those in one zip file. info.json is never included: it
-        holds the full path the file came from. Nothing is overwritten: a taken name gets _2."""
+        its thumbnails in a folder of their own, "zip" those in one zip file. name: what to call the copy
+        (without its ending); empty keeps the file's own name. info.json is never included: it holds the full
+        path the file came from. Nothing is overwritten: a taken name gets _2."""
         media = self.media(item)
         if not media.is_file():
             raise ValueError(f"{media.name} is missing from the gallery folder.")
-        files = [media] + [media.parent / name for name in THUMBS if (media.parent / name).is_file()]
+        stem = name or media.stem
+        thumbs = [media.parent / thumb for thumb in THUMBS if (media.parent / thumb).is_file()]
+        files = [(media, stem + media.suffix)] + [(thumb, thumb.name) for thumb in thumbs]  # (from, called)
+        if how != "file" and (stem + media.suffix).lower() in THUMBS:
+            raise ValueError(f"“{stem + media.suffix}” is the name of a thumbnail. Choose another name.")
         if how == "file":
-            target = free_path(folder, media.name)
+            target = free_path(folder, stem + media.suffix)
             shutil.copy2(media, target)
         elif how == "all":
-            target = free_path(folder, media.stem)
+            target = free_path(folder, stem)
             target.mkdir(parents=True)
             try:
-                for file in files:
-                    shutil.copy2(file, target / file.name)
+                for file, called in files:
+                    shutil.copy2(file, target / called)
             except OSError:
                 shutil.rmtree(target, ignore_errors=True)  # no half-copied folder left behind
                 raise
         elif how == "zip":
-            target = free_path(folder, f"{media.stem}.zip")
+            target = free_path(folder, f"{stem}.zip")
             part = target.with_name(target.name + ".part")  # renamed when done, so a failure leaves no broken zip
             try:
                 # stored, not compressed: videos and pictures are compressed already, so this is quicker
                 with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED) as archive:
-                    for file in files:
-                        archive.write(file, file.name)
+                    for file, called in files:
+                        archive.write(file, called)
                 os.replace(part, target)
             except OSError:
                 part.unlink(missing_ok=True)

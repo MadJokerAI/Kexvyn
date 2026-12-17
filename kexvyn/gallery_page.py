@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDi
 
 from . import comfy, theme
 from .find import FindBar, TextFinder
-from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, grab_frame, is_image, is_video, same,
-                      seconds_of)
+from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, export_name, grab_frame, is_image,
+                      is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
 
@@ -1027,22 +1027,44 @@ class GalleryPage(QObject):
         gallery = self.gallery_of(item) if item else None
         if gallery is None:
             return
+        media = gallery.media(item)
         dialog = load_ui("gallery_export.ui", self.ui)
         dialog.nameLabel.setText(f"{item['id']}   {item.get('file', '')}")
+        dialog.nameEdit.setText(media.stem)
+        dialog.nameEdit.setPlaceholderText(media.stem)
+        dialog.nameEdit.selectAll()
         choices = {"file": dialog.fileButton, "all": dialog.allButton, "zip": dialog.zipButton}
+        endings = {"file": media.suffix, "all": "(folder)", "zip": ".zip"}  # shown after the name
         group = QButtonGroup(dialog)  # one choice at a time
+
+        def how():
+            return next(key for key, button in choices.items() if button.isChecked())
+
         for button in choices.values():
             group.addButton(button)
+            button.toggled.connect(lambda: dialog.nameEnding.setText(endings[how()]))
         choices[self.export_how].setChecked(True)
+        dialog.nameEnding.setText(endings[how()])
         chosen = []
-        dialog.exportButton.clicked.connect(lambda: (chosen.append(True), dialog.accept()))
+
+        def export_now():
+            typed = dialog.nameEdit.text().strip()
+            try:  # empty keeps the file's own name
+                chosen.append(export_name(typed, media.suffix if how() == "file" else ".zip" if how() == "zip" else "")
+                              if typed else media.stem)
+            except ValueError as exc:
+                QMessageBox.warning(dialog, "Export", str(exc))  # the window stays open to fix the name
+                return
+            dialog.accept()
+        dialog.exportButton.clicked.connect(export_now)
         dialog.cancelButton.clicked.connect(dialog.reject)
         dialog.adjustSize()
         dialog.exec()
-        how = next(key for key, button in choices.items() if button.isChecked())
+        chosen_how = how()
         dialog.deleteLater()
         if not chosen:
             return
+        name, how = chosen[0], chosen_how
         self.export_how = how
         folder = QFileDialog.getExistingDirectory(self.ui, "Export to", self.export_folder or str(Path.home()))
         if not folder:
@@ -1053,7 +1075,7 @@ class GalleryPage(QObject):
             self.complain("Choose a folder outside the gallery folder.")
             return
         try:
-            target = gallery.export(item, folder, how)
+            target = gallery.export(item, folder, how, name)
         except (OSError, ValueError) as exc:
             self.complain(f"Could not export {item.get('file', '')}:\n{exc}")
             return

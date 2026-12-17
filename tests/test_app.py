@@ -1519,10 +1519,14 @@ class AppTest(unittest.TestCase):
         out.mkdir()
         self.assertTrue(ui.galleryExportButton.isEnabled())
 
-        def export(choice, folder=out, button="exportButton"):
+        def export(choice, folder=out, button="exportButton", name=None):
             def run(dialog):
                 dialog.findChild(QPushButton, choice).click()
+                if name is not None:
+                    dialog.nameEdit.setText(name)
                 dialog.findChild(QPushButton, button).click()
+                if dialog.isVisible():  # a name that isn't allowed: the window stays open
+                    dialog.reject()
                 return 0
             with patch.object(QDialog, "exec", run), \
                     patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
@@ -1544,6 +1548,24 @@ class AppTest(unittest.TestCase):
         export("fileButton", folder=root / "0001")  # never into the gallery folder
         self.assertIn("outside the gallery folder", self.boxes.pop())
         self.assertEqual(sorted(p.name for p in (root / "0001").iterdir()), ["clip.mp4", "info.json", *thumbs])
+        # another name: for the file, inside the folder, and for the zip; the thumbnails keep theirs
+        export("fileButton", name="Holiday.mp4")  # typed with its ending: not doubled
+        export("allButton", name="Holiday")
+        export("zipButton", name="Holiday")
+        self.assertTrue((out / "Holiday.mp4").is_file())
+        self.assertEqual(sorted(p.name for p in (out / "Holiday").iterdir()), ["Holiday.mp4", *thumbs])
+        with zipfile.ZipFile(out / "Holiday.zip") as archive:
+            self.assertEqual(sorted(archive.namelist()), ["Holiday.mp4", *thumbs])
+        export("fileButton", name="")  # empty: the file's own name
+        self.assertTrue((out / "clip_3.mp4").is_file())
+        before = len(list(out.iterdir()))
+        self.boxes.clear()
+        with patch.object(gallery_page.QMessageBox, "warning", lambda *a: self.boxes.append(a[2])):
+            export("fileButton", name="a:b")
+            export("zipButton", name="con")
+        self.assertIn("can't contain", self.boxes[0])
+        self.assertIn("doesn't allow", self.boxes[1])
+        self.assertEqual(len(list(out.iterdir())), before)  # nothing exported
         self.window.save_state()
         self.restart()
         self.assertEqual((Path(self.window.gallery.export_folder), self.window.gallery.export_how), (out, "file"))
