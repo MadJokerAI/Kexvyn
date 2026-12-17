@@ -3,7 +3,7 @@ import html
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QEvent, QFile, QIODevice, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QFrame, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
@@ -38,6 +38,7 @@ def load_ui(name, parent=None):
 
 CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state, as an enum or as a number
 MARK_ROLE = Qt.ItemDataRole.UserRole + 1  # ("saved", saved file) or ("failed", reason), after Start
+WARN_ROLE = Qt.ItemDataRole.UserRole + 4  # Merge into one: (width, height) of a clip that isn't the first clip's size
 
 
 class StartProgress:
@@ -95,7 +96,9 @@ class RemoveButtonDelegate(QStyledItemDelegate):
     An empty list shows the hint in the middle."""
 
     removeClicked = Signal(int)  # row
+    warnClicked = Signal(int, QPoint)  # row, where to open its menu
     SIZE = 22
+    WARN = "#f59e0b"  # orange
 
     def __init__(self, view, hint=""):
         super().__init__(view)
@@ -114,8 +117,14 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         self.hint = hint
         self.view.viewport().update()
 
-    def mark_rect(self, rect):
+    def warn_rect(self, rect):
+        """The orange warning button, just before the ×."""
         return self.button_rect(rect).translated(-self.SIZE - 2, 0)
+
+    def mark_rect(self, rect, index=None):
+        """The saved or failed mark: before the × (and before the warning, when there is one)."""
+        steps = 2 if index is not None and index.data(WARN_ROLE) else 1
+        return self.button_rect(rect).translated(-(self.SIZE + 2) * steps, 0)
 
     def button_rect(self, rect):
         return QRect(rect.right() - self.SIZE - 4, rect.center().y() - self.SIZE // 2 + 1, self.SIZE, self.SIZE)
@@ -124,18 +133,31 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         mark = index.data(MARK_ROLE)
+        warn = index.data(WARN_ROLE) if self.numbered else None
         if self.numbered and index.data(Qt.ItemDataRole.CheckStateRole) in CHECKED:
             model = index.model()
             number = sum(model.index(row, 0).data(Qt.ItemDataRole.CheckStateRole) in CHECKED
                          for row in range(index.row() + 1))
             opt.text = f"{number}.  {opt.text}"
-        room = opt.rect.width() - self.SIZE * (2 if mark else 1) - 40  # keep the name clear of the × and the mark
+        room = opt.rect.width() - self.SIZE * (1 + bool(mark) + bool(warn)) - 40  # keep the name clear of the buttons
         opt.text = opt.fontMetrics.elidedText(opt.text, Qt.TextElideMode.ElideMiddle, max(room, 20))
         style = self.view.style()
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, self.view)
         if mark:
             name, ink = ("check", "#22c55e") if mark[0] == "saved" else ("alert", "#ef4444")
-            painter.drawPixmap(self.mark_rect(opt.rect).adjusted(3, 3, -3, -3), icons.pixmap(name, ink, self.SIZE - 6))
+            painter.drawPixmap(self.mark_rect(opt.rect, index).adjusted(3, 3, -3, -3), icons.pixmap(name, ink, self.SIZE - 6))
+        if warn:
+            box = self.warn_rect(opt.rect)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            under_mouse = box.contains(self.view.viewport().mapFromGlobal(QCursor.pos()))
+            color = theme.color(self.WARN)
+            color.setAlpha(90 if under_mouse else 45)
+            painter.setBrush(color)
+            painter.drawRoundedRect(box, 5, 5)
+            painter.restore()
+            painter.drawPixmap(box.adjusted(3, 3, -3, -3), icons.pixmap("alert", theme.color(self.WARN).name(), self.SIZE - 6))
         if not self.enabled:
             return
         box = self.button_rect(opt.rect)
@@ -152,6 +174,13 @@ class RemoveButtonDelegate(QStyledItemDelegate):
         painter.drawPixmap(box.adjusted(4, 4, -4, -4), icons.pixmap("x", ink, self.SIZE - 8))
 
     def editorEvent(self, event, model, option, index):
+        if (self.numbered and index.data(WARN_ROLE) and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease)
+                and event.button() == Qt.MouseButton.LeftButton
+                and self.warn_rect(option.rect).contains(event.position().toPoint())):
+            if event.type() == QEvent.Type.MouseButtonRelease:
+                box = self.warn_rect(option.rect)
+                self.warnClicked.emit(index.row(), self.view.viewport().mapToGlobal(box.bottomLeft()))
+            return True  # don't select or tick the row
         if (self.enabled and event.type() == QEvent.Type.MouseButtonRelease
                 and event.button() == Qt.MouseButton.LeftButton
                 and self.button_rect(option.rect).contains(event.position().toPoint())):

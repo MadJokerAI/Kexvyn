@@ -36,9 +36,9 @@ HINTS = {
               "A few frames around each cut are made anew by RIFE on the graphics card. "
               "Between different shots it smears: use Fade there.",
 }
-SIZES = {"First": None, "1920x1080": (1920, 1080), "3840x2160": (3840, 2160), "1080x1920": (1080, 1920),
-         "1080x1080": (1080, 1080)}
-FILLS = ("Blurred", "Black")
+# How a clip that isn't the first clip's size is fitted in: whole with a blurred copy of itself around it,
+# whole with black around it, or enlarged until it fills the picture (its edges are cut off)
+FILLS = ("Blurred", "Black", "Fill")
 NEARLY_LOSSLESS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_fmt", "yuv420p"]
 
 
@@ -60,8 +60,8 @@ class MergeOptions:
     seconds: float = 1.0
     frames: int = 4
     crossfade: bool = True  # the sound fades across with the picture
-    size: str = "First"  # a key of SIZES
-    fill: str = "Blurred"  # around a clip of another shape
+    # a clip's own fitting when it isn't the first clip's size: (its file, a FILLS name). The rest are Blurred.
+    fills: tuple = ()
     name: str = ""  # the merged file's name without .mp4; empty: the first clip's name and the ending
     # a cut's own choice: (the clip before, the clip after, transition, seconds, frames). Keyed by the two clips,
     # so a cut keeps its transition when the clips around it are moved.
@@ -77,6 +77,14 @@ def cut_for(options, first, second):
         if before == first and after == second:
             return Cut(transition, seconds, frames)
     return Cut(options.transition, options.seconds, options.frames)
+
+
+def part_of(name, pieces=None):
+    """(file, start, length) of a clip in the merge: a whole file, or a piece of one (see merge)."""
+    if pieces and name in pieces:
+        path, start, end = pieces[name]
+        return path, start or None, (end - (start or 0)) if end is not None else None
+    return name, None, None
 
 
 def cuts_of(clips, options):
@@ -124,9 +132,8 @@ def output_path(clips, s, options, taken=()):
         number += 1
 
 
-def target_size(options, first):
-    size = SIZES.get(options.size)
-    return size or (first["width"], first["height"])
+def fill_of(options, path):
+    return next((fill for file, fill in options.fills if file == path), "Blurred")
 
 
 def fit(width, height, fill):
@@ -136,6 +143,9 @@ def fit(width, height, fill):
     # Resizing rounds the size to whole, even pixels, and FFmpeg then marks the pixels as a tiny bit
     # non-square to make up for it. setsar=1 at the end makes them square again, so every clip matches
     # and the clips can be joined.
+    if fill == "Fill":
+        return (f"{upright},scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},setsar=1")
     if fill == "Black":
         return f"{upright},{inside},pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
     return (f"{upright},split[back][front];[back]scale={width}:{height}:force_original_aspect_ratio=increase,"
@@ -150,34 +160,39 @@ class Merger(video.Exporter):
         super().__init__()
         self.model, self.gpu = "v4.6", None  # for Seamless cut: as chosen under Smooth motion
 
-    def merge(self, clips, dst, s, options, on_progress=lambda fraction: None):
+    def merge(self, clips, dst, s, options, on_progress=lambda fraction: None, pieces=None):
+        """clips: the pieces in order, by name. pieces: name -> (file, start, end) for a piece that is part of
+        a file; any other name is a whole file."""
         self.model, self.gpu = s.smooth_model, s.gpu
+        parts = [part_of(clip, pieces) for clip in clips]
         with tempfile.TemporaryDirectory(prefix="kexvyn-merge-", ignore_cleanup_errors=True) as temp:
-            master = self.master([(clip, None, None) for clip in clips], options, Path(temp),
-                                 lambda f: on_progress(f * 0.5))
-            self.export(master, dst, s, lambda f: on_progress(0.5 + f * 0.5), metadata_from=clips[0])
+            master = self.master(parts, options, Path(temp), lambda f: on_progress(f * 0.5), names=clips)
+            self.export(master, dst, s, lambda f: on_progress(0.5 + f * 0.5), metadata_from=parts[0][0])
 
-    def sample(self, first, second, dst, s, options, around=2.0, on_progress=lambda fraction: None):
+    def sample(self, first, second, dst, s, options, around=2.0, on_progress=lambda fraction: None, pieces=None):
         """The cut between two clips, with a little of each: to try a transition before saving it all."""
         self.model, self.gpu = s.smooth_model, s.gpu
-        a, b = video.probe(first)["duration"], video.probe(second)["duration"]
+        (file_a, start_a, length_a), (file_b, start_b, length_b) = part_of(first, pieces), part_of(second, pieces)
+        a = length_a or video.probe(file_a)["duration"] - (start_a or 0)
+        b = length_b or video.probe(file_b)["duration"] - (start_b or 0)
         cut = cut_for(options, first, second)
         extra = cut.seconds if cut.kind not in (None, SEAMLESS) else 0
         keep = around + extra
-        parts = [(first, max(0.0, a - keep), None), (second, 0.0, min(b, keep))]
+        parts = [(file_a, (start_a or 0) + max(0.0, a - keep), min(a, keep)), (file_b, start_b or 0.0, min(b, keep))]
         with tempfile.TemporaryDirectory(prefix="kexvyn-merge-", ignore_cleanup_errors=True) as temp:
-            master = self.master(parts, options, Path(temp), lambda f: on_progress(f * 0.6))
-            self.export(master, dst, s, lambda f: on_progress(0.6 + f * 0.4), metadata_from=first)
+            master = self.master(parts, options, Path(temp), lambda f: on_progress(f * 0.6), names=[first, second])
+            self.export(master, dst, s, lambda f: on_progress(0.6 + f * 0.4), metadata_from=file_a)
 
     # ----- the merged master file
-    def master(self, parts, options, temp, on_progress):
-        """parts: (file, start or None, length or None). Returns the merged, nearly lossless file."""
+    def master(self, parts, options, temp, on_progress, names=None):
+        """parts: (file, start or None, length or None). names: what the cuts know each part by (its file,
+        when not given). Returns the merged, nearly lossless file."""
         if self._cancel.is_set():
             raise video.Cancelled
         if len(parts) < 2:
             raise RuntimeError("Tick at least two clips to merge them.")
         infos = [video.probe(path) for path, _start, _length in parts]
-        width, height = target_size(options, infos[0])
+        width, height = infos[0]["width"], infos[0]["height"]  # the merged video is the first clip's size
         fps = infos[0]["fps"] or 30.0
         sound = any(info["audio_codec"] for info in infos)
         lengths = [length if length else max(0.0, info["duration"] - (start or 0))
@@ -189,11 +204,11 @@ class Merger(video.Exporter):
         for index, ((path, start, _length), info, count) in enumerate(zip(parts, infos, frames)):
             out = temp / f"clip{index}.mkv"
             share = lengths[index] / total * 0.85
-            self._make_alike(path, start, count, fps, width, height, options.fill, info, sound, out,
+            self._make_alike(path, start, count, fps, width, height, fill_of(options, path), info, sound, out,
                              lambda f, d=done, w=share: on_progress(d + f * w))
             done += share
             alike.append(out)
-        cuts = cuts_of([path for path, _start, _length in parts], options)
+        cuts = cuts_of(names or [path for path, _start, _length in parts], options)
         # Seamless cuts first, inside their groups of clips; then the transitions between the groups
         seconds = [count / fps for count in frames]
         groups, start = [], 0

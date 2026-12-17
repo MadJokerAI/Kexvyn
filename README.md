@@ -35,8 +35,10 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Put clips on a timeline, drag them into order, and choose a transition for each cut: Cut, Fade, Fade to black,
   Fade to white, Slide, Wipe, Seamless cut and many more
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
-- **Try transition** plays a few seconds around one cut; **Preview all** plays the whole merged video
-- Clips of other shapes are fitted in whole, with a blurred or black fill; the sound can crossfade with the picture
+- **Play all** plays the ticked clips in timeline order; drag the ▶ handle on the line across the clips, click it to play
+- **Split** turns the handle into scissors: click it to split a clip there; drag a clip's side to trim it; Undo takes it back
+- The merged video is the first clip's size; a clip of another size is marked, and fits blurred, with black bars or filled
+- The sound can crossfade with the picture
 - Logo, text, colour, sound and metadata work here too, with the same settings and list as Save each
 
 **Images**

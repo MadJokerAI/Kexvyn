@@ -2470,12 +2470,16 @@ class AppTest(unittest.TestCase):
         self.assertTrue(ui.timelineCard.isHidden() and ui.mergeSummaryLabel.isHidden())
         self.assertTrue(ui.saveEachButton.isChecked())
         self.click(ui.mergeIntoOneButton)
-        self.assertEqual(self.visible_tabs(), ["Logo", "Text", "Audio", "Color", "Metadata", "Merge", "Quality & Motion", "Save"])
-        self.assertIs(ui.settingsTabs.currentWidget(), ui.mergeTab)
+        # no Merge tab: its settings are in the row above the timeline
+        self.assertEqual(self.visible_tabs(), ["Logo", "Text", "Audio", "Color", "Metadata", "Quality & Motion", "Save"])
+        self.assertFalse(hasattr(ui, "mergeTab"))
         self.assertFalse(ui.timelineCard.isHidden())
+        for name in ("mergeTryButton", "mergePreviewAllButton", "mergeSizeCombo"):  # Play all does it now
+            self.assertFalse(hasattr(ui, name), name)
+        # Crossfade sound: in the control bar, right of Undo
+        self.assertTrue(ui.controlBar.isAncestorOf(ui.mergeCrossfadeCheck))
+        self.assertGreater(ui.mergeCrossfadeCheck.x(), ui.undoPiecesButton.x())
         self.click(ui.saveEachButton)
-        self.assertNotIn("Merge", self.visible_tabs())
-        self.assertIs(ui.settingsTabs.currentWidget(), ui.logoTab)
         self.click(ui.imagesPageButton)
         self.assertNotIn("Merge", self.visible_tabs())
         self.assertTrue(ui.timelineCard.isHidden())
@@ -2532,11 +2536,11 @@ class AppTest(unittest.TestCase):
         # transitions are chosen on the timeline; the Merge tab starts with Try transition, then the sound
         for name in ("mergeTransitionCombo", "mergeSecondsSlider", "mergeFramesSlider", "mergeHint"):
             self.assertFalse(hasattr(ui, name), name)
-        self.assertLess(ui.mergeTryButton.mapTo(ui.mergeTab, QPoint()).y(), ui.mergeSoundLabel.mapTo(ui.mergeTab, QPoint()).y())
         strip = self.window.timeline.strip
         middle = strip.clip_rect(b).center()
         self.mouse_move(strip, middle.x(), middle.y())
-        self.assertEqual(strip.toolTip(), "b.mp4\n0:02 long\nDrag to move it. Right-click for more.")
+        self.assertEqual(strip.toolTip(), "b.mp4\n0:02 long\nClick to show that moment. Drag to move it, or drag a side "
+                                          "to trim it. Right-click for more.")
         middle = strip.gap_rect(0).center()
         self.mouse_move(strip, middle.x(), middle.y())
         self.assertTrue(strip.toolTip().startswith("Fade, 1.0 s"))
@@ -2554,12 +2558,129 @@ class AppTest(unittest.TestCase):
         self.assertGreater(bar.value(), 0)
         QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(start.x() + 200), round(start.y())))
 
+    def test_split_trim_and_undo_pieces(self):
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()  # 2 s, 2 s and 3 s, joined by 1 s fades
+        strip = window.timeline.strip
+        wait_for(lambda: ui.previewButton.isEnabled() and len(strip.frames) == 3)
+        self.assertFalse(ui.splitButton.isHidden())
+        # a click a quarter of the way into a shows that moment, with the playhead there
+        rect = strip.clip_rect(a)
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(rect.left() + rect.width() / 4), round(rect.center().y())))
+        wait_for(lambda: abs(window.player.position() - 500) < 80)
+        wait_for(lambda: strip.playhead is not None and strip.playhead[0] == a)
+        QTest.keyClick(ui.fileList, Qt.Key.Key_S)  # Split
+        at = window.player.position() / 1000
+        self.assertEqual(self.names_in_list(), [f"a.mp4  ·  0.0–{at:.1f} s", f"a.mp4  ·  from {at:.1f} s", "b.mp4", "c.mp4"])
+        self.assertEqual([gap.name for gap in strip.gaps], ["Cut", "Fade", "Fade"])
+        # drag the start of c one second to the right
+        rect = strip.clip_rect(c)
+        start = QPoint(round(rect.left() + 2), round(rect.center().y()))
+        QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=start)
+        self.mouse_move(strip, start.x() + strip.per_second, start.y(), Qt.MouseButton.LeftButton)
+        self.assertIsNotNone(strip.trim)
+        QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(start.x() + strip.per_second), start.y()))
+        self.assertEqual(self.names_in_list()[3], "c.mp4  ·  from 1.0 s")
+        self.assertAlmostEqual(strip.clips[3].seconds, 2.0, places=1)
+        # the pieces stay when going to Images and back
+        self.click(ui.imagesPageButton)
+        self.click(ui.videoPageButton)
+        self.assertEqual(self.names_in_list()[3], "c.mp4  ·  from 1.0 s")
+        # merged: 0.5 + 1.5 + 2 + 2 seconds, less two 1 s fades
+        self.click(ui.startButton)
+        wait_for(lambda: window.worker is None, 120)
+        self.assertEqual(self.boxes, [])
+        self.assertAlmostEqual(video.probe(self.dir / "a_logo.mp4")["duration"], 4.0, delta=0.2)
+        # Ctrl+Z undoes the trim, the Undo button the split; then there's nothing left to undo
+        QTest.keyClick(ui.fileList, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(self.names_in_list()[3], "c.mp4")
+        self.assertTrue(ui.undoPiecesButton.isEnabled())
+        self.click(ui.undoPiecesButton)
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertFalse(ui.undoPiecesButton.isEnabled())
+        self.assertEqual([gap.name for gap in strip.gaps], ["Fade", "Fade"])
+
+    def test_play_all_plays_the_pieces_in_order(self):
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()
+        self.assertFalse(ui.playAllButton.isHidden())
+        wait_for(lambda: ui.previewButton.isEnabled())
+        window.item_of(b).setCheckState(Qt.CheckState.Unchecked)  # left out: skipped
+        ui.fileList.setCurrentRow(2)
+        played = []
+        window.player.sourceChanged.connect(lambda url: url.isLocalFile() and played.append(Path(url.toLocalFile()).name))
+        self.click(ui.playAllButton)
+        self.assertEqual(ui.playAllButton.toolTip()[:8], "Play all")
+        wait_for(lambda: window.playing and ui.fileList.currentRow() == 0)
+        wait_for(lambda: window.playing and ui.fileList.currentRow() == 2, 15)
+        wait_for(lambda: not window.playing and not window.playing_all, 15)
+        self.assertEqual(played, ["a.mp4", "c.mp4"])
+
+    def test_play_handle_and_scissors(self):
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()
+        strip = window.timeline.strip
+        wait_for(lambda: ui.previewButton.isEnabled() and strip.playhead is not None)
+        handle = strip.handle_rect()
+        self.assertFalse(handle.isEmpty())
+        self.assertLess(handle.top(), strip.clip_rect(a).top())  # on top of the clip
+        # dragged to the middle of a: the preview follows
+        middle = strip.clip_rect(a).center()
+        QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=handle.center().toPoint())
+        self.mouse_move(strip, middle.x(), handle.center().y(), Qt.MouseButton.LeftButton)
+        QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(middle.x()), round(handle.center().y())))
+        wait_for(lambda: abs(window.player.position() - 1000) < 80)
+        self.assertEqual(len(self.names_in_list()), 3)  # moving it doesn't split
+        self.assertAlmostEqual(strip.handle_rect().center().x(), middle.x(), delta=3)
+        # the arrow keys move it: a second with Shift, a frame (1/25 s) without
+        self.assertTrue(strip.hasFocus())
+        QTest.keyClick(strip, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+        wait_for(lambda: abs(window.player.position() - window.still_ms) < 30 and window.still_ms < 100)
+        QTest.keyClick(strip, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        for _ in range(5):
+            QTest.keyClick(strip, Qt.Key.Key_Right)
+        self.assertAlmostEqual(window.still_ms, 1200, delta=25)
+        wait_for(lambda: abs(window.player.position() - 1200) < 80)
+        # it is a play handle: a click plays from there, another stops
+        self.assertFalse(strip.cutting or ui.splitButton.isChecked())
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.handle_rect().center().toPoint())
+        self.assertTrue(window.playing and strip.playing)
+        self.assertGreater(window.player.position(), 1000)  # from the line, not from the start
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.handle_rect().center().toPoint())
+        self.assertFalse(window.playing or strip.playing)
+        self.assertEqual(len(self.names_in_list()), 3)
+        wait_for(lambda: not window.loading and ui.previewButton.isEnabled())
+        window.still_ms = 1200
+        window.show_still()
+        wait_for(lambda: abs(window.player.position() - 1200) < 80)
+        # Split on: the handle is scissors, and a click on it splits there
+        self.click(ui.splitButton)
+        self.assertTrue(ui.splitButton.isChecked() and strip.cutting)
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.handle_rect().center().toPoint())
+        at = window.player.position() / 1000
+        self.assertEqual(self.names_in_list()[:2], [f"a.mp4  ·  0.0–{at:.1f} s", f"a.mp4  ·  from {at:.1f} s"])
+        self.click(ui.splitButton)  # off again: the play handle
+        self.assertFalse(strip.cutting)
+        # dragged over a cut into the next clip: that clip is selected, at that moment
+        wait_for(lambda: not window.loading and strip.handle_rect().isValid())
+        handle = strip.handle_rect()
+        target = strip.clip_rect(b).center()
+        QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=handle.center().toPoint())
+        self.mouse_move(strip, target.x(), handle.center().y(), Qt.MouseButton.LeftButton)
+        QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(target.x()), round(handle.center().y())))
+        self.assertEqual(window.current_key(), b)
+        wait_for(lambda: not window.loading and abs(window.player.position() - 1000) < 80)
+        self.assertEqual(len(self.names_in_list()), 4)  # dragging doesn't split
+
     def test_save_each_and_merge_share_the_list(self):
         ui = self.ui
         clips = self.merge_clips()
         self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
         self.assertEqual(ui.mergeSummaryLabel.text(), "3 clips · 0:05 in all · drag them into order")  # 7 s, two 1 s fades
-        self.assertIn("different sizes", ui.mergeSizeHint.text())
+        # b.mp4 is 360x640, the first 640x360: a ⚠ in its row and a warning under the list
+        self.assertEqual([ui.fileList.item(i).data(widgets.WARN_ROLE) for i in range(3)], [None, (360, 640), None])
+        self.assertFalse(ui.mergeSizeWarning.isHidden())
+        self.assertIn("1 clip isn’t the size of the first (640 × 360)", ui.mergeSizeWarning.text())
         self.assertEqual(ui.mergeNameExample.text(), "Saved as  a_logo.mp4")
         self.assertEqual([clip.name for clip in self.window.timeline.strip.clips], ["a.mp4", "b.mp4", "c.mp4"])
         self.assertEqual([gap.name for gap in self.window.timeline.strip.gaps], ["Fade", "Fade"])
@@ -2583,22 +2704,48 @@ class AppTest(unittest.TestCase):
         self.assertEqual([clip.name for clip in self.window.timeline.strip.clips], ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
         self.assertEqual(len(clips), 3)
 
+    def test_a_clip_of_another_size_gets_a_warning_button(self):
+        ui, window = self.ui, self.window
+        clips = self.merge_clips()
+        delegate = window.remove_buttons
+        view = ui.fileList
+        box = delegate.warn_rect(view.visualItemRect(view.item(1)))
+        menu, offered = self.choose_in_menu("Fill, cut off the edges")
+        with menu:
+            QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=box.center())
+        self.assertEqual(offered[0][0], "b.mp4 is 360 × 640, the merged video is 640 × 360")
+        self.assertIn("Fit, blurred background  (default)", offered[0])
+        self.assertEqual(window.clip_fill, {clips[1]: "Fill"})
+        self.assertEqual(merging.fill_of(window.merge_options(), clips[1]), "Fill")
+        self.assertEqual(view.currentRow(), 0)  # the click didn't select the row, nor untick it
+        self.assertEqual(view.item(1).checkState(), Qt.CheckState.Checked)
+        # back to the default; and when b.mp4 is first, the others don't match it
+        window.set_fill(clips[1], "Blurred")
+        self.assertEqual(window.clip_fill, {})
+        view.setCurrentRow(1)
+        window.move_video(-1)
+        self.assertEqual([view.item(i).data(widgets.WARN_ROLE) for i in range(3)], [None, (640, 360), (640, 360)])
+        self.assertIn("2 clips aren’t the size of the first (360 × 640)", ui.mergeSizeWarning.text())
+        # Save each has no warning
+        self.click(ui.saveEachButton)
+        self.assertTrue(ui.mergeSizeWarning.isHidden())
+
     def test_old_merge_page_settings_move_to_the_video_page(self):
         # saved when Merge Clips was a page of its own: its Merge tab settings are kept, its logo isn't
         self.window.shut_down()
         self.ui.close()
-        self.state_file.write_text(json.dumps({"size": 30, "merge_size": "1080x1080", "merge_page": {
-            "size": 70, "merge_size": "1920x1080", "merge_transition": "Wipe", "merge_crossfade": False}}), encoding="utf-8")
+        self.state_file.write_text(json.dumps({"size": 30, "merge_name": "x", "merge_page": {
+            "size": 70, "merge_name": "joined", "merge_transition": "Wipe", "merge_crossfade": False}}), encoding="utf-8")
         self.open_window()
         ui = self.ui
         self.assertEqual(ui.sizeSlider.value(), 30)
-        self.assertEqual(ui.mergeSizeCombo.currentText(), "1920 × 1080 (wide)")
+        self.assertEqual(ui.mergeNameEdit.text(), "joined")
         self.assertFalse(ui.mergeCrossfadeCheck.isChecked())
         self.assertEqual(self.window.merge_default.transition, "Wipe")
         self.window.save_state()
         saved = json.loads(self.state_file.read_text(encoding="utf-8"))
         self.assertNotIn("merge_page", saved)
-        self.assertEqual((saved["merge_size"], saved["video_merge"]), ("1920x1080", False))
+        self.assertEqual((saved["merge_name"], saved["video_merge"]), ("joined", False))
 
     def test_each_cut_has_its_own_transition(self):
         ui = self.ui
@@ -2732,10 +2879,11 @@ class AppTest(unittest.TestCase):
         self.add(*clips)
         self.ui.useLogoCheck.setChecked(False)
         wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 3)
-        for fill in ("Blurred", "Black"):
+        for fill in merging.FILLS:
             self.window.set_cut(0, transition="Cut")
             self.window.set_cut(1, transition="Cut")
-            self.click(self.ui.mergeFillBlackButton if fill == "Black" else self.ui.mergeFillBlurredButton)
+            for row in (1, 2):
+                self.window.set_fill(kexvyn_app.file_of(self.window.key_of(self.ui.fileList.item(row))), fill)
             self.export()
             self.assertEqual(self.boxes, [], fill)
             info = video.probe(self.dir / "a_logo.mp4")
@@ -2822,24 +2970,6 @@ class AppTest(unittest.TestCase):
         self.click(self.ui.saveEachButton)
         self.assertFalse(self.ui.outputFolderEdit.isHidden())
 
-    def test_preview_all(self):
-        ui = self.ui
-        clips = self.merge_clips()
-        self.assertTrue(ui.mergePreviewAllButton.isEnabled())
-        with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
-            self.click(ui.mergePreviewAllButton)
-            self.assertEqual((ui.mergePreviewAllButton.text(), ui.mergePreviewAllButton.isEnabled()), ("Making…", False))
-            self.assertFalse(ui.mergeTryButton.isEnabled())  # one at a time
-            wait_for(lambda: self.window.merge_sample is None, 180)
-        self.assertEqual((ui.mergePreviewAllButton.text(), ui.mergePreviewAllButton.isEnabled()), ("Preview all", True))
-        played = Path(opened.call_args.args[0].toLocalFile())
-        self.assertAlmostEqual(video.probe(played)["duration"], 5.0, delta=0.15)  # 2 + 2 + 3 s, two 1 s fades
-        self.assertNotEqual(played.parent, self.dir)  # nothing saved next to the clips
-        self.assertFalse((self.dir / "a_logo.mp4").exists())
-        for path in clips[1:]:  # one clip: nothing to preview
-            self.window.item_of(path).setCheckState(Qt.CheckState.Unchecked)
-        self.assertFalse(ui.mergePreviewAllButton.isEnabled())
-
     def test_ffmpeg_errors_show_the_cause_first(self):
         lines = ["[Parsed_xfade_3 @ 01] First input link main timebase do not match the second",
                  "[fc#0 @ 02] Error while filtering: Invalid argument",
@@ -2863,28 +2993,6 @@ class AppTest(unittest.TestCase):
         self.assertEqual(warned.call_count, 1)
         self.assertTrue(warned.call_args.args[2].startswith("The merged video was not saved"))
         self.assertFalse((self.dir / "a_logo.mp4").exists())
-
-    def test_try_transition(self):
-        ui = self.ui
-        self.merge_clips()
-        ui.fileList.setCurrentRow(0)
-        self.assertIn("the cut from a.mp4 to b.mp4", ui.mergeTryButton.toolTip())
-        self.assertFalse(hasattr(ui, "mergeTryStatus"))
-        with patch.object(kexvyn_app.QDesktopServices, "openUrl") as opened:
-            self.click(ui.mergeTryButton)
-            self.assertEqual((ui.mergeTryButton.text(), ui.mergeTryButton.isEnabled()), ("Making…", False))
-            wait_for(lambda: self.window.merge_sample is None, 120)
-        self.assertEqual((ui.mergeTryButton.text(), ui.mergeTryButton.isEnabled()), ("Try transition", True))
-        played = Path(opened.call_args.args[0].toLocalFile())
-        self.assertAlmostEqual(video.probe(played)["duration"], 3.0, delta=0.15)  # all of both 2 s clips, a 1 s fade
-        self.window.select_cut(1)  # a cut selected on the timeline is the one that is tried
-        self.assertIn("the cut from b.mp4 to c.mp4", ui.mergeTryButton.toolTip())
-        self.window.set_cut(1, transition="Cut")
-        self.assertFalse(ui.mergeTryButton.isEnabled())
-        self.assertEqual(ui.mergeTryButton.toolTip(), "A plain cut: nothing to try")
-        self.window.select_all_cuts()
-        ui.fileList.setCurrentRow(2)  # the last clip: nothing after it
-        self.assertFalse(ui.mergeTryButton.isEnabled())
 
     def test_quality_and_smooth_motion_are_separate_choices(self):
         ui = self.ui

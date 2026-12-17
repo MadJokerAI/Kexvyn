@@ -1,8 +1,8 @@
 """The strip shown with Merge into one on the Video page: the clips as blocks, with a gap between each two where the cut is.
 
 A block is as wide as its clip is long and shows a few frames of it. The gap shows how the two clips meet.
-Click a clip or a gap to select it, drag a clip to move it, right-click for the menus. The window decides
-what the clicks do: this widget only draws and reports.
+Click a clip or a gap to select it, drag a clip to move it, drag a clip's edge to trim it, right-click for the
+menus. The window decides what the clicks do: this widget only draws and reports.
 """
 from dataclasses import dataclass
 
@@ -10,7 +10,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QWidget
 
-from . import theme
+from . import icons, theme
 
 BLOCK_HEIGHT = 62
 GAP_WIDTH = 86
@@ -20,13 +20,18 @@ DEFAULT_SECONDS = 3.0  # until the clip's length is known
 BLUE = "#3b82f6"
 DRAG_DISTANCE = 6
 EDGE = 60  # while dragging this close to the edge of the view, it scrolls
+GRIP = 7  # this close to a block's side, dragging trims the clip instead of moving it
+HANDLE = 22  # the round handle on top of the playhead: drag it along the clips; click it to play (or, with Split on, to split)
+TOP = 14  # room above the blocks for the handle
 
 
 @dataclass(frozen=True)
 class Clip:
-    path: str
+    path: str  # the piece's name (see the Video list): its file, or file|piece2 for another piece of it
     name: str
     seconds: float | None  # None: not known yet
+    file: str = ""  # the file it is part of, for its frames; empty: path is the file
+    part: str = ""  # which part of the file, when it isn't all of it: "0.0–2.4 s"
 
 
 @dataclass(frozen=True)
@@ -45,9 +50,16 @@ class Strip(QWidget):
         self.hover_gap = -1
         self.press = None  # (clip index, where the mouse went down)
         self.drag = None  # (clip index, mouse x) while a clip is being dragged
+        self.trim = None  # (clip index, "start" or "end", seconds moved) while a side is being dragged
+        self.scrub = None  # (where the mouse went down, moved yet) while the handle is held
+        self.playhead = None  # (clip, seconds into it): where the preview is
+        self.cutting = False  # Split is on: the handle is scissors, and a click on it splits
+        self.playing = False  # the preview plays: the play handle shows stop
+        self.per_second = 6.0
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # after a click, the arrow keys move the handle
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(BLOCK_HEIGHT + 2 * PADDING)
+        self.setFixedHeight(TOP + BLOCK_HEIGHT + 2 * PADDING)
         self.layout_blocks()
 
     # ----- where everything is
@@ -56,14 +68,14 @@ class Strip(QWidget):
         count = len(self.clips)
         seconds = [clip.seconds or DEFAULT_SECONDS for clip in self.clips]
         room = available - max(0, count - 1) * GAP_WIDTH
-        per_second = min(60.0, max(6.0, room / (sum(seconds) or 1)))
+        per_second = self.per_second = min(60.0, max(6.0, room / (sum(seconds) or 1)))
         x, self.block_rects, self.gap_rects = PADDING, [], []
         for index, length in enumerate(seconds):
             width = max(MIN_BLOCK, length * per_second)
-            self.block_rects.append(QRectF(x, PADDING, width, BLOCK_HEIGHT))
+            self.block_rects.append(QRectF(x, TOP + PADDING, width, BLOCK_HEIGHT))
             x += width
             if index < count - 1:
-                self.gap_rects.append(QRectF(x, PADDING, GAP_WIDTH, BLOCK_HEIGHT))
+                self.gap_rects.append(QRectF(x, TOP + PADDING, GAP_WIDTH, BLOCK_HEIGHT))
                 x += GAP_WIDTH
         self.setMinimumWidth(round(x + PADDING))
         self.update()
@@ -79,6 +91,53 @@ class Strip(QWidget):
 
     def gap_at(self, point):
         return next((i for i, rect in enumerate(self.gap_rects) if rect.contains(point)), -1)
+
+    def side_at(self, point):
+        """(clip index, "start" or "end") when the point is on a block's side, where dragging trims it."""
+        clip = self.clip_at(point)
+        if clip < 0 or self.clips[clip].seconds is None:
+            return None
+        rect = self.block_rects[clip]
+        if point.x() - rect.left() <= GRIP:
+            return clip, "start"
+        if rect.right() - point.x() <= GRIP:
+            return clip, "end"
+        return None
+
+    def playhead_x(self):
+        """(clip index, x) of the playhead, or None when it isn't on a clip."""
+        if self.playhead is None:
+            return None
+        key, at = self.playhead
+        index = next((i for i, clip in enumerate(self.clips) if clip.path == key), -1)
+        if index < 0 or not self.clips[index].seconds:
+            return None
+        rect = self.block_rects[index]
+        return index, rect.left() + rect.width() * max(0.0, min(1.0, at / self.clips[index].seconds))
+
+    def handle_rect(self):
+        place = self.playhead_x()
+        if place is None:
+            return QRectF()
+        top = self.block_rects[place[0]].top() - TOP - PADDING + 4  # room for its ring above
+        return QRectF(place[1] - HANDLE / 2, top, HANDLE, HANDLE)
+
+    def place_at(self, x):
+        """(clip index, 0 to 1 along it) for a point dragged to x: over a cut or past the ends,
+        the nearest clip's nearest end."""
+        if not self.block_rects:
+            return None
+        def distance(rect):
+            return 0 if rect.left() <= x <= rect.right() else min(abs(x - rect.left()), abs(x - rect.right()))
+        index = min(range(len(self.block_rects)), key=lambda i: distance(self.block_rects[i]))
+        rect = self.block_rects[index]
+        return index, max(0.0, min(1.0, (x - rect.left()) / max(1.0, rect.width())))
+
+    def trimmed_seconds(self):
+        """While trimming: the clip's length as it would become."""
+        index, side, moved = self.trim
+        length = self.clips[index].seconds or 0
+        return length - moved if side == "start" else length + moved
 
     # ----- what happens
     def gap_parts(self, index):
@@ -107,14 +166,41 @@ class Strip(QWidget):
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
+        if self.handle_rect().contains(point):  # the handle: drag it along the clips; a click plays or splits
+            self.scrub = (point, False)
+            return
+        side = self.side_at(point)
+        if side is not None:
+            self.trim = (*side, 0.0)
+            self.press = (side[0], point)
+            return
         if clip >= 0:
             self.press = (clip, point)
-            self.owner.clipClicked.emit(self.clips[clip].path)
+            rect = self.block_rects[clip]
+            self.owner.clipClicked.emit(self.clips[clip].path, (point.x() - rect.left()) / max(1.0, rect.width()))
         else:
             self.owner.emptyClicked.emit()
 
     def mouseMoveEvent(self, event):
         point = event.position()
+        if self.scrub is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            moved = self.scrub[1] or abs(point.x() - self.scrub[0].x()) > 2
+            self.scrub = (self.scrub[0], moved)
+            place = self.place_at(point.x())
+            if moved and place is not None:
+                index, where = place
+                clip = self.clips[index]
+                self.playhead = (clip.path, where * (clip.seconds or 0))  # at once, not after the preview
+                self.selected_clip = clip.path
+                self.update()
+                self.owner.ensureVisible(round(point.x()), round(self.height() / 2), EDGE, 0)  # near an edge: scroll
+                self.owner.clipClicked.emit(clip.path, where)
+            return
+        if self.trim is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            index, side, _moved = self.trim
+            self.trim = (index, side, (point.x() - self.press[1].x()) / self.per_second)
+            self.update()
+            return
         if self.press is not None and event.buttons() & Qt.MouseButton.LeftButton:
             if self.drag is not None or abs(point.x() - self.press[1].x()) > DRAG_DISTANCE:
                 self.drag = (self.press[0], point.x())
@@ -126,12 +212,34 @@ class Strip(QWidget):
             self.hover_gap = hover
             self.update()
         clip = self.clip_at(point)
-        tip = (self.gaps[hover].tip if 0 <= hover < len(self.gaps) else
+        side = self.side_at(point)
+        on_handle = self.handle_rect().contains(point)
+        self.setCursor(Qt.CursorShape.SizeHorCursor if side or on_handle else Qt.CursorShape.ArrowCursor)
+        tip = (("Drag the scissors along the clips, or move them with the arrow keys (Shift: a second at a time). "
+                "Click them to split the clip there. Click Split again for the play handle")
+               if on_handle and self.cutting else
+               ("Drag along the clips, or move with the arrow keys (Shift: a second at a time). "
+                "Click to play from here") if on_handle else
+               self.gaps[hover].tip if 0 <= hover < len(self.gaps) else
+               "Drag to trim the clip's " + ("start" if side[1] == "start" else "end") if side else
                clip_tip(self.clips[clip]) if clip >= 0 else "")
         if tip != self.toolTip():
             self.setToolTip(tip)
 
     def mouseReleaseEvent(self, event):
+        if self.scrub is not None:
+            moved = self.scrub[1]
+            self.scrub = None
+            if not moved:
+                (self.owner.splitRequested if self.cutting else self.owner.playRequested).emit()
+            return
+        if self.trim is not None:
+            index, side, moved = self.trim
+            self.trim = self.press = None
+            self.update()
+            if abs(moved) > 0.01:
+                self.owner.clipTrimmed.emit(self.clips[index].path, side, moved)
+            return
         if self.drag is not None:
             index, x = self.drag
             target = self.drop_index(index, x)
@@ -141,6 +249,22 @@ class Strip(QWidget):
                 self.owner.clipMoved.emit(self.clips[index].path, target)
             return
         self.press = None
+
+    def keyPressEvent(self, event):
+        """Left and Right move the handle one frame; with Shift, one second."""
+        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
+        if step is None or self.playhead is None:
+            super().keyPressEvent(event)
+            return
+        self.owner.playheadNudged.emit(step, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()  # the handle shows it listens to the arrow keys
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
 
     def leaveEvent(self, _event):
         if self.hover_gap != -1:
@@ -165,6 +289,9 @@ class Strip(QWidget):
             self.paint_block(p, clip, self.block_rects[index], clip.path == self.selected_clip, index == dragged)
         for index, gap in enumerate(self.gaps):
             self.paint_gap(p, gap, self.gap_rects[index], index == self.selected_gap, index == self.hover_gap)
+        self.paint_playhead(p)
+        if self.trim:
+            self.paint_trim(p)
         if self.drag:
             index, x = self.drag
             target = self.drop_index(index, x)
@@ -178,13 +305,54 @@ class Strip(QWidget):
             self.paint_block(p, self.clips[index], ghost, True, False)
             p.setOpacity(1.0)
 
+    def paint_playhead(self, p):
+        """A white line in the selected clip, where the preview is, with the handle on top: play (stop while
+        playing), or scissors while Split is on."""
+        place = self.playhead_x()
+        if place is None or self.trim or self.drag:
+            return
+        rect, x = self.block_rects[place[0]], place[1]
+        p.setPen(QPen(QColor("#ffffff"), 2))
+        p.drawLine(QPointF(x, rect.top() - 3), QPointF(x, rect.bottom() + 3))
+        handle = self.handle_rect()
+        if self.hasFocus():  # a ring: the arrow keys move it now
+            p.setPen(QPen(QColor(BLUE), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(handle.adjusted(-3, -3, 3, 3))
+        p.setPen(QPen(QColor("#ffffff"), 1.5))
+        p.setBrush(QColor(BLUE))
+        p.drawEllipse(handle)
+        icon = "scissors" if self.cutting else "stop" if self.playing else "play"
+        p.drawPixmap(handle.adjusted(5, 5, -5, -5).toRect(), icons.pixmap(icon, "#ffffff", 12))
+
+    def paint_trim(self, p):
+        """While a side is dragged: where it would go, and the clip's new length."""
+        index, side, moved = self.trim
+        rect = self.block_rects[index]
+        x = (rect.left() if side == "start" else rect.right()) + moved * self.per_second
+        x = max(rect.left() - 4000, min(x, rect.right() + 4000))
+        p.setPen(QPen(QColor(BLUE), 3))
+        p.drawLine(QPointF(x, 2), QPointF(x, self.height() - 2))
+        text = length_text(max(0.0, self.trimmed_seconds()), tenths=True)
+        font = QFont(p.font())
+        font.setPointSizeF(9)
+        font.setBold(True)
+        p.setFont(font)
+        width = QFontMetrics(font).horizontalAdvance(text) + 14
+        pill = QRectF(x - width / 2, 2, width, 20)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(BLUE))
+        p.drawRoundedRect(pill, 10, 10)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+
     def paint_block(self, p, clip, rect, selected, faded):
         path = QPainterPath()
         path.addRoundedRect(rect, 8, 8)
         p.save()
         p.setClipPath(path)
         p.fillPath(path, theme.color("#2a2e37"))
-        frames = self.frames.get(clip.path) or []
+        frames = self.frames.get(clip.file or clip.path) or []
         if frames and not faded:
             width = rect.width() / len(frames)
             for number, picture in enumerate(frames):
@@ -208,7 +376,7 @@ class Strip(QWidget):
             font.setPointSizeF(10.5)
             font.setBold(True)
             p.setFont(font)
-            text = length_text(clip.seconds)
+            text = length_text(clip.seconds, tenths=abs(clip.seconds - round(clip.seconds)) > 0.05)
             width = QFontMetrics(font).horizontalAdvance(text) + 14
             middle = QRectF(rect.center().x() - width / 2, rect.top() + (rect.height() - 20) / 2 - 11, width, 22)
             p.setPen(Qt.PenStyle.NoPen)
@@ -249,18 +417,27 @@ class Strip(QWidget):
 
 def clip_tip(clip):
     length = "Length not known yet" if clip.seconds is None else f"{length_text(clip.seconds)} long"
-    return f"{clip.name}\n{length}\nDrag to move it. Right-click for more."
+    if clip.part:
+        length += f", the part {clip.part}"
+    return f"{clip.name}\n{length}\nClick to show that moment. Drag to move it, or drag a side to trim it. " \
+           "Right-click for more."
 
 
-def length_text(seconds):
+def length_text(seconds, tenths=False):
+    if tenths:  # 0:02.4
+        return f"{int(seconds) // 60}:{seconds % 60:04.1f}"
     seconds = round(seconds)
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 class Timeline(QScrollArea):
-    clipClicked = Signal(str)
+    clipClicked = Signal(str, float)  # the clip, and where in it (0 to 1)
     emptyClicked = Signal()
     clipMoved = Signal(str, int)  # the clip, and its new place in the order
+    clipTrimmed = Signal(str, str, float)  # the clip, "start" or "end", and the seconds that side moved
+    splitRequested = Signal()  # the handle was clicked while Split is on
+    playRequested = Signal()  # the handle was clicked: play from there, or stop
+    playheadNudged = Signal(int, bool)  # an arrow key: -1 or 1, and whether by a second (Shift) or a frame
     cutMenuRequested = Signal(int, QPoint)
     lengthMenuRequested = Signal(int, QPoint)
     clipMenuRequested = Signal(str, QPoint)
@@ -288,6 +465,23 @@ class Timeline(QScrollArea):
     def select(self, clip, gap):
         self.strip.selected_clip, self.strip.selected_gap = clip, gap
         self.strip.update()
+
+    def set_playhead(self, clip, seconds):
+        """Where the preview is: seconds into that clip. None: nowhere."""
+        playhead = (clip, seconds) if clip else None
+        if playhead != self.strip.playhead:
+            self.strip.playhead = playhead
+            self.strip.update()
+
+    def set_cutting(self, on):
+        """Split on: the handle becomes scissors."""
+        self.strip.cutting = on
+        self.strip.update()
+
+    def set_playing(self, on):
+        if on != self.strip.playing:
+            self.strip.playing = on
+            self.strip.update()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

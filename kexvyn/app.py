@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
+from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox, QToolTip
 
@@ -29,7 +29,7 @@ from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import TextStyle
 from .timeline import Clip, Gap, Timeline
-from .widgets import MARK_ROLE, RemoveButtonDelegate, StartProgress, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
+from .widgets import MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
@@ -77,6 +77,12 @@ FORMAT_HINTS = {
             "browsers, Windows 11 and phones, but not yet in every program.",
 }
 PATH_ROLE = Qt.ItemDataRole.UserRole
+# A row of the Video list is a piece: a whole file, or a part of one made with Split or Trim.
+# Its name is what the cuts between pieces know it by: the file itself, or file|piece2 for another piece of it.
+KEY_ROLE = Qt.ItemDataRole.UserRole + 2
+SPAN_ROLE = Qt.ItemDataRole.UserRole + 3  # (start, end) seconds of a part; end None: to the end of the file
+PIECE = "|piece"
+SHORTEST_PIECE = 0.2  # seconds
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
@@ -84,6 +90,15 @@ MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge"
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
                   "merge_crossfade", "merge_fill")
 NOT_IN_NAMES = '\\/:*?"<>|'
+
+
+def file_of(key):
+    """The file a piece is part of."""
+    return key.split(PIECE)[0]
+
+
+def span_text(start, end):
+    return f"{start or 0:.1f}–{end:.1f} s" if end is not None else f"from {start or 0:.1f} s"
 
 
 def page_of(mode):
@@ -150,9 +165,9 @@ class MergeThread(QThread):
     saved = Signal(str, str)
     failed = Signal(str, str)
 
-    def __init__(self, files, settings, options, parent=None):
+    def __init__(self, files, settings, options, parent=None, pieces=None):
         super().__init__(parent)
-        self.files, self.settings, self.options = files, settings, options
+        self.files, self.settings, self.options, self.pieces = files, settings, options, pieces or {}
         self.exporter = merging.Merger()
         self.cancelled = False
 
@@ -162,8 +177,8 @@ class MergeThread(QThread):
 
     def run(self):
         try:
-            dst = merging.output_path(self.files, self.settings, self.options)
-            self.exporter.merge(self.files, dst, self.settings, self.options, self.progress.emit)
+            dst = merging.output_path([file_of(name) for name in self.files], self.settings, self.options)
+            self.exporter.merge(self.files, dst, self.settings, self.options, self.progress.emit, self.pieces)
         except video.Cancelled:
             return
         except Exception as exc:  # noqa: BLE001  shown to the user
@@ -195,6 +210,8 @@ class MainWindow(QObject):
         self.worker = None
         self.failures = []
         self.current = ""  # the video or picture in the preview
+        self.playing_all = False  # Play all: the ticked pieces one after another
+        self.next_piece = False  # Play all is moving on to the next piece: selecting it doesn't stop it
         self.marks_with = None  # the settings the marks in the list were saved with
         # "video" (Save each), "merge" (Merge into one) or "image": all use the same controls.
         # Save each and Merge into one are both the Video page: one list and one set of settings.
@@ -283,25 +300,26 @@ class MainWindow(QObject):
         self.facts_task = None
         self.clip_frames = set()  # the clips whose frames were asked for
         self.frames_task = None
-        self.merge_sample = None  # Try transition being made: (Task, Merger)
         self.merge_where = "original"  # where Merge saves: next to the "original" clips, or the "custom" folder
         self.merge_custom_folder = ""
         self.version_where = "item"  # where files from the Gallery are saved: in the "item", or the "custom" folder
-        self.merge_fill_buttons = dict(zip(merging.FILLS, (ui.mergeFillBlurredButton, ui.mergeFillBlackButton)))
-        fills = QButtonGroup(self)
-        for button in self.merge_fill_buttons.values():
-            fills.addButton(button)
-            button.toggled.connect(self.refresh)
+        self.clip_fill = {}  # file -> how it is fitted in when it isn't the first clip's size (Blurred when missing)
         ui.mergeCrossfadeCheck.toggled.connect(self.refresh)
-        ui.mergeSizeCombo.currentIndexChanged.connect(self.refresh)
         ui.mergeNameEdit.textChanged.connect(self.refresh)
-        ui.mergeTryButton.clicked.connect(self.try_transition)
-        ui.mergePreviewAllButton.clicked.connect(self.preview_all)
         self.timeline = Timeline(ui.timelineCard)
         ui.timelineLayout.addWidget(self.timeline)
         self.timeline.clipClicked.connect(self.timeline_clip)
         self.timeline.emptyClicked.connect(self.select_all_cuts)
         self.timeline.clipMoved.connect(self.move_clip)
+        self.timeline.clipTrimmed.connect(self.trim_piece)
+        self.timeline.splitRequested.connect(self.split_piece)
+        self.timeline.playRequested.connect(self.play_from_handle)
+        self.timeline.playheadNudged.connect(self.nudge_playhead)
+        ui.splitButton.toggled.connect(self.timeline.set_cutting)  # on: the handle on the timeline is scissors
+        ui.playAllButton.clicked.connect(self.play_all)
+        ui.undoPiecesButton.clicked.connect(self.undo_pieces)
+        self.piece_count = 1  # for the names of new pieces
+        self.piece_undo = []  # the list as it was before each Split or Trim: for Ctrl+Z
         self.timeline.cutMenuRequested.connect(self.cut_menu)
         self.timeline.lengthMenuRequested.connect(self.length_menu)
         self.timeline.clipMenuRequested.connect(self.clip_menu)
@@ -362,6 +380,10 @@ class MainWindow(QObject):
         self.prompt_find.changed.connect(self.find_prompts)
         self.prompt_find.stepped.connect(self.step_prompts)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), ui, self.open_find)
+        # on the Video page only; a text box keeps its own S and Ctrl+Z
+        QShortcut(QKeySequence("S"), ui.videoPage, self.split_piece, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), ui.videoPage, self.undo_pieces,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         ui.saveToGalleryButton.clicked.connect(self.save_to_gallery)
         ui.saveToGalleryButton.setEnabled(False)
         ui.promptMetadataButton.setEnabled(False)
@@ -380,6 +402,7 @@ class MainWindow(QObject):
         ui.fileList.setItemDelegate(self.remove_buttons)
         self.show_merge_mode()
         self.remove_buttons.removeClicked.connect(self.remove_video)
+        self.remove_buttons.warnClicked.connect(self.fill_menu)
         ui.fileList.installEventFilter(self)  # the Delete key
         ui.fileList.currentItemChanged.connect(self.select_video)
         ui.loadLogoButton.clicked.connect(self.load_logo)
@@ -471,7 +494,7 @@ class MainWindow(QObject):
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
                   "drop_location": ui.dropLocationCheck, "merge_crossfade": ui.mergeCrossfadeCheck}
         choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": self.quality_buttons,
-                   **self.image_buttons, "merge_fill": self.merge_fill_buttons}
+                   **self.image_buttons}
         return sliders, checks, choices
 
     def shared(self):
@@ -502,8 +525,10 @@ class MainWindow(QObject):
         default = self.merge_default
         data |= {"merge_transition": default.transition, "merge_seconds": round(default.seconds * 10),
                  "merge_frames": default.frames,
-                 "merge_cuts": [[a, b, cut.transition, cut.seconds, cut.frames] for (a, b), cut in self.merge_cuts.items()],
-                 "merge_size": list(merging.SIZES)[ui.mergeSizeCombo.currentIndex()], "merge_name": ui.mergeNameEdit.text()}
+                 # only the cuts between whole files: the list itself isn't kept, so pieces would mean nothing
+                 "merge_cuts": [[a, b, cut.transition, cut.seconds, cut.frames] for (a, b), cut in self.merge_cuts.items()
+                                if PIECE not in a + b],
+                 "merge_name": ui.mergeNameEdit.text()}
         # Plays for is kept in tenths of a second, and 0 for "to the end", whatever the clip's length
         data |= {"music": self.music_file, "music_length": round(self.settings().music_length * 10)}
         return data | {"logo_slot": self.logo_slot, "suffix": ui.suffixEdit.text(), "folder": ui.outputFolderEdit.text()}
@@ -578,8 +603,6 @@ class MainWindow(QObject):
         if text("image_canvas") in images.CANVASES:
             ui.imageCanvasCombo.setCurrentIndex(list(images.CANVASES).index(text("image_canvas")))
         self.restore_cuts(data)
-        if text("merge_size") in merging.SIZES:
-            ui.mergeSizeCombo.setCurrentIndex(list(merging.SIZES).index(text("merge_size")))
         if text("merge_name") is not None:
             ui.mergeNameEdit.setText(text("merge_name"))
         if type(data.get("logo_slot")) is int and 0 <= data["logo_slot"] < 5:
@@ -895,7 +918,7 @@ class MainWindow(QObject):
 
     def fingerprint(self):
         """Everything a saved file depends on, to tell when the marks in the list stop being true."""
-        order = [(item.data(PATH_ROLE), item.checkState() == Qt.CheckState.Checked) for item in self.items()]
+        order = [(self.key_of(item), self.span_of(item), item.checkState() == Qt.CheckState.Checked) for item in self.items()]
         return repr((self.mode, self.page_state(), self.logo_slots, order if self.merging() else None))
 
     def clear_marks(self):
@@ -981,13 +1004,9 @@ class MainWindow(QObject):
         if mode != "image":
             self.video_kind = mode
         if page_of(mode) == page_of(self.mode):  # Save each <-> Merge into one: the same list stays
-            on_merge_tab = ui.settingsTabs.currentWidget() is ui.mergeTab
             self.mode = mode
             self.show_mode()
-            if on_merge_tab and not self.merging():  # it is hidden now: not the tab beside it, but the first
-                ui.settingsTabs.setCurrentWidget(ui.logoTab)
             if self.merging():
-                ui.settingsTabs.setCurrentWidget(ui.mergeTab)
                 self.probe_clips()
                 self.load_frames()
             ui.fileList.viewport().update()  # the numbers in front of the names come or go
@@ -996,7 +1015,7 @@ class MainWindow(QObject):
         page = page_of(self.mode)
         self.page_data[page] = self.page_state()
         self.page_files[page] = ([(item.data(PATH_ROLE), item.checkState(), item.data(MARK_ROLE),
-                                   item.toolTip()) for item in self.items()],
+                                   item.toolTip(), self.key_of(item), item.data(SPAN_ROLE)) for item in self.items()],
                                  ui.fileList.currentRow(), self.marks_with)
         self.mode = mode
         if self.page_data.get(page_of(mode)):
@@ -1006,9 +1025,11 @@ class MainWindow(QObject):
         ui.fileList.blockSignals(True)
         ui.fileList.clear()
         files, row, marks_with = self.page_files[page_of(mode)]
-        for path, ticked, mark, tip in files:
-            self.add_paths([path], select=False)
-            item = ui.fileList.item(ui.fileList.count() - 1)
+        for path, ticked, mark, tip, key, span in files:
+            item = self.new_row(path, key)
+            ui.fileList.addItem(item)
+            if span:
+                self.set_span(item, *span)
             item.setCheckState(ticked)
             if mark:
                 item.setData(MARK_ROLE, mark)
@@ -1018,7 +1039,6 @@ class MainWindow(QObject):
         ui.fileList.blockSignals(False)
         self.select_video(ui.fileList.currentItem())
         if self.merging():
-            ui.settingsTabs.setCurrentWidget(ui.mergeTab)
             self.probe_clips()
             self.load_frames()
         self.progress.clear()
@@ -1238,6 +1258,50 @@ class MainWindow(QObject):
     def items(self):
         return [self.ui.fileList.item(i) for i in range(self.ui.fileList.count())]
 
+    # ----- pieces: the rows of the Video list, each a whole file or a part of one
+    @staticmethod
+    def key_of(item):
+        return item.data(KEY_ROLE) or item.data(PATH_ROLE)
+
+    @staticmethod
+    def span_of(item):
+        """(start, end) of a piece in its file, in seconds; (None, None) for a whole file."""
+        span = item.data(SPAN_ROLE)
+        return tuple(span) if span else (None, None)
+
+    def set_span(self, item, start, end):
+        """Make a row a part of its file, or the whole file again; its name in the list says which."""
+        length = self.file_seconds(item.data(PATH_ROLE))
+        if end is not None and length and end >= length - 0.05:
+            end = None  # to the end
+        if start is not None and start <= 0.05:
+            start = None
+        whole = start is None and end is None
+        item.setData(SPAN_ROLE, None if whole else (start, end))
+        name = Path(item.data(PATH_ROLE)).name
+        item.setText(name if whole else f"{name}  ·  {span_text(start, end)}")
+
+    def file_seconds(self, path):
+        facts = self.clip_facts.get(path)
+        return facts["duration"] if facts else None
+
+    def piece_seconds(self, item):
+        """How long a piece is, or None while its file's length isn't known."""
+        start, end = self.span_of(item)
+        if end is None:
+            length = self.file_seconds(item.data(PATH_ROLE))
+            return None if length is None else max(0.0, length - (start or 0))
+        return end - (start or 0)
+
+    def pieces(self):
+        """For merging: name -> (file, start, end) of each ticked row that is part of its file."""
+        return {self.key_of(item): (item.data(PATH_ROLE), *self.span_of(item))
+                for item in self.items() if item.checkState() == Qt.CheckState.Checked and item.data(SPAN_ROLE)}
+
+    def current_key(self):
+        item = self.ui.fileList.currentItem()
+        return self.key_of(item) if item is not None else ""
+
     def gallery_item_of(self, path):
         """The gallery and item a file belongs to: one sent by Edit in Video / Images (also a version),
         or the gallery's own copy of an item. None for any other file."""
@@ -1270,16 +1334,13 @@ class MainWindow(QObject):
         self.add_paths(paths)
 
     def add_paths(self, paths, select=True):
+        self.piece_undo.clear()
         listed = {item.data(PATH_ROLE) for item in self.items()}
         added = None
         for path in paths:
             if path in listed:
                 continue
-            item = QListWidgetItem(Path(path).name)
-            item.setData(PATH_ROLE, path)
-            item.setToolTip(path)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked)
+            item = self.new_row(path)
             self.ui.fileList.addItem(item)
             added = added or item
         if added and select:
@@ -1288,12 +1349,23 @@ class MainWindow(QObject):
             self.probe_clips()
             self.load_frames()
 
+    def new_row(self, path, key=None):
+        """A row for the list: the whole file, ticked."""
+        item = QListWidgetItem(Path(path).name)
+        item.setData(PATH_ROLE, path)
+        item.setData(KEY_ROLE, key or path)
+        item.setToolTip(path)
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(Qt.CheckState.Checked)
+        return item
+
     def remove_video(self, row):
         """Take one video off the list. The file itself stays."""
         if self.worker is not None:  # the list must not change while saving
             return
         files = self.ui.fileList
         was_current = row == files.currentRow()
+        self.piece_undo.clear()
         files.takeItem(row)
         if was_current:
             files.setCurrentRow(min(row, files.count() - 1))
@@ -1316,11 +1388,14 @@ class MainWindow(QObject):
             self.page_files[mode] = (kept, min(row, len(kept) - 1), marks_with)
 
     def clear_videos(self):
+        self.piece_undo.clear()
         self.ui.fileList.clear()
         self.select_video(None)
 
     def select_video(self, item, _previous=None):
         self.stop_music()
+        if not self.next_piece:
+            self.playing_all = False
         self.playing = False
         self.style_play_button()
         self.current = item.data(PATH_ROLE) if item else ""
@@ -1330,7 +1405,7 @@ class MainWindow(QObject):
         self.show_tags(f"Select {'an image' if self.mode == 'image' else 'a video'} to see its metadata.")
         self.ui.fileMetadataButton.setEnabled(bool(self.current))
         self.picture, self.picture_shown = QImage(), None
-        self.show_merge(self.settings())  # which cut Try transition makes
+        self.show_merge(self.settings())  # the selected clip on the timeline
         if self.mode == "image":
             self.select_picture()
             return
@@ -1349,7 +1424,9 @@ class MainWindow(QObject):
             return
         self.show_tags(describe(info["tags"]))
         self.read_keep_tags(self.current)
-        self.still_ms = int(min(1.0, info["duration"] * 0.1) * 1000)
+        start, end = self.preview_span()
+        length = (end if end is not None else info["duration"]) - start
+        self.still_ms = int((start + min(1.0, length * 0.1)) * 1000)
         self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"], info["luma"])
         self.loading = True
         self.player.setSource(QUrl.fromLocalFile(self.current))
@@ -1391,9 +1468,12 @@ class MainWindow(QObject):
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self.loading:
             self.loading = False  # seeking reports LoadedMedia again
             self.ui.previewButton.setEnabled(self.worker is None)
-            self.show_still()
+            if self.playing_all:  # the next piece of Play all
+                self.start_playing()
+            else:
+                self.show_still()
         elif status == QMediaPlayer.MediaStatus.EndOfMedia:
-            self.stop_playback()
+            self.piece_ended()
 
     def media_error(self, _error, _text):
         self.stop_music()
@@ -1406,13 +1486,65 @@ class MainWindow(QObject):
         if self.playing:
             self.stop_playback()
             return
-        self.playing = True
-        self.style_play_button()
-        self.player.setPosition(0)
-        self.player.play()
+        self.start_playing()
         self.start_music()
 
+    def start_playing(self, at=None):
+        """Play the selected piece: from its start, or from at (seconds in its file)."""
+        self.playing = True
+        self.style_play_button()
+        self.player.setPosition(int((self.preview_span()[0] if at is None else at) * 1000))
+        self.player.play()
+
+    def play_from_handle(self):
+        """The play handle on the timeline: play from where the line is (from the start when it is at the end),
+        or stop."""
+        if self.playing:
+            self.stop_playback()
+            return
+        if not self.current or self.loading:
+            return
+        start, end = self.preview_span()
+        end = end if end is not None else self.player.duration() / 1000
+        at = self.still_ms / 1000
+        self.start_playing(at if start <= at < end - 0.1 else None)
+        self.start_music()
+
+    def play_all(self):
+        """The ticked pieces one after another in the preview, as they are on the timeline (cuts, no transitions)."""
+        if self.playing_all:
+            self.stop_playback()
+            return
+        rows = [item for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+        if not rows or self.worker is not None:
+            return
+        self.stop_playback()
+        self.playing_all = True
+        self.style_play_button()
+        if rows[0] is self.ui.fileList.currentItem() and not self.loading and self.player.duration() > 0:
+            self.start_playing()
+        else:
+            self.next_piece = True
+            self.ui.fileList.setCurrentItem(rows[0])  # it plays once loaded
+            self.next_piece = False
+
+    def piece_ended(self):
+        """The end of the piece playing: with Play all, on to the next ticked one."""
+        if self.playing_all:
+            rows = [item for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+            current = self.ui.fileList.currentItem()
+            later = rows[rows.index(current) + 1:] if current in rows else []
+            if later:
+                self.next_piece = True
+                self.ui.fileList.setCurrentItem(later[0])
+                self.next_piece = False
+                return
+        self.stop_playback()
+
     def stop_playback(self):
+        if self.playing_all:
+            self.playing_all = False
+            self.style_play_button()
         self.stop_music()
         if self.playing:
             self.playing = False
@@ -1425,12 +1557,32 @@ class MainWindow(QObject):
         button = self.ui.previewButton
         theme.set_icon(button, "stop" if self.playing else "play")
         button.setToolTip("Stop" if self.playing else "Preview")
+        theme.set_icon(self.ui.playAllButton, "stop" if self.playing_all else "playall")
+        self.timeline.set_playing(self.playing)  # the play handle shows stop
+
+    def preview_span(self):
+        """(start, end) seconds of the selected piece in its file; end None: to the end of the file."""
+        item = self.ui.fileList.currentItem()
+        start, end = self.span_of(item) if item is not None else (None, None)
+        return start or 0.0, end
 
     def show_time(self, *_):
-        """Where the preview is, beside the play button: 0:03 / 0:12."""
-        length = self.player.duration()
-        self.ui.previewTimeLabel.setText(f"{clock(self.player.position() / 1000)} / {clock(length / 1000)}"
+        """Where the preview is, beside the play button: 0:03 / 0:12. For a piece, counted from its start."""
+        start, end = self.preview_span()
+        position, length = self.player.position() / 1000, self.player.duration() / 1000
+        if self.playing and end is not None and position >= end:  # the piece ends here
+            self.piece_ended()
+            return
+        length = (end if end is not None else length) - start
+        self.ui.previewTimeLabel.setText(f"{clock(max(0.0, position - start))} / {clock(length)}"
                                          if self.current and length > 0 else "")
+        self.show_playhead()
+
+    def show_playhead(self):
+        if self.merging():
+            start, _end = self.preview_span()
+            loaded = self.current and self.player.duration() > 0
+            self.timeline.set_playhead(self.current_key() if loaded else "", self.player.position() / 1000 - start)
 
     # ----- added audio (Audio tab)
     def add_music(self):
@@ -1457,10 +1609,10 @@ class MainWindow(QObject):
         """Seconds the added audio can play in: the merged video's length with Merge into one, else the
         selected video's. 0 when not known yet."""
         if self.merging():
-            facts = [self.clip_facts.get(path) for path in self.ticked()]
-            if len(facts) >= 2 and all(facts):
+            lengths = [self.piece_seconds(item) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+            if len(lengths) >= 2 and None not in lengths:
                 cuts = [merging.cut_for(self.merge_options(), *pair) for pair in self.pairs()]
-                return merging.total_length([fact["duration"] for fact in facts], cuts)
+                return merging.total_length(lengths, cuts)
             return 0.0
         return self.player.duration() / 1000 if self.current else 0.0
 
@@ -1628,12 +1780,12 @@ class MainWindow(QObject):
     def show_merge_mode(self):
         """What is only there with Merge into one."""
         ui, merging_now = self.ui, self.merging()
-        tabs = ui.settingsTabs
-        tabs.setTabVisible(tabs.indexOf(ui.mergeTab), merging_now)
-        if not tabs.isTabVisible(tabs.currentIndex()):
-            tabs.setCurrentWidget(ui.logoTab)
-        for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard):
+        for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
+                       ui.splitButton, ui.undoPiecesButton, ui.playAllButton):
             widget.setVisible(merging_now)
+        if not merging_now:  # shown again by show_merge() when needed
+            ui.mergeSizeWarning.hide()
+            ui.mergeCrossfadeCheck.hide()
         for widget in (ui.outputFolderLabel, ui.outputFolderEdit, ui.browseFolderButton):  # Merge asks where instead
             widget.setVisible(not merging_now)
         # the merged order is the list's: drag a clip, or Alt+Up and Alt+Down
@@ -1718,13 +1870,13 @@ class MainWindow(QObject):
         return merging.MergeOptions(
             transition=default.transition, seconds=default.seconds, frames=default.frames,
             crossfade=ui.mergeCrossfadeCheck.isChecked(),
-            size=list(merging.SIZES)[ui.mergeSizeCombo.currentIndex()],
-            fill=next(name for name, button in self.merge_fill_buttons.items() if button.isChecked()),
+            fills=tuple(self.clip_fill.items()),
             name=ui.mergeNameEdit.text().strip(),
             cuts=tuple((a, b, cut.transition, cut.seconds, cut.frames) for (a, b), cut in self.merge_cuts.items()))
 
     def ticked(self):
-        return [item.data(PATH_ROLE) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+        """The ticked rows, by name (see KEY_ROLE): with Save each, simply their files."""
+        return [self.key_of(item) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
 
     def move_video(self, step):
         files = self.ui.fileList
@@ -1752,12 +1904,118 @@ class MainWindow(QObject):
         files.blockSignals(False)
         self.refresh()
 
-    def timeline_clip(self, path):
-        item = self.item_of(path)
+    def timeline_clip(self, key, where=None):
+        """A click on a clip: select it, and show the moment clicked (where: 0 to 1 along it)."""
+        item = self.item_of(key)
         if item is None:
             return
         self.merge_selected = None
+        if self.playing:  # the line was dragged or a clip clicked: stop, and show that moment
+            self.stop_playback()
+        was_current = item is self.ui.fileList.currentItem()
         self.ui.fileList.setCurrentItem(item)  # the preview shows it
+        seconds = self.piece_seconds(item)
+        if where is not None and seconds and not self.playing:
+            self.still_ms = int((self.preview_span()[0] + seconds * max(0.0, min(1.0, where))) * 1000)
+            if was_current and not self.loading:
+                self.show_still()
+        self.refresh()
+
+    def nudge_playhead(self, step, by_second):
+        """An arrow key on the timeline: the preview one frame (or, with Shift, one second) on or back."""
+        item = self.ui.fileList.currentItem()
+        if item is None or self.playing or self.loading or not self.current:
+            return
+        facts = self.clip_facts.get(item.data(PATH_ROLE)) or {}
+        seconds = 1.0 if by_second else 1 / (facts.get("fps") or 30.0)
+        start, end = self.preview_span()
+        end = end if end is not None else self.file_seconds(item.data(PATH_ROLE))
+        if end is None:
+            return
+        at = self.still_ms / 1000 + step * seconds  # from where it was put, even before the preview catches up
+        self.still_ms = round(max(start, min(end, at)) * 1000)
+        self.show_still()
+
+    # ----- Split, Trim and their Undo
+    def split_piece(self):
+        """Split the selected piece where the preview is: two pieces, with a plain cut between them."""
+        files, item = self.ui.fileList, self.ui.fileList.currentItem()
+        if not self.merging() or item is None or self.worker is not None:
+            return
+        start, end = self.preview_span()
+        end = end if end is not None else self.file_seconds(item.data(PATH_ROLE))
+        at = self.player.position() / 1000
+        if end is None or self.loading or not start + SHORTEST_PIECE <= at <= end - SHORTEST_PIECE:
+            QMessageBox.information(self.ui, "Kexvyn", "Click the spot in the clip on the timeline where it should be "
+                                                       "split, or play it and press Split at that moment.")
+            return
+        self.remember_pieces()
+        key = self.key_of(item)
+        self.piece_count += 1
+        second = self.new_row(item.data(PATH_ROLE), f"{file_of(key)}{PIECE}{self.piece_count}")
+        second.setCheckState(item.checkState())
+        files.blockSignals(True)
+        files.insertItem(files.row(item) + 1, second)
+        _start, old_end = self.span_of(item)
+        self.set_span(item, start, at)
+        self.set_span(second, at, old_end)
+        files.blockSignals(False)
+        # the cut that came after the piece now comes after its second part; between the two: a plain cut
+        for (before, after), cut in list(self.merge_cuts.items()):
+            if before == key:
+                self.merge_cuts[(self.key_of(second), after)] = self.merge_cuts.pop((before, after))
+        self.merge_cuts[(key, self.key_of(second))] = replace(self.merge_default, transition="Cut")
+        self.merge_selected = None
+        self.still_ms = int(at * 1000)
+        self.refresh()
+
+    def trim_piece(self, key, side, moved):
+        """A side of a clip dragged on the timeline: its start or end moves by that many seconds."""
+        item = self.item_of(key)
+        if item is None or self.worker is not None:
+            return
+        length = self.file_seconds(item.data(PATH_ROLE))
+        if length is None:
+            return
+        start, end = self.span_of(item)
+        before = start, end = start or 0.0, end if end is not None else length
+        if side == "start":
+            start = max(0.0, min(start + moved, end - SHORTEST_PIECE))
+        else:
+            end = min(length, max(end + moved, start + SHORTEST_PIECE))
+        if (start, end) == before:  # already as far as it goes
+            return
+        self.remember_pieces()
+        self.set_span(item, start, end)
+        if item is self.ui.fileList.currentItem() and not self.playing:
+            self.still_ms = int((start if side == "start" else max(start, end - 0.05)) * 1000)
+            if not self.loading:
+                self.show_still()
+        self.refresh()
+
+    def remember_pieces(self):
+        rows = [(item.data(PATH_ROLE), self.key_of(item), item.data(SPAN_ROLE), item.checkState()) for item in self.items()]
+        self.piece_undo.append((rows, self.ui.fileList.currentRow(), dict(self.merge_cuts)))
+        del self.piece_undo[:-50]
+
+    def undo_pieces(self):
+        """Ctrl+Z: the list as it was before the last Split or Trim."""
+        if not self.piece_undo or self.worker is not None or not self.merging():
+            return
+        rows, current, self.merge_cuts = self.piece_undo.pop()
+        files = self.ui.fileList
+        files.blockSignals(True)
+        files.clear()
+        for path, key, span, ticked in rows:
+            item = self.new_row(path, key)
+            files.addItem(item)
+            if span:
+                self.set_span(item, *span)
+            item.setCheckState(ticked)
+        files.setCurrentRow(current)
+        files.blockSignals(False)
+        self.merge_selected = None
+        self.select_video(files.currentItem())
         self.refresh()
 
     LENGTHS = (0.3, 0.5, 1.0, 1.5, 2.0, 3.0)  # seconds of a transition
@@ -1832,16 +2090,73 @@ class MainWindow(QObject):
         if item is None:
             return
         menu = QMenu(self.ui)
-        menu.addAction("Show in folder").triggered.connect(lambda: self.show_in_folder(path))
+        menu.addAction("Show in folder").triggered.connect(lambda: self.show_in_folder(file_of(path)))
         menu.addAction("Leave out of the merge").triggered.connect(lambda: item.setCheckState(Qt.CheckState.Unchecked))
         remove = menu.addAction("Remove from the list")
         remove.setEnabled(self.worker is None)
         remove.triggered.connect(lambda: self.remove_video(self.ui.fileList.row(item)))
         self.show_menu(menu, where)
 
+    def check_sizes(self, rows, facts):
+        """Mark each ticked clip that isn't the first clip's size with an orange mark in the list. Returns how many there are."""
+        first = facts[0] if facts else None
+        odd = 0
+        self.ui.fileList.blockSignals(True)  # the marks aren't a change of the list
+        for item in self.items():
+            wanted = None
+            if first and item in rows:
+                fact = facts[rows.index(item)]
+                if fact and (fact["width"], fact["height"]) != (first["width"], first["height"]):
+                    wanted = (fact["width"], fact["height"])
+                    odd += 1
+            if item.data(WARN_ROLE) != wanted:
+                item.setData(WARN_ROLE, wanted)
+        self.ui.fileList.blockSignals(False)
+        self.ui.fileList.viewport().update()
+        return odd
+
+    def fill_menu(self, row, where=None):
+        """The orange mark of a clip that isn't the first clip's size: how it is fitted into the merged video."""
+        item = self.ui.fileList.item(row)
+        size = item.data(WARN_ROLE) if item else None
+        first = next((self.clip_facts.get(file_of(key)) for key in self.ticked()), None)
+        if not size or not first:
+            return
+        path = file_of(self.key_of(item))
+        menu = QMenu(self.ui)
+        menu.setMinimumWidth(380)
+        menu.setStyleSheet("QMenu::item { padding: 9px 28px 9px 28px; }")  # bigger than a usual menu
+        title = menu.addAction(f"{Path(path).name} is {size[0]} × {size[1]}, "
+                               f"the merged video is {first['width']} × {first['height']}")
+        title.setEnabled(False)
+        menu.addSeparator()
+        choices = {"Blurred": "Fit, blurred background  (default)", "Black": "Fit, black bars",
+                   "Fill": "Fill, cut off the edges"}
+        tips = {"Blurred": "The whole clip, with an enlarged, blurred copy of itself around it",
+                "Black": "The whole clip, with black around it",
+                "Fill": "Enlarged until there's no empty space; what sticks out is cut off"}
+        group = QActionGroup(menu)
+        now = self.clip_fill.get(path, "Blurred")
+        for fill, text in choices.items():
+            action = menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(fill == now)
+            action.setToolTip(tips[fill])
+            group.addAction(action)
+            action.triggered.connect(lambda _on=False, f=fill: self.set_fill(path, f))
+        menu.setToolTipsVisible(True)
+        self.show_menu(menu, where)
+
+    def set_fill(self, path, fill):
+        if fill == "Blurred":
+            self.clip_fill.pop(path, None)  # the default is not kept
+        else:
+            self.clip_fill[path] = fill
+        self.refresh()
+
     def probe_clips(self):
         """Read each clip's length and size in the background, for the merged length and the size hint."""
-        missing = [path for path in self.ticked() if path not in self.clip_facts]
+        missing = list(dict.fromkeys(file_of(key) for key in self.ticked() if file_of(key) not in self.clip_facts))
         if not missing or self.facts_task is not None:
             return
 
@@ -1865,7 +2180,7 @@ class MainWindow(QObject):
 
     def load_frames(self):
         """A few frames of each ticked clip, for its block on the timeline."""
-        missing = [path for path in self.ticked() if path not in self.clip_frames]
+        missing = list(dict.fromkeys(file_of(key) for key in self.ticked() if file_of(key) not in self.clip_frames))
         if not missing or self.frames_task is not None:
             return
         if not Path(self.temp.name).is_dir():  # Kexvyn is closing: its temporary folder is gone
@@ -1903,76 +2218,52 @@ class MainWindow(QObject):
             self.merge_selected = None
         chosen = self.ticked()
         crossfades = any(cut.kind not in (None, merging.SEAMLESS) for cut in (self.merge_default, *self.merge_cuts.values()))
-        for widget in (ui.mergeSoundLabel, ui.mergeCrossfadeCheck):
-            widget.setVisible(crossfades)
-        facts = [self.clip_facts.get(path) for path in chosen]
+        ui.mergeCrossfadeCheck.setVisible(crossfades)
+        rows = [item for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+        files = [file_of(key) for key in chosen]
+        facts = [self.clip_facts.get(path) for path in files]
         known = [fact for fact in facts if fact]
+        lengths = [self.piece_seconds(item) for item in rows]
         cuts = [merging.cut_for(options, *pair) for pair in pairs]
         ui.mergeSummaryLabel.setVisible(bool(self.items()))  # an empty list says what to do itself
         if len(chosen) < 2:
             ui.mergeSummaryLabel.setText("Tick at least two clips to merge them. Drag them into order.")
-        elif len(known) == len(chosen):
-            total = merging.total_length([fact["duration"] for fact in known], cuts)
+        elif None not in lengths:
+            total = merging.total_length(lengths, cuts)
             ui.mergeSummaryLabel.setText(f"{len(chosen)} clips · {clock(total)} in all · drag them into order")
         else:
             ui.mergeSummaryLabel.setText(f"{len(chosen)} clips · drag them into order")
-        sizes = list(dict.fromkeys((fact["width"], fact["height"]) for fact in known))
-        if options.size == "First" and sizes:
-            size = f"{sizes[0][0]} × {sizes[0][1]}"
-        else:
-            size = ui.mergeSizeCombo.currentText().split(" (")[0]
-        if len(sizes) > 1:
-            ui.mergeSizeHint.setText(f"The clips are different sizes. The merged video is {size}; each clip is fitted "
-                                     "in whole, with the space around it filled.")
-        elif sizes:
-            ui.mergeSizeHint.setText(f"The merged video is {size}. A clip of another shape is fitted in whole, "
-                                     "with the space around it filled.")
-        else:
-            ui.mergeSizeHint.setText("A clip of another shape is fitted in whole, with the space around it filled.")
-        ui.mergeNameEdit.setPlaceholderText(f"{Path(chosen[0]).stem}{s.suffix}" if chosen else "The first clip's name")
-        ui.mergeNameExample.setText(f"Saved as  {merging.output_path(chosen, s, options).name}" if chosen else
+        odd = self.check_sizes(rows, facts)
+        ui.mergeSizeWarning.setVisible(bool(odd))
+        if odd:
+            first = facts[0]
+            ui.mergeSizeWarning.setStyleSheet(f"color: {theme.color(RemoveButtonDelegate.WARN).name()};")
+            ui.mergeSizeWarning.setText(
+                f"{odd} {'clip isn’t' if odd == 1 else 'clips aren’t'} the size of the first "
+                f"({first['width']} × {first['height']}). Click the orange mark in the list to choose how "
+                f"{'it fits' if odd == 1 else 'they fit'}.")
+        ui.mergeNameEdit.setPlaceholderText(f"{Path(files[0]).stem}{s.suffix}" if chosen else "The first clip's name")
+        ui.mergeNameExample.setText(f"Saved as  {merging.output_path(files, s, options).name}" if chosen else
                                     "Without a name, the first clip's name and the ending above are used.")
-        self.show_timeline(chosen, pairs, cuts, facts)
-        pair = self.cut_to_try()
-        try_kind = self.cut_of(pair).kind if pair else None
-        free = self.worker is None and self.sample is None and self.merge_sample is None
-        making = self.merge_sample[0].kind if self.merge_sample is not None else None
-        ui.mergeTryButton.setEnabled(free and try_kind is not None)
-        ui.mergeTryButton.setText("Making…" if making == "try" else "Try transition")
-        ui.mergePreviewAllButton.setEnabled(free and len(chosen) >= 2)
-        ui.mergePreviewAllButton.setText("Making…" if making == "all" else "Preview all")
-        ui.mergePreviewAllButton.setToolTip(
-            "Makes all the ticked clips into one video with their transitions, and plays it. "
-            "Smooth motion is left out to make it faster; nothing is saved next to your clips"
-            if len(chosen) >= 2 else "Tick at least two clips to preview them")
-        ui.mergeTryButton.setToolTip(
-            "Select a clip, or the cut between two clips, to try it" if pair is None else
-            "A plain cut: nothing to try" if try_kind is None else
-            f"Makes a few seconds around the cut from {Path(pair[0]).name} to {Path(pair[1]).name}, and plays them")
+        self.show_timeline(rows, pairs, cuts)
+        ui.undoPiecesButton.setEnabled(bool(self.piece_undo) and self.worker is None)
 
-    def show_timeline(self, chosen, pairs, cuts, facts):
-        clips = [Clip(path, Path(path).name, fact["duration"] if fact else None) for path, fact in zip(chosen, facts)]
+    def show_timeline(self, rows, pairs, cuts):
+        clips = [Clip(self.key_of(item), Path(item.data(PATH_ROLE)).name, self.piece_seconds(item), item.data(PATH_ROLE),
+                      span_text(*self.span_of(item)) if item.data(SPAN_ROLE) else "")
+                 for item in rows]
         gaps = []
         for cut in cuts:
             detail = "" if cut.kind is None else f"{cut.frames} frames" if cut.kind == merging.SEAMLESS else f"{cut.seconds:.1f} s"
-            hint = merging.HINTS.get(cut.transition) or "One of FFmpeg's transitions. Try transition shows it."
+            hint = merging.HINTS.get(cut.transition) or "One of FFmpeg's transitions."
             gaps.append(Gap(SHORT_NAMES.get(cut.transition, cut.transition), detail,
                             f"{cut.transition}{', ' + detail if detail else ''}\n{hint}\n"
                             f"Click the name to choose another{', or the length to change it' if detail else ''}."))
         self.timeline.set_clips(clips, gaps)
-        self.timeline.select(self.current if self.current in chosen else "",
+        current = self.current_key()
+        self.timeline.select(current if any(clip.path == current for clip in clips) else "",
                              pairs.index(self.merge_selected) if self.merge_selected in pairs else -1)
-
-    def cut_to_try(self):
-        """The selected cut, or else the one after the selected clip."""
-        return self.merge_selected or self.cut_after_current()
-
-    def cut_after_current(self):
-        """The selected clip and the ticked one after it, when it is ticked itself."""
-        chosen, current = self.ticked(), self.current
-        if current in chosen and chosen.index(current) + 1 < len(chosen):
-            return current, chosen[chosen.index(current) + 1]
-        return None
+        self.show_time()  # a piece split or trimmed: its time and playhead
 
     def ask_where_to_save_versions(self, chosen):
         """Saving files that came from the Gallery: in each item's versions folder, or in a chosen folder
@@ -2102,59 +2393,6 @@ class MainWindow(QObject):
             return True
         return False
 
-    def try_transition(self):
-        """Save a few seconds around the cut, with everything applied, and play them."""
-        pair = self.cut_to_try()
-        if pair is None or self.merge_sample is not None or self.worker is not None:
-            return
-        settings = self.checked_settings()
-        if settings is None:
-            return
-        options = self.merge_options()
-        self.sample_count = getattr(self, "sample_count", 0) + 1
-        target = Path(self.temp.name) / f"transition {self.sample_count} - {self.cut_of(pair).transition}.mp4"
-        merger = merging.Merger()
-        task = Task(lambda: merger.sample(*pair, target, settings, options), self)
-        task.target, task.merger, task.pair, task.kind = target, merger, pair, "try"
-        task.done.connect(self.transition_made)
-        self.merge_sample = task, merger
-        self.stop_playback()
-        self.refresh()
-        task.start()
-
-    def preview_all(self):
-        """Merge all the ticked clips into a temporary video, quickly, and play it."""
-        chosen = self.ticked()
-        if len(chosen) < 2 or self.merge_sample is not None or self.worker is not None:
-            return
-        if not self.ready_to_merge(chosen):
-            return
-        settings = self.checked_settings()
-        if settings is None:
-            return
-        quick = replace(settings, smooth="Off", crf=video.QUALITY["Small file"])  # faster; only to look at
-        options = self.merge_options()
-        self.sample_count = getattr(self, "sample_count", 0) + 1
-        target = Path(self.temp.name) / f"preview {self.sample_count}.mp4"
-        merger = merging.Merger()
-        task = Task(lambda: merger.merge(chosen, target, quick, options), self)
-        task.target, task.merger, task.pair, task.kind = target, merger, None, "all"
-        task.done.connect(self.transition_made)
-        self.merge_sample = task, merger
-        self.stop_playback()
-        self.refresh()
-        task.start()
-
-    def transition_made(self, task):
-        self.merge_sample = None
-        self.refresh()
-        if task.error:
-            if not task.merger._cancel.is_set():
-                what = "The preview" if task.kind == "all" else "The transition"
-                QMessageBox.warning(self.ui, "Kexvyn", f"{what} could not be made:\n\n{task.error}")
-            return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(task.target)))
-
     # ----- smooth motion sample
     SAMPLE_SECONDS = 3
 
@@ -2225,13 +2463,15 @@ class MainWindow(QObject):
             QMessageBox.critical(self.ui, "Kexvyn", "FFmpeg was not found. Install it, then restart Kexvyn.")
             return
         sources = [item.data(PATH_ROLE) for item in self.items()]
-        chosen = [item.data(PATH_ROLE) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+        # each file once: with Save each, a file split into pieces is saved whole
+        chosen = list(dict.fromkeys(item.data(PATH_ROLE) for item in self.items()
+                                    if item.checkState() == Qt.CheckState.Checked))
         if not chosen:
             QMessageBox.information(self.ui, "Kexvyn",
                                     f"Tick at least one {self.noun()}." if sources else
                                     f"Add {'an image' if self.mode == 'image' else 'a clip' if self.mode == 'merge' else 'a video'} first.")
             return
-        if self.merging() and not self.ready_to_merge(chosen):
+        if self.merging() and not self.ready_to_merge(self.ticked()):
             return
         settings = self.checked_settings()
         if settings is None:
@@ -2265,7 +2505,7 @@ class MainWindow(QObject):
         self.clear_marks()
         self.marks_with = self.fingerprint()
         if self.merging():
-            self.worker = MergeThread(chosen, settings, self.merge_options(), self)
+            self.worker = MergeThread(self.ticked(), settings, self.merge_options(), self, pieces=self.pieces())
         else:
             self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image", folders=folders)
         self.worker.progress.connect(self.export_progress)
@@ -2289,8 +2529,10 @@ class MainWindow(QObject):
     def export_progress(self, fraction):
         self.progress.set(fraction)
 
-    def item_of(self, path):
-        return next((item for item in self.items() if item.data(PATH_ROLE) == path), None)
+    def item_of(self, key):
+        """The row of a piece, by its name; or the first row of a file."""
+        return next((item for item in self.items() if self.key_of(item) == key), None) or \
+            next((item for item in self.items() if item.data(PATH_ROLE) == key), None)
 
     def export_saved(self, src, dst):
         belongs = None if isinstance(self.worker, MergeThread) else self.gallery_item_of(src)
@@ -2362,10 +2604,9 @@ class MainWindow(QObject):
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()
-        for sample in (self.sample, self.merge_sample):
-            if sample is not None:
-                sample[1].cancel()
-                sample[0].wait()
+        if self.sample is not None:
+            self.sample[1].cancel()
+            self.sample[0].wait()
         for task in (self.facts_task, self.frames_task):
             if task is not None:
                 task.wait()
