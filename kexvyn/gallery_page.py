@@ -24,6 +24,8 @@ KINDS = ("items", "images", "videos")  # the All files dropdown, for the find ba
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
+VERSION_THUMB = 84  # the height of the pictures in the Versions strip
+VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
 
@@ -189,6 +191,16 @@ class GalleryPage(QObject):
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.galleryEditButton.clicked.connect(self.edit_item)
         ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.show_version_buttons())
+        strip = ui.galleryVersionsList
+        strip.setIconSize(QSize(VERSION_WIDTH - 8, VERSION_THUMB))
+        strip.setSpacing(4)
+        strip.setFixedHeight(VERSION_THUMB + 68)
+        ui.galleryVersionsLeftButton.clicked.connect(lambda: self.scroll_versions(-1))
+        ui.galleryVersionsRightButton.clicked.connect(lambda: self.scroll_versions(1))
+        strip.horizontalScrollBar().rangeChanged.connect(lambda *_: self.show_version_arrows())
+        strip.horizontalScrollBar().valueChanged.connect(lambda *_: self.show_version_arrows())
+        self.version_thumbs = {}  # (file, when it changed) -> its small picture, made once
+        self.version_temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
         ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_version())
         ui.galleryVersionOpenButton.clicked.connect(self.open_version)
         ui.galleryVersionFolderButton.clicked.connect(lambda: self.open_version(in_folder=True))
@@ -279,6 +291,7 @@ class GalleryPage(QObject):
         self.picture_timer.stop()
         for task in self.tasks:
             task.wait()
+        self.version_temp.cleanup()
 
     def eventFilter(self, _watched, event):
         kind = event.type()
@@ -1081,20 +1094,83 @@ class GalleryPage(QObject):
         self.ui.galleryVersionsBox.setVisible(bool(edits))
         if not edits:
             return
-        original = QListWidgetItem(f"Original   ·   {item.get('file', '')}", view)
-        original.setData(ROLE, str(self.gallery_of(item).media(item)))
+        gallery = self.gallery_of(item)
+        original = QListWidgetItem(f"Original\n{item.get('file', '')}", view)
+        original.setData(ROLE, str(gallery.media(item)))
         original.setToolTip("The gallery's copy")
         for edit in reversed(edits):
-            path = Path(edit["path"])
-            row = QListWidgetItem(f"{path.name}   ·   {edit.get('saved', '')}   ·   in {path.parent.name or path.parent}", view)
+            path = gallery.edit_path(item, edit)
+            place = "in this item" if not Path(edit["path"]).is_absolute() else f"in {path.parent.name or path.parent}"
+            row = QListWidgetItem(f"{path.name}\n{edit.get('saved', '')}", view)
             row.setData(ROLE, str(path))
-            row.setToolTip(str(path))
+            row.setToolTip(f"{path}\nSaved {edit.get('saved', '')}, {place}")
             if not path.is_file():  # moved or deleted since
-                row.setText(f"{path.name}   ·   not found")
+                row.setText(f"{path.name}\nnot found")
                 row.setForeground(theme.color("#6b7280"))
                 row.setToolTip(f"Not found any more:\n{path}")
+        for index in range(view.count()):
+            view.item(index).setSizeHint(QSize(VERSION_WIDTH, VERSION_THUMB + 56))  # two lines of text below
+            self.show_version_thumb(view.item(index), item, original=index == 0)
+        view.doItemsLayout()  # place them with those sizes, side by side
         view.setCurrentRow(1)  # the newest version
         self.show_version_buttons()
+        self.show_version_arrows()
+
+    def show_version_thumb(self, row, item, original=False):
+        """A small picture before each version. Pictures are read at once; for a video one frame from the
+        middle is taken in the background, so the list never waits. Each is made only once."""
+        path = Path(row.data(ROLE))
+        if original:  # the gallery already has a picture of it
+            folder = self.gallery_of(item).root / item["id"]
+            path = next((folder / name for name in (THUMBS[1], THUMBS[0]) if (folder / name).is_file()), path)
+        try:
+            key = (str(path), path.stat().st_mtime)
+        except OSError:
+            return  # not found: no picture
+        if key in self.version_thumbs:
+            row.setIcon(self.version_thumbs[key])
+        elif is_image(path):
+            self.version_thumbs[key] = self.small_picture(QImage(str(path)))
+            row.setIcon(self.version_thumbs[key])
+        else:
+            dest = Path(self.version_temp.name) / f"{len(self.version_thumbs)}.jpg"
+            self.version_thumbs[key] = QIcon()  # being made: not started twice
+            row_path = row.data(ROLE)
+
+            def work():
+                return QImage(str(dest)) if grab_frame(path, dest, (seconds_of(path) or 0) / 2) else None
+
+            def done(task):
+                self.version_thumbs[key] = self.small_picture(task.result)
+                view = self.ui.galleryVersionsList
+                for index in range(view.count()):  # the list may show another item by now
+                    if view.item(index).data(ROLE) == row_path:
+                        view.item(index).setIcon(self.version_thumbs[key])
+            self.run(work, done)
+
+    def small_picture(self, image):
+        if image is None or image.isNull():
+            return QIcon()
+        ratio = self.ui.devicePixelRatioF()
+        picture = QPixmap.fromImage(image.scaledToHeight(round(VERSION_THUMB * ratio),
+                                                          Qt.TransformationMode.SmoothTransformation))
+        picture.setDevicePixelRatio(ratio)
+        return QIcon(picture)
+
+    def scroll_versions(self, way):
+        """The arrows: one strip's width to the left or right, keeping one version in sight."""
+        bar = self.ui.galleryVersionsList.horizontalScrollBar()
+        step = max(VERSION_WIDTH, self.ui.galleryVersionsList.viewport().width() - VERSION_WIDTH)
+        bar.setValue(bar.value() + way * step)
+
+    def show_version_arrows(self):
+        """The arrows show only when the versions don't all fit, and each is greyed at its end."""
+        bar = self.ui.galleryVersionsList.horizontalScrollBar()
+        more = bar.maximum() > 0
+        for button, can in ((self.ui.galleryVersionsLeftButton, bar.value() > 0),
+                            (self.ui.galleryVersionsRightButton, bar.value() < bar.maximum())):
+            button.setVisible(more)
+            button.setEnabled(can)
 
     def show_version_buttons(self):
         row = self.ui.galleryVersionsList.currentItem()
@@ -1140,6 +1216,9 @@ class GalleryPage(QObject):
         dialog.nameEdit.selectAll()
         choices = {"file": dialog.fileButton, "all": dialog.allButton, "zip": dialog.zipButton}
         endings = {"file": media.suffix, "all": "(folder)", "zip": ".zip"}  # shown after the name
+        versions = [path for path in (gallery.edit_path(item, edit) for edit in self.edits_of(item)) if path.is_file()]
+        dialog.includeVersionsCheck.setVisible(bool(versions))
+        dialog.includeVersionsCheck.setText(f"Include versions ({len(versions)})")
         group = QButtonGroup(dialog)  # one choice at a time
 
         def how():
@@ -1147,9 +1226,11 @@ class GalleryPage(QObject):
 
         for button in choices.values():
             group.addButton(button)
-            button.toggled.connect(lambda: dialog.nameEnding.setText(endings[how()]))
+            button.toggled.connect(lambda: (dialog.nameEnding.setText(endings[how()]),
+                                            dialog.includeVersionsCheck.setEnabled(how() != "file")))
         choices[self.export_how].setChecked(True)
         dialog.nameEnding.setText(endings[how()])
+        dialog.includeVersionsCheck.setEnabled(how() != "file")
         chosen = []
 
         def export_now():
@@ -1166,6 +1247,7 @@ class GalleryPage(QObject):
         dialog.adjustSize()
         dialog.exec()
         chosen_how = how()
+        with_versions = dialog.includeVersionsCheck.isChecked() and chosen_how != "file"
         dialog.deleteLater()
         if not chosen:
             return
@@ -1180,7 +1262,7 @@ class GalleryPage(QObject):
             self.complain("Choose a folder outside the gallery folder.")
             return
         try:
-            target = gallery.export(item, folder, how, name)
+            target = gallery.export(item, folder, how, name, versions if with_versions else ())
         except (OSError, ValueError) as exc:
             self.complain(f"Could not export {item.get('file', '')}:\n{exc}")
             return
@@ -1206,7 +1288,12 @@ class GalleryPage(QObject):
             where = (f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder. "
                      "Undo puts it back.")
         folder = f" in {gallery.root.name}" if item.get("root") else ""
-        if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery{folder}?\n\n{where}", "Remove"):
+        inside = sum(not Path(edit["path"]).is_absolute() and gallery.edit_path(item, edit).is_file()
+                     for edit in self.edits_of(item))
+        versions = (f"\n\nIts {inside} edited version{'s' if inside > 1 else ''} in the gallery item "
+                    f"{'go' if inside > 1 else 'goes'} with it.") if inside else ""
+        if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery{folder}?{versions}\n\n{where}",
+                        "Remove"):
             self.selected = None
             if self.change(lambda: self.removed.append((gallery, gallery.remove(item["id"])))):
                 how = self.removed[-1][1][2] if self.removed else ""

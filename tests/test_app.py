@@ -1570,6 +1570,22 @@ class AppTest(unittest.TestCase):
         self.restart()
         self.assertEqual((Path(self.window.gallery.export_folder), self.window.gallery.export_how), (out, "file"))
 
+    def save_from_gallery(self, where="item", folder=None, button="saveButton"):
+        """Press Start with a file from the Gallery in the list, and answer where the result goes."""
+        asked = []
+
+        def ask(*args):
+            asked.append(args[2])
+            return str(folder) if folder is not None else ""
+
+        def run(dialog):
+            (dialog.itemButton if where == "item" else dialog.customButton).click()
+            dialog.findChild(QPushButton, button).click()
+            return 0
+        with patch.object(QDialog, "exec", run), patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", ask):
+            self.export()
+        return asked
+
     def test_gallery_edit_in_video_and_images(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(self.clip())
@@ -1594,33 +1610,27 @@ class AppTest(unittest.TestCase):
         self.click(ui.galleryPageButton)
         self.click(ui.galleryEditButton)  # again: listed once, still selected
         self.assertEqual(ui.fileList.count(), 1)
-        # saving "next to the file" asks for a folder outside the gallery instead
+        # saving "next to the file" asks where instead: in the item's versions folder, or a chosen folder
         self.add_logo()
         out = self.dir / "edited"
         out.mkdir()
-        asked = []
-
-        def choose(folder):
-            def ask(*args):
-                asked.append(args[2])
-                return str(folder)
-            return patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", ask)
-        with choose(""):  # Cancel: nothing saved
-            self.export()
+        self.save_from_gallery(button="cancelButton")  # Cancel: nothing saved
         self.assertEqual(self.saved(), [])
-        with choose(root / "0001"):  # never into the gallery
-            self.export()
+        self.save_from_gallery("custom", root / "0001", button="cancelButton")  # never into the gallery
         self.assertIn("outside the gallery folder", self.boxes.pop())
-        self.assertEqual(self.saved(), [])
-        with choose(out):
-            self.export()
+        self.save_from_gallery("custom", out)
         self.assertEqual(self.boxes, [])
         self.assertEqual(self.saved(), [out / "clip_logo.mp4"])
         self.assertEqual(sorted(p.name for p in (root / "0001").iterdir()),
                          ["clip.mp4", "info.json", "thumb.jpg", "thumb_end.jpg", "thumb_mid.jpg"])
-        with choose(self.dir):  # the next time it starts in the folder used last
-            self.export()
+        asked = self.save_from_gallery("custom", self.dir)  # the next time it starts in the folder used last
         self.assertEqual(asked[-1], str(out))
+        # in the gallery item: a versions folder there, and a new name each time, never replacing one
+        self.save_from_gallery("item")
+        self.save_from_gallery("item")
+        self.assertEqual(sorted(p.name for p in (root / "0001" / "versions").iterdir()), ["clip_logo.mp4", "clip_logo_2.mp4"])
+        self.assertEqual(self.saved(), [root / "0001" / "versions" / "clip_logo_2.mp4"])
+        self.assertEqual(self.window.version_where, "item")  # offered first next time, also after a restart
 
     def test_gallery_edited_versions(self):
         ui, root = self.ui, self.open_gallery()
@@ -1637,8 +1647,7 @@ class AppTest(unittest.TestCase):
         out.mkdir()
         other.mkdir()
         for folder in (out, out, other):  # saved again in the same place: still one version there
-            with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a, f=folder: str(f)):
-                self.export()
+            self.save_from_gallery("custom", folder)
         self.assertEqual(self.saved(), [other / "clip_logo.mp4"])
         item = next(item for item in page.data["items"] if item["id"] == "0001")
         self.assertEqual([Path(edit["path"]) for edit in item["edits"]], [out / "clip_logo.mp4", other / "clip_logo.mp4"])
@@ -1654,7 +1663,8 @@ class AppTest(unittest.TestCase):
         versions = ui.galleryVersionsList
         self.assertEqual(versions.count(), 3)
         self.assertTrue(versions.item(0).text().startswith("Original"))
-        self.assertIn("in other", versions.item(1).text())
+        self.assertIn("in other", versions.item(1).toolTip())
+        self.assertTrue(versions.item(1).text().startswith("clip_logo.mp4\n"))
         self.assertEqual(versions.currentRow(), 1)
         self.assertTrue(ui.galleryVersionOpenButton.isEnabled())
         opened = []
@@ -1681,6 +1691,98 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001 - 2s"])
         self.ui.galleryEditedCheck.setChecked(False)
         self.assertEqual(len(self.rows()), 2)
+
+    def test_gallery_versions_in_the_item(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.clip())
+        ui.galleryList.setCurrentRow(0)
+        self.click(ui.galleryEditButton)
+        self.add_logo()
+        self.save_from_gallery("item")
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        self.save_from_gallery("custom", elsewhere)
+        page = self.window.gallery
+        item = page.data["items"][0]
+        # noted by its place inside the item, so moving the gallery folder keeps it
+        self.assertEqual([edit["path"] for edit in item["edits"]][0], "versions/clip_logo.mp4")
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        ui.galleryList.setCurrentRow(0)
+        versions = ui.galleryVersionsList
+        self.assertIn("in this item", versions.item(2).toolTip())
+        self.assertIn("in elsewhere", versions.item(1).toolTip())
+        # arrows only when they don't all fit
+        QTest.qWait(50)
+        self.assertEqual(ui.galleryVersionsLeftButton.isVisibleTo(ui.galleryPage),
+                         versions.horizontalScrollBar().maximum() > 0)
+        # each row has a small picture; a video's is made in the background
+        self.gallery_idle()
+        self.assertTrue(all(not versions.item(i).icon().isNull() for i in range(versions.count())))
+        # Export: with Include versions, in a versions folder; two with one name both kept
+        out = self.dir / "exported"
+        out.mkdir()
+
+        def export(choice, include):
+            def run(dialog):
+                dialog.findChild(QPushButton, choice).click()
+                self.assertTrue(dialog.includeVersionsCheck.isVisibleTo(dialog))
+                self.assertEqual(dialog.includeVersionsCheck.isEnabled(), choice != "fileButton")
+                dialog.includeVersionsCheck.setChecked(include)
+                dialog.exportButton.click()
+                return 0
+            with patch.object(QDialog, "exec", run), \
+                    patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(out)):
+                self.click(ui.galleryExportButton)
+        thumbs = ["thumb.jpg", "thumb_end.jpg", "thumb_mid.jpg"]
+        export("zipButton", True)
+        with zipfile.ZipFile(out / "clip.zip") as archive:
+            self.assertEqual(sorted(archive.namelist()),
+                             ["clip.mp4", *thumbs, "versions/clip_logo.mp4", "versions/clip_logo_2.mp4"])
+        export("allButton", False)
+        self.assertEqual(sorted(p.name for p in (out / "clip").iterdir()), ["clip.mp4", *thumbs])
+        export("fileButton", True)  # only the file: never versions
+        self.assertTrue((out / "clip.mp4").is_file())
+        # Remove says the versions inside go with it; Undo brings them back
+        asked = []
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda _self, text, _action: asked.append(text) or True):
+            self.click(ui.galleryRemoveButton)
+        self.assertIn("1 edited version in the gallery item goes with it", asked[0])
+        self.gallery_idle()
+        self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertTrue((root / "0001" / "versions" / "clip_logo.mp4").is_file())
+        # many versions: the arrows show, and step along the strip
+        self.click(ui.galleryPageButton)
+        ui.galleryList.setCurrentRow(0)
+        self.click(ui.galleryEditButton)
+        for _ in range(6):
+            self.save_from_gallery("item")
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        ui.galleryList.setCurrentRow(0)
+        left, right, bar = ui.galleryVersionsLeftButton, ui.galleryVersionsRightButton, versions.horizontalScrollBar()
+        QTest.qWait(50)
+        self.assertTrue(right.isVisibleTo(ui.galleryPage))
+        self.assertTrue(right.isEnabled())
+        self.assertFalse(left.isEnabled())  # at the start
+        self.click(right)
+        self.assertGreater(bar.value(), 0)
+        self.assertTrue(left.isEnabled())
+        while right.isEnabled():
+            self.click(right)
+        self.assertEqual(bar.value(), bar.maximum())
+        self.click(left)
+        self.assertLess(bar.value(), bar.maximum())
+        # the gallery folder moved: the version inside is still found
+        self.window.shut_down()
+        self.ui.close()
+        moved = self.dir / "moved"
+        root.rename(moved)
+        self.open_window()
+        self.open_gallery("moved")
+        self.ui.galleryList.setCurrentRow(0)
+        self.assertNotIn("not found", self.ui.galleryVersionsList.item(2).text())
 
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()

@@ -26,6 +26,7 @@ from . import comfy, video
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 THUMBS = ("thumb.jpg", "thumb_mid.jpg", "thumb_end.jpg")
+VERSIONS = "versions"  # inside an item's folder: the edited versions saved there
 THUMB_WIDTH = 480
 NO_CATEGORY = "Uncategorized"
 TRASH = "Trash"
@@ -209,8 +210,12 @@ class Gallery:
             (self.root / item_id / "info.json").write_text(json.dumps(info | changes, indent=2), encoding="utf-8")
 
     def add_edit(self, item_id, path):
-        """Remember an edited version of an item: a file saved from the gallery's copy, somewhere else.
-        Kept in the list (gallery.json), so the badges and the Edited filter need no extra reading."""
+        """Remember an edited version of an item: a file saved from the gallery's copy. Kept in the list
+        (gallery.json), so the badges and the Edited filter need no extra reading. One in the item's own
+        versions folder is written as versions/name, so it still works when the gallery folder moves."""
+        inside = self.root / item_id / VERSIONS
+        if Path(path).parent == inside:
+            path = f"{VERSIONS}/{Path(path).name}"
         with self._lock:
             data = self.load()
             for item in data["items"]:
@@ -222,6 +227,11 @@ class Gallery:
                     self._save(data)
                     return True
             return False
+
+    def edit_path(self, item, edit):
+        """Where an edited version is: versions/name is inside the item's folder."""
+        path = Path(edit["path"])
+        return path if path.is_absolute() else self.root / item["id"] / path
 
     def rename_file(self, item_id, name):
         """Give the gallery's copy a new name; its extension stays. The file it was added from is not touched.
@@ -266,17 +276,27 @@ class Gallery:
     def media(self, item):
         return self.root / item["id"] / Path(str(item.get("file") or "")).name
 
-    def export(self, item, folder, how, name=""):
+    def export(self, item, folder, how, name="", versions=()):
         """Copy an item somewhere else and return where it went. how: "file" only the file, "all" the file and
         its thumbnails in a folder of their own, "zip" those in one zip file. name: what to call the copy
         (without its ending); empty keeps the file's own name. info.json is never included: it holds the full
-        path the file came from. Nothing is overwritten: a taken name gets _2."""
+        path the file came from. versions: edited versions to add, in a versions folder (not for "file").
+        Nothing is overwritten: a taken name gets _2."""
         media = self.media(item)
         if not media.is_file():
             raise ValueError(f"{media.name} is missing from the gallery folder.")
         stem = name or media.stem
         thumbs = [media.parent / thumb for thumb in THUMBS if (media.parent / thumb).is_file()]
         files = [(media, stem + media.suffix)] + [(thumb, thumb.name) for thumb in thumbs]  # (from, called)
+        called = set()
+        for version in versions if how != "file" else ():
+            version = Path(version)
+            inside, number = f"{VERSIONS}/{version.name}", 2
+            while inside.lower() in called:  # two versions with one name, from different folders
+                inside = f"{VERSIONS}/{version.stem}_{number}{version.suffix}"
+                number += 1
+            called.add(inside.lower())
+            files.append((version, inside))
         if how != "file" and (stem + media.suffix).lower() in THUMBS:
             raise ValueError(f"“{stem + media.suffix}” is the name of a thumbnail. Choose another name.")
         if how == "file":
@@ -287,6 +307,7 @@ class Gallery:
             target.mkdir(parents=True)
             try:
                 for file, called in files:
+                    (target / called).parent.mkdir(exist_ok=True)
                     shutil.copy2(file, target / called)
             except OSError:
                 shutil.rmtree(target, ignore_errors=True)  # no half-copied folder left behind

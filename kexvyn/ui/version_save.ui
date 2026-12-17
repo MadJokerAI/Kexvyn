@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>VersionSaveDialog</class>
+ <widget class="QDialog" name="VersionSaveDialog">
+  <property name="windowTitle"><string>Kexvyn</string></property>
+  <property name="minimumSize"><size><width>460</width><height>0</height></size></property>
+  <property name="styleSheet">
+   <string>QLabel#questionLabel { font-size: 15px; font-weight: bold; }
+QPushButton#itemButton, QPushButton#customButton { text-align: left; padding: 0px 12px; }
+QLabel#itemFolder, QLabel#customFolder { margin: 0px 0px 6px 2px; }
+QPushButton#saveButton { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="dialogLayout">
+   <property name="spacing"><number>6</number></property>
+   <property name="leftMargin"><number>18</number></property><property name="topMargin"><number>18</number></property><property name="rightMargin"><number>18</number></property><property name="bottomMargin"><number>18</number></property>
+   <item>
+    <widget class="QLabel" name="questionLabel">
+     <property name="text"><string>Where should the edited files go?</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="filesLabel">
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="gapSpacer">
+     <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+     <property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property>
+     <property name="sizeHint"><size><width>0</width><height>8</height></size></property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QPushButton" name="itemButton">
+     <property name="text"><string>In the gallery item</string></property>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="itemFolder">
+     <property name="text"><string>In a versions folder inside the item, shown under Versions in the Gallery</string></property>
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="customButton">
+     <property name="text"><string>Choose a folder…</string></property>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="customFolder">
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="buttonsGap">
+     <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+     <property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property>
+     <property name="sizeHint"><size><width>0</width><height>10</height></size></property>
+    </spacer>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonsRow">
+     <property name="spacing"><number>8</number></property>
+     <item>
+      <spacer name="buttonsSpacer">
+       <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+       <property name="sizeHint"><size><width>0</width><height>0</height></size></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="cancelButton">
+       <property name="text"><string>Cancel</string></property>
+       <property name="minimumSize"><size><width>100</width><height>34</height></size></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="saveButton">
+       <property name="text"><string>Save</string></property>
+       <property name="minimumSize"><size><width>110</width><height>34</height></size></property>
+       <property name="default"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

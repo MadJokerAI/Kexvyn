@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDia
 from . import __version__, comfy, exiftool, images, state, theme, video
 from . import merge as merging
 from .color import Grade
-from .gallery import IMAGE_EXTS, Gallery, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
+from .gallery import IMAGE_EXTS, VERSIONS, Gallery, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
 from .gallery_page import GALLERY_DRAG, GalleryPage, Task, show_in_folder
@@ -102,9 +102,10 @@ class ExportThread(QThread):
     saved = Signal(str, str)  # file, what it was saved as
     failed = Signal(str, str)  # file, reason
 
-    def __init__(self, files, sources, settings, parent=None, pictures=False):
+    def __init__(self, files, sources, settings, parent=None, pictures=False, folders=None):
         super().__init__(parent)
         self.files, self.sources, self.settings = files, sources, settings
+        self.folders = folders or {}  # file -> a folder of its own: a gallery item's versions folder
         self.exporter = images.Exporter() if pictures else video.Exporter()
         self.output_path = images.output_path if pictures else video.output_path
         self.cancelled = False
@@ -117,7 +118,12 @@ class ExportThread(QThread):
         taken = list(self.sources)
         for i, src in enumerate(self.files):
             try:
-                dst = self.output_path(src, self.settings, taken)
+                folder = self.folders.get(src)
+                if folder:  # a new version never replaces an older one: the names there are taken too
+                    Path(folder).mkdir(parents=True, exist_ok=True)
+                    dst = self.output_path(src, replace(self.settings, outdir=folder), taken + list(Path(folder).iterdir()))
+                else:
+                    dst = self.output_path(src, self.settings, taken)
                 self.exporter.export(src, dst, self.settings,
                                      lambda f, i=i: self.progress.emit((i + f) / len(self.files)))
             except video.Cancelled:
@@ -267,6 +273,7 @@ class MainWindow(QObject):
         self.merge_sample = None  # Try transition being made: (Task, Merger)
         self.merge_where = "original"  # where Merge saves: next to the "original" clips, or the "custom" folder
         self.merge_custom_folder = ""
+        self.version_where = "item"  # where files from the Gallery are saved: in the "item", or the "custom" folder
         self.merge_fill_buttons = dict(zip(merging.FILLS, (ui.mergeFillBlurredButton, ui.mergeFillBlackButton)))
         fills = QButtonGroup(self)
         for button in self.merge_fill_buttons.values():
@@ -498,6 +505,7 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
+                 "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save() | self.feed.save())
 
@@ -594,6 +602,10 @@ class MainWindow(QObject):
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
+        if data.get("version_where") in ("item", "custom"):
+            self.version_where = data["version_where"]
+        if isinstance(data.get("version_custom_folder"), str):
+            self.outside_gallery = data["version_custom_folder"]
         if data.get("merge_where") in ("original", "custom"):
             self.merge_where = data["merge_where"]
         if isinstance(data.get("merge_custom_folder"), str):
@@ -1886,6 +1898,56 @@ class MainWindow(QObject):
             return current, chosen[chosen.index(current) + 1]
         return None
 
+    def ask_where_to_save_versions(self, chosen):
+        """Saving files that came from the Gallery: in each item's versions folder, or in a chosen folder
+        outside the gallery. Returns "item", the folder, or None when cancelled."""
+        dialog = load_ui("version_save.ui", self.ui)
+        from_gallery = [path for path in chosen if in_a_gallery(path)]
+        others = len(chosen) - len(from_gallery)
+        dialog.filesLabel.setText(
+            (f"{len(from_gallery)} files from the Gallery" if len(from_gallery) > 1 else f"{Path(from_gallery[0]).name} is from the Gallery")
+            + (f". The {others} other {'file is' if others == 1 else 'files are'} saved next to the original as usual."
+               if others else "."))
+        buttons = {"item": dialog.itemButton, "custom": dialog.customButton}
+        group = QButtonGroup(dialog)
+        for button in buttons.values():
+            group.addButton(button)
+
+        def show_folder(folder):
+            text = os.path.normpath(folder) if folder else "Opens a folder picker. Not inside the gallery folder"
+            dialog.customFolder.setToolTip(text if folder else "")
+            dialog.customFolder.setText(dialog.customFolder.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 410))
+        show_folder(self.outside_gallery)
+        choice = ["custom" if self.version_where == "custom" and self.outside_gallery else "item"]
+
+        def pick(key):
+            if key == "custom":
+                folder = QFileDialog.getExistingDirectory(dialog, "Save the edited files to",
+                                                          self.outside_gallery or str(Path.home()))
+                if folder and inside_a_gallery(folder):
+                    QMessageBox.information(dialog, "Kexvyn", "Choose a folder outside the gallery folder.")
+                    folder = ""
+                if folder:
+                    self.outside_gallery = folder
+                    show_folder(folder)
+                elif not self.outside_gallery:  # nothing chosen: the earlier choice stays
+                    key = choice[0]
+            choice[0] = key
+            buttons[key].setChecked(True)
+        for key, button in buttons.items():
+            button.clicked.connect(lambda _=False, k=key: pick(k))
+        buttons[choice[0]].setChecked(True)
+        save = []
+        dialog.saveButton.clicked.connect(lambda: (save.append(True), dialog.accept()))
+        dialog.cancelButton.clicked.connect(dialog.reject)
+        dialog.adjustSize()
+        dialog.exec()
+        dialog.deleteLater()
+        if not save:
+            return None
+        self.version_where = choice[0]
+        return "item" if choice[0] == "item" else self.outside_gallery
+
     def ask_where_to_merge(self, chosen, settings):
         """Before merging: next to the original clips, or in a chosen folder.
         Returns the folder ("" for next to the clips), or None when cancelled."""
@@ -2103,18 +2165,16 @@ class MainWindow(QObject):
             if folder is None:
                 return
             settings = replace(settings, outdir=folder)
-        elif not settings.outdir and any(in_a_gallery(path) for path in chosen):
-            # "next to the file" would put the result inside the gallery folder, among its own files
-            folder = QFileDialog.getExistingDirectory(
-                self.ui, "Save in (files from the Gallery are not saved next to the gallery copy)",
-                self.outside_gallery or str(Path.home()))
-            if not folder:
+        folders = {}
+        if not self.merging() and not settings.outdir and any(in_a_gallery(path) for path in chosen):
+            # "next to the file" would put the result among the gallery item's own files: ask where instead
+            where = self.ask_where_to_save_versions(chosen)
+            if where is None:
                 return
-            if inside_a_gallery(folder):
-                QMessageBox.information(self.ui, "Kexvyn", "Choose a folder outside the gallery folder.")
-                return
-            self.outside_gallery = folder
-            settings = replace(settings, outdir=folder)
+            if where == "item":
+                folders = {path: str(Path(path).parent / VERSIONS) for path in chosen if in_a_gallery(path)}
+            else:
+                settings = replace(settings, outdir=where)
         if settings.outdir:
             try:
                 if not Path(settings.outdir).is_absolute():
@@ -2132,7 +2192,7 @@ class MainWindow(QObject):
         if self.merging():
             self.worker = MergeThread(chosen, settings, self.merge_options(), self)
         else:
-            self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image")
+            self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image", folders=folders)
         self.worker.progress.connect(self.export_progress)
         self.worker.saved.connect(self.export_saved)
         self.worker.failed.connect(self.export_failed)
