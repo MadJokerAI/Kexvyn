@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDia
 from . import __version__, comfy, exiftool, images, state, theme, video
 from . import merge as merging
 from .color import Grade
-from .gallery import IMAGE_EXTS, default_times, grab_frame, seconds_of
+from .gallery import IMAGE_EXTS, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
 from .gallery_page import GALLERY_DRAG, GalleryPage, Task, show_in_folder
@@ -198,6 +198,8 @@ class MainWindow(QObject):
         self.gallery = GalleryPage(ui, self)
         self.gallery.changed.connect(self.save_timer.start)
         self.gallery.metadataWanted.connect(self.show_metadata)
+        self.gallery.editWanted.connect(self.edit_from_gallery)
+        self.outside_gallery = ""  # where files from the gallery were last saved: never into the gallery itself
         # the Feed page lives in its own files (feed_page.py and ui/feed_page.ui) and is added to the pages here
         self.feed = FeedPage(self.gallery, ui)
         ui.pages.addWidget(self.feed.ui)
@@ -1182,6 +1184,18 @@ class MainWindow(QObject):
     def items(self):
         return [self.ui.fileList.item(i) for i in range(self.ui.fileList.count())]
 
+    def edit_from_gallery(self, path, mode):
+        """Edit in Video / Edit in Images: switch to that page, add the file and select it."""
+        button = getattr(self.ui, MODE_BUTTONS[mode])
+        button.click()
+        if self.mode != mode or self.ui.pages.currentWidget() is not self.ui.videoPage:
+            return  # busy saving: the page can't change now
+        self.add_paths([path])
+        for item in self.items():  # already listed: select it
+            if item.data(PATH_ROLE) == path:
+                item.setCheckState(Qt.CheckState.Checked)
+                self.ui.fileList.setCurrentItem(item)
+
     def add_videos(self):
         if self.mode == "image":
             paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add images", "", PICTURE_FILTER)
@@ -2086,6 +2100,18 @@ class MainWindow(QObject):
             folder = self.ask_where_to_merge(chosen, settings)
             if folder is None:
                 return
+            settings = replace(settings, outdir=folder)
+        elif not settings.outdir and any(in_a_gallery(path) for path in chosen):
+            # "next to the file" would put the result inside the gallery folder, among its own files
+            folder = QFileDialog.getExistingDirectory(
+                self.ui, "Save in (files from the Gallery are not saved next to the gallery copy)",
+                self.outside_gallery or str(Path.home()))
+            if not folder:
+                return
+            if inside_a_gallery(folder):
+                QMessageBox.information(self.ui, "Kexvyn", "Choose a folder outside the gallery folder.")
+                return
+            self.outside_gallery = folder
             settings = replace(settings, outdir=folder)
         if settings.outdir:
             try:

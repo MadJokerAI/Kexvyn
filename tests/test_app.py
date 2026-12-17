@@ -1570,6 +1570,58 @@ class AppTest(unittest.TestCase):
         self.restart()
         self.assertEqual((Path(self.window.gallery.export_folder), self.window.gallery.export_how), (out, "file"))
 
+    def test_gallery_edit_in_video_and_images(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.clip())
+        self.gallery_add(self.picture("fox.png"))
+        self.assertEqual(self.rows(), ["0001 - 2s", "0002"])
+        ui.galleryList.setCurrentRow(0)  # the clip
+        self.assertEqual(ui.galleryEditButton.text(), "Edit in Video")
+        ui.galleryList.setCurrentRow(1)
+        self.assertEqual(ui.galleryEditButton.text(), "Edit in Images")
+        self.click(ui.galleryEditButton)  # the picture goes to the Images page, selected
+        self.assertIs(ui.pages.currentWidget(), ui.videoPage)
+        self.assertEqual(self.window.mode, "image")
+        self.assertTrue(ui.imagesPageButton.isChecked())
+        self.assertEqual(Path(ui.fileList.currentItem().data(kexvyn_app.PATH_ROLE)), root / "0002" / "fox.png")
+        self.click(ui.galleryPageButton)
+        ui.galleryList.setCurrentRow(0)
+        self.click(ui.galleryEditButton)  # the clip goes to the Video page
+        self.assertEqual(self.window.mode, "video")
+        self.assertTrue(ui.videoPageButton.isChecked())
+        clip = root / "0001" / "clip.mp4"
+        self.assertEqual(Path(ui.fileList.currentItem().data(kexvyn_app.PATH_ROLE)), clip)
+        self.click(ui.galleryPageButton)
+        self.click(ui.galleryEditButton)  # again: listed once, still selected
+        self.assertEqual(ui.fileList.count(), 1)
+        # saving "next to the file" asks for a folder outside the gallery instead
+        self.add_logo()
+        out = self.dir / "edited"
+        out.mkdir()
+        asked = []
+
+        def choose(folder):
+            def ask(*args):
+                asked.append(args[2])
+                return str(folder)
+            return patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", ask)
+        with choose(""):  # Cancel: nothing saved
+            self.export()
+        self.assertEqual(self.saved(), [])
+        with choose(root / "0001"):  # never into the gallery
+            self.export()
+        self.assertIn("outside the gallery folder", self.boxes.pop())
+        self.assertEqual(self.saved(), [])
+        with choose(out):
+            self.export()
+        self.assertEqual(self.boxes, [])
+        self.assertEqual(self.saved(), [out / "clip_logo.mp4"])
+        self.assertEqual(sorted(p.name for p in (root / "0001").iterdir()),
+                         ["clip.mp4", "info.json", "thumb.jpg", "thumb_end.jpg", "thumb_mid.jpg"])
+        with choose(self.dir):  # the next time it starts in the folder used last
+            self.export()
+        self.assertEqual(asked[-1], str(out))
+
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")

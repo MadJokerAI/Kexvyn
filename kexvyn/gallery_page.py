@@ -147,6 +147,7 @@ class AddDialog(QObject):
 class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
+    editWanted = Signal(str, str)  # a file to edit, and on which page: "video" or "image"
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
     def __init__(self, ui, parent=None):
@@ -184,6 +185,7 @@ class GalleryPage(QObject):
         ui.galleryList.currentItemChanged.connect(self.pick_item)
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
+        ui.galleryEditButton.clicked.connect(self.edit_item)
         ui.gallerySourceButton.clicked.connect(self.open_source)
         ui.galleryRenameFileButton.clicked.connect(self.rename_file)
         ui.galleryMetadataButton.clicked.connect(self.show_metadata)
@@ -879,9 +881,13 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.setProperty("highlight", bool(self.removed))
             ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
-        for button in (ui.galleryOpenButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
+        for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
+        picture = bool(item) and is_image(item.get("file", ""))
+        ui.galleryEditButton.setText("Edit in Images" if picture else "Edit in Video")
+        ui.galleryEditButton.setToolTip(f"Add the gallery's copy to the {'Images' if picture else 'Video'} page "
+                                        "to add a logo, text or colour. The result is saved outside the gallery")
         info = self.gallery_of(item).info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
         if item and item.get("root"):  # found in another gallery folder
@@ -1020,6 +1026,18 @@ class GalleryPage(QObject):
         item = self.current()
         if item:
             self.metadataWanted.emit(str(self.gallery_of(item).media(item)))
+
+    def edit_item(self):
+        """Edit in Video or Edit in Images: the gallery's copy goes to that page's list."""
+        item = self.current()
+        gallery = self.gallery_of(item) if item else None
+        if gallery is None:
+            return
+        path = gallery.media(item)
+        if not path.is_file():
+            self.complain(f"{path.name} is missing from the gallery folder.")
+            return
+        self.editWanted.emit(str(path), "image" if is_image(path) else "video")
 
     def export_item(self):
         """Export: a copy of the selected item somewhere else, as only the file, all its files, or a zip."""

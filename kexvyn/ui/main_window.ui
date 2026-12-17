@@ -6165,7 +6165,7 @@ QDialog { background: #13151a; }</string>
              </widget>
             </item>
             <item>
-             <layout class="QHBoxLayout" name="galleryItemButtons">
+             <layout class="QGridLayout" name="galleryItemButtons">
               <property name="spacing">
                <number>6</number>
               </property>
@@ -6181,7 +6181,7 @@ QDialog { background: #13151a; }</string>
               <property name="bottomMargin">
                <number>0</number>
               </property>
-              <item>
+              <item row="0" column="0">
                <widget class="QPushButton" name="galleryOpenButton">
                 <property name="text">
                  <string>Open</string>
@@ -6194,7 +6194,20 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="0" column="1">
+               <widget class="QPushButton" name="galleryEditButton">
+                <property name="text">
+                 <string>Edit in Video</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>32</height>
+                 </size>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="2">
                <widget class="QPushButton" name="galleryRenameFileButton">
                 <property name="text">
                  <string>Rename file</string>
@@ -6210,7 +6223,7 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="0" column="3">
                <widget class="QPushButton" name="gallerySourceButton">
                 <property name="text">
                  <string>Source folder</string>
@@ -6226,7 +6239,7 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="1" column="0">
                <widget class="QPushButton" name="galleryMetadataButton">
                 <property name="text">
                  <string>Metadata</string>
@@ -6242,7 +6255,7 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="1" column="1">
                <widget class="QPushButton" name="galleryExportButton">
                 <property name="text">
                  <string>Export</string>
@@ -6258,7 +6271,7 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="1" column="2">
                <widget class="QPushButton" name="galleryRemoveButton">
                 <property name="text">
                  <string>Remove</string>
@@ -6274,7 +6287,7 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
-              <item>
+              <item row="0" column="4">
                <spacer name="spacer1111">
                 <property name="orientation">
                  <enum>Qt::Orientation::Horizontal</enum>

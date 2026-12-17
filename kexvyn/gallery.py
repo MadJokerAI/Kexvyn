@@ -41,6 +41,18 @@ def is_image(name):
     return str(name).lower().endswith(IMAGE_EXTS)
 
 
+def in_a_gallery(path):
+    """True for a file kept in a gallery folder (0001/the file, beside its info.json and the gallery.json)."""
+    folder = Path(path).parent
+    return (folder / "info.json").is_file() and (folder.parent / "gallery.json").is_file()
+
+
+def inside_a_gallery(folder):
+    """True for a gallery folder, or any folder inside one."""
+    folder = Path(folder)
+    return any((place / "gallery.json").is_file() for place in (folder, *folder.parents))
+
+
 def default_times(seconds):
     return [round(t, 3) for t in (min(0.5, seconds / 2), seconds / 2, max(0.0, seconds - 0.2))]
 
