@@ -1,4 +1,4 @@
-"""The strip on the Merge Clips page: the clips as blocks, with a gap between each two where the cut is.
+"""The strip shown with Merge into one on the Video page: the clips as blocks, with a gap between each two where the cut is.
 
 A block is as wide as its clip is long and shows a few frames of it. The gap shows how the two clips meet.
 Click a clip or a gap to select it, drag a clip to move it, right-click for the menus. The window decides

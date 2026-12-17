@@ -2432,7 +2432,7 @@ class AppTest(unittest.TestCase):
         clips = [self.clip("a.mp4", seconds=2, extra=("-metadata", "title=First")),
                  self.clip("b.mp4", size="360x640", seconds=2, audio=False),
                  self.clip("c.mp4", seconds=3)]
-        self.click(self.ui.mergePageButton)
+        self.click(self.ui.mergeIntoOneButton)
         self.add(*clips)
         self.ui.useLogoCheck.setChecked(False)
         wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 3)
@@ -2462,16 +2462,18 @@ class AppTest(unittest.TestCase):
         ui = self.ui
         self.assertNotIn("Merge", self.visible_tabs())
         self.assertTrue(ui.timelineCard.isHidden() and ui.mergeSummaryLabel.isHidden())
-        self.assertFalse(hasattr(ui, "saveEachButton") or hasattr(ui, "mergeButton"))
-        self.click(ui.mergePageButton)
+        self.assertTrue(ui.saveEachButton.isChecked())
+        self.click(ui.mergeIntoOneButton)
         self.assertEqual(self.visible_tabs(), ["Logo", "Text", "Audio", "Color", "Metadata", "Merge", "Quality & Motion", "Save"])
         self.assertIs(ui.settingsTabs.currentWidget(), ui.mergeTab)
         self.assertFalse(ui.timelineCard.isHidden())
-        self.click(ui.videoPageButton)
+        self.click(ui.saveEachButton)
         self.assertNotIn("Merge", self.visible_tabs())
+        self.assertIs(ui.settingsTabs.currentWidget(), ui.logoTab)
         self.click(ui.imagesPageButton)
         self.assertNotIn("Merge", self.visible_tabs())
         self.assertTrue(ui.timelineCard.isHidden())
+        self.assertTrue(ui.saveEachButton.isHidden() and ui.mergeIntoOneButton.isHidden())  # pictures aren't merged
 
     def mouse_move(self, widget, x, y, buttons=Qt.MouseButton.NoButton):
         QApplication.sendEvent(widget, QMouseEvent(QEvent.Type.MouseMove, QPointF(x, y), QPointF(x, y),
@@ -2486,17 +2488,21 @@ class AppTest(unittest.TestCase):
         self.assertEqual(tip.showText.call_args.args[1], kexvyn_app.EXTRA_TAGS_HELP)
         self.assertIn("comment=Made with ComfyUI", kexvyn_app.EXTRA_TAGS_HELP)
 
-    def test_merge_page_words_and_place(self):
+    def test_merge_words_and_place(self):
         ui = self.ui
-        order = sorted((ui.videoPageButton, ui.mergePageButton, ui.imagesPageButton), key=lambda button: button.x())
-        self.assertEqual([button.text() for button in order], ["Video", "Merge Clips", "Images"])
-        self.assertTrue(ui.mergePageButton.font().bold() and ui.videoPageButton.font().bold())
-        self.click(ui.mergePageButton)
+        self.assertFalse(hasattr(ui, "mergePageButton"))  # merging is part of the Video page
+        order = sorted((ui.videoPageButton, ui.imagesPageButton), key=lambda button: button.x())
+        self.assertEqual([button.text() for button in order], ["Video", "Images"])
+        self.assertEqual([ui.saveEachButton.text(), ui.mergeIntoOneButton.text()], ["Save each", "Merge into one"])
+        self.assertLess(ui.saveEachButton.mapTo(ui, QPoint()).y(), ui.fileList.mapTo(ui, QPoint()).y())
+        self.click(ui.mergeIntoOneButton)
         self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add clips", "Merge"))
         self.assertTrue(ui.mergeSummaryLabel.isHidden())  # the empty list says what to do itself
         self.click(ui.imagesPageButton)
         self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add images", "Start"))
-        self.click(ui.videoPageButton)
+        self.click(ui.videoPageButton)  # back as it was left
+        self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add clips", "Merge"))
+        self.click(ui.saveEachButton)
         self.assertEqual((ui.addVideoButton.text(), ui.startButton.text()), ("+  Add video", "Start"))
 
     def test_timeline_names_and_scrolling(self):
@@ -2528,9 +2534,8 @@ class AppTest(unittest.TestCase):
         self.assertGreater(bar.value(), 0)
         QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(start.x() + 200), round(start.y())))
 
-    def test_merge_page_has_its_own_list(self):
+    def test_save_each_and_merge_share_the_list(self):
         ui = self.ui
-        self.add(self.clip("video.mp4"))  # on the Video page
         clips = self.merge_clips()
         self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
         self.assertEqual(ui.mergeSummaryLabel.text(), "3 clips · 0:05 in all · drag them into order")  # 7 s, two 1 s fades
@@ -2546,12 +2551,34 @@ class AppTest(unittest.TestCase):
         # a clip dropped on the page is added to it
         self.drop(self.clip("d.mp4"))
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
-        # and the Video page still has its own
-        self.click(ui.videoPageButton)
-        self.assertEqual(self.names_in_list(), ["video.mp4"])
-        self.click(ui.mergePageButton)
+        # Save each keeps the same list, in the same order, and so does coming back
+        self.click(ui.saveEachButton)
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
+        self.assertFalse(self.window.remove_buttons.numbered)
+        self.click(ui.imagesPageButton)  # the Images page has a list of its own
+        self.assertEqual(self.names_in_list(), [])
+        self.click(ui.videoPageButton)
+        self.click(ui.mergeIntoOneButton)
+        self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
+        self.assertEqual([clip.name for clip in self.window.timeline.strip.clips], ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
         self.assertEqual(len(clips), 3)
+
+    def test_old_merge_page_settings_move_to_the_video_page(self):
+        # saved when Merge Clips was a page of its own: its Merge tab settings are kept, its logo isn't
+        self.window.shut_down()
+        self.ui.close()
+        self.state_file.write_text(json.dumps({"size": 30, "merge_size": "1080x1080", "merge_page": {
+            "size": 70, "merge_size": "1920x1080", "merge_transition": "Wipe", "merge_crossfade": False}}), encoding="utf-8")
+        self.open_window()
+        ui = self.ui
+        self.assertEqual(ui.sizeSlider.value(), 30)
+        self.assertEqual(ui.mergeSizeCombo.currentText(), "1920 × 1080 (wide)")
+        self.assertFalse(ui.mergeCrossfadeCheck.isChecked())
+        self.assertEqual(self.window.merge_default.transition, "Wipe")
+        self.window.save_state()
+        saved = json.loads(self.state_file.read_text(encoding="utf-8"))
+        self.assertNotIn("merge_page", saved)
+        self.assertEqual((saved["merge_size"], saved["video_merge"]), ("1920x1080", False))
 
     def test_each_cut_has_its_own_transition(self):
         ui = self.ui
@@ -2615,7 +2642,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual([gap.name for gap in strip.gaps], ["Wipe", "Slide"])
         self.window.save_state()
         self.restart()
-        self.click(self.ui.mergePageButton)
+        self.assertTrue(self.ui.mergeIntoOneButton.isChecked())  # the Video page opens as it was left
         options = self.window.merge_options()
         self.assertEqual((options.transition, options.cuts), ("Wipe", ((a, b, "Slide", 1.0, 4),)))
 
@@ -2681,7 +2708,7 @@ class AppTest(unittest.TestCase):
         # fitting 416x608 or 608x416 into 540x540 leaves pixels that aren't quite square: they must match the rest
         self.enterContext(patch.object(kexvyn_app.MainWindow, "ask_where_to_merge", lambda _window, _chosen, _s: ""))
         clips = [self.clip("a.mp4", size="540x540"), self.clip("b.mp4", size="416x608"), self.clip("c.mp4", size="608x416")]
-        self.click(self.ui.mergePageButton)
+        self.click(self.ui.mergeIntoOneButton)
         self.add(*clips)
         self.ui.useLogoCheck.setChecked(False)
         wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 3)
@@ -2772,7 +2799,7 @@ class AppTest(unittest.TestCase):
         self.window.save_state()
         self.restart()
         self.assertEqual((self.window.merge_where, Path(self.window.merge_custom_folder)), ("custom", elsewhere))
-        self.click(self.ui.videoPageButton)
+        self.click(self.ui.saveEachButton)
         self.assertFalse(self.ui.outputFolderEdit.isHidden())
 
     def test_preview_all(self):

@@ -79,8 +79,16 @@ FORMAT_HINTS = {
 PATH_ROLE = Qt.ItemDataRole.UserRole
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
-MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "mergePageButton"}
+MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
+# the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
+OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
+                  "merge_crossfade", "merge_fill")
 NOT_IN_NAMES = '\\/:*?"<>|'
+
+
+def page_of(mode):
+    """The page a mode is on: Save each and Merge into one are both the Video page."""
+    return "image" if mode == "image" else "video"
 
 
 def clock(seconds):
@@ -188,13 +196,16 @@ class MainWindow(QObject):
         self.failures = []
         self.current = ""  # the video or picture in the preview
         self.marks_with = None  # the settings the marks in the list were saved with
-        self.mode = "video"  # the Video, Images or Merge Clips page; all use the same controls
+        # "video" (Save each), "merge" (Merge into one) or "image": all use the same controls.
+        # Save each and Merge into one are both the Video page: one list and one set of settings.
+        self.mode = "video"
+        self.video_kind = "video"  # which of the two the Video page shows
         self.page_data = {}  # the other page's settings, as saved in the settings file
         # each page's list: (path, ticked, mark, tooltip), the current row, and what the marks were saved with
-        self.page_files = {"video": ([], -1, None), "image": ([], -1, None), "merge": ([], -1, None)}
+        self.page_files = {"video": ([], -1, None), "image": ([], -1, None)}
         self.picture = QImage()  # the selected picture, upright
         self.picture_shown = None  # the options its canvas in the preview was made with
-        self.video_texts = {}  # the Video page's texts, put back when leaving the Images or Merge Clips page
+        self.video_texts = {}  # the Video page's texts, put back when leaving the Images page or Merge into one
         self.playing = False
         self.loading = False
         self.still_ms = 0
@@ -318,11 +329,12 @@ class MainWindow(QObject):
         self.music_stop_timer.timeout.connect(self.music_player.stop)
 
         for button, page in ((ui.videoPageButton, ui.videoPage), (ui.imagesPageButton, ui.videoPage),
-                             (ui.mergePageButton, ui.videoPage),
                              (ui.metadataPageButton, ui.metadataPage),
                              (ui.galleryPageButton, ui.galleryPage),
                              (ui.feedPageButton, self.feed.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
+        ui.saveEachButton.clicked.connect(lambda: self.set_mode("video"))
+        ui.mergeIntoOneButton.clicked.connect(lambda: self.set_mode("merge"))
         ui.pages.setCurrentWidget(ui.videoPage)
         ui.videoPageButton.setChecked(True)
         ui.settingsTabs.setCurrentWidget(ui.logoTab)
@@ -438,6 +450,8 @@ class MainWindow(QObject):
         ui.progressBar.setRange(0, 1000)
         ui.progressBar.setValue(0)
         self.restore_state()
+        if self.video_kind == "merge":  # the Video page opens as it was left
+            self.set_mode("merge")
         self.refresh()
         if self.check_updates_at_start:
             QTimer.singleShot(3000, lambda: self.updater.check(quiet=True))
@@ -495,11 +509,10 @@ class MainWindow(QObject):
     def save_state(self):
         self.save_timer.stop()
         here = self.page_state()
-        pages = {mode: here if self.mode == mode else self.page_data.get(mode) for mode in ("video", "image", "merge")}
+        pages = {page: here if page_of(self.mode) == page else self.page_data.get(page) for page in ("video", "image")}
         data = dict(pages["video"] or {})
-        for mode, key in (("image", "images"), ("merge", "merge_page")):
-            if pages[mode]:
-                data[key] = pages[mode]
+        if pages["image"]:
+            data["images"] = pages["image"]
         sliders, checks = self.shared()
         data |= {name: slider.value() for name, slider in sliders.items()}
         data |= {name: check.isChecked() for name, check in checks.items()}
@@ -508,6 +521,7 @@ class MainWindow(QObject):
                  "check_updates_at_start": self.check_updates_at_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
+                 "video_merge": self.video_kind == "merge",
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save() | self.feed.save())
 
@@ -588,11 +602,13 @@ class MainWindow(QObject):
         for name in self.parts():
             if isinstance(data.get(name), bool):
                 self.show_part(name, data[name])
+        if isinstance(data.get("merge_page"), dict):  # saved when Merge Clips was a page of its own
+            data |= {key: value for key, value in data["merge_page"].items() if key in OLD_MERGE_KEYS}
         self.apply_page_state(data)
         if isinstance(data.get("images"), dict):
             self.page_data["image"] = data["images"]
-        if isinstance(data.get("merge_page"), dict):
-            self.page_data["merge"] = data["merge_page"]
+        if data.get("video_merge") is True:
+            self.video_kind = "merge"
         slots = data.get("logo_slots")
         if isinstance(slots, list) and len(slots) == 5 and all(isinstance(path, str) for path in slots):
             self.logo_slots = slots
@@ -941,7 +957,7 @@ class MainWindow(QObject):
         if page is not self.ui.videoPage:
             self.stop_playback()
         elif button is not None:
-            self.set_mode({self.ui.imagesPageButton: "image", self.ui.mergePageButton: "merge"}.get(button, "video"))
+            self.set_mode("image" if button is self.ui.imagesPageButton else self.video_kind)
         self.ui.pages.setCurrentWidget(page)
         if page is self.ui.galleryPage:
             self.gallery.shown()
@@ -949,26 +965,45 @@ class MainWindow(QObject):
             self.feed.shown()
 
     def set_mode(self, mode):
-        """Video or Images: one page with the same controls, each with its own settings and list."""
+        """Video (Save each or Merge into one) or Images: one page with the same controls. Video and Images
+        each have their own settings and list; Save each and Merge into one share the Video page's."""
         ui = self.ui
         if mode == self.mode:
             return
         if self.worker is not None or self.sample is not None:  # the list must not change while saving
             getattr(ui, MODE_BUTTONS[self.mode]).setChecked(True)
+            ui.saveEachButton.setChecked(self.mode != "merge")
+            ui.mergeIntoOneButton.setChecked(self.mode == "merge")
             return
         self.stop_playback()
-        self.page_data[self.mode] = self.page_state()
-        self.page_files[self.mode] = ([(item.data(PATH_ROLE), item.checkState(), item.data(MARK_ROLE),
-                                        item.toolTip()) for item in self.items()],
-                                      ui.fileList.currentRow(), self.marks_with)
+        if mode != "image":
+            self.video_kind = mode
+        if page_of(mode) == page_of(self.mode):  # Save each <-> Merge into one: the same list stays
+            on_merge_tab = ui.settingsTabs.currentWidget() is ui.mergeTab
+            self.mode = mode
+            self.show_mode()
+            if on_merge_tab and not self.merging():  # it is hidden now: not the tab beside it, but the first
+                ui.settingsTabs.setCurrentWidget(ui.logoTab)
+            if self.merging():
+                ui.settingsTabs.setCurrentWidget(ui.mergeTab)
+                self.probe_clips()
+                self.load_frames()
+            ui.fileList.viewport().update()  # the numbers in front of the names come or go
+            self.show_logo()  # it refreshes
+            return
+        page = page_of(self.mode)
+        self.page_data[page] = self.page_state()
+        self.page_files[page] = ([(item.data(PATH_ROLE), item.checkState(), item.data(MARK_ROLE),
+                                   item.toolTip()) for item in self.items()],
+                                 ui.fileList.currentRow(), self.marks_with)
         self.mode = mode
-        if self.page_data.get(mode):
-            self.apply_page_state(self.page_data[mode])
+        if self.page_data.get(page_of(mode)):
+            self.apply_page_state(self.page_data[page_of(mode)])
         # the first time, the Images page starts from the Video page's settings
         self.show_mode()
         ui.fileList.blockSignals(True)
         ui.fileList.clear()
-        files, row, marks_with = self.page_files[mode]
+        files, row, marks_with = self.page_files[page_of(mode)]
         for path, ticked, mark, tip in files:
             self.add_paths([path], select=False)
             item = ui.fileList.item(ui.fileList.count() - 1)
@@ -1011,8 +1046,10 @@ class MainWindow(QObject):
                 self.video_texts[(name, prop)] = widget.property(prop)
             widget.setProperty(prop, wanted.get((name, prop), self.video_texts[(name, prop)]))
         ui.imagesPageButton.setChecked(pictures)
-        ui.videoPageButton.setChecked(self.mode == "video")
-        ui.mergePageButton.setChecked(self.mode == "merge")
+        ui.videoPageButton.setChecked(not pictures)
+        for button, kind in ((ui.saveEachButton, "video"), (ui.mergeIntoOneButton, "merge")):
+            button.setVisible(not pictures)
+            button.setChecked(self.mode == kind)
         self.remove_buttons.set_hint(IMAGE_HINT if pictures else MERGE_HINT if self.mode == "merge" else VIDEO_HINT)
 
     def explain_extra_tags(self):
@@ -1213,8 +1250,9 @@ class MainWindow(QObject):
     def edit_from_gallery(self, path, mode, root, item_id):
         """Edit in Video / Edit in Images: switch to that page, add the file and select it."""
         self.from_gallery[os.path.normcase(os.path.abspath(path))] = (root, item_id)
-        button = getattr(self.ui, MODE_BUTTONS[mode])
-        button.click()
+        getattr(self.ui, MODE_BUTTONS[mode]).click()
+        if mode == "video":  # a saved version is made by Save each, not by Merge into one
+            self.set_mode("video")
         if self.mode != mode or self.ui.pages.currentWidget() is not self.ui.videoPage:
             return  # busy saving: the page can't change now
         self.add_paths([path])
@@ -1406,7 +1444,7 @@ class MainWindow(QObject):
         self.refresh()
 
     def music_room(self):
-        """Seconds the added audio can play in: the merged video's length on Merge Clips, else the
+        """Seconds the added audio can play in: the merged video's length with Merge into one, else the
         selected video's. 0 when not known yet."""
         if self.merging():
             facts = [self.clip_facts.get(path) for path in self.ticked()]
@@ -1578,7 +1616,7 @@ class MainWindow(QObject):
         return self.mode == "merge"
 
     def show_merge_mode(self):
-        """What is only there on the Merge Clips page."""
+        """What is only there with Merge into one."""
         ui, merging_now = self.ui, self.merging()
         tabs = ui.settingsTabs
         tabs.setTabVisible(tabs.indexOf(ui.mergeTab), merging_now)

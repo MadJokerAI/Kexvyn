@@ -30,13 +30,14 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Save**: choose the name ending and the folder; many videos are saved in one go
 - A live preview shows the logo, text and colours while you set them up
 
-**Merge Clips**
+**Merge into one** (on the Video page)
+- The switch above the list chooses **Save each** (a finished file for every video) or **Merge into one**
 - Put clips on a timeline, drag them into order, and choose a transition for each cut: Cut, Fade, Fade to black,
   Fade to white, Slide, Wipe, Seamless cut and many more
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
 - **Try transition** plays a few seconds around one cut; **Preview all** plays the whole merged video
 - Clips of other shapes are fitted in whole, with a blurred or black fill; the sound can crossfade with the picture
-- Logo, text, colour, sound and metadata work here too
+- Logo, text, colour, sound and metadata work here too, with the same settings and list as Save each
 
 **Images**
 - The same logo, text, colour and metadata tools for pictures
@@ -112,7 +113,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/theme.py`: dark and light mode
 - `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
-- `kexvyn/merge.py`: the Merge Clips page's saving: makes the clips alike, joins them with each cut's transition
+- `kexvyn/merge.py`: Merge into one's saving: makes the clips alike, joins them with each cut's transition
   (FFmpeg's xfade, or Seamless cut with RIFE), then saves the result like a single video.
   The page uses the Video page's controls with its own settings and list, kept under `merge_page` in the settings file
 - `kexvyn/timeline.py`: the strip on the Merge Clips page: the clips as blocks, and the cuts between them
