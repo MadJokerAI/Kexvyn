@@ -208,6 +208,21 @@ class Gallery:
         if info:  # an unreadable one is left as it is
             (self.root / item_id / "info.json").write_text(json.dumps(info | changes, indent=2), encoding="utf-8")
 
+    def add_edit(self, item_id, path):
+        """Remember an edited version of an item: a file saved from the gallery's copy, somewhere else.
+        Kept in the list (gallery.json), so the badges and the Edited filter need no extra reading."""
+        with self._lock:
+            data = self.load()
+            for item in data["items"]:
+                if item["id"] == item_id:
+                    edits = [edit for edit in item.get("edits") or []
+                             if isinstance(edit, dict) and not same(str(edit.get("path")), str(path))]
+                    edits.append({"path": str(path), "saved": time.strftime("%Y-%m-%d %H:%M")})
+                    item["edits"] = edits
+                    self._save(data)
+                    return True
+            return False
+
     def rename_file(self, item_id, name):
         """Give the gallery's copy a new name; its extension stays. The file it was added from is not touched.
         Returns the new file name."""

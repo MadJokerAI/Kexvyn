@@ -69,6 +69,7 @@ QTreeWidget::item { padding: 4px; }
 QTreeWidget::item:hover { background: #363b46; }
 QTreeWidget::item:selected { background: #1e3a8a; color: #ffffff; }
 QListWidget#galleryList { outline: none; }
+QWidget#galleryVersionsBox { background: transparent; }
 QListWidget#galleryList::item:selected { background: #2563eb; }
 QSplitter::handle { background: transparent; }
 QScrollBar { background: transparent; border: none; margin: 0px; }
@@ -5755,6 +5756,16 @@ QDialog { background: #13151a; }</string>
                </widget>
               </item>
               <item>
+               <widget class="QCheckBox" name="galleryEditedCheck">
+                <property name="text">
+                 <string>Edited</string>
+                </property>
+                <property name="toolTip">
+                 <string>Show only files with edited versions, saved with Edit in Video or Edit in Images</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <spacer name="spacer1103">
                 <property name="orientation">
                  <enum>Qt::Orientation::Horizontal</enum>
@@ -6125,7 +6136,7 @@ QDialog { background: #13151a; }</string>
              <height>0</height>
             </size>
            </property>
-           <layout class="QVBoxLayout" name="galleryDetailLayout" stretch="0,0,0,0,3,0,2,0,3">
+           <layout class="QVBoxLayout" name="galleryDetailLayout" stretch="0,0,0,0,0,3,0,2,0,3">
             <property name="spacing">
              <number>6</number>
             </property>
@@ -6301,6 +6312,99 @@ QDialog { background: #13151a; }</string>
                </spacer>
               </item>
              </layout>
+            </item>
+            <item>
+             <widget class="QWidget" name="galleryVersionsBox">
+              <layout class="QVBoxLayout" name="galleryVersionsLayout">
+               <property name="spacing">
+                <number>4</number>
+               </property>
+               <property name="leftMargin">
+                <number>0</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>0</number>
+               </property>
+               <property name="bottomMargin">
+                <number>0</number>
+               </property>
+               <item>
+                <layout class="QHBoxLayout" name="galleryVersionsRow">
+                 <property name="spacing">
+                  <number>6</number>
+                 </property>
+                 <item>
+                  <widget class="QLabel" name="galleryVersionsLabel">
+                   <property name="text">
+                    <string>Versions</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="galleryVersionsSpacer">
+                   <property name="orientation">
+                    <enum>Qt::Orientation::Horizontal</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>10</width>
+                     <height>10</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="galleryVersionOpenButton">
+                   <property name="text">
+                    <string>Open</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>Open the selected version</string>
+                   </property>
+                   <property name="minimumSize">
+                    <size>
+                     <width>0</width>
+                     <height>28</height>
+                    </size>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="galleryVersionFolderButton">
+                   <property name="text">
+                    <string>Show in folder</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>Show the selected version in its folder</string>
+                   </property>
+                   <property name="minimumSize">
+                    <size>
+                     <width>0</width>
+                     <height>28</height>
+                    </size>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </item>
+               <item>
+                <widget class="QListWidget" name="galleryVersionsList">
+                 <property name="maximumSize">
+                  <size>
+                   <width>16777215</width>
+                   <height>112</height>
+                  </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Edited versions saved from this item with Edit in Video or Edit in Images. Double-click one to open it</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
             </item>
             <item>
              <layout class="QHBoxLayout" name="galleryPositiveLabelRow">

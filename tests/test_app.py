@@ -1622,6 +1622,66 @@ class AppTest(unittest.TestCase):
             self.export()
         self.assertEqual(asked[-1], str(out))
 
+    def test_gallery_edited_versions(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.clip())
+        self.gallery_add(self.picture("fox.png"))
+        page = self.window.gallery
+        ui.galleryList.setCurrentRow(0)
+        self.assertFalse(ui.galleryVersionsBox.isVisibleTo(ui.galleryPage))  # no versions yet
+        plain = ui.galleryList.item(0).icon().pixmap(400, 200).toImage()
+        # two saves from the gallery's copy of the clip
+        self.click(ui.galleryEditButton)
+        self.add_logo()
+        out, other = self.dir / "edited", self.dir / "other"
+        out.mkdir()
+        other.mkdir()
+        for folder in (out, out, other):  # saved again in the same place: still one version there
+            with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a, f=folder: str(f)):
+                self.export()
+        self.assertEqual(self.saved(), [other / "clip_logo.mp4"])
+        item = next(item for item in page.data["items"] if item["id"] == "0001")
+        self.assertEqual([Path(edit["path"]) for edit in item["edits"]], [out / "clip_logo.mp4", other / "clip_logo.mp4"])
+        self.assertNotIn("edits", next(item for item in page.data["items"] if item["id"] == "0002"))
+        # the badge: the thumbnail is drawn with it
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        QTest.qWait(300)  # the thumbnails load a few at a time
+        ui.galleryList.setCurrentRow(0)
+        self.assertNotEqual(ui.galleryList.item(0).icon().pixmap(400, 200).toImage(), plain)
+        # the Versions list: the original, then the newest first
+        self.assertTrue(ui.galleryVersionsBox.isVisibleTo(ui.galleryPage))
+        versions = ui.galleryVersionsList
+        self.assertEqual(versions.count(), 3)
+        self.assertTrue(versions.item(0).text().startswith("Original"))
+        self.assertIn("in other", versions.item(1).text())
+        self.assertEqual(versions.currentRow(), 1)
+        self.assertTrue(ui.galleryVersionOpenButton.isEnabled())
+        opened = []
+        with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())), \
+                patch.object(gallery_page, "show_in_folder", lambda path: opened.append(f"folder {Path(path).name}")):
+            self.click(ui.galleryVersionOpenButton)
+            self.click(ui.galleryVersionFolderButton)
+        self.assertEqual([Path(opened[0]), opened[1]], [other / "clip_logo.mp4", "folder clip_logo.mp4"])
+        # a version moved away: shown as not found, and can't be opened
+        (out / "clip_logo.mp4").unlink()
+        ui.galleryList.setCurrentRow(1)
+        ui.galleryList.setCurrentRow(0)
+        self.assertIn("not found", versions.item(2).text())
+        versions.setCurrentRow(2)
+        self.assertFalse(ui.galleryVersionOpenButton.isEnabled())
+        # the Edited filter: only items with versions, remembered
+        self.assertEqual(len(self.rows()), 2)
+        ui.galleryEditedCheck.setChecked(True)
+        self.assertEqual(self.rows(), ["0001 - 2s"])
+        self.window.save_state()
+        self.restart()
+        self.gallery_idle()
+        self.assertTrue(self.ui.galleryEditedCheck.isChecked())
+        self.assertEqual(self.rows(), ["0001 - 2s"])
+        self.ui.galleryEditedCheck.setChecked(False)
+        self.assertEqual(len(self.rows()), 2)
+
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")

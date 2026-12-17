@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDia
 from . import __version__, comfy, exiftool, images, state, theme, video
 from . import merge as merging
 from .color import Grade
-from .gallery import IMAGE_EXTS, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
+from .gallery import IMAGE_EXTS, Gallery, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
 from .gallery_page import GALLERY_DRAG, GalleryPage, Task, show_in_folder
@@ -200,6 +200,7 @@ class MainWindow(QObject):
         self.gallery.metadataWanted.connect(self.show_metadata)
         self.gallery.editWanted.connect(self.edit_from_gallery)
         self.outside_gallery = ""  # where files from the gallery were last saved: never into the gallery itself
+        self.edits_saved = False  # a save noted an edited version in a gallery
         # the Feed page lives in its own files (feed_page.py and ui/feed_page.ui) and is added to the pages here
         self.feed = FeedPage(self.gallery, ui)
         ui.pages.addWidget(self.feed.ui)
@@ -452,7 +453,8 @@ class MainWindow(QObject):
         """Widgets both pages share: they are not part of the Video or Images page."""
         ui = self.ui
         return ({"gallery_thumb": ui.gallerySizeSlider},
-                {"gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck})
+                {"gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck,
+                 "gallery_edited": ui.galleryEditedCheck})
 
     def page_state(self):
         """The settings of the page in use (Video or Images), as saved in the settings file."""
@@ -2154,6 +2156,12 @@ class MainWindow(QObject):
         return next((item for item in self.items() if item.data(PATH_ROLE) == path), None)
 
     def export_saved(self, src, dst):
+        if not isinstance(self.worker, MergeThread) and in_a_gallery(src):
+            try:  # an edited version: the Gallery shows it with the item it came from
+                if Gallery(Path(src).parent.parent).add_edit(Path(src).parent.name, dst):
+                    self.edits_saved = True
+            except (OSError, ValueError):
+                pass  # the saved file is fine; only the note in the gallery is missing
         item = self.item_of(src)
         if item is not None:
             item.setData(MARK_ROLE, ("saved", dst))
@@ -2169,6 +2177,9 @@ class MainWindow(QObject):
             item.setToolTip(f"Not saved: {reason}")
 
     def export_finished(self):
+        if self.edits_saved:
+            self.edits_saved = False
+            self.gallery.refresh()  # the new versions' badges
         worker, self.worker = self.worker, None
         cancelled = worker.cancelled
         worker.deleteLater()

@@ -7,12 +7,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QDrag, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QStyledItemDelegate, QTreeWidgetItem)
 
-from . import comfy, theme
+from . import comfy, icons, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, export_name, grab_frame, is_image,
                       is_video, same, seconds_of)
@@ -177,6 +177,8 @@ class GalleryPage(QObject):
         ui.galleryAddButton.clicked.connect(self.browse)
         ui.galleryImagesCheck.toggled.connect(self.refresh)
         ui.galleryVideosCheck.toggled.connect(self.refresh)
+        ui.galleryEditedCheck.toggled.connect(self.refresh)
+        ui.galleryEditedCheck.toggled.connect(lambda _on: self.changed.emit())
         ui.galleryTree.currentItemChanged.connect(self.pick_view)
         ui.newCategoryButton.clicked.connect(lambda: self.new_category(""))
         ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(self.view[0]))
@@ -186,6 +188,10 @@ class GalleryPage(QObject):
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.galleryEditButton.clicked.connect(self.edit_item)
+        ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.show_version_buttons())
+        ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_version())
+        ui.galleryVersionOpenButton.clicked.connect(self.open_version)
+        ui.galleryVersionFolderButton.clicked.connect(lambda: self.open_version(in_folder=True))
         ui.gallerySourceButton.clicked.connect(self.open_source)
         ui.galleryRenameFileButton.clicked.connect(self.rename_file)
         ui.galleryMetadataButton.clicked.connect(self.show_metadata)
@@ -466,6 +472,8 @@ class GalleryPage(QObject):
         file = item.get("file") or ""
         if not self.made_with(item):
             return False
+        if self.ui.galleryEditedCheck.isChecked() and not self.edits_of(item):
+            return False
         if self.filter:  # the search's own choice of files, not the Images and Videos boxes
             return self.filter in self.search_text(item) and self.of_kind(item)
         images, videos = self.ui.galleryImagesCheck.isChecked(), self.ui.galleryVideosCheck.isChecked()
@@ -530,7 +538,8 @@ class GalleryPage(QObject):
         term = ui.galleryModelsSearch.text().strip().casefold()
         images, videos = ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()
         items = [item for item in self.data["items"]
-                 if images == videos or (is_image if images else is_video)(item.get("file") or "")]
+                 if (images == videos or (is_image if images else is_video)(item.get("file") or ""))
+                 and (self.edits_of(item) or not ui.galleryEditedCheck.isChecked())]
         for kind, view, picked in (("model", ui.galleryModelsList, self.model), ("lora", ui.galleryLorasList, self.lora)):
             counts = {}
             for item in items:
@@ -749,7 +758,8 @@ class GalleryPage(QObject):
 
     def fill_tree(self):
         tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
-        filtered = self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked() or bool(self.filter)
+        filtered = (self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked() or bool(self.filter)
+                    or self.ui.galleryEditedCheck.isChecked())
         closed = {tuple(tree.topLevelItem(i).data(0, ROLE)) for i in range(tree.topLevelItemCount())
                   if not tree.topLevelItem(i).isExpanded()}
         self.filling = True
@@ -802,6 +812,8 @@ class GalleryPage(QObject):
                                           "No files here were made with the picked model and LoRA." if self.model and self.lora else
                                           "No files here were made with the picked model." if self.model else
                                           "No files here were made with the picked LoRA." if self.lora else
+                                          "No edited files here yet. Use Edit in Video or Edit in Images, then save."
+                                          if self.ui.galleryEditedCheck.isChecked() and self.gallery else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)
@@ -841,9 +853,41 @@ class GalleryPage(QObject):
         for image in images:
             painter.drawImage(x, 0, image)
             x += image.width() + gap
+        count = len(self.edits_of(item))
+        if count:  # edited versions: a pencil in the top right corner, with how many when more than one
+            self.draw_badge(painter, whole.width(), count, ratio)
         painter.end()
         whole.setDevicePixelRatio(ratio)
         return whole
+
+    def draw_badge(self, painter, width, count, ratio):
+        """A small dark pill with a pencil (and a number), like the Feed's badges."""
+        side, pad = round(22 * ratio), round(6 * ratio)
+        font = painter.font()
+        font.setPixelSize(round(12 * ratio))
+        font.setBold(True)
+        painter.setFont(font)
+        text = str(count) if count > 1 else ""
+        text_width = painter.fontMetrics().horizontalAdvance(text) + round(4 * ratio) if text else 0
+        box = QRect(width - pad - side - text_width, pad, side + text_width, side)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 170))
+        painter.drawRoundedRect(box, side / 2, side / 2)
+        mark = round(14 * ratio)
+        painter.drawPixmap(box.left() + (side - mark) // 2, box.top() + (side - mark) // 2,
+                           icons.pixmap("pencil", "#ffffff", 14, ratio))
+        if text:
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(QRect(box.left() + side - round(4 * ratio), box.top(), text_width, side),
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+
+    @staticmethod
+    def edits_of(item):
+        """The item's edited versions, as noted when they were saved: [{"path": ..., "saved": ...}, ...]."""
+        edits = item.get("edits")
+        return [edit for edit in edits if isinstance(edit, dict) and isinstance(edit.get("path"), str)] \
+            if isinstance(edits, list) else []
 
     def fit(self, *_):
         """Wide rows of thumbnails shrink to fit the list."""
@@ -884,6 +928,7 @@ class GalleryPage(QObject):
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
+        self.fill_versions(item)
         picture = bool(item) and is_image(item.get("file", ""))
         ui.galleryEditButton.setText("Edit in Images" if picture else "Edit in Video")
         ui.galleryEditButton.setToolTip(f"Add the gallery's copy to the {'Images' if picture else 'Video'} page "
@@ -1026,6 +1071,48 @@ class GalleryPage(QObject):
         item = self.current()
         if item:
             self.metadataWanted.emit(str(self.gallery_of(item).media(item)))
+
+    def fill_versions(self, item):
+        """The Versions list: the gallery's copy, then each edited version, newest first. Shown only when
+        there is at least one edited version."""
+        view = self.ui.galleryVersionsList
+        view.clear()
+        edits = self.edits_of(item) if item else []
+        self.ui.galleryVersionsBox.setVisible(bool(edits))
+        if not edits:
+            return
+        original = QListWidgetItem(f"Original   ·   {item.get('file', '')}", view)
+        original.setData(ROLE, str(self.gallery_of(item).media(item)))
+        original.setToolTip("The gallery's copy")
+        for edit in reversed(edits):
+            path = Path(edit["path"])
+            row = QListWidgetItem(f"{path.name}   ·   {edit.get('saved', '')}   ·   in {path.parent.name or path.parent}", view)
+            row.setData(ROLE, str(path))
+            row.setToolTip(str(path))
+            if not path.is_file():  # moved or deleted since
+                row.setText(f"{path.name}   ·   not found")
+                row.setForeground(theme.color("#6b7280"))
+                row.setToolTip(f"Not found any more:\n{path}")
+        view.setCurrentRow(1)  # the newest version
+        self.show_version_buttons()
+
+    def show_version_buttons(self):
+        row = self.ui.galleryVersionsList.currentItem()
+        there = bool(row) and Path(row.data(ROLE)).is_file()
+        self.ui.galleryVersionOpenButton.setEnabled(there)
+        self.ui.galleryVersionFolderButton.setEnabled(there)
+
+    def open_version(self, in_folder=False):
+        row = self.ui.galleryVersionsList.currentItem()
+        if row is None:
+            return
+        path = Path(row.data(ROLE))
+        if not path.is_file():
+            self.say(f"{path.name} was not found. It may have been moved or deleted.")
+        elif in_folder:
+            show_in_folder(path)
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def edit_item(self):
         """Edit in Video or Edit in Images: the gallery's copy goes to that page's list."""
