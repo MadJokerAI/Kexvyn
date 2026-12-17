@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>GalleryExportDialog</class>
+ <widget class="QDialog" name="GalleryExportDialog">
+  <property name="windowTitle"><string>Export</string></property>
+  <property name="minimumSize"><size><width>460</width><height>0</height></size></property>
+  <property name="styleSheet">
+   <string>QLabel#questionLabel { font-size: 15px; font-weight: bold; }
+QPushButton#fileButton, QPushButton#allButton, QPushButton#zipButton { text-align: left; padding: 0px 12px; }
+QLabel#fileHint, QLabel#allHint, QLabel#zipHint { margin: 0px 0px 6px 2px; }
+QPushButton#exportButton { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="dialogLayout">
+   <property name="spacing"><number>6</number></property>
+   <property name="leftMargin"><number>18</number></property><property name="topMargin"><number>18</number></property><property name="rightMargin"><number>18</number></property><property name="bottomMargin"><number>18</number></property>
+   <item>
+    <widget class="QLabel" name="questionLabel">
+     <property name="text"><string>What should be exported?</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="nameLabel">
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="gapSpacer">
+     <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+     <property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property>
+     <property name="sizeHint"><size><width>0</width><height>8</height></size></property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QPushButton" name="fileButton">
+     <property name="text"><string>Only the file</string></property>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="checked"><bool>true</bool></property>
+     <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="fileHint">
+     <property name="text"><string>Just the picture or clip, nothing else</string></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="allButton">
+     <property name="text"><string>All files, in a folder</string></property>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="allHint">
+     <property name="text"><string>The file and its thumbnails, in a new folder</string></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="zipButton">
+     <property name="text"><string>As a zip</string></property>
+     <property name="checkable"><bool>true</bool></property>
+     <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="zipHint">
+     <property name="text"><string>The file and its thumbnails, packed in one zip file to share</string></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="buttonsGap">
+     <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+     <property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property>
+     <property name="sizeHint"><size><width>0</width><height>10</height></size></property>
+    </spacer>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonsRow">
+     <property name="spacing"><number>8</number></property>
+     <item>
+      <spacer name="buttonsSpacer">
+       <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+       <property name="sizeHint"><size><width>0</width><height>0</height></size></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="cancelButton">
+       <property name="text"><string>Cancel</string></property>
+       <property name="minimumSize"><size><width>100</width><height>34</height></size></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="exportButton">
+       <property name="text"><string>Export…</string></property>
+       <property name="minimumSize"><size><width>110</width><height>34</height></size></property>
+       <property name="default"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

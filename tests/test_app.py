@@ -1,5 +1,6 @@
 """Runs real exports and drives the real window:  py -m unittest discover tests"""
 import json
+import zipfile
 import os
 import re
 import shutil
@@ -1509,6 +1510,43 @@ class AppTest(unittest.TestCase):
         view.setCurrentItem(None)
         QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
         self.assertEqual(view.currentRow(), 0)
+
+    def test_gallery_export(self):
+        ui, root = self.ui, self.open_gallery()
+        self.gallery_add(self.clip())
+        ui.galleryList.setCurrentRow(0)
+        out = self.dir / "exported"
+        out.mkdir()
+        self.assertTrue(ui.galleryExportButton.isEnabled())
+
+        def export(choice, folder=out, button="exportButton"):
+            def run(dialog):
+                dialog.findChild(QPushButton, choice).click()
+                dialog.findChild(QPushButton, button).click()
+                return 0
+            with patch.object(QDialog, "exec", run), \
+                    patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
+                self.click(ui.galleryExportButton)
+        thumbs = ["thumb.jpg", "thumb_end.jpg", "thumb_mid.jpg"]
+        export("fileButton")
+        export("fileButton")  # the name is taken: a new one, nothing overwritten
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["clip.mp4", "clip_2.mp4"])
+        self.assertEqual((out / "clip.mp4").read_bytes(), (root / "0001" / "clip.mp4").read_bytes())
+        export("allButton")
+        self.assertEqual(sorted(p.name for p in (out / "clip").iterdir()), ["clip.mp4", *thumbs])  # no info.json
+        export("zipButton")
+        with zipfile.ZipFile(out / "clip.zip") as archive:
+            self.assertEqual(sorted(archive.namelist()), ["clip.mp4", *thumbs])
+        self.assertTrue(ui.galleryStatus.text().startswith("Exported to"))
+        export("fileButton", button="cancelButton")  # Cancel: nothing
+        self.assertEqual(len(list(out.iterdir())), 4)
+        self.assertEqual(self.window.gallery.export_how, "zip")  # the last export's choice is offered next time
+        export("fileButton", folder=root / "0001")  # never into the gallery folder
+        self.assertIn("outside the gallery folder", self.boxes.pop())
+        self.assertEqual(sorted(p.name for p in (root / "0001").iterdir()), ["clip.mp4", "info.json", *thumbs])
+        self.window.save_state()
+        self.restart()
+        self.assertEqual((Path(self.window.gallery.export_folder), self.window.gallery.export_how), (out, "file"))
 
     def test_gallery_remove_and_undo(self):
         ui, root = self.ui, self.open_gallery()

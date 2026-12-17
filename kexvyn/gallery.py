@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from PySide6.QtCore import QFile, QSize, Qt
@@ -110,6 +111,17 @@ def from_system_trash(where, target):
         where.with_name("$I" + where.name[2:]).unlink(missing_ok=True)
     elif where.parent.name == "files":  # Linux: Trash/info/NAME.trashinfo
         (where.parent.parent / "info" / f"{where.name}.trashinfo").unlink(missing_ok=True)
+
+
+def free_path(folder, name):
+    """folder/name, or name_2, name_3... when that is taken: an export never overwrites anything."""
+    first = Path(folder) / name
+    stem, suffix = (first.stem, first.suffix) if first.suffix else (first.name, "")
+    path, number = first, 2
+    while path.exists():
+        path = Path(folder) / f"{stem}_{number}{suffix}"
+        number += 1
+    return path
 
 
 def same(a, b):
@@ -211,6 +223,42 @@ class Gallery:
 
     def media(self, item):
         return self.root / item["id"] / Path(str(item.get("file") or "")).name
+
+    def export(self, item, folder, how):
+        """Copy an item somewhere else and return where it went. how: "file" only the file, "all" the file and
+        its thumbnails in a folder of their own, "zip" those in one zip file. info.json is never included: it
+        holds the full path the file came from. Nothing is overwritten: a taken name gets _2."""
+        media = self.media(item)
+        if not media.is_file():
+            raise ValueError(f"{media.name} is missing from the gallery folder.")
+        files = [media] + [media.parent / name for name in THUMBS if (media.parent / name).is_file()]
+        if how == "file":
+            target = free_path(folder, media.name)
+            shutil.copy2(media, target)
+        elif how == "all":
+            target = free_path(folder, media.stem)
+            target.mkdir(parents=True)
+            try:
+                for file in files:
+                    shutil.copy2(file, target / file.name)
+            except OSError:
+                shutil.rmtree(target, ignore_errors=True)  # no half-copied folder left behind
+                raise
+        elif how == "zip":
+            target = free_path(folder, f"{media.stem}.zip")
+            part = target.with_name(target.name + ".part")  # renamed when done, so a failure leaves no broken zip
+            try:
+                # stored, not compressed: videos and pictures are compressed already, so this is quicker
+                with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED) as archive:
+                    for file in files:
+                        archive.write(file, file.name)
+                os.replace(part, target)
+            except OSError:
+                part.unlink(missing_ok=True)
+                raise
+        else:
+            raise ValueError(f"Unknown export: {how}")
+        return target
 
     def _new_folder(self, data):
         used = [p.name for p in self.root.iterdir() if p.is_dir()] + [item["id"] for item in data["items"]]

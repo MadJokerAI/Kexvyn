@@ -9,8 +9,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QDrag, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox, QStyledItemDelegate,
-                               QTreeWidgetItem)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
+                               QStyledItemDelegate, QTreeWidgetItem)
 
 from . import comfy, theme
 from .find import FindBar, TextFinder
@@ -216,6 +216,9 @@ class GalleryPage(QObject):
         # its list draws with the style sheet's item colours, not the white of the blue box
         ui.galleryFindScopeCombo.setItemDelegate(QStyledItemDelegate(ui.galleryFindScopeCombo))
         ui.galleryRemoveButton.clicked.connect(self.remove)
+        ui.galleryExportButton.clicked.connect(self.export_item)
+        self.export_folder = ""  # where the last export went; the next one starts there
+        self.export_how = "file"  # the last choice: "file", "all" or "zip"
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
         ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
@@ -238,9 +241,14 @@ class GalleryPage(QObject):
     def save(self):
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
-                "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString()}
+                "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString(),
+                "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how}
 
     def restore(self, data):
+        if isinstance(data.get("gallery_export_folder"), str):
+            self.export_folder = data["gallery_export_folder"]
+        if data.get("gallery_export_how") in ("file", "all", "zip"):
+            self.export_how = data["gallery_export_how"]
         split = data.get("gallery_split")
         if isinstance(split, str):
             try:
@@ -872,7 +880,7 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
         for button in (ui.galleryOpenButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
-                       ui.galleryMetadataButton, ui.galleryRemoveButton):
+                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery_of(item).info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
@@ -1012,6 +1020,46 @@ class GalleryPage(QObject):
         item = self.current()
         if item:
             self.metadataWanted.emit(str(self.gallery_of(item).media(item)))
+
+    def export_item(self):
+        """Export: a copy of the selected item somewhere else, as only the file, all its files, or a zip."""
+        item = self.current()
+        gallery = self.gallery_of(item) if item else None
+        if gallery is None:
+            return
+        dialog = load_ui("gallery_export.ui", self.ui)
+        dialog.nameLabel.setText(f"{item['id']}   {item.get('file', '')}")
+        choices = {"file": dialog.fileButton, "all": dialog.allButton, "zip": dialog.zipButton}
+        group = QButtonGroup(dialog)  # one choice at a time
+        for button in choices.values():
+            group.addButton(button)
+        choices[self.export_how].setChecked(True)
+        chosen = []
+        dialog.exportButton.clicked.connect(lambda: (chosen.append(True), dialog.accept()))
+        dialog.cancelButton.clicked.connect(dialog.reject)
+        dialog.adjustSize()
+        dialog.exec()
+        how = next(key for key, button in choices.items() if button.isChecked())
+        dialog.deleteLater()
+        if not chosen:
+            return
+        self.export_how = how
+        folder = QFileDialog.getExistingDirectory(self.ui, "Export to", self.export_folder or str(Path.home()))
+        if not folder:
+            return
+        inside = Path(os.path.normcase(os.path.abspath(folder)))
+        root = Path(os.path.normcase(os.path.abspath(gallery.root)))
+        if inside == root or root in inside.parents:  # the gallery would take a stray folder for one of its own
+            self.complain("Choose a folder outside the gallery folder.")
+            return
+        try:
+            target = gallery.export(item, folder, how)
+        except (OSError, ValueError) as exc:
+            self.complain(f"Could not export {item.get('file', '')}:\n{exc}")
+            return
+        self.export_folder = folder
+        self.changed.emit()
+        self.say(f"Exported to {target}")
 
     def confirm(self, text, action):
         box = QMessageBox(QMessageBox.Icon.Warning, "Gallery", text, parent=self.ui)

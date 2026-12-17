@@ -105,7 +105,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/color.py`: brightness, contrast, saturation and warmth
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos
 - `kexvyn/gallery.py`: the gallery folder on disk
-- `kexvyn/gallery_page.py`: the Gallery page (its dialog is `kexvyn/ui/gallery_add.ui`)
+- `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`
 - `kexvyn/win_thumbs.py`: on Windows, takes the Feed's thumbnails from Windows' own thumbnail cache when it has them
 - `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows

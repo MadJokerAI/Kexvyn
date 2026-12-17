@@ -6243,6 +6243,22 @@ QDialog { background: #13151a; }</string>
                </widget>
               </item>
               <item>
+               <widget class="QPushButton" name="galleryExportButton">
+                <property name="text">
+                 <string>Export</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>32</height>
+                 </size>
+                </property>
+                <property name="toolTip">
+                 <string>Save a copy of this item somewhere else: the file, all its files, or a zip</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <widget class="QPushButton" name="galleryRemoveButton">
                 <property name="text">
                  <string>Remove</string>
