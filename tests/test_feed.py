@@ -160,8 +160,7 @@ class FeedTest(unittest.TestCase):
         # while another page is shown, nothing is read; it catches up when the Feed is shown again
         self.click(self.ui.galleryPageButton)
         self.picture("meanwhile.png")
-        QTest.qWait(feed_page.SCAN_PAUSE + 300)
-        self.assertTrue(self.feed.dirty)
+        wait_for(lambda: self.feed.dirty, 15)  # a slow computer may need more than SCAN_PAUSE to notice
         self.open_feed()
         self.assertEqual(self.names()[0], "meanwhile.png")
 

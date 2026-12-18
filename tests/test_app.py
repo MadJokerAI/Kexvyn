@@ -611,7 +611,7 @@ class AppTest(unittest.TestCase):
         ui.muteCheck.setChecked(True)
         ui.suffixEdit.setText("_å")
         ui.outputFolderEdit.setText(str(self.dir))
-        ui.resize(1100, 700)
+        ui.resize(1100, 760)  # taller than the smallest the window allows: on Mac and Linux, with larger fonts, that is about 704
         before = self.window.settings()
         self.restart()
         after = self.window.settings()
@@ -619,7 +619,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(replace(after, logo=""), replace(before, logo=""))
         self.assertEqual((after.size_pct, after.motion.position, after.suffix, after.crf), (33, "tl", "_å", 26))
         self.assertEqual(self.ui.logoLabel.text(), self.logo.name)
-        self.assertEqual((self.ui.width(), self.ui.height()), (1100, 700))
+        self.assertEqual((self.ui.width(), self.ui.height()), (1100, 760))
         self.click(self.ui.deleteLogoButton)
         self.ui.useLogoCheck.setChecked(False)
         self.restart()
