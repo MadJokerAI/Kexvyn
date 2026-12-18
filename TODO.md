@@ -61,6 +61,24 @@ old-release check (a Gallery and Notes made with the last release, opened with t
 - [x] Drag-out (asked 2026-12-18): not zoomed in, dragging the picture drags the file to ComfyUI or a folder (copied);
       zoomed in, dragging looks around; the grip button in the top bar drags the file at any zoom.
 
+## Viewer: correct and touch up pictures (asked 2026-12-18; build in two steps, explain the plan first)
+Decided 2026-12-18: pictures only (clips are corrected on the Video page as now). Saving makes a NEW file beside the
+original, name ending _edit (never overwrites: _edit_2 and so on); the original is never changed. It shows up in the
+Feed by itself. Undo / Redo (Ctrl+Z / Ctrl+Y) for every change. No OpenCV: start with numpy only (user decided);
+add OpenCV (opencv-python-headless, ~40 MB) later only if the simple spot heal isn't good enough, after asking.
+Step 1, corrections:
+- [ ] Colour sliders: brightness, contrast, saturation, warmth (reuse color.py's Grade and apply()), live in the viewer.
+- [ ] Rotate 90° left / right, flip sideways / upside down.
+- [ ] Crop: drag a box; free, or fixed shapes 1:1, 9:16, 16:9 (and 4:5, 3:2 if room).
+- [ ] Auto fix: one button that stretches colours and contrast (auto levels).
+- [ ] Save (new file beside it) and a Reset back to the original; tests.
+Step 2, brushes (each with size and strength sliders and a round outline that follows the mouse):
+- [ ] Spot heal: paint over a blemish, it is filled from around it (numpy).
+- [ ] Clone: Alt-click a good area, then paint it over a bad one.
+- [ ] Smudge: drag to push the colours along.
+- [ ] Soften: paint to blur a small area.
+- [ ] Tests; README and wiki (Feed page: the viewer's tools) at "update github".
+
 ## Notes & Ideas
 - [x] Decided 2026-12-18: no moving. When the notes folder is changed, existing notes stay in the old folder (as today).
 
