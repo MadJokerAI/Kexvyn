@@ -262,6 +262,87 @@
     </layout>
    </item>
    <item>
+    <widget class="QLabel" name="feedPageLabel">
+     <property name="text">
+      <string>Feed page</string>
+     </property>
+     <property name="heading" stdset="0">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="feedDoubleClickLabel">
+     <property name="text">
+      <string>A double-click on a file opens it in</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="feedOpenLayout">
+     <property name="spacing">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="feedOpenViewerButton">
+       <property name="text">
+        <string>Kexvyn's viewer</string>
+       </property>
+       <property name="toolTip">
+        <string>Large, inside Kexvyn: the mouse wheel and arrow keys go through the Feed's files</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>100</width>
+         <height>32</height>
+        </size>
+       </property>
+       <property name="checkable">
+        <bool>true</bool>
+       </property>
+       <property name="autoExclusive">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="feedOpenWindowsButton">
+       <property name="text">
+        <string>The Windows program</string>
+       </property>
+       <property name="toolTip">
+        <string>The program Windows uses for this kind of file</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>100</width>
+         <height>32</height>
+        </size>
+       </property>
+       <property name="checkable">
+        <bool>true</bool>
+       </property>
+       <property name="autoExclusive">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="feedOpenSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>10</width>
+         <height>10</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="QLabel" name="updatesLabel">
      <property name="text">
       <string>Updates</string>

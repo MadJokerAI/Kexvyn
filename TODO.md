@@ -35,7 +35,7 @@ old-release check (a Gallery and Notes made with the last release, opened with t
       without opening the Video page or changing its settings. Status: "2 clips saved with “name”".
       With no presets: "Make a preset on the Video page first".
 - [x] Tests (test_quick_clip, test_presets).
-- [ ] README and wiki (Video and Feed pages: presets, Quick-Clip, + / − Gallery; new screenshots) at "update github".
+- [x] README and wiki (Video and Feed pages: presets, Quick-Clip, + / − Gallery; new screenshots) at "update github".
 
 ## Gallery: a missing or damaged info.json in an item folder (approved 2026-12-18)
 - [x] When an item's info.json is missing or damaged, show its prompts and ComfyUI settings read from the item's
@@ -45,18 +45,21 @@ old-release check (a Gallery and Notes made with the last release, opened with t
 - [x] Keep a merged clip's "Made from" in the gallery.json entry too (only adding), so Rebuild can bring it back.
 - [x] Tests, and the old-release check (packaging/check_user_data.py) still passes.
 
-## Feed: a picture viewer inside Kexvyn, like IrfanView (asked 2026-12-18, not built yet)
-- [ ] Double-click a file in the Feed: it opens large in Kexvyn's own viewer window (dark, picture fitted to the window).
-- [ ] Step through the Feed's other files from there, in the Feed's order and filter (only the ticked kinds, the chosen folder).
+## Feed: a picture viewer inside Kexvyn, like IrfanView (asked 2026-12-18, built 2026-12-18 in kexvyn/viewer.py)
+- [x] Double-click a file in the Feed: it opens large in Kexvyn's own viewer window (dark, picture fitted to the window).
+- [x] Step through the Feed's other files from there, in the Feed's order and filter (only the ticked kinds, the chosen folder).
       Decided 2026-12-18 (user liked the suggestions): mouse wheel and arrow keys = next / previous, like IrfanView;
       Ctrl + wheel = zoom, drag to look around when zoomed; Esc closes; F or a double-click = full screen.
-- [ ] Settings: a choice for what a double-click in the Feed does: "Kexvyn's viewer" (default) or "The Windows program"
-      (today's behaviour). The Open button keeps opening the Windows program.
-- [ ] **+ Gallery in the viewer** (asked 2026-12-18): add the file being shown to the Gallery, the same way as the Feed's
+- [x] Settings: a choice for what a double-click in the Feed does: "Kexvyn's viewer" (default) or "The Windows program"
+      (the old way). The Open button keeps opening the Windows program.
+- [x] **+ Gallery in the viewer** (asked 2026-12-18): add the file being shown to the Gallery, the same way as the Feed's
       + Gallery button (the gallery folder chosen on the Feed, the same Add popup); a file already in a gallery shows a
       tick, and − Gallery is offered, as on the Feed. The Feed's ticks update when the viewer closes.
-- [ ] Clips play in the viewer with sound off, looping. The Feed gets the viewer first; the Gallery may get it later.
-- [ ] Tests; wiki Feed and Settings pages at "update github". No new dependencies (Qt can show pictures and play clips).
+- [x] Clips play in the viewer with sound off, looping. The Feed gets the viewer first; the Gallery may get it later.
+- [x] Tests (test_feed: viewer, filter and clips, zoom and drag-out, gallery buttons, Settings choice).
+- [ ] README (Feed list) and wiki Feed and Settings pages at "update github". No new dependencies (Qt can show pictures and play clips).
+- [x] Drag-out (asked 2026-12-18): not zoomed in, dragging the picture drags the file to ComfyUI or a folder (copied);
+      zoomed in, dragging looks around; the grip button in the top bar drags the file at any zoom.
 
 ## Notes & Ideas
 - [x] Decided 2026-12-18: no moving. When the notes folder is changed, existing notes stay in the old folder (as today).

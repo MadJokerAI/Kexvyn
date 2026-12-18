@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, theme, video, win_thumbs
 from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video
 from .gallery_page import Task, same_folder, show_in_folder
+from .viewer import Viewer
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -36,6 +37,7 @@ MOST_SHOWN = 3000  # newest files shown; a folder with years of output would oth
 MOST_WATCHED = 300  # subfolders watched for changes, at most
 SCAN_PAUSE = 700  # ms to wait after a change before reading the folders: files often arrive in a burst
 ALL = ""  # the folder list's first row: every watched folder
+VIEWER, WINDOWS = "viewer", "windows"  # what a double-click opens a file in (chosen in Settings)
 SIZES = {"feedSmallButton": 100, "feedMediumButton": 140, "feedLargeButton": 220}  # thumbnail sizes, in pixels
 
 
@@ -170,6 +172,7 @@ class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
+    key = staticmethod(file_key)  # for the viewer
 
     def __init__(self, gallery_page, parent_ui):
         super().__init__(parent_ui)
@@ -186,6 +189,8 @@ class FeedPage(QObject):
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
         self.closing = False
+        self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
+        self.viewer = None
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
@@ -208,7 +213,7 @@ class FeedPage(QObject):
         theme.set_icon(ui.feedTitleTick, "check", GREEN)  # in front of the name of a file that is in a gallery
         view.currentItemChanged.connect(lambda *_: self.show_details())
         view.itemSelectionChanged.connect(self.show_buttons)
-        view.itemDoubleClicked.connect(lambda _row: self.open_file())
+        view.itemDoubleClicked.connect(lambda _row: self.double_clicked())
         ui.feedFolderList.currentRowChanged.connect(lambda _row: self.fill_list())
         ui.feedAddFolderButton.clicked.connect(self.add_folder)
         ui.feedRemoveFolderButton.clicked.connect(self.remove_folder)
@@ -229,9 +234,9 @@ class FeedPage(QObject):
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
         self.say("")  # the status line shows only when it has something to say
-        ui.feedAddButton.clicked.connect(self.add_to_gallery)
-        ui.feedRemoveButton.clicked.connect(self.remove_from_gallery)
-        ui.feedPreview.installEventFilter(self)  # double-click opens the file
+        ui.feedAddButton.clicked.connect(lambda: self.add_to_gallery())
+        ui.feedRemoveButton.clicked.connect(lambda: self.remove_from_gallery())
+        ui.feedPreview.installEventFilter(self)  # double-click opens the file, as on the list
         ui.feedGalleryCombo.activated.connect(self.gallery_picked)
         ui.feedGalleryCombo.setItemDelegate(QStyledItemDelegate(ui.feedGalleryCombo))
         self.gallery.changed.connect(self.show_galleries)  # its folder list may have changed
@@ -243,7 +248,7 @@ class FeedPage(QObject):
 
     def eventFilter(self, watched, event):
         if watched is self.ui.feedPreview and event.type() == QEvent.Type.MouseButtonDblClick:
-            self.open_file()
+            self.double_clicked()
             return True
         return False
 
@@ -253,7 +258,7 @@ class FeedPage(QObject):
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
-                "feed_hide_added": ui.feedHideAddedCheck.isChecked()}
+                "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with}
 
     def restore(self, data):
         ui = self.ui
@@ -274,11 +279,15 @@ class FeedPage(QObject):
                 check.blockSignals(True)
                 check.setChecked(data[name])
                 check.blockSignals(False)
+        if data.get("feed_double_click") in (VIEWER, WINDOWS):
+            self.open_with = data["feed_double_click"]
         self.show_folders()
         self.watch()
 
     def shut_down(self):
         self.closing = True
+        if self.viewer is not None:
+            self.viewer.close()
         self.scan_timer.stop()
         self.maker.stop()
         for task in self.tasks:
@@ -545,9 +554,9 @@ class FeedPage(QObject):
         row = self.ui.feedList.currentItem()
         return row.data(PATH_ROLE) if row else None
 
-    def in_gallery(self):
-        """The selected files that are in a gallery, as (file, gallery folder, id)."""
-        return [(path, *self.known[file_key(path)]) for path in self.chosen() if file_key(path) in self.known]
+    def in_gallery(self, paths=None):
+        """The selected files (or these) that are in a gallery, as (file, gallery folder, id)."""
+        return [(path, *self.known[file_key(path)]) for path in (paths or self.chosen()) if file_key(path) in self.known]
 
     def show_buttons(self):
         ui, chosen = self.ui, self.chosen()
@@ -571,7 +580,7 @@ class FeedPage(QObject):
         ui, path = self.ui, self.current()
         for button in (ui.feedOpenButton, ui.feedShowButton):
             button.setEnabled(bool(path))
-        ui.feedPreview.setToolTip("Double-click to open it" if path else "")
+        ui.feedPreview.setToolTip("Double-click to see it large" if path else "")
         if not path:
             ui.feedPreview.clear()
             ui.feedTitle.setText("Nothing selected")
@@ -631,6 +640,38 @@ class FeedPage(QObject):
         picture.setDevicePixelRatio(ratio)
         label.setPixmap(picture)
 
+    def double_clicked(self):
+        """A double-click on a file: Kexvyn's viewer, or the Windows program, as chosen in Settings."""
+        if self.open_with == WINDOWS:
+            self.open_file()
+        else:
+            self.open_viewer()
+
+    def set_open_with(self, choice):
+        if choice in (VIEWER, WINDOWS) and choice != self.open_with:
+            self.open_with = choice
+            self.changed.emit()
+
+    def open_viewer(self):
+        """The chosen file large, in the viewer, which steps through the files the Feed shows, in its order."""
+        path = self.current()
+        if not path:
+            return
+        view = self.ui.feedList
+        paths = [view.item(i).data(PATH_ROLE) for i in range(view.count())]
+        if self.viewer is not None:
+            self.viewer.close()
+        self.viewer = Viewer(self, paths, paths.index(path))
+        self.viewer.destroyed.connect(lambda: setattr(self, "viewer", None))
+        self.viewer.show()
+
+    def select_only(self, path):
+        """Select this file alone (the viewer shows it), so the details and buttons are about it."""
+        row = self.rows.get(file_key(path))
+        if row is not None:
+            self.ui.feedList.setCurrentItem(row, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+            self.ui.feedList.scrollToItem(row)
+
     def open_file(self):
         path = self.current()
         if path:
@@ -669,10 +710,10 @@ class FeedPage(QObject):
             self.gallery.choose_folder()
         self.show_galleries()
 
-    def add_to_gallery(self):
-        """Add the selected files to the chosen gallery folder. The Gallery asks for the category, and
-        copies them in the background; files_added() then ticks them here."""
-        paths = [path for path in self.chosen() if Path(path).is_file()]
+    def add_to_gallery(self, paths=None):
+        """Add the selected files (or these) to the chosen gallery folder. The Gallery asks for the category,
+        and copies them in the background; files_added() then ticks them here."""
+        paths = [path for path in (paths or self.chosen()) if Path(path).is_file()]
         if not paths:
             return
         if not self.gallery.gallery:
@@ -700,10 +741,10 @@ class FeedPage(QObject):
             self.show_details()
             self.show_buttons()
 
-    def remove_from_gallery(self):
+    def remove_from_gallery(self, paths=None):
         """Take the selected files out of the gallery they are in. The gallery's copies go where the
         Gallery's Remove puts them, so its Undo can put them back. The files here are not touched."""
-        found = self.in_gallery()
+        found = self.in_gallery(paths)
         if not found:
             return
         names = Path(found[0][0]).name if len(found) == 1 else f"{len(found)} files"

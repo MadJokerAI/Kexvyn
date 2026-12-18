@@ -24,7 +24,7 @@ from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
                       inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
-from .feed_page import FeedPage
+from .feed_page import VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
@@ -767,11 +767,18 @@ class MainWindow(QObject):
             dialog.badgeMarkButton.clicked.connect(lambda: self.pick_badge_colour("mark"))
             dialog.badgeDefaultButton.clicked.connect(
                 lambda: (self.gallery.set_badge_colours(BADGE_RING, BADGE_MARK), self.show_badge()))
+            # a group of their own: buttons of one window are otherwise one group, with the Dark / Light ones
+            dialog.feedOpenGroup = QButtonGroup(dialog)
+            dialog.feedOpenGroup.addButton(dialog.feedOpenViewerButton)
+            dialog.feedOpenGroup.addButton(dialog.feedOpenWindowsButton)
+            dialog.feedOpenViewerButton.clicked.connect(lambda: self.feed.set_open_with(VIEWER))
+            dialog.feedOpenWindowsButton.clicked.connect(lambda: self.feed.set_open_with(WINDOWS))
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
         self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
+        (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
         dialog.showGallerySettingsCheck.setChecked(not self.ui.gallerySettingsView.isHidden())
         dialog.show()

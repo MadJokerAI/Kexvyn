@@ -12,13 +12,15 @@ sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however t
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
 from test_app import ffmpeg, wait_for
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QCloseEvent, QColor, QImage, QMouseEvent, QPainter, QWheelEvent
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
 from kexvyn import feed_page, gallery, gallery_page, win_thumbs
+from kexvyn import viewer as viewer_module
 from kexvyn.gallery import Gallery
 
 GRAPH = test_app.AppTest.GRAPH  # a ComfyUI prompt: "a red fox, {snow}", negative "blurry"
@@ -276,17 +278,144 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         wait_for(lambda: sum(name.startswith("✓ ") for name in self.names()) == 1)  # its tick is back
 
-    def test_double_click_the_preview_opens_the_file(self):
+    def test_double_click_opens_the_viewer(self):
+        self.picture("a.png", age=30)
+        self.picture("b.png", "#aa5500", age=20)
+        self.picture("c.png", age=10)
+        self.open_feed()
+        self.watch(self.output)
+        QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
+        self.assertIsNone(self.feed.viewer)  # nothing chosen yet
+        self.select("b.png")
+        QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
+        v = self.feed.viewer
+        self.assertIsNotNone(v)  # Kexvyn's own viewer is the default
+        self.assertEqual((v.name.text(), v.count.text()), ("b.png", "2 / 3"))  # the Feed's order: newest first
+        self.assertEqual(v.canvas.image.pixelColor(5, 5).name(), "#aa5500")
+        # the arrow keys and the mouse wheel go through the Feed's files, and the Feed follows
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual((v.name.text(), v.count.text()), ("a.png", "3 / 3"))
+        self.assertEqual(self.feed.current(), str(self.output / "a.png"))
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual(v.count.text(), "3 / 3")  # stays on the last one
+        self.wheel(v.canvas, 120)  # wheel away from you: the previous file
+        self.assertEqual(v.name.text(), "b.png")
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        self.assertEqual(v.name.text(), "c.png")
+        self.assertFalse(v.prev_button.isEnabled())
+        self.click(v.next_button)
+        self.assertEqual(v.name.text(), "b.png")
+        QTest.keyClick(v, Qt.Key.Key_Escape)  # Esc closes it
+        QApplication.processEvents()
+        wait_for(lambda: self.feed.viewer is None, 5)
+
+    def test_viewer_follows_the_feeds_filter_and_plays_clips_silently(self):
+        self.picture("still.png", age=30)
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:d=1", "-pix_fmt", "yuv420p", self.output / "clip.mp4")
+        self.open_feed()
+        self.watch(self.output)
+        self.f.feedVideosCheck.setChecked(True)  # clips only
+        self.select("clip.mp4")
+        self.feed.double_clicked()
+        v = self.feed.viewer
+        self.assertEqual(v.count.text(), "1 / 1")  # the picture is filtered out, as on the Feed
+        self.assertEqual(Path(v.player.source().toLocalFile()), self.output / "clip.mp4")
+        self.assertIsNone(v.player.audioOutput())  # no sound
+        self.assertEqual(v.player.loops(), QMediaPlayer.Loops.Infinite)  # round and round
+        wait_for(lambda: not v.canvas.image.isNull(), 15)  # a frame of the clip
+        player = v.player
+        v.closeEvent(QCloseEvent())  # what closing does first
+        self.assertTrue(player.source().isEmpty())  # the file is let go
+        v.close()
+        wait_for(lambda: self.feed.viewer is None, 5)
+
+    def test_viewer_zoom_and_drag_out(self):
         self.picture("fox.png")
         self.open_feed()
         self.watch(self.output)
+        self.select("fox.png")
+        self.feed.open_viewer()
+        v, canvas = self.feed.viewer, self.feed.viewer.canvas
+        dragged = []
+        with patch.object(viewer_module, "file_drag", lambda source, path, picture=None: dragged.append(path)):
+            self.drag(canvas)  # not zoomed in: the file is dragged out
+            self.assertEqual([Path(path) for path in dragged], [self.output / "fox.png"])
+            self.wheel(canvas, 120, Qt.KeyboardModifier.ControlModifier)  # Ctrl + wheel zooms in
+            self.wheel(canvas, 120, Qt.KeyboardModifier.ControlModifier)
+            self.wheel(canvas, 120, Qt.KeyboardModifier.ControlModifier)
+            self.assertTrue(canvas.zoomed_in())
+            self.assertEqual(v.name.text(), "fox.png")  # still the same file
+            before = QPointF(canvas.offset)
+            self.drag(canvas)  # zoomed in: dragging looks around, nothing is dragged out
+            self.assertNotEqual(canvas.offset, before)
+            self.assertEqual(len(dragged), 1)
+            QTest.keyClick(v, Qt.Key.Key_0)  # back to the whole picture
+            self.assertFalse(canvas.zoomed_in())
+            self.drag(v.drag_button)  # the grip drags it out at any zoom
+            self.assertEqual(len(dragged), 2)
+        v.close()
+
+    def test_viewer_gallery_buttons(self):
+        root = self.make_gallery("Pets")
+        self.picture("cat.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.select("cat.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.assertTrue(v.tick.isHidden())
+        self.assertFalse(v.remove_button.isEnabled())
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+            self.click(v.add_button)
+        self.gallery_idle()
+        self.assertEqual([item["file"] for item in Gallery(root).load()["items"]], ["cat.png"])
+        self.assertFalse(v.tick.isHidden())  # it has the green tick now
+        self.assertTrue(v.remove_button.isEnabled())
+        with patch.object(self.window.gallery, "confirm", lambda *a: True):
+            self.click(v.remove_button)
+        self.gallery_idle()
+        self.assertEqual(Gallery(root).load()["items"], [])
+        self.assertTrue(v.tick.isHidden())
+        self.assertTrue((self.output / "cat.png").is_file())  # your own file is not touched
+        v.close()
+
+    def test_double_click_choice_in_settings(self):
+        self.picture("fox.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertTrue(dialog.feedOpenViewerButton.isChecked())
+        self.click(dialog.feedOpenWindowsButton)
+        dialog.accept()
+        self.select("fox.png")
         opened = []
         with patch.object(feed_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
             QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
-            self.assertEqual(opened, [])  # nothing chosen yet
-            self.select("fox.png")
-            QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
         self.assertEqual([Path(path) for path in opened], [self.output / "fox.png"])
+        self.assertIsNone(self.feed.viewer)
+        self.window.save_state()
+        self.restart()  # remembered
+        self.assertEqual(self.feed.open_with, feed_page.WINDOWS)
+        self.window.show_app_settings()
+        self.assertTrue(self.window.settings_dialog.feedOpenWindowsButton.isChecked())
+
+    def wheel(self, widget, turned, modifiers=Qt.KeyboardModifier.NoModifier):
+        middle = QPointF(widget.width() / 2, widget.height() / 2)
+        event = QWheelEvent(middle, widget.mapToGlobal(middle), QPoint(0, 0), QPoint(0, turned),
+                            Qt.MouseButton.NoButton, modifiers, Qt.ScrollPhase.NoScrollPhase, False)
+        QApplication.sendEvent(widget, event)
+        QApplication.processEvents()
+
+    def drag(self, widget):
+        """Press the left button in the middle of the widget and move it 40 pixels."""
+        start = QPointF(widget.width() / 2, widget.height() / 2)
+        for kind, where, buttons in ((QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton),
+                                     (QEvent.Type.MouseMove, start + QPointF(40, 30), Qt.MouseButton.LeftButton),
+                                     (QEvent.Type.MouseButtonRelease, start + QPointF(40, 30), Qt.MouseButton.NoButton)):
+            QApplication.sendEvent(widget, QMouseEvent(kind, where, widget.mapToGlobal(where), Qt.MouseButton.LeftButton,
+                                                       buttons, Qt.KeyboardModifier.NoModifier))
+        QApplication.processEvents()
 
     def test_quick_clip(self):
         ui, f = self.ui, self.f
