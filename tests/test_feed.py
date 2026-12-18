@@ -577,6 +577,33 @@ class FeedTest(unittest.TestCase):
         self.assertIs(self.feed.viewer, v)
         v.close()
 
+    def test_viewer_smudge_brush(self):
+        image = QImage(300, 200, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        QPainter(image).fillRect(0, 0, 100, 200, QColor("black"))  # black on the left, white on the right
+        self.assertTrue(image.save(str(self.output / "half.png")))
+        self.open_feed()
+        self.watch(self.output)
+        self.select("half.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.click(v.edit_button)
+        panel, canvas = v.panel, v.canvas
+        self.click(panel.brush_buttons["smudge"])
+        self.assertFalse(panel.brush_buttons["soften"].isChecked())  # one brush at a time
+        panel.strength_slider.setValue(100)
+        rect = canvas.picture_rect()
+        y = rect.top() + rect.height() / 2
+        start = rect.left() + rect.width() * 60 / 300  # in the black, dragged into the white
+        line = [QPointF(start + rect.width() * step / 300, y) for step in range(0, 81, 4)]
+        self.mouse(canvas, Qt.MouseButton.LeftButton, line)
+        self.assertLess(canvas.image.pixelColor(115, 100).red(), 200)  # black pushed into the white
+        self.assertEqual(canvas.image.pixelColor(115, 10).red(), 255)  # away from the stroke: still white
+        self.click(panel.save_button)
+        saved = QImage(str(self.output / "half_edit.png"))
+        self.assertLess(saved.pixelColor(115, 100).red(), 200)  # saved with the smudge
+        v.close()
+
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file
         v = self.open_editor("fox.png")

@@ -13,7 +13,8 @@ SLIDERS = (("brightness", "Brightness", -100, 100, 0, "{:+d}"),
            ("saturation", "Saturation", 0, 200, 100, "{}%"),
            ("warmth", "Warmth", -100, 100, 0, "{:+d}"))
 # the brushes: name, button text, icon, tooltip
-BRUSHES = (("soften", "Soften", "droplet", "Paint to blur a small area, such as rough skin or a harsh edge"),)
+BRUSHES = (("soften", "Soften", "droplet", "Paint to blur a small area, such as rough skin or a harsh edge"),
+           ("smudge", "Smudge", "smudge", "Drag to push the colours along, like a finger in wet paint"))
 SHAPES = {"Free": None, "1:1": 1.0, "9:16": 9 / 16, "16:9": 16 / 9, "4:5": 4 / 5, "3:2": 3 / 2}
 
 

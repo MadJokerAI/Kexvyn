@@ -12,10 +12,11 @@ import math
 
 import numpy as np
 
-SPACING = 0.25  # dabs are this many radii apart
+SPACING = {"soften": 0.25, "smudge": 0.06}  # dabs are this many radii apart; a smear needs them close
 SOFT_EDGE = 0.5  # the outer half of a dab fades out
 SOFTEN_BLUR = 0.35  # Soften blurs by this many radii
 SOFTEN_PER_DAB = 0.4  # how much of the blur one dab gives at full strength; dabs overlap, so it builds up
+SMUDGE_CARRY = 0.9  # at full strength, how much of the colour picked up is laid down at each dab
 
 
 def dab_mask(radius, cx, cy, x0, y0, x1, y1):
@@ -44,9 +45,10 @@ def box_blur(patch, r):
 class Stroke:
     def __init__(self, tool, radius, strength):
         self.tool, self.radius, self.strength = tool, max(1.0, radius), strength
-        self.spacing = max(1.0, self.radius * SPACING)
+        self.spacing = max(1.0, self.radius * SPACING[tool])
         self.last = None  # the last point given
         self.gap = 0.0  # how far along the line the next dab goes
+        self.carried = None  # Smudge: the colours picked up, a square as big as a dab
 
     def add(self, pixels, points):
         """Paint the line on to these points. Returns the box that changed (x0, y0, x1, y1), or None."""
@@ -77,7 +79,7 @@ class Stroke:
         return places
 
     def dab(self, pixels, cx, cy):
-        return {"soften": self.soften}[self.tool](pixels, cx, cy)
+        return {"soften": self.soften, "smudge": self.smudge}[self.tool](pixels, cx, cy)
 
     def box(self, pixels, cx, cy, pad=0):
         """The square around a dab (and pad more), inside the picture; None when it is all outside."""
@@ -103,3 +105,26 @@ class Stroke:
         old = pixels[y0:y1, x0:x1, :3].astype(np.float32)
         pixels[y0:y1, x0:x1, :3] = np.clip(old + (blurred - old) * amount + 0.5, 0, 255).astype(np.uint8)
         return inner
+
+    def smudge(self, pixels, cx, cy):
+        """Lay down the colours picked up so far, mixed with what is here, then carry that mix on:
+        like dragging a finger through wet paint. The first dab only picks up."""
+        h, w = pixels.shape[:2]
+        reach = math.ceil(self.radius)
+        left, top = int(cx) - reach, int(cy) - reach
+        # a whole square, also past the picture's edge (the edge pixels are used there), so the colours
+        # picked up always line up with where they are laid down
+        ys = np.clip(np.arange(top, top + 2 * reach + 1), 0, h - 1)
+        xs = np.clip(np.arange(left, left + 2 * reach + 1), 0, w - 1)
+        here = pixels[ys[:, None], xs[None, :], :3].astype(np.float32)
+        if self.carried is None:
+            self.carried = here
+            return None
+        amount = dab_mask(self.radius, cx, cy, left, top, left + 2 * reach + 1, top + 2 * reach + 1)[..., None]
+        mixed = here + (self.carried - here) * (amount * self.strength * SMUDGE_CARRY)
+        self.carried = mixed
+        x0, y0, x1, y1 = max(0, left), max(0, top), min(w, left + 2 * reach + 1), min(h, top + 2 * reach + 1)
+        if x0 >= x1 or y0 >= y1:
+            return None
+        pixels[y0:y1, x0:x1, :3] = np.clip(mixed[y0 - top:y1 - top, x0 - left:x1 - left] + 0.5, 0, 255).astype(np.uint8)
+        return x0, y0, x1, y1
