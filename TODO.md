@@ -30,11 +30,12 @@ old-release check (a Gallery and Notes made with the last release, opened with t
       At the bottom: "Save current settings as new preset…" (asks for a name), "Update “name”", "Rename…",
       "Delete…" (asks first). Kept in the settings file; only add fields, never break old presets.
 - [x] Each preset has an "Also add to the Gallery" tick box, off by default (used by Quick-Clip).
-- [ ] Feed page: a **Quick-Clip** button beside Open / Show / Add to note. It shows one button per preset; the
+- [x] Feed page: a **Quick-Clip** button beside Open / Show / Add to note. It shows one button per preset; the
       selected clips (several with Ctrl/Shift) are saved at once with that preset, to its Save tab's place,
       without opening the Video page or changing its settings. Status: "2 clips saved with “name”".
       With no presets: "Make a preset on the Video page first".
-- [ ] Tests, README and wiki (Video and Feed pages, new screenshots).
+- [x] Tests (test_quick_clip, test_presets).
+- [ ] README and wiki (Video and Feed pages: presets, Quick-Clip, + / − Gallery; new screenshots) at "update github".
 
 ## Gallery: a missing or damaged info.json in an item folder (approved 2026-12-18)
 - [ ] When an item's info.json is missing or damaged, show its prompts and ComfyUI settings read from the item's
