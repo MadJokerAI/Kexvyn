@@ -38,12 +38,12 @@ old-release check (a Gallery and Notes made with the last release, opened with t
 - [ ] README and wiki (Video and Feed pages: presets, Quick-Clip, + / − Gallery; new screenshots) at "update github".
 
 ## Gallery: a missing or damaged info.json in an item folder (approved 2026-12-18)
-- [ ] When an item's info.json is missing or damaged, show its prompts and ComfyUI settings read from the item's
+- [x] When an item's info.json is missing or damaged, show its prompts and ComfyUI settings read from the item's
       own file instead (read only; the Models filter and search use them too).
-- [ ] Rebuild also repairs such items: writes a new info.json from the list entry and the file's prompts; a
+- [x] Rebuild also repairs such items: writes a new info.json from the list entry and the file's prompts; a
       damaged one is kept as info-damaged.json.
-- [ ] Keep a merged clip's "Made from" in the gallery.json entry too (only adding), so Rebuild can bring it back.
-- [ ] Tests, and the old-release check (packaging/check_user_data.py) still passes.
+- [x] Keep a merged clip's "Made from" in the gallery.json entry too (only adding), so Rebuild can bring it back.
+- [x] Tests, and the old-release check (packaging/check_user_data.py) still passes.
 
 ## Notes & Ideas
 - [x] Decided 2026-12-18: no moving. When the notes folder is changed, existing notes stay in the old folder (as today).

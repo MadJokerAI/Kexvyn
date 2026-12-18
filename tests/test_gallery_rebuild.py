@@ -11,7 +11,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QImage
 
-from kexvyn.gallery import BACKUP, BEFORE_REBUILD, LIST, NO_CATEGORY, VERSIONS, Gallery
+from kexvyn.gallery import BACKUP, BEFORE_REBUILD, DAMAGED_INFO, LIST, NO_CATEGORY, VERSIONS, Gallery
+
+# a small ComfyUI prompt, as ComfyUI keeps it inside the pictures it saves
+GRAPH = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "dream.safetensors"}},
+         "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a red fox in snow", "clip": ["1", 1]}},
+         "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry", "clip": ["1", 1]}},
+         "4": {"class_type": "KSampler", "inputs": {"positive": ["2", 0], "negative": ["3", 0], "seed": 7,
+                                                   "steps": 20, "model": ["1", 0]}}}
 
 
 class RebuildTest(unittest.TestCase):
@@ -22,9 +29,11 @@ class RebuildTest(unittest.TestCase):
         self.root.mkdir()
         self.gallery = Gallery(self.root)
 
-    def picture(self, name, colour="#336699"):
+    def picture(self, name, colour="#336699", prompt=False):
         image = QImage(40, 40, QImage.Format.Format_RGB32)
         image.fill(QColor(colour))
+        if prompt:
+            image.setText("prompt", json.dumps(GRAPH))
         path = self.dir / name
         self.assertTrue(image.save(str(path)))
         return path
@@ -103,14 +112,38 @@ class RebuildTest(unittest.TestCase):
         shutil.copyfile(self.picture("fox-dark.png", "#331100"), self.root / fox / VERSIONS / "fox-dark.png")
         self.assertEqual(self.gallery.adopt(), [])  # opening the Gallery never guesses
         done = self.gallery.rebuild()
-        self.assertEqual((done["folders"], done["versions"]), (2, 1))
+        self.assertEqual((done["folders"], done["versions"], done["repaired"]), (2, 1, 2))
         items = self.items()
         self.assertEqual((items["0009"]["file"], items["0009"]["category"]), ("owl.png", NO_CATEGORY))
         self.assertEqual(self.gallery.info("0009")["file"], "owl.png")  # written, as it had none
-        self.assertEqual((broken / "info.json").read_text(encoding="utf-8"), "not json")  # a damaged one is left
+        self.assertEqual((broken / DAMAGED_INFO).read_text(encoding="utf-8"), "not json")  # the damaged one is kept
+        self.assertEqual(self.gallery.info("0010")["file"], "bat.png")  # and a new one written
         self.assertEqual(items["0010"]["file"], "bat.png")
         self.assertEqual([edit["path"] for edit in items[fox]["edits"]], [f"{VERSIONS}/fox-dark.png"])
         self.assertEqual(len(items[cat]["edits"]), 1)  # nothing doubled
+
+    def test_an_item_with_a_lost_or_damaged_info_file(self):
+        fox = self.gallery.add(self.picture("fox.png", prompt=True), "Wild")
+        merged = self.gallery.add(self.picture("both.png", "#aa5500"), "Wild",
+                                  made_from=[{"file": "fox.png", "gallery": str(self.root), "id": fox}])
+        self.assertEqual(self.items()[merged]["made_from"][0]["id"], fox)  # kept in the list too
+        (self.root / fox / "info.json").write_text("{ damaged", encoding="utf-8")
+        (self.root / merged / "info.json").unlink()
+        # shown from the file itself, and "made from" from the list; nothing is written
+        before = self.files()
+        details = self.gallery.details(self.items()[fox])
+        self.assertEqual((details["positive"], details["negative"]), ("a red fox in snow", "blurry"))
+        self.assertIn(["Seed", "7"], [[str(cell) for cell in row] for row in details["settings"]])
+        self.assertEqual(self.gallery.details(self.items()[merged])["made_from"][0]["id"], fox)
+        self.assertEqual(self.files(), before)
+        # Rebuild writes new ones, keeping the damaged one
+        done = self.gallery.rebuild()
+        self.assertEqual(done["repaired"], 2)
+        self.assertEqual((self.root / fox / DAMAGED_INFO).read_text(encoding="utf-8"), "{ damaged")
+        self.assertEqual((self.gallery.info(fox)["positive"], self.gallery.info(fox)["category"]),
+                         ("a red fox in snow", "Wild"))
+        self.assertEqual(self.gallery.info(merged)["made_from"][0]["id"], fox)
+        self.assertEqual(self.gallery.rebuild()["repaired"], 0)  # once is enough
 
     def test_rebuild_never_removes_or_changes_a_file(self):
         self.make_gallery()

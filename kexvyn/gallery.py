@@ -3,6 +3,7 @@
     gallery.json          categories and the list of items
     gallery.json.bak      a copy of the list, to rebuild from if the list is lost or damaged
     0001/info.json        prompts, settings, and where the file came from
+    0001/info-damaged.json  an info.json that could not be read, kept by Rebuild when it wrote a new one
     0001/<the file>       a copy of the video or picture
     0001/thumb*.jpg       one small picture, or three for a video
     Trash/                removed items, where the system has no trash (network and removable drives)
@@ -28,6 +29,8 @@ from . import comfy, video
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 THUMBS = ("thumb.jpg", "thumb_mid.jpg", "thumb_end.jpg")
 VERSIONS = "versions"  # inside an item's folder: the edited versions saved there
+DAMAGED_INFO = "info-damaged.json"  # an unreadable info.json, kept as it was when Rebuild writes a new one
+_FROM_FILE = {}  # prompts read again from an item's own file, by its path and time: see Gallery.details
 THUMB_WIDTH = 480
 NO_CATEGORY = "Uncategorized"
 TRASH = "Trash"
@@ -229,6 +232,26 @@ class Gallery:
         except (OSError, ValueError):
             return {}
         return info if isinstance(info, dict) else {}
+
+    def details(self, item):
+        """What the Gallery page shows about an item: its info.json. When that is missing or damaged, the
+        prompts and settings are read from the item's own file instead (and "made from" from the list).
+        Nothing is written; Rebuild writes a new info.json."""
+        info = self.info(item["id"])
+        if info:
+            return info
+        media = self.media(item)
+        try:
+            key = (os.path.normcase(str(media)), media.stat().st_mtime)
+        except OSError:
+            return {}
+        if key not in _FROM_FILE:  # reading a file again is slow, so once
+            positive, negative, rows = comfy.read(media)
+            _FROM_FILE[key] = {"positive": positive, "negative": negative, "settings": [list(row) for row in rows]}
+        found = dict(_FROM_FILE[key], from_file=True)  # so the Gallery page can say its info file needs repair
+        if isinstance(item.get("made_from"), list):
+            found["made_from"] = item["made_from"]
+        return found
 
     def _update_info(self, item_id, **changes):
         info = self.info(item_id)
@@ -464,6 +487,7 @@ class Gallery:
                 entry["seconds"] = seconds
             if made_from:
                 entry["merged"] = True  # kept in gallery.json too, so the Merged filter needn't open every info.json
+                entry["made_from"] = made_from  # and here too, so Rebuild can bring it back if info.json is lost
             with self._lock:
                 data = self.load()
                 entry["category"] = self._ensure(data["categories"], category or NO_CATEGORY)
@@ -588,7 +612,10 @@ class Gallery:
         Starts from the list (or, when that can't be read, an empty one), adds what its backup still has,
         then every item folder that isn't listed, and the edited versions in each versions folder.
         Nothing is deleted: the list as it was is first kept as gallery.json.before-rebuild.
-        Returns how many items came from the backup, from the item folders, and how many versions were found."""
+        An item whose info.json is missing or damaged gets a new one, from the list and its own file;
+        a damaged one is kept as info-damaged.json.
+        Returns how many items came from the backup, from the item folders, how many versions were found,
+        and how many info files were repaired."""
         with self._lock:
             current = self.root / LIST
             if current.is_file():
@@ -601,10 +628,25 @@ class Gallery:
             from_backup = self._from_backup(data)
             found = self._add_unlisted(data, without_info=True)
             versions = sum(self._find_versions(item) for item in data["items"])
+            repaired = sum(self._repair_info(item) for item in data["items"])
             self._sort(data)
             self._save(data)
             return {"backup": len(from_backup), "folders": len(found), "versions": versions,
-                    "items": len(data["items"])}
+                    "repaired": repaired, "items": len(data["items"])}
+
+    def _repair_info(self, item):
+        """Write a new info.json for an item whose own is missing or damaged. True if one was written."""
+        folder, media = self.root / item["id"], self.media(item)
+        if self.info(item["id"]) or not media.is_file():
+            return False
+        old = folder / "info.json"
+        if old.exists():
+            old.replace(free_path(folder, DAMAGED_INFO))  # kept, never deleted
+        positive, negative, rows = comfy.read(media)
+        info = {key: value for key, value in item.items() if key not in ("edits", "root")}
+        info |= {"source": "", "positive": positive, "negative": negative, "settings": [list(row) for row in rows]}
+        old.write_text(json.dumps(info, indent=2), encoding="utf-8")
+        return True
 
     def _from_backup(self, data):
         """Add to the list what the backup has and the list doesn't: categories, and items whose folders
@@ -662,12 +704,12 @@ class Gallery:
             entry["seconds"] = info["seconds"]
         if info.get("made_from"):
             entry["merged"] = True
+            entry["made_from"] = info["made_from"]
         return entry
 
     def _entry_from_file(self, folder):
         """The list entry for an item folder without a usable info.json: its one clip or picture, under
-        Uncategorized, with the prompts read from the file again. An info.json is written only where there
-        is none; a damaged one is left as it is."""
+        Uncategorized. Rebuild then writes its info.json (see _repair_info)."""
         files = [path for path in folder.iterdir() if path.is_file() and path.name.lower() not in THUMBS
                  and (is_video(path) or is_image(path))]
         if len(files) != 1:
@@ -679,11 +721,6 @@ class Gallery:
             seconds = seconds_of(media)
             if seconds is not None:
                 entry["seconds"] = seconds
-        if not (folder / "info.json").exists():
-            positive, negative, rows = comfy.read(media)
-            info = entry | {"source": "", "positive": positive, "negative": negative,
-                            "settings": [list(row) for row in rows]}
-            (folder / "info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
         return entry
 
     def _find_versions(self, item):

@@ -217,6 +217,8 @@ class GalleryPage(QObject):
         ui.galleryMergedCheck.toggled.connect(self.refresh)
         ui.galleryMergedCheck.toggled.connect(lambda _on: self.changed.emit())
         ui.galleryMadeFromLabel.linkActivated.connect(self.show_made_from)
+        ui.galleryInfoWarning.linkActivated.connect(lambda _link: self.rebuild_folder())
+        ui.galleryInfoWarning.hide()
         ui.galleryTree.currentItemChanged.connect(self.pick_view)
         ui.newCategoryButton.clicked.connect(lambda: self.new_category(""))
         ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(self.view[0]))
@@ -524,7 +526,9 @@ class GalleryPage(QObject):
         self.refresh()
         put_back = done["backup"] + done["folders"]
         self.say(f"Rebuilt: {done['items']} items" + (f", {put_back} put back" if put_back else ", none were missing") +
-                 (f", {done['versions']} edited versions found" if done["versions"] else ""))
+                 (f", {done['versions']} edited versions found" if done["versions"] else "") +
+                 (f", {done['repaired']} damaged or missing info {'file' if done['repaired'] == 1 else 'files'} "
+                  "repaired" if done["repaired"] else "") + ". Nothing was deleted.")
 
     def complete(self):
         """Make missing thumbnails and lengths, in the background."""
@@ -573,7 +577,7 @@ class GalleryPage(QObject):
         key = self.key(item)
         if key not in self.uses:
             gallery = self.gallery_of(item)
-            rows = gallery.info(item["id"]).get("settings") if gallery else None
+            rows = gallery.details(item).get("settings") if gallery else None
             self.uses[key] = comfy.names_used(rows if isinstance(rows, list) else [])
         return self.uses[key]
 
@@ -665,7 +669,7 @@ class GalleryPage(QObject):
         key = self.key(item)
         if key not in self.search_texts:
             gallery = self.gallery_of(item)
-            info = gallery.info(item["id"]) if gallery else {}
+            info = gallery.details(item) if gallery else {}
             rows = info.get("settings") if isinstance(info.get("settings"), list) else []
             parts = [item["id"], str(item.get("file") or ""), str(info.get("positive") or ""),
                      str(info.get("negative") or "")]
@@ -1050,7 +1054,7 @@ class GalleryPage(QObject):
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryNoteButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
-        info = self.gallery_of(item).info(item["id"]) if item else {}
+        info = self.gallery_of(item).details(item) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
         if item and item.get("root"):  # found in another gallery folder
             ui.galleryTitle.setText(f"{ui.galleryTitle.text()}   ·   in {Path(item['root']).name}")
@@ -1058,6 +1062,7 @@ class GalleryPage(QObject):
         self.fill_versions(item)
         self.version_picked()  # the buttons, and the Edit button's words, for the item or a picked version
         self.show_made_from_line(info)
+        self.show_info_warning(item, info)
         ui.galleryMeta.setText("   ·   ".join(
             str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
@@ -1074,6 +1079,22 @@ class GalleryPage(QObject):
         ui.galleryCopyNegativeButton.setEnabled(bool(self.texts["negative"]))
         ui.galleryCopySettingsButton.setEnabled(bool(shown_settings(ui.gallerySettingsView)))
         self.search_selected()
+
+    def show_info_warning(self, item, info):
+        """A warning when the item's info file (info.json) is missing or damaged: what is shown was read from
+        the clip or picture itself, and Rebuild writes a new info file."""
+        label = self.ui.galleryInfoWarning
+        if not (item and info.get("from_file")):
+            label.hide()
+            return
+        colour = "#b45309" if theme.light() else "#fbbf24"  # amber, readable in both modes
+        here = self.gallery_of(item) is self.gallery
+        fix = ('<a href="rebuild" style="color: %s; font-weight: bold;">Rebuild now</a> writes a new one '
+               "and keeps the old one." % colour) if here else \
+            f"Open its gallery folder ({html.escape(Path(item['root']).name)}) and pick Rebuild there."
+        label.setText(f'<span style="color: {colour};">⚠ This item\'s info file is missing or damaged, so its prompts '
+                      f"were read from the file itself. Its category, name and versions are safe.</span> {fix}")
+        label.show()
 
     # ----- merged clips: what they were made from
     def show_made_from_line(self, info):

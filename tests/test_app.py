@@ -2248,6 +2248,26 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002"])
         self.assertEqual(self.ui.galleryStatus.text(), "The Gallery's list was missing, so it was rebuilt: "
                                                        "2 items put back. Nothing was deleted.")
+        # an item whose info file was damaged: a warning, and its link rebuilds
+        ui = self.ui
+        (root / "0002" / "info.json").write_text("{ edited by hand", encoding="utf-8")
+        ui.galleryList.setCurrentRow(0)
+        ui.galleryList.setCurrentRow(1)
+        QApplication.processEvents()
+        warning = ui.galleryInfoWarning
+        self.assertTrue(warning.isVisible())
+        self.assertIn("info file is missing or damaged", warning.text())
+        ui.galleryList.setCurrentRow(0)
+        self.assertFalse(warning.isVisible())  # 0001 is fine
+        ui.galleryList.setCurrentRow(1)
+        with patch.object(gallery_page.QMessageBox, "question",
+                          lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
+            warning.linkActivated.emit("rebuild")
+        self.assertIn("1 damaged or missing info file repaired. Nothing was deleted.", ui.galleryStatus.text())
+        self.assertEqual((root / "0002" / "info-damaged.json").read_text(encoding="utf-8"), "{ edited by hand")
+        ui.galleryList.setCurrentRow(1)
+        QApplication.processEvents()
+        self.assertFalse(warning.isVisible())
 
     def test_gallery_shows_its_own_copy(self):
         ui, root = self.ui, self.open_gallery()
