@@ -6,3 +6,5 @@ dist/
 *.part
 *.kexvyn-part.mp4
 tools/
+# the todo list is kept on this computer only
+TODO.md
