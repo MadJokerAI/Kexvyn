@@ -6,5 +6,6 @@ dist/
 *.part
 *.kexvyn-part.mp4
 tools/
-# the todo list is kept on this computer only
+# notes kept on this computer only
 TODO.md
+MERGE_CLIPS_BRIEF.md
