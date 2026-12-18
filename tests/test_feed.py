@@ -46,6 +46,11 @@ class FeedTest(unittest.TestCase):
             p = patch.object(gallery, name, fake)  # never the real Recycle Bin
             p.start()
             self.addCleanup(p.stop)
+        # the viewer's "where should it be saved?" question, answered here: a new file, unless a test says otherwise
+        self.asked, self.answer = [], (viewer_module.SAVE_NEW, False)
+        p = patch.object(viewer_module.Viewer, "ask_where", lambda viewer: self.asked.append(1) or self.answer)
+        p.start()
+        self.addCleanup(p.stop)
         self.state_file = self.dir / "state.json"  # never the real one
         self.output = self.dir / "ComfyUI" / "output"
         self.output.mkdir(parents=True)
@@ -677,6 +682,53 @@ class FeedTest(unittest.TestCase):
         self.click(panel.save_button)
         self.assertGreater(QImage(str(self.output / "spot_edit.png")).pixelColor(150, 100).red(), 100)
         v.close()
+
+    def test_viewer_save_question_and_setting(self):
+        v = self.open_editor("fox.png", prompt="a red fox in snow")
+        panel = v.panel
+        self.assertTrue(self.feed.save_ask)  # it asks, at first
+        self.click(panel.right_button)
+        self.answer = None  # Cancel: nothing saved
+        self.click(panel.save_button)
+        self.assertEqual(len(self.asked), 1)
+        self.assertFalse((self.output / "fox_edit.png").exists())
+        self.assertTrue(panel.save_button.isEnabled())
+        self.answer = (viewer_module.SAVE_ORIGINAL, False)  # over the original
+        QTest.keyClick(v, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)  # Ctrl+S asks too
+        self.assertEqual(len(self.asked), 2)
+        picture = QImage(str(self.output / "fox.png"))
+        self.assertEqual(picture.width(), 200)  # the original is the turned picture now
+        self.assertEqual(picture.text("prompt"), "a red fox in snow")
+        self.assertFalse((self.output / "fox_edit.png").exists())
+        self.assertIn("fox.png", panel.status.text())
+        self.click(panel.flip_h_button)
+        self.answer = (viewer_module.SAVE_NEW, True)  # a new file, and don't ask again
+        self.click(panel.save_button)
+        self.assertTrue((self.output / "fox_edit.png").is_file())
+        self.assertFalse(self.feed.save_ask)
+        self.click(panel.flip_h_button)
+        self.click(panel.save_button)  # no question now: a new file again
+        self.assertEqual(len(self.asked), 3)
+        self.assertTrue((self.output / "fox_edit_2.png").is_file())
+        v.close()
+        wait_for(lambda: self.feed.viewer is None, 5)
+
+        self.window.show_app_settings()  # Settings shows the choice and can bring the question back
+        dialog = self.window.settings_dialog
+        self.assertFalse(dialog.feedSaveAskCheck.isChecked())
+        self.assertTrue(dialog.feedSaveNewButton.isChecked())
+        self.click(dialog.feedSaveOriginalButton)
+        self.assertFalse(dialog.feedSaveNewButton.isChecked())  # one or the other
+        self.assertTrue(dialog.themeDarkButton.isChecked() or dialog.themeLightButton.isChecked()
+                        or dialog.themeSystemButton.isChecked())  # a group of its own, not with the theme buttons
+        dialog.feedSaveAskCheck.setChecked(True)
+        self.assertTrue(self.feed.save_ask)
+        self.assertEqual(self.feed.save_mode, viewer_module.SAVE_ORIGINAL)
+        dialog.feedSaveAskCheck.setChecked(False)
+        dialog.close()
+        self.restart()  # remembered
+        self.assertFalse(self.window.feed.save_ask)
+        self.assertEqual(self.window.feed.save_mode, viewer_module.SAVE_ORIGINAL)
 
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file

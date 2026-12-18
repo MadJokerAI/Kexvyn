@@ -24,7 +24,7 @@ from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
                       inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
-from .feed_page import VIEWER, WINDOWS, FeedPage
+from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
@@ -773,12 +773,23 @@ class MainWindow(QObject):
             dialog.feedOpenGroup.addButton(dialog.feedOpenWindowsButton)
             dialog.feedOpenViewerButton.clicked.connect(lambda: self.feed.set_open_with(VIEWER))
             dialog.feedOpenWindowsButton.clicked.connect(lambda: self.feed.set_open_with(WINDOWS))
+            dialog.feedSaveGroup = QButtonGroup(dialog)
+            dialog.feedSaveGroup.addButton(dialog.feedSaveNewButton)
+            dialog.feedSaveGroup.addButton(dialog.feedSaveOriginalButton)
+            dialog.feedSaveNewButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_NEW))
+            dialog.feedSaveOriginalButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_ORIGINAL))
+            dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
         self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
+        dialog.feedSaveAskCheck.blockSignals(True)
+        dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
+        dialog.feedSaveAskCheck.blockSignals(False)
+        (dialog.feedSaveOriginalButton if self.feed.save_mode == SAVE_ORIGINAL
+         else dialog.feedSaveNewButton).setChecked(True)
         dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
         dialog.showGallerySettingsCheck.setChecked(not self.ui.gallerySettingsView.isHidden())
         dialog.show()

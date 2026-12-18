@@ -20,7 +20,7 @@ from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
 
 from . import theme
@@ -31,6 +31,7 @@ from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
 BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
 ZOOM_STEP = 1.25
+SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
 CORNER = 14  # pixels: how close to a corner of the crop box a press resizes it
 
 
@@ -458,7 +459,7 @@ class Viewer(QDialog):
         panel.undoWanted.connect(lambda: self.changed(self.edit.undo))
         panel.redoWanted.connect(lambda: self.changed(self.edit.redo))
         panel.resetWanted.connect(lambda: self.changed(self.edit.reset))
-        panel.saveWanted.connect(self.save_edit)
+        panel.saveWanted.connect(self.save_pressed)
         panel.saveAsWanted.connect(self.save_edit_as)
         panel.saveToGalleryWanted.connect(self.save_to_gallery)
         panel.brushChanged.connect(self.brush_changed)
@@ -697,6 +698,38 @@ class Viewer(QDialog):
             return
         self.feed.add_to_gallery([str(self.last_saved)])
 
+    def save_pressed(self):
+        """Save, Ctrl+S: over the original or as a new file beside it; asks first unless told not to.
+        True when it was saved."""
+        if self.edit is None or self.canvas.cropping():
+            return False
+        mode = self.feed.save_mode
+        if self.feed.save_ask:
+            answer = self.ask_where()
+            if answer is None:
+                return False  # Cancel
+            mode, dont_ask = answer
+            if dont_ask:  # remembered; Settings can turn the question on again
+                self.feed.set_save_choice(ask=False, mode=mode)
+        return self.save_edit(self.edit.path if mode == SAVE_ORIGINAL else None)
+
+    def ask_where(self):
+        """The question: (SAVE_ORIGINAL or SAVE_NEW, and whether "Don't ask again" was ticked), or None."""
+        name = Path(self.edit.path)
+        box = QMessageBox(QMessageBox.Icon.Question, "Kexvyn", "Where should the edited picture be saved?", parent=self)
+        box.setInformativeText(f"Over the original replaces {name.name}.\n"
+                               f"As a new file keeps it and saves {name.stem}{EDIT_ENDING}{name.suffix} beside it.")
+        original = box.addButton("Save over the original", QMessageBox.ButtonRole.DestructiveRole)
+        new = box.addButton("Save as a new file", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(original if self.feed.save_mode == SAVE_ORIGINAL else new)
+        remember = QCheckBox("Don't ask again (Settings can turn it back on)", box)
+        box.setCheckBox(remember)
+        box.exec()
+        if box.clickedButton() not in (original, new):
+            return None
+        return (SAVE_ORIGINAL if box.clickedButton() is original else SAVE_NEW), remember.isChecked()
+
     def save_edit_as(self):
         """The Windows save window, in the picture's folder with name_edit filled in."""
         if self.edit is None or self.canvas.cropping():
@@ -722,7 +755,7 @@ class Viewer(QDialog):
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:
-            return self.save_edit()
+            return self.save_pressed()
         if answer == QMessageBox.StandardButton.Discard:
             self.edit = None
             return True
@@ -763,7 +796,7 @@ class Viewer(QDialog):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier and self.edit is not None:
             action = {Qt.Key.Key_Z: self.panel.undoWanted.emit, Qt.Key.Key_Y: self.panel.redoWanted.emit,
                       Qt.Key.Key_S: self.save_edit_as if event.modifiers() & Qt.KeyboardModifier.ShiftModifier
-                      else self.save_edit}.get(key)
+                      else self.save_pressed}.get(key)
             if action is not None:
                 action()
                 return

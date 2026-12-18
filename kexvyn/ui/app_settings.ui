@@ -343,6 +343,87 @@
     </layout>
    </item>
    <item>
+    <widget class="QCheckBox" name="feedSaveAskCheck">
+     <property name="text">
+      <string>Ask where to save an edited picture</string>
+     </property>
+     <property name="toolTip">
+      <string>The viewer's Save asks: over the original, or as a new file (…_edit) beside it</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="feedSaveModeLabel">
+     <property name="text">
+      <string>When it doesn't ask, Save puts the edited picture</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="feedSaveModeLayout">
+     <property name="spacing">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="feedSaveNewButton">
+       <property name="text">
+        <string>As a new file (_edit)</string>
+       </property>
+       <property name="toolTip">
+        <string>Beside the original, which is kept as it is</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>100</width>
+         <height>32</height>
+        </size>
+       </property>
+       <property name="checkable">
+        <bool>true</bool>
+       </property>
+       <property name="autoExclusive">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="feedSaveOriginalButton">
+       <property name="text">
+        <string>Over the original</string>
+       </property>
+       <property name="toolTip">
+        <string>The original file is replaced by the edited picture</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>100</width>
+         <height>32</height>
+        </size>
+       </property>
+       <property name="checkable">
+        <bool>true</bool>
+       </property>
+       <property name="autoExclusive">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="feedSaveModeSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="QLabel" name="updatesLabel">
      <property name="text">
       <string>Updates</string>

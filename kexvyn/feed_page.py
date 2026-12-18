@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, theme, video, win_thumbs
 from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import Viewer
+from .viewer import SAVE_NEW, SAVE_ORIGINAL, Viewer
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -190,6 +190,8 @@ class FeedPage(QObject):
         self.tasks = []
         self.closing = False
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
+        self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
+        self.save_mode = SAVE_NEW  # where Save puts it when it doesn't ask
         self.viewer = None
 
         self.watcher = QFileSystemWatcher(self)
@@ -258,7 +260,8 @@ class FeedPage(QObject):
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
-                "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with}
+                "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
+                "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode}
 
     def restore(self, data):
         ui = self.ui
@@ -281,6 +284,10 @@ class FeedPage(QObject):
                 check.blockSignals(False)
         if data.get("feed_double_click") in (VIEWER, WINDOWS):
             self.open_with = data["feed_double_click"]
+        if isinstance(data.get("edit_save_ask"), bool):
+            self.save_ask = data["edit_save_ask"]
+        if data.get("edit_save_mode") in (SAVE_NEW, SAVE_ORIGINAL):
+            self.save_mode = data["edit_save_mode"]
         self.show_folders()
         self.watch()
 
@@ -651,6 +658,14 @@ class FeedPage(QObject):
         if choice in (VIEWER, WINDOWS) and choice != self.open_with:
             self.open_with = choice
             self.changed.emit()
+
+    def set_save_choice(self, ask=None, mode=None):
+        """Whether the viewer's Save asks, and where it saves when it doesn't (from Settings or the question)."""
+        if ask is not None:
+            self.save_ask = ask
+        if mode in (SAVE_NEW, SAVE_ORIGINAL):
+            self.save_mode = mode
+        self.changed.emit()
 
     def open_viewer(self):
         """The chosen file large, in the viewer, which steps through the files the Feed shows, in its order."""

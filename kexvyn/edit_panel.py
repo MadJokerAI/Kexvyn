@@ -152,8 +152,8 @@ class EditPanel(QWidget):
         for button in (self.undo_button, self.redo_button, self.reset_button):
             history.addWidget(button)
         layout.addLayout(history)
-        self.save_button = self.button("Save", "Save a copy beside the original, called …_edit (Ctrl+S). "
-                                       "The original is never changed.", self.saveWanted.emit)
+        self.save_button = self.button("Save", "Save the edited picture over the original, or as a new file (…_edit) "
+                                       "beside it (Ctrl+S). Settings decides whether it asks.", self.saveWanted.emit)
         self.save_button.setProperty("primary", True)  # blue, like Start
         self.save_as_button = self.button("Save as…", "Choose the folder, name and kind of file (Ctrl+Shift+S)",
                                           self.saveAsWanted.emit)
