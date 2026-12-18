@@ -76,6 +76,9 @@ Step 1, corrections:
 - [x] Save as… button beside Save (asked 2026-12-18): a Windows save window that opens in the picture's folder with
       name_edit.png filled in; you can pick another folder, name and kind (PNG, JPG, WebP). PNGs keep their ComfyUI text.
       Picking an existing file: Windows asks "Replace?" first. Test it.
+- [x] "Save to Gallery" button, third beside Save and Save as… (asked 2026-12-18): saves the new _edit file beside the
+      original (as Save does), then adds it to the gallery through the same popup as + Gallery (category, notes,
+      prompt read from the file). The viewer stays on the picture. Test it.
 Step 2, brushes (each with size and strength sliders and a round outline that follows the mouse):
 - [ ] Spot heal: paint over a blemish, it is filled from around it (numpy).
 - [ ] Clone: Alt-click a good area, then paint it over a bad one.

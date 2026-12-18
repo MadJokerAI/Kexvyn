@@ -365,9 +365,11 @@ class Viewer(QDialog):
         panel.resetWanted.connect(lambda: self.changed(self.edit.reset))
         panel.saveWanted.connect(self.save_edit)
         panel.saveAsWanted.connect(self.save_edit_as)
+        panel.saveToGalleryWanted.connect(self.save_to_gallery)
         self.edit = None  # the corrections of the picture shown, while Edit is on
         self.picture = QImage()  # the picture shown, as read from its file
         self.shown = None  # the file shown
+        self.last_saved = None
 
         # clips: played without sound (no audio output), round and round
         self.sink = QVideoSink(self)
@@ -484,6 +486,7 @@ class Viewer(QDialog):
         if self.picture.isNull():
             return
         self.edit = PhotoEdit(self.path(), self.picture)
+        self.last_saved = None  # the file the last save made
         self.panel.status.setText("")
         self.show_edit()
 
@@ -530,9 +533,18 @@ class Viewer(QDialog):
             return False
         finally:
             QApplication.restoreOverrideCursor()
+        self.last_saved = target
         self.panel.status.setText(f"Saved as {target.name}")
         self.show_edit(keep_view=True)
         return True
+
+    def save_to_gallery(self):
+        """Save (unless just saved) and add the new file to the gallery, with the same popup as + Gallery."""
+        if self.edit is None or self.canvas.cropping():
+            return
+        if (self.edit.unsaved() or self.last_saved is None) and not self.save_edit():
+            return
+        self.feed.add_to_gallery([str(self.last_saved)])
 
     def save_edit_as(self):
         """The Windows save window, in the picture's folder with name_edit filled in."""

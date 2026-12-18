@@ -28,6 +28,7 @@ class EditPanel(QWidget):
     resetWanted = Signal()
     saveWanted = Signal()
     saveAsWanted = Signal()
+    saveToGalleryWanted = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -117,6 +118,9 @@ class EditPanel(QWidget):
         saving.addWidget(self.save_button)
         saving.addWidget(self.save_as_button)
         layout.addLayout(saving)
+        self.gallery_button = self.button("Save to Gallery", "Save a copy beside the original (…_edit), then add "
+                                          "it to the gallery folder chosen on the Feed", self.saveToGalleryWanted.emit)
+        layout.addWidget(self.gallery_button)
         self.status = QLabel(self)
         self.status.setWordWrap(True)
         self.status.setProperty("muted", True)
@@ -173,3 +177,4 @@ class EditPanel(QWidget):
         self.reset_button.setEnabled(not state.plain and not cropping)
         self.save_button.setEnabled(unsaved and not cropping)
         self.save_as_button.setEnabled(not cropping)  # also to save a copy in another kind or place
+        self.gallery_button.setEnabled(not state.plain and not cropping)  # something changed, saved or not

@@ -490,6 +490,25 @@ class FeedTest(unittest.TestCase):
         self.assertFalse(list(self.output.glob("*.saving")))  # no half-written file left behind
         v.close()
 
+    def test_viewer_save_to_gallery(self):
+        root = self.make_gallery("Pets")
+        v = self.open_editor("fox.png", prompt="a red fox in snow")
+        panel = v.panel
+        self.assertFalse(panel.gallery_button.isEnabled())  # nothing changed yet
+        self.click(panel.left_button)
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+            self.click(panel.gallery_button)
+        self.gallery_idle()
+        self.assertTrue((self.output / "fox_edit.png").is_file())  # saved beside the original first
+        items = Gallery(root).load()["items"]
+        self.assertEqual([item["file"] for item in items], ["fox_edit.png"])  # then added
+        self.assertEqual(items[0]["category"], "Animals")
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: None):  # Cancel in the popup
+            self.click(panel.gallery_button)  # already saved: no second file
+        self.assertFalse((self.output / "fox_edit_2.png").exists())
+        self.assertEqual(v.name.text(), "fox.png")  # still on the picture
+        v.close()
+
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file
         v = self.open_editor("fox.png")
