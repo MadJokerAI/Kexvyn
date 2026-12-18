@@ -760,6 +760,9 @@ class MainWindow(QObject):
     def show_app_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
+            # the list on the left chooses which section shows on the right: both are in the same order
+            dialog.settingsSections.currentRowChanged.connect(dialog.settingsPages.setCurrentIndex)
+            dialog.settingsSections.setCurrentRow(0)
             for mode in theme.MODES:
                 getattr(dialog, f"theme{mode}Button").clicked.connect(lambda _=False, m=mode: self.pick_theme(m))
             dialog.showPromptSettingsCheck.toggled.connect(lambda on: self.show_part("show_prompt_settings", on))

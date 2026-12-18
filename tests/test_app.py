@@ -2484,6 +2484,22 @@ class AppTest(unittest.TestCase):
         self.assertFalse(self.ui.promptSettingsCard.isHidden())
         self.assertFalse(self.ui.gallerySettingsView.isHidden())
 
+    def test_settings_sections(self):
+        """The list on the left shows one section at a time on the right."""
+        self.click(self.ui.appSettingsButton)
+        dialog = self.window.settings_dialog
+        sections, pages = dialog.settingsSections, dialog.settingsPages
+        self.assertEqual(sections.count(), pages.count())
+        first_in = {"General": dialog.themeDarkButton, "Feed & viewer": dialog.feedOpenViewerButton,
+                    "Saving": dialog.feedSaveAskCheck, "Gallery & prompts": dialog.showGallerySettingsCheck,
+                    "Updates": dialog.checkUpdatesButton}
+        self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
+        self.assertTrue(dialog.themeDarkButton.isVisible())  # General is shown first
+        for row, shown in enumerate(first_in.values()):
+            rect = sections.visualItemRect(sections.item(row))
+            QTest.mouseClick(sections.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+            self.assertEqual([w.isVisible() for w in first_in.values()], [w is shown for w in first_in.values()])
+
     def test_about(self):
         self.click(self.ui.aboutButton)
         about = self.window.about_dialog

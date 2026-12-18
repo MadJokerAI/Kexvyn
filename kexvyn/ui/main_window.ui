@@ -67,6 +67,8 @@ QTreeWidget::item { padding: 4px; }
 QTreeWidget::item:hover { background: #363b46; }
 QTreeWidget::item:selected { background: #1e3a8a; color: #ffffff; }
 QListWidget#galleryList { outline: none; }
+QListWidget#settingsSections { outline: none; }
+QListWidget#settingsSections::item { padding: 9px 10px; }
 QWidget#galleryVersionsBox { background: transparent; }
 QListWidget#galleryList::item:selected { background: #2563eb; }
 QSplitter::handle { background: transparent; }
