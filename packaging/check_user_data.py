@@ -149,8 +149,10 @@ Gallery(r"{gallery}").add(r"{pictures / 'new.png'}", "Wild")
             any(category not in after_list["categories"] for category in before_list["categories"]):
         sys.exit("Adding an item with this version changed the items or categories that were there.")
     after = snapshot(data)
+    # the list changes, and so does its backup copy (made by v0.6.0 and later), which follows the list
+    may_change = {str(Path("Gallery") / "gallery.json"), str(Path("Gallery") / "gallery.json.bak")}
     for name, digest in before.items():
-        if name != str(Path("Gallery") / "gallery.json") and after.get(name) != digest:
+        if name not in may_change and after.get(name) != digest:
             sys.exit(f"Adding an item with this version changed or removed {name}.")
 
     # 4. the last release can still open them
