@@ -1,4 +1,5 @@
-"""Build the program, test it, and make the installer:  py packaging/build.py"""
+"""Build the program, test it, and make the installer:  py packaging/build.py
+It first runs check_user_data.py, so a version that could harm people's Gallery or Notes is never built."""
 import hashlib
 import os
 import shutil
@@ -221,6 +222,7 @@ def release_files(setup):
     if not notes.exists():  # never overwrite notes already written
         notes.write_text(
             f"## What's new in Kexvyn {__version__}\n\n- \n\n## Fixed\n\n- \n\n"
+            "Your Gallery and Notes folders are safe: updates never change or remove them.\n\n"
             "<!-- Paste this into the release on GitHub. Tag it v" + __version__ + " and attach "
             f"{setup.name} and {checksum.name}. -->\n", encoding="utf-8")
     print(setup, checksum, notes, sep="\n")
@@ -269,6 +271,8 @@ def dmg():
 
 
 if __name__ == "__main__":
+    # first: this version must not harm the Gallery and Notes folders people already have
+    subprocess.run([sys.executable, str(ROOT / "packaging" / "check_user_data.py")], check=True)
     exif = build()
     if MAC:
         check(APP / "Contents" / "MacOS" / "Kexvyn", exif, home=APP)

@@ -90,6 +90,21 @@ Get Kexvyn from [Releases](https://github.com/MadJokerAI/Kexvyn/releases). Every
 Smooth motion with RIFE runs on your graphics card. On a computer without one, Kexvyn uses FFmpeg's slower way
 instead. To update on Mac or Linux, download the new file from Releases.
 
+### Updates keep your Gallery and Notes safe
+
+An update never changes or removes your Gallery or Notes folders. New versions only add things, and before
+each release Kexvyn is checked against folders made by the version before it. You can also go back to an
+older version and keep using the same folders.
+
+If a file gets lost or damaged anyway:
+
+- **Gallery:** every change keeps a spare copy of the list (`gallery.json.bak`). When the list is deleted,
+  the Gallery puts it back by itself the next time it opens, with your categories, prompts and edited
+  versions. When it is damaged, pick **Rebuild** in the Gallery's folder list. Nothing is deleted: the old
+  list is kept as `gallery.json.before-rebuild`.
+- **Notes:** each note keeps a spare copy too (`note.json.bak`). A deleted or damaged note comes back by
+  itself when you open Notes & Ideas, with its text and files. A damaged file is kept as `note-damaged.json`.
+
 ## About
 
 Kexvyn is made by MadJokerAI.
@@ -148,6 +163,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder
+- `packaging/check_user_data.py`: makes a Gallery and Notes folder with the last release and checks that this
+  version opens them without changing anything (`build.py` runs it first)
 
 The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
 Colours are in the `styleSheet` property of `MainWindow`, written for dark mode.
@@ -156,7 +173,9 @@ Light mode swaps each dark colour for its partner in `kexvyn/theme.py`, so give 
 
 ## Build the Windows program
 
-`py packaging/build.py` makes `dist/Kexvyn` (the program), tests it, and makes `dist/Kexvyn-Setup.exe`.
+`py packaging/build.py` first checks that this version can't harm the Gallery and Notes folders made by the
+last release (`packaging/check_user_data.py`), then makes `dist/Kexvyn` (the program), tests it, and makes
+`dist/Kexvyn-Setup.exe`.
 It needs PyInstaller, FFmpeg and Inno Setup.
 ExifTool is included when `tools/exiftool` holds `exiftool.exe` with its `exiftool_files` folder beside it
 (both from the ExifTool zip; `tools/` is not in Git). Without it, the program shows FFmpeg's shorter list. The version number is in `kexvyn/__init__.py`.

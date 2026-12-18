@@ -18,11 +18,23 @@ old-release check (a Gallery and Notes made with the last release, opened with t
       one kept as note-damaged.json); with neither, a note folder with files comes back as "Recovered note".
 - [x] Tests: list deleted, list damaged, item folder without info.json, note without note.json; everything
       that can come back does, and no file is ever removed.
-- [ ] Automatic check in the build (packaging/check_user_data.py): makes a Gallery and Notes with the last
+- [x] Automatic check in the build (packaging/check_user_data.py): makes a Gallery and Notes with the last
       release's code, opens them with the new code, and stops the build if anything changed or vanished.
-- [ ] Info about updates: README section "Updates keep your Gallery and Notes safe" (updates never change or
+- [x] Info about updates: README section "Updates keep your Gallery and Notes safe" (updates never change or
       remove your folders; how to rebuild if a file gets lost); the same on the wiki Gallery and Notes &
       Ideas pages, with a Rebuild section; a line about it in every release's notes.
+
+## Presets and Quick-Clip (plan approved 2026-12-18; build presets first, then Quick-Clip)
+- [ ] Video page (Single / Batch only): a **Preset** dropdown at the right end of the tab row, after the Save tab.
+      Picking a preset fills every tab (Logo, Text, Audio, Color, Metadata, Quality & Motion, Format & Size, Save).
+      At the bottom: "Save current settings as new preset…" (asks for a name), "Update “name”", "Rename…",
+      "Delete…" (asks first). Kept in the settings file; only add fields, never break old presets.
+- [ ] Each preset has an "Also add to the Gallery" tick box, off by default (used by Quick-Clip).
+- [ ] Feed page: a **Quick-Clip** button beside Open / Show / Add to note. It shows one button per preset; the
+      selected clips (several with Ctrl/Shift) are saved at once with that preset, to its Save tab's place,
+      without opening the Video page or changing its settings. Status: "2 clips saved with “name”".
+      With no presets: "Make a preset on the Video page first".
+- [ ] Tests, README and wiki (Video and Feed pages, new screenshots).
 
 ## Notes & Ideas
 - [ ] Maybe later: when the notes folder is changed and notes already exist, offer to move them to the new folder (today they stay in the old one).
