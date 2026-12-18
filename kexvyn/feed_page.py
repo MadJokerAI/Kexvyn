@@ -169,6 +169,7 @@ class TickDelegate(QStyledItemDelegate):
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
+    quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
 
     def __init__(self, gallery_page, parent_ui):
         super().__init__(parent_ui)
@@ -225,6 +226,9 @@ class FeedPage(QObject):
         ui.feedShowButton.clicked.connect(self.show_file)
         ui.feedNoteButton.clicked.connect(lambda: self.chosen() and self.noteWanted.emit(
             [str(path) for path in self.chosen()], ui.feedNoteButton))
+        ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
+            [str(path) for path in self.chosen()], ui.feedQuickClipButton))
+        self.say("")  # the status line shows only when it has something to say
         ui.feedAddButton.clicked.connect(self.add_to_gallery)
         ui.feedRemoveButton.clicked.connect(self.remove_from_gallery)
         ui.feedPreview.installEventFilter(self)  # double-click opens the file
@@ -549,16 +553,19 @@ class FeedPage(QObject):
         ui, chosen = self.ui, self.chosen()
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedNoteButton.setEnabled(bool(chosen))
-        ui.feedAddButton.setText(f"Add {len(chosen)} files to Gallery" if len(chosen) > 1 else "Add to Gallery")
-        # Remove from (gallery): only for files that are in one
+        ui.feedQuickClipButton.setEnabled(any(is_video(path) for path in chosen))
+        ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
+        ui.feedAddButton.setToolTip(f"Add {len(chosen)} files to the gallery folder above" if len(chosen) > 1 else
+                                    "Add to the gallery folder above")
+        # − Gallery (remove from it): only for files that are in one; the tooltip names the gallery
         found = self.in_gallery()
         galleries = {file_key(root): Path(root).name for _path, root, _id in found}
         button = ui.feedRemoveButton
         button.setEnabled(bool(found))
-        button.setText(f"Remove from {next(iter(galleries.values()))}" if len(galleries) == 1 else
-                       "Remove from galleries" if galleries else "Remove from gallery")
-        button.setToolTip("The gallery's copy is removed; your own file here is not touched." if found else
-                          "Select a file that is in a gallery (it has a green tick)")
+        where = (next(iter(galleries.values())) if len(galleries) == 1 else "galleries" if galleries else "gallery")
+        button.setText(f"− Gallery ({len(found)})" if len(found) > 1 else "− Gallery")
+        button.setToolTip(f"Remove from {where}. The gallery's copy is removed; your own file here is not touched."
+                          if found else "Select a file that is in a gallery (it has a green tick)")
 
     def show_details(self):
         ui, path = self.ui, self.current()
@@ -636,6 +643,7 @@ class FeedPage(QObject):
 
     def say(self, text):
         self.ui.feedStatus.setText(text)
+        self.ui.feedStatus.setVisible(bool(text))  # no empty line under the buttons
 
     # ----- the Gallery
     def show_galleries(self):

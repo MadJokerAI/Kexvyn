@@ -135,8 +135,10 @@ Kexvyn is written in Python with PySide6 (Qt).
 - Install: `py -m pip install -r requirements.txt` 
 - Run the app: `py main.py`
 - Edit the layout: `py design.py`, save in Designer, then restart the app
-- Run the tests: `py -m unittest discover tests`. Their windows are drawn off-screen, so they never take the
-  focus from another window; set `KEXVYN_TEST_VISIBLE=1` to see them
+- Run the tests: `py tests/run_all.py` runs them all in groups side by side, in about 3 minutes
+  (`py tests/run_all.py feed` runs only those with "feed" in their name). `py -m unittest discover tests`
+  runs them one after another, in about 10 minutes. Their windows are drawn off-screen, so they never take
+  the focus from another window; set `KEXVYN_TEST_VISIBLE=1` to see them
 
 ## Files
 
@@ -195,4 +197,4 @@ files attached and the notes pasted in, for the update check in Settings.
 
 - FFmpeg and FFprobe must be in `tools/ffmpeg`, installed (found on PATH), or placed next to `main.py`
 - `kexvyn/video.py`: reads and exports videos, no interface code
-- Run the tests: `py -m unittest discover tests`
+- Run the tests: `py tests/run_all.py` (or `py -m unittest discover tests`, one at a time)

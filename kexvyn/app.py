@@ -22,7 +22,7 @@ from . import __version__, comfy, exiftool, images, presets, state, theme, video
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
-                      inside_a_gallery, seconds_of)
+                      inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
 from .notes_page import NotesPage
@@ -249,6 +249,8 @@ class MainWindow(QObject):
         self.notes.changed.connect(self.save_timer.start)
         self.gallery.noteWanted.connect(self.notes.offer_menu)  # Add to note… in the Gallery and the Feed
         self.feed.noteWanted.connect(self.notes.offer_menu)
+        self.feed.quickClipWanted.connect(self.quick_clip_menu)
+        self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
         self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
@@ -1256,6 +1258,11 @@ class MainWindow(QObject):
         """Set the page from a preset. A setting it doesn't hold stays as it is."""
         if preset is None:
             return
+        self.set_from_preset(preset)
+        self.preset_name = preset["name"]
+        self.ui.statusLabel.setText(f"Using the preset “{preset['name']}”")
+
+    def set_from_preset(self, preset):
         settings = preset["settings"]
         self.apply_page_state(settings)
         logo = settings.get("logo_path")
@@ -1268,8 +1275,99 @@ class MainWindow(QObject):
                     self.logo_slot = empty
                 self.set_logo(logo)
         self.show_logo()
-        self.preset_name = preset["name"]
-        self.ui.statusLabel.setText(f"Using the preset “{preset['name']}”")
+
+    # ----- Quick-Clip: the Feed's selected clips saved with a preset, without changing the Video page
+    def quick_clip_menu(self, paths, button):
+        menu = QMenu(button)
+        for preset in self.presets:
+            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset))
+        if not self.presets:
+            menu.addAction("Make a preset on the Video page first").setEnabled(False)
+            menu.addAction("Go to the Video page", lambda: self.ui.videoPageButton.click())
+        self.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
+
+    def preset_export_settings(self, preset):
+        """The settings a preset saves with, read by setting the page from it for a moment and then back.
+        Returns (settings, "") or (None, what is wrong)."""
+        ui = self.ui
+        before, caption = self.page_state(), ui.captionEdit.toPlainText()
+        slots, slot, undo, name = list(self.logo_slots), self.logo_slot, list(self.logo_undo), self.preset_name
+        try:
+            self.set_from_preset(preset)
+            settings = self.settings()
+            if settings.use_logo and not settings.logo:
+                return None, f"The logo of “{preset['name']}” was not found. Pick the preset on the Video page and load its logo again."
+            if settings.use_text and not video.has_text(settings):
+                return None, f"“{preset['name']}” adds a text box without any text. Pick it on the Video page and type some."
+            try:
+                return replace(settings, metadata=self.metadata()), ""
+            except ValueError as exc:
+                return None, str(exc)
+        finally:
+            self.apply_page_state(before)
+            ui.captionEdit.setPlainText(caption)  # an empty one is not set from saved settings
+            self.logo_slots, self.logo_slot, self.logo_undo, self.preset_name = slots, slot, undo, name
+            self.show_logo()
+
+    def quick_clip(self, paths, preset):
+        feed = self.feed
+        clips = [path for path in paths if is_video(path)]
+        if self.quick is not None:
+            QMessageBox.information(feed.ui, "Quick-Clip", "A Quick-Clip is still being saved. Try again when it's done.")
+            return
+        if not video.FFMPEG:
+            QMessageBox.critical(feed.ui, "Quick-Clip", "FFmpeg was not found. Install it, then restart Kexvyn.")
+            return
+        settings, problem = self.preset_export_settings(preset)
+        if problem:
+            QMessageBox.information(feed.ui, "Quick-Clip", problem)
+            return
+        if settings.outdir:
+            try:
+                if not Path(settings.outdir).is_absolute():
+                    raise OSError(f"Pick “{preset['name']}” on the Video page and choose the folder with Browse.")
+                Path(settings.outdir).mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                QMessageBox.warning(feed.ui, "Quick-Clip", f"Can't save to this folder:\n{settings.outdir}\n\n{exc}")
+                return
+        # a Gallery file saved "next to the file" goes in its item's versions folder, shown with the item
+        folders = {path: str(Path(*self.gallery_item_of(path), VERSIONS)) for path in clips
+                   if not settings.outdir and self.gallery_item_of(path)}
+        worker = ExportThread(clips, clips, settings, self, folders=folders)
+        saved, failed = [], []
+        self.quick = (worker, preset["name"], saved, failed, len(paths) - len(clips), preset["gallery"])
+        worker.progress.connect(lambda fraction: feed.say(f"Quick-Clip with “{preset['name']}”: {round(fraction * 100)}%"))
+        worker.saved.connect(lambda source, made: self.quick_clip_saved(source, made, saved))
+        worker.failed.connect(lambda path, reason: failed.append(f"{Path(path).name}: {reason}"))
+        worker.finished.connect(self.quick_clip_done)
+        feed.say(f"Quick-Clip with “{preset['name']}”…")
+        worker.start()
+
+    def quick_clip_saved(self, source, made, saved):
+        saved.append(made)
+        belongs = self.gallery_item_of(source)
+        if belongs:
+            try:
+                Gallery(belongs[0]).add_edit(belongs[1], made)
+            except (OSError, ValueError):
+                pass  # the saved file is fine; only the note in the gallery is missing
+
+    def quick_clip_done(self):
+        worker, name, saved, failed, skipped, to_gallery = self.quick
+        self.quick = None
+        worker.deleteLater()
+        words = f"{len(saved)} {'clip' if len(saved) == 1 else 'clips'} saved with “{name}”"
+        if worker.cancelled:
+            words = f"Quick-Clip stopped: {words}"
+        if skipped:
+            words += f". {skipped} {'picture was' if skipped == 1 else 'pictures were'} left out: Quick-Clip is for clips"
+        self.feed.say(words)
+        if any(self.gallery_item_of(path) for path in worker.files):
+            self.gallery.refresh()  # the new versions' badges
+        if failed:
+            QMessageBox.warning(self.feed.ui, "Quick-Clip", "Some clips were not saved:\n\n" + "\n\n".join(failed))
+        if saved and to_gallery and not worker.cancelled:
+            self.gallery.add(saved)
 
     def explain_extra_tags(self):
         """The ? next to Extra tags: the help, shown at once below it."""
@@ -2404,7 +2502,7 @@ class MainWindow(QObject):
             action.triggered.connect(lambda _=False, v=seconds: self.set_cut(index, seconds=v))
 
     def show_menu(self, menu, where=None):
-        """Open a timeline menu where the mouse is. (The tests answer it in its place.)"""
+        """Open a menu (a timeline one where the mouse is). The tests answer it in its place."""
         menu.exec(where or QCursor.pos())
 
     def clip_menu(self, path, where=None):
@@ -3052,9 +3150,10 @@ class MainWindow(QObject):
             self.metadata_window.shut_down()
         self.player.setSource(QUrl())
         self.stop_music()  # also lets go of the added audio file
-        if self.worker is not None:
-            self.worker.cancel()
-            self.worker.wait()
+        for worker in (self.worker, self.quick[0] if self.quick else None):
+            if worker is not None:
+                worker.cancel()
+                worker.wait()
         self.temp.cleanup()
 
 

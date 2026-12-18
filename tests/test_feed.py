@@ -195,7 +195,7 @@ class FeedTest(unittest.TestCase):
         self.watch(self.output)
         self.assertEqual(self.f.feedGalleryCombo.currentText(), "Pets")
         self.select("cat.png", "dog.png")
-        self.assertEqual(self.f.feedAddButton.text(), "Add 2 files to Gallery")
+        self.assertEqual(self.f.feedAddButton.text(), "+ Gallery (2)")
         with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
             self.click(self.f.feedAddButton)
         self.gallery_idle()
@@ -231,7 +231,7 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.watch(self.output)
         button = self.f.feedRemoveButton
-        self.assertEqual((button.text(), button.isEnabled()), ("Remove from gallery", False))
+        self.assertEqual((button.text(), button.isEnabled()), ("− Gallery", False))
         self.assertTrue(self.f.feedTitleTick.isHidden())
         for name, folder in (("cat.png", "Pets"), ("dog.png", "Pets"), ("bird.png", "Birds")):
             index = self.f.feedGalleryCombo.findText(folder)
@@ -244,10 +244,12 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.names(), ["✓ bird.png", "✓ dog.png", "✓ cat.png"])
         # the button names the gallery of what is selected, and the tick shows in front of the title
         self.select("dog.png")
-        self.assertEqual((button.text(), button.isEnabled()), ("Remove from Pets", True))
+        self.assertEqual((button.text(), button.isEnabled()), ("− Gallery", True))
+        self.assertTrue(button.toolTip().startswith("Remove from Pets."))
         self.assertFalse(self.f.feedTitleTick.isHidden())
         self.select("dog.png", "bird.png")
-        self.assertEqual(button.text(), "Remove from galleries")
+        self.assertEqual(button.text(), "− Gallery (2)")
+        self.assertTrue(button.toolTip().startswith("Remove from galleries."))
         # asks first; No keeps it
         asked = []
         with patch.object(gallery_page.GalleryPage, "confirm", lambda page, text, action: asked.append(text) or False):
@@ -261,7 +263,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedStatus.text(), "Removed 1 file from Pets.")
         self.assertEqual(self.names(), ["✓ bird.png", "dog.png", "✓ cat.png"])
         self.assertTrue((self.output / "dog.png").is_file())  # the file here is not touched
-        self.assertEqual((button.text(), button.isEnabled()), ("Remove from gallery", False))  # dog.png is still selected
+        self.assertEqual((button.text(), button.isEnabled()), ("− Gallery", False))  # dog.png is still selected
         self.assertTrue(self.f.feedTitleTick.isHidden())
         # several at once, from two galleries
         self.select("cat.png", "bird.png")
@@ -286,6 +288,53 @@ class FeedTest(unittest.TestCase):
             self.select("fox.png")
             QTest.mouseDClick(self.f.feedPreview, Qt.MouseButton.LeftButton)
         self.assertEqual([Path(path) for path in opened], [self.output / "fox.png"])
+
+    def test_quick_clip(self):
+        ui, f = self.ui, self.f
+        clip = self.output / "fox.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", clip)
+        self.picture("still.png", age=10)
+        self.open_feed()
+        self.watch(self.output)
+        self.thumbs_made()
+        # a preset: a clip without logo or text, with its own name ending, saved in its own folder
+        out = self.dir / "quick"
+        ui.useLogoCheck.setChecked(False)
+        ui.useTextCheck.setChecked(False)
+        ui.suffixEdit.setText("_quick")
+        ui.outputFolderEdit.setText(str(out))
+        ui.marginSlider.setValue(70)
+        self.window.presets = [{"name": "Quick", "settings": self.window.preset_settings(), "gallery": False}]
+        # the page afterwards: other settings, which Quick-Clip must not change
+        ui.suffixEdit.setText("_page")
+        ui.outputFolderEdit.setText("")
+        ui.marginSlider.setValue(20)
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("")
+        self.select("still.png")
+        self.assertFalse(f.feedQuickClipButton.isEnabled())  # pictures alone: Quick-Clip is for clips
+        self.select("fox.mp4", "still.png")
+        self.assertTrue(f.feedQuickClipButton.isEnabled())
+        self.window.quick_clip([str(path) for path in self.feed.chosen()], self.window.presets[0])
+        wait_for(lambda: self.window.quick is None, 120)
+        self.assertEqual([path.name for path in out.iterdir()], ["fox_quick.mp4"])
+        self.assertIn("1 clip saved with “Quick”. 1 picture was left out", f.feedStatus.text())
+        self.assertEqual((ui.suffixEdit.text(), ui.outputFolderEdit.text(), ui.marginSlider.value(),
+                          ui.useTextCheck.isChecked(), ui.captionEdit.toPlainText()), ("_page", "", 20, True, ""))
+        self.assertEqual(self.boxes, [])
+        # a preset that can't be used says why, and saves nothing
+        broken = {"name": "Broken", "settings": {"use_logo": True, "logo_path": str(self.dir / "gone.png")},
+                  "gallery": False}
+        self.window.quick_clip([str(clip)], broken)
+        self.assertIsNone(self.window.quick)
+        self.assertIn("The logo of “Broken” was not found", self.boxes[0])
+        self.assertEqual(self.window.logo_slots, [""] * 5)  # the page's logo slots are as they were
+        # with no presets, the menu says where to make one
+        self.window.presets = []
+        with patch.object(kexvyn_app.MainWindow, "show_menu", lambda _window, menu, *a: self.boxes.append(
+                [action.text() for action in menu.actions()])):
+            self.click(f.feedQuickClipButton)
+        self.assertEqual(self.boxes[-1], ["Make a preset on the Video page first", "Go to the Video page"])
 
     def test_badges_show_image_or_clip(self):
         self.picture("white.png", color="#ffffff")
