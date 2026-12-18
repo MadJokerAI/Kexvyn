@@ -159,6 +159,7 @@ class Merger(video.Exporter):
     def __init__(self):
         super().__init__()
         self.model, self.gpu = "v4.6", None  # for Seamless cut: as chosen under Smooth motion
+        self.longest_side = None  # pixels: a smaller video, for a quick preview; None: the first clip's size
 
     def merge(self, clips, dst, s, options, on_progress=lambda fraction: None, pieces=None):
         """clips: the pieces in order, by name. pieces: name -> (file, start, end) for a piece that is part of
@@ -193,6 +194,9 @@ class Merger(video.Exporter):
             raise RuntimeError("Tick at least two clips to merge them.")
         infos = [video.probe(path) for path, _start, _length in parts]
         width, height = infos[0]["width"], infos[0]["height"]  # the merged video is the first clip's size
+        if self.longest_side and max(width, height) > self.longest_side:
+            smaller = self.longest_side / max(width, height)
+            width, height = (max(2, round(side * smaller / 2) * 2) for side in (width, height))  # even numbers
         fps = infos[0]["fps"] or 30.0
         sound = any(info["audio_codec"] for info in infos)
         lengths = [length if length else max(0.0, info["duration"] - (start or 0))

@@ -24,6 +24,7 @@ from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
                       inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
+from .merge_preview import Preview
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
@@ -255,6 +256,7 @@ class MainWindow(QObject):
         self.meta_points = 10  # text size of the metadata lists
         self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
         self.sample = None  # the smooth motion sample being made: (Task, Exporter)
+        self.transitions = Preview(ui, self.temp.name)  # Preview with transitions (merge_preview.py)
         self.smooth_buttons = {"Off": ui.smoothOffButton, "2x": ui.smooth2xButton, "4x": ui.smooth4xButton,
                                "60 fps": ui.smooth60Button}
         self.quality_buttons = {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
@@ -339,6 +341,7 @@ class MainWindow(QObject):
         self.timeline.playheadNudged.connect(self.nudge_playhead)
         ui.splitButton.toggled.connect(self.timeline.set_cutting)  # on: the handle on the timeline is scissors
         ui.playAllButton.clicked.connect(self.play_all)
+        ui.previewTransitionsButton.clicked.connect(self.preview_transitions)
         ui.undoPiecesButton.clicked.connect(self.undo_pieces)
         self.piece_count = 1  # for the names of new pieces
         self.piece_undo = []  # the list as it was before each Split, Trim, Paste or Delete: for Ctrl+Z
@@ -1882,6 +1885,22 @@ class MainWindow(QObject):
             self.ui.fileList.setCurrentItem(rows[0])  # it plays once loaded
             self.next_piece = False
 
+    def preview_transitions(self):
+        """The ticked clips merged into a small temporary video, played in a window of its own."""
+        if self.worker is not None:
+            return
+        if not video.FFMPEG or not video.FFPROBE:
+            QMessageBox.critical(self.ui, "Kexvyn", "FFmpeg was not found. Install it, then restart Kexvyn.")
+            return
+        chosen = self.ticked()
+        if not self.ready_to_merge(chosen):
+            return
+        settings = self.checked_settings()
+        if settings is None:
+            return
+        self.stop_playback()
+        self.transitions.show(chosen, settings, self.merge_options(), self.pieces(), muted=self.audio.isMuted())
+
     def piece_ended(self):
         """The end of the piece playing: with Play all, on to the next ticked one."""
         if self.playing_all:
@@ -2177,7 +2196,7 @@ class MainWindow(QObject):
         """What is only there with Merge / Edit."""
         ui, merging_now = self.ui, self.merging()
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
-                       ui.splitButton, ui.undoPiecesButton, ui.playAllButton):
+                       ui.splitButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
             widget.setVisible(merging_now)
         if not merging_now:  # shown again by show_merge() when needed
             ui.mergeSizeWarning.hide()
@@ -2690,6 +2709,7 @@ class MainWindow(QObject):
                                     "Without a name, the first clip's name and the ending above are used.")
         self.show_timeline(rows, pairs, cuts)
         ui.undoPiecesButton.setEnabled(bool(self.piece_undo) and self.worker is None)
+        ui.previewTransitionsButton.setEnabled(len(chosen) >= 2 and self.worker is None)
 
     def show_timeline(self, rows, pairs, cuts):
         clips = [Clip(self.key_of(item), Path(item.data(PATH_ROLE)).name, self.piece_seconds(item), item.data(PATH_ROLE),
@@ -2989,6 +3009,7 @@ class MainWindow(QObject):
                 QMessageBox.warning(self.ui, "Kexvyn", f"Can't save to this folder:\n{settings.outdir}\n\n{exc}")
                 return
         self.stop_playback()
+        self.transitions.cancel()  # saving gets the computer to itself
         self.failures = []
         self.clear_marks()
         self.marks_with = self.fingerprint()
@@ -3156,6 +3177,7 @@ class MainWindow(QObject):
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()
+        self.transitions.shut_down()
         if self.sample is not None:
             self.sample[1].cancel()
             self.sample[0].wait()

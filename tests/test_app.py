@@ -43,6 +43,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QK
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
+from kexvyn import merge_preview
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -2910,6 +2911,50 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: window.playing and ui.fileList.currentRow() == 2, 15)
         wait_for(lambda: not window.playing and not window.playing_all, 15)
         self.assertEqual(played, ["a.mp4", "c.mp4"])
+
+    def test_preview_with_transitions(self):
+        ui, window = self.ui, self.window
+        self.merge_clips()
+        button, preview = ui.previewTransitionsButton, window.transitions
+        self.assertFalse(button.isHidden())
+        self.assertNotIn("Merge tab", ui.playAllButton.toolTip())  # that tab is gone
+        with patch.object(merge_preview, "LONGEST_SIDE", 320):
+            self.click(button)
+            player = preview.window
+            self.assertTrue(player.isVisible())
+            self.assertIn("Making the preview", player.canvas.message)
+            wait_for(lambda: preview.ready is not None or preview.task is None, 60)
+            first = preview.ready[1]
+            info = video.probe(first)
+            self.assertEqual((info["width"], info["height"]), (320, 180))  # small, so it is quick
+            self.assertAlmostEqual(info["duration"], 5.0, delta=0.1)  # 2 + 2 + 3, less two 1 s fades
+            self.assertTrue(info["audio_codec"])
+            wait_for(lambda: player.is_playing() and not player.canvas.image.isNull(), 15)  # it plays by itself
+            player.close()
+            self.assertTrue(player.player.source().isEmpty())  # the file is let go
+            self.click(button)  # nothing changed: played again at once, not made again
+            self.assertIsNone(preview.task)
+            self.assertEqual(preview.ready[1], first)
+            window.pick_transition("Cut")  # changed: made again, and the old file goes
+            self.click(button)
+            self.assertIsNotNone(preview.task)
+            wait_for(lambda: preview.task is None, 60)
+            self.assertAlmostEqual(video.probe(preview.ready[1])["duration"], 7.0, delta=0.1)
+            self.assertFalse(first.exists())
+            window.pick_transition("Wipe")
+            self.click(button)
+            player.close()  # closed while it is being made: cancelled
+            self.assertIsNone(preview.task)
+            wait_for(lambda: not preview.tasks, 30)
+            self.assertIsNone(preview.ready)
+        self.assertEqual(self.boxes, [])
+        self.assertEqual(self.saved(), [])  # nothing is saved beside the clips
+        self.assertFalse((self.dir / "a_logo.mp4").exists())
+        for row in (1, 2):
+            ui.fileList.item(row).setCheckState(Qt.CheckState.Unchecked)
+        self.assertFalse(button.isEnabled())  # one clip has no transitions
+        self.click(ui.saveEachButton)
+        self.assertTrue(button.isHidden())  # only with Merge / Edit
 
     def test_play_handle_and_scissors(self):
         ui, window = self.ui, self.window
