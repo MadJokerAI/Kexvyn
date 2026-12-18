@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEventLoop, QFile, QSize, Qt
 from PySide6.QtGui import QImageReader
 
 from . import comfy, video
@@ -131,6 +131,42 @@ def from_system_trash(where, target):
         where.with_name("$I" + where.name[2:]).unlink(missing_ok=True)
     elif where.parent.name == "files":  # Linux: Trash/info/NAME.trashinfo
         (where.parent.parent / "info" / f"{where.name}.trashinfo").unlink(missing_ok=True)
+
+
+def kept_in(path):
+    """"a gallery" or "a note" when the file is one of theirs, so nothing else may delete it; otherwise ""."""
+    for folder in list(Path(path).parents)[:2]:  # the file's folder, and the one above: versions/ and .thumbs/
+        if (folder / "note.json").is_file() or (folder / "note.json.bak").is_file():
+            return "a note"
+        if (folder.parent / LIST).is_file() and (folder.name.isdigit() or (folder / "info.json").is_file()):
+            return "a gallery"
+    return ""
+
+
+def trash_file(path):
+    """Move one file to the system's trash, and return where it went. Raises OSError when it can't go there:
+    the file is then still where it was. It is never deleted for good."""
+    if not system_trash_usable(path):
+        raise OSError(f"its drive has no {TRASH_NAME}")
+    for _attempt in range(20):  # a clip just opened by the player is held a moment longer
+        where = to_system_trash(path)
+        if where is not None:
+            return where
+        # let the player finish closing it, but take no clicks or keys meanwhile
+        QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        time.sleep(0.05)
+    raise OSError(f"it could not be moved to the {TRASH_NAME}. Another program may have it open")
+
+
+def untrash_file(where, path):
+    """Put a file from trash_file back, and return its path: another name if its own is taken by now."""
+    if not where:
+        raise ValueError(f"It could not be found in the {TRASH_NAME}.")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    target = free_path(path.parent, path.name)
+    from_system_trash(where, target)
+    return str(target)
 
 
 def free_path(folder, name):

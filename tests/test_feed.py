@@ -730,6 +730,174 @@ class FeedTest(unittest.TestCase):
         self.assertFalse(self.window.feed.save_ask)
         self.assertEqual(self.window.feed.save_mode, viewer_module.SAVE_ORIGINAL)
 
+    # ----- Delete
+    def use_bin(self):
+        """A pretend Recycle Bin, laid out like Windows' own. Like the real one it refuses a file that is open."""
+        self.bin = self.dir / "bin"
+        self.bin.mkdir()
+        self.questions, self.yes = [], True
+
+        def to_bin(path):
+            where = self.bin / f"$R{len(list(self.bin.iterdir()))}{Path(path).suffix}"
+            try:
+                Path(path).rename(where)
+            except OSError:
+                return None
+            return str(where)
+        for where, name, fake in ((gallery, "to_system_trash", to_bin), (gallery, "system_trash_usable", lambda path: True),
+                                  (feed_page.FeedPage, "sure", lambda _feed, text: self.questions.append(text) or self.yes)):
+            p = patch.object(where, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def three_files(self):
+        self.use_bin()
+        paths = [self.picture(f"{name}.png", age=age, prompt=name) for name, age in (("a", 0), ("b", 10), ("c", 20))]
+        self.open_feed()
+        self.watch(self.output)
+        self.assertEqual(self.names(), ["a.png", "b.png", "c.png"])
+        return paths
+
+    def test_delete_and_undo(self):
+        a, b, c = self.three_files()
+        before = b.read_bytes()
+        self.assertTrue(self.f.feedUndoButton.isHidden())
+        self.select("b.png")
+        self.f.feedList.setFocus()
+        QTest.keyClick(self.f.feedList, Qt.Key.Key_Delete)
+        self.assertEqual(self.questions, [])  # one file isn't asked about
+        self.assertFalse(b.exists())
+        self.assertEqual(len(list(self.bin.iterdir())), 1)
+        self.assertEqual(self.names(), ["a.png", "c.png"])
+        self.assertEqual(self.feed.chosen(), [str(c)])  # the next file is selected
+        self.assertIn("Moved b.png to the", self.f.feedStatus.text())
+        self.click(self.f.feedUndoButton)
+        self.assertEqual(b.read_bytes(), before)
+        self.assertEqual(self.names(), ["a.png", "b.png", "c.png"])  # in its old place: its date is kept
+        self.assertEqual(self.feed.chosen(), [str(b)])
+        self.assertTrue(self.f.feedUndoButton.isHidden())
+
+        self.select("a.png", "c.png")
+        self.yes = False  # several are asked about: Cancel
+        self.click(self.f.feedDeleteButton)
+        self.assertIn("Delete 2 files?", self.questions[0])
+        self.assertEqual(len(self.names()), 3)
+        self.yes = True
+        self.click(self.f.feedDeleteButton)
+        self.assertEqual(self.names(), ["b.png"])
+        self.click(self.f.feedDeleteButton)
+        self.assertEqual(self.names(), [])
+        self.picture("b.png", prompt="a new one")  # meanwhile ComfyUI made another with that name
+        self.click(self.f.feedUndoButton)
+        self.assertEqual((self.output / "b_2.png").read_bytes(), before)  # beside it, nothing overwritten
+        self.assertEqual(QImage(str(b)).text("prompt"), "a new one")
+        self.click(self.f.feedUndoButton)  # and the delete before that
+        self.assertTrue(a.is_file() and c.is_file())
+        self.assertEqual(self.boxes, [])
+
+    def test_delete_never_loses_a_file(self):
+        a, b, c = self.three_files()
+        self.select("a.png")
+        with patch.object(gallery, "system_trash_usable", lambda path: False):  # a network drive: no Recycle Bin
+            self.click(self.f.feedDeleteButton)
+        self.assertTrue(a.is_file())
+        self.assertIn("has no", self.boxes.pop())
+        with patch.object(gallery, "to_system_trash", lambda path: None), patch.object(gallery.time, "sleep"):
+            self.click(self.f.feedDeleteButton)  # refused
+        self.assertTrue(a.is_file())
+        self.assertIn("could not be moved", self.boxes.pop())
+        self.assertEqual(len(self.names()), 3)
+        self.assertTrue(self.f.feedUndoButton.isHidden())
+        # Undo after the Recycle Bin was emptied says so
+        self.click(self.f.feedDeleteButton)
+        next(self.bin.iterdir()).unlink()
+        self.click(self.f.feedUndoButton)
+        self.assertIn("no longer in the", self.boxes.pop())
+
+    def test_delete_leaves_gallery_and_notes_alone(self):
+        a, b, c = self.three_files()
+        root = self.make_gallery()
+        box = gallery.Gallery(root)
+        copy = box.media({"id": box.add(a), "file": a.name})
+        self.assertTrue(copy.is_file())
+        note = self.output / "0001"
+        note.mkdir()
+        (note / "note.json").write_text("{}")
+        noted = self.picture("noted.png", folder=note)
+        self.open_feed()
+        self.select("a.png")
+        self.click(self.f.feedDeleteButton)
+        self.assertFalse(a.exists())
+        self.assertTrue(copy.is_file())  # the gallery's copy is another file
+        self.watch(root)  # even when the gallery itself is watched
+        for path, home in ((copy, "a gallery"), (noted, "a note")):
+            self.feed.delete_files([str(path)])
+            self.assertTrue(path.is_file())
+            self.assertIn(f"belongs to {home}", self.boxes.pop())
+
+    def test_delete_in_the_viewer(self):
+        a, b, c = self.three_files()
+        clip = self.output / "clip.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc=s=160x120:r=10:d=2", clip)
+        os.utime(clip, (a.stat().st_mtime - 5,) * 2)  # second in the list
+        self.feed.rescan()
+        self.assertEqual(self.names(), ["a.png", "clip.mp4", "b.png", "c.png"])
+        self.select("clip.mp4")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.assertTrue(v.undo_button.isHidden())
+        wait_for(lambda: not v.canvas.image.isNull() and v.player.position() > 0)
+        QTest.keyClick(v, Qt.Key.Key_Delete)  # while it plays: the viewer lets go of it first
+        self.assertEqual(self.boxes, [])
+        self.assertFalse(clip.exists())
+        self.assertEqual((v.name.text(), v.count.text()), ("b.png", "2 / 3"))  # on to the next file
+        self.assertEqual(self.feed.chosen(), [str(b)])
+        self.click(v.next_button)
+        self.click(v.delete_button)  # the last one: back to the one before
+        self.assertEqual((v.name.text(), v.count.text()), ("b.png", "2 / 2"))
+        QTest.keyClick(v, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual((v.name.text(), v.count.text()), ("c.png", "3 / 3"))
+        self.click(v.undo_button)
+        self.assertEqual((v.name.text(), v.count.text()), ("clip.mp4", "2 / 4"))
+        self.assertEqual([Path(path).name for path in v.paths], self.names())
+        self.assertTrue(v.undo_button.isHidden())
+        # with unsaved changes it asks first, and Cancel keeps the file
+        self.click(v.next_button)
+        self.click(v.edit_button)
+        self.click(v.panel.flip_h_button)
+        with patch.object(viewer_module.QMessageBox, "question", lambda *a: viewer_module.QMessageBox.StandardButton.Cancel):
+            self.click(v.delete_button)
+        self.assertTrue(b.is_file() and v.edit.unsaved())
+        with patch.object(viewer_module.QMessageBox, "question", lambda *a: viewer_module.QMessageBox.StandardButton.Discard):
+            self.click(v.delete_button)
+        self.assertFalse(b.exists())
+        self.assertEqual(v.name.text(), "c.png")
+        # a file that can't be deleted is shown again; deleting all of them leaves an empty viewer
+        with patch.object(gallery, "system_trash_usable", lambda path: False):
+            self.click(v.delete_button)
+        self.assertEqual((v.name.text(), len(self.boxes)), ("c.png", 1))
+        for _file in range(3):
+            self.click(v.delete_button)
+        self.assertEqual((v.paths, v.name.text()), ([], ""))
+        self.assertFalse(v.delete_button.isEnabled() or v.edit_button.isEnabled())
+        self.click(v.undo_button)
+        self.assertEqual((v.name.text(), v.count.text()), ("a.png", "1 / 1"))
+        v.close()
+
+    def test_ask_before_delete_setting(self):
+        a, b, c = self.three_files()
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertFalse(dialog.feedDeleteAskCheck.isChecked())  # off at first
+        dialog.feedDeleteAskCheck.setChecked(True)
+        self.yes = False
+        self.select("a.png")
+        self.click(self.f.feedDeleteButton)
+        self.assertIn("Delete a.png?", self.questions[0])
+        self.assertTrue(a.is_file())
+        self.restart()
+        self.assertTrue(self.window.feed.delete_ask)  # remembered
+
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file
         v = self.open_editor("fox.png")

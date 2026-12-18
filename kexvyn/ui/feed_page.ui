@@ -303,6 +303,13 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="feedDeleteButton">
+          <property name="text"><string>Delete</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="toolTip"><string>Move the selected files to the Recycle Bin (Trash on Mac and Linux). Undo puts them back. Copies in a gallery or a note are not touched</string></property>
+         </widget>
+        </item>
+        <item>
          <spacer name="feedQuickSpacer">
           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
           <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
@@ -364,11 +371,24 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
        </layout>
       </item>
       <item>
-       <widget class="QLabel" name="feedStatus">
-        <property name="text"><string/></property>
-        <property name="wordWrap"><bool>true</bool></property>
-        <property name="muted" stdset="0"><bool>true</bool></property>
-       </widget>
+       <layout class="QHBoxLayout" name="feedStatusRow" stretch="1,0">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="feedStatus">
+          <property name="text"><string/></property>
+          <property name="wordWrap"><bool>true</bool></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedUndoButton">
+          <property name="text"><string>Undo</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="toolTip"><string>Put the files of the last Delete back (Ctrl+Z)</string></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
       </item>
      </layout>
     </widget>

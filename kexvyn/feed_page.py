@@ -18,12 +18,13 @@ from pathlib import Path
 from time import localtime, strftime
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QImageReader, QPainter, QPixmap
+from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPixmap,
+                           QShortcut)
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
 from . import comfy, icons, theme, video, win_thumbs
-from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video
+from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import SAVE_NEW, SAVE_ORIGINAL, Viewer
 from .widgets import load_ui
@@ -173,6 +174,7 @@ class FeedPage(QObject):
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(list, object)  # files to make a clean copy of, and the function told how it goes
+    letGoWanted = Signal(str)  # a file that is about to be deleted: the other pages close it first
     key = staticmethod(file_key)  # for the viewer
 
     def __init__(self, gallery_page, parent_ui):
@@ -194,6 +196,8 @@ class FeedPage(QObject):
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
         self.save_mode = SAVE_NEW  # where Save puts it when it doesn't ask
         self.viewer = None
+        self.delete_ask = False  # Delete asks before one file too (several at once always ask)
+        self.deleted = []  # for Undo, the newest last: each is a list of (where in the Recycle Bin, the file's path)
 
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
@@ -237,6 +241,13 @@ class FeedPage(QObject):
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
         ui.feedShareButton.clicked.connect(lambda: self.share_copy())
+        ui.feedDeleteButton.clicked.connect(lambda: self.delete_files())
+        ui.feedUndoButton.clicked.connect(lambda: self.undo_delete())
+        ui.feedUndoButton.hide()
+        # only while the list has the keyboard, so Delete in a text box still deletes text
+        for keys, action in ((QKeySequence.StandardKey.Delete, self.delete_files),
+                             (QKeySequence.StandardKey.Undo, self.undo_delete)):
+            QShortcut(QKeySequence(keys), view, context=Qt.ShortcutContext.WidgetShortcut).activated.connect(action)
         self.say("")  # the status line shows only when it has something to say
         ui.feedAddButton.clicked.connect(lambda: self.add_to_gallery())
         ui.feedRemoveButton.clicked.connect(lambda: self.remove_from_gallery())
@@ -263,7 +274,8 @@ class FeedPage(QObject):
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
-                "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode}
+                "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode,
+                "feed_delete_ask": self.delete_ask}
 
     def restore(self, data):
         ui = self.ui
@@ -288,6 +300,8 @@ class FeedPage(QObject):
             self.open_with = data["feed_double_click"]
         if isinstance(data.get("edit_save_ask"), bool):
             self.save_ask = data["edit_save_ask"]
+        if isinstance(data.get("feed_delete_ask"), bool):
+            self.delete_ask = data["feed_delete_ask"]
         if data.get("edit_save_mode") in (SAVE_NEW, SAVE_ORIGINAL):
             self.save_mode = data["edit_save_mode"]
         self.show_folders()
@@ -572,6 +586,7 @@ class FeedPage(QObject):
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedNoteButton.setEnabled(bool(chosen))
         ui.feedShareButton.setEnabled(bool(chosen))
+        ui.feedDeleteButton.setEnabled(bool(chosen))
         ui.feedShareButton.setText(f"Share copy ({len(chosen)})…" if len(chosen) > 1 else "Share copy…")
         ui.feedQuickClipButton.setEnabled(any(is_video(path) for path in chosen))
         ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
@@ -671,6 +686,10 @@ class FeedPage(QObject):
             self.save_mode = mode
         self.changed.emit()
 
+    def set_delete_ask(self, ask):
+        self.delete_ask = ask
+        self.changed.emit()
+
     def open_viewer(self):
         """The chosen file large, in the viewer, which steps through the files the Feed shows, in its order."""
         path = self.current()
@@ -711,6 +730,82 @@ class FeedPage(QObject):
         self.say(text)
         if self.viewer is not None:
             self.viewer.share_said(text, state)
+
+    # ----- deleting files
+    def sure(self, text):
+        """The question before deleting. Cancel is the button Enter presses."""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Feed", text, parent=QApplication.activeWindow() or self.ui)
+        delete = box.addButton("Delete", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is delete
+
+    def delete_files(self, paths=None):
+        """Move the selected files (or these) to the Recycle Bin. Never deletes for good: a file that can't go
+        there stays where it is. A copy in a gallery or a note is another file, and is not touched."""
+        paths = [path for path in (paths or self.chosen()) if Path(path).is_file()]
+        if not paths:
+            return
+        if len(paths) > 1 or self.delete_ask:
+            what = Path(paths[0]).name if len(paths) == 1 else f"{len(paths)} files"
+            if not self.sure(f"Delete {what}?\n\nMoved to the {TRASH_NAME}. Undo puts "
+                             f"{'it' if len(paths) == 1 else 'them'} back."):
+                return
+        if self.viewer is not None and not self.viewer.let_go(paths):
+            return  # it has unsaved changes, and Cancel was picked
+        gone, failed = [], []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for path in paths:
+                home = kept_in(path)
+                if home:  # a watched folder can be a gallery or the notes folder
+                    failed.append(f"{Path(path).name}: it belongs to {home}. Remove it there instead")
+                    continue
+                self.letGoWanted.emit(path)  # Windows can't move a file that is open on the Video page
+                try:
+                    gone.append((trash_file(path), path))
+                except OSError as error:
+                    failed.append(f"{Path(path).name}: {error}")
+        finally:
+            QApplication.restoreOverrideCursor()
+        if gone:
+            self.deleted.append(gone)
+            self.forget_files({path for _where, path in gone})
+            self.say(f"Moved {Path(gone[0][1]).name if len(gone) == 1 else f'{len(gone)} files'} to the {TRASH_NAME}.")
+        self.ui.feedUndoButton.setVisible(bool(self.deleted))
+        if self.viewer is not None:
+            self.viewer.files_gone([path for _where, path in gone])
+        if failed:
+            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not deleted:\n\n" + "\n".join(failed[:10]))
+
+    def forget_files(self, gone):
+        """Take deleted files off the list, and select the file that comes after them."""
+        view = self.ui.feedList
+        first = next((row for row in range(view.count()) if view.item(row).data(PATH_ROLE) in gone), 0)
+        self.files = [found for found in self.files if found[0] not in gone]
+        self.fill_list()
+        if view.count() and not view.selectedItems():
+            view.setCurrentRow(min(first, view.count() - 1))
+
+    def undo_delete(self):
+        """Put back what the last Delete moved to the Recycle Bin."""
+        if not self.deleted:
+            return
+        back, failed = [], []
+        for where, path in self.deleted.pop():
+            try:
+                back.append((path, untrash_file(where, path)))
+            except (OSError, ValueError) as error:
+                failed.append(f"{Path(path).name}: {error}")
+        self.ui.feedUndoButton.setVisible(bool(self.deleted))
+        self.rescan()
+        if back:
+            self.select_only(back[0][1])
+            self.say(f"Put {Path(back[0][1]).name if len(back) == 1 else f'{len(back)} files'} back.")
+            if self.viewer is not None:
+                self.viewer.files_back(back)
+        if failed:
+            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
 
     def say(self, text):
         self.ui.feedStatus.setText(text)

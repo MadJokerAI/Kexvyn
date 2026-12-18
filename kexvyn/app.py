@@ -251,6 +251,7 @@ class MainWindow(QObject):
         self.notes.changed.connect(self.save_timer.start)
         self.gallery.noteWanted.connect(self.notes.offer_menu)  # Add to note… in the Gallery and the Feed
         self.feed.noteWanted.connect(self.notes.offer_menu)
+        self.feed.letGoWanted.connect(self.let_go)
         self.feed.quickClipWanted.connect(self.quick_clip_menu)
         self.share = ShareCopy(ui)  # Share copy on the Feed, in the viewer and in the Gallery
         self.share.changed.connect(self.save_timer.start)
@@ -793,8 +794,10 @@ class MainWindow(QObject):
             dialog.feedSaveNewButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_NEW))
             dialog.feedSaveOriginalButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_ORIGINAL))
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
+            dialog.feedDeleteAskCheck.toggled.connect(self.feed.set_delete_ask)
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
+        dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
         self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
@@ -1742,7 +1745,7 @@ class MainWindow(QObject):
                 self.select_video(None)
 
     def let_go(self, path):
-        """Before the Gallery removes a file or an item's folder: take it off the Video, Images and Merge
+        """Before the Gallery or the Feed removes a file or an item's folder: take it off the Video, Images and Merge
         lists, so the player here doesn't hold it open (Windows can't move a file that is open)."""
         gone = os.path.normcase(os.path.abspath(path))
 

@@ -17,8 +17,8 @@ hands over each frame as a picture, the same way the Video page's preview does.
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPainterPath, QPen,
-                           QPixmap)
+from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
+                           QPen, QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
@@ -414,6 +414,11 @@ class Viewer(QDialog):
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
         self.edit_button.toggled.connect(self.set_editing)
+        self.delete_button = self.button("Delete", "Move this file to the Recycle Bin (Delete key). Undo puts it back",
+                                         self.delete)
+        self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
+        theme.set_icon(self.undo_button, "undo")
+        self.gone = {}  # deleted file -> its place among the files, for Undo
         self.close_button = self.button("", "Close (Esc)", self.close)
         theme.set_icon(self.close_button, "x")
 
@@ -425,7 +430,8 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.prev_button, self.next_button, self.drag_button, self.add_button, self.remove_button,
-                       self.edit_button, self.share_button, self.open_button, self.close_button):
+                       self.edit_button, self.share_button, self.open_button, self.delete_button,
+                       self.undo_button, self.close_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -489,7 +495,7 @@ class Viewer(QDialog):
                 Qt.Key.Key_Equal: lambda: self.canvas.zoom_by(ZOOM_STEP),  # + without Shift
                 Qt.Key.Key_Minus: lambda: self.canvas.zoom_by(1 / ZOOM_STEP),
                 Qt.Key.Key_0: self.canvas.fit, Qt.Key.Key_F: self.toggle_full_screen,
-                Qt.Key.Key_Escape: self.escape}
+                Qt.Key.Key_Delete: self.delete, Qt.Key.Key_Escape: self.escape}
         self.feed.gallery.filesAdded.connect(lambda *_: self.show_buttons())
 
         main = feed.ui.window()
@@ -520,7 +526,14 @@ class Viewer(QDialog):
 
     def go(self, index):
         if not self.paths:
+            self.shown, self.picture = None, QImage()
             self.canvas.set_image(QImage(), "No files to show")
+            self.name.setText("")
+            self.count.setText("")
+            for button in (self.prev_button, self.next_button, self.edit_button):
+                button.setEnabled(False)
+            self.panel_area.hide()
+            self.show_buttons()
             return
         if self.paths[index] == self.shown or not self.leave_ok():
             return  # already shown, or the changes to this one aren't saved yet and Cancel was picked
@@ -533,9 +546,8 @@ class Viewer(QDialog):
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
         self.name.setText(Path(path).name)
         self.name.setToolTip(path)
-        self.count.setText(f"{index + 1} / {len(self.paths)}")
-        self.prev_button.setEnabled(index > 0)
-        self.next_button.setEnabled(index < len(self.paths) - 1)
+        self.edit_button.setEnabled(True)
+        self.show_place()
         self.edit_button.setVisible(not is_video(path))  # pictures only
         self.panel_area.setVisible(self.editing() and not is_video(path))
         self.picture = QImage()
@@ -554,6 +566,11 @@ class Viewer(QDialog):
         self.brush_changed()  # no brush on a clip, or while the picture can't be shown
         self.show_buttons()
 
+    def show_place(self):
+        self.count.setText(f"{self.index + 1} / {len(self.paths)}")
+        self.prev_button.setEnabled(self.index > 0)
+        self.next_button.setEnabled(self.index < len(self.paths) - 1)
+
     def show_frame(self, frame):
         image = frame.toImage()
         if not image.isNull():
@@ -565,7 +582,8 @@ class Viewer(QDialog):
         self.tick.setVisible(known)
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
-        for button in (self.drag_button, self.share_button, self.open_button):
+        self.undo_button.setVisible(bool(self.feed.deleted))
+        for button in (self.drag_button, self.share_button, self.open_button, self.delete_button):
             button.setEnabled(bool(path))
 
     # ----- correcting the picture
@@ -791,6 +809,46 @@ class Viewer(QDialog):
         if state == "done":
             QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share copy…"))
 
+    # Delete and Undo: the Feed does the work, and tells the viewer through the three functions after this one
+    def delete(self):
+        if self.path() and not self.canvas.cropping():
+            self.feed.delete_files([self.path()])
+
+    def let_go(self, paths):
+        """Before these are deleted: close the file shown if it is one of them, as Windows can't move an open file.
+        False when it has unsaved changes and Cancel was picked."""
+        if self.shown not in paths:
+            return True
+        if not self.leave_ok():
+            return False
+        self.canvas.stop_crop()
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.edit = self.shown = None
+        return True
+
+    def files_gone(self, gone):
+        """These were deleted: go on to the next file. A file that couldn't be deleted is shown again."""
+        self.gone |= {path: self.paths.index(path) for path in gone if path in self.paths}
+        before = sum(path in gone for path in self.paths[:self.index])
+        self.paths = [path for path in self.paths if path not in gone]
+        self.index = max(0, min(self.index - before, len(self.paths) - 1))
+        if self.shown is None:
+            self.go(self.index)
+        else:
+            self.show_place()
+            self.show_buttons()
+
+    def files_back(self, back):
+        """Undo put these back, as (old path, new path): each in its old place, and the first is shown."""
+        for old, new in back:
+            self.paths.insert(min(self.gone.pop(old, 0), len(self.paths)), new)
+        if self.shown in self.paths:
+            self.index = self.paths.index(self.shown)
+        self.go(self.paths.index(back[0][1]))
+        self.show_place()
+        self.show_buttons()
+
     def open_outside(self):
         if self.path():
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.path()))
@@ -820,6 +878,9 @@ class Viewer(QDialog):
             if action is not None:
                 action()
                 return
+        if event.matches(QKeySequence.StandardKey.Undo) and self.edit is None:
+            self.feed.undo_delete()
+            return
         if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight) and self.edit is not None:
             self.panel.resize_brush(0.8 if key == Qt.Key.Key_BracketLeft else 1.25)
             return
