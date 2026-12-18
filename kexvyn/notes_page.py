@@ -142,7 +142,17 @@ class NotesPage(QObject):
         root = self.root()
         keep = keep or (self.note.folder if self.note else None)
         self.notes = notes.load_all(root) if root else []
-        self.ui.notesFolderLabel.setText(f"Saved in {root}" if root else "No folder chosen for notes yet.")
+        recovered = sum(note.recovered for note in self.notes)
+        for note in self.notes:
+            if note.recovered:  # written again, like the Gallery's list, so it is told only once
+                try:
+                    note.save()
+                except OSError:
+                    pass  # still shown; tried again next time
+        self.ui.notesFolderLabel.setText(
+            (f"Saved in {root}" if root else "No folder chosen for notes yet.") +
+            (f"\n{recovered} {'note' if recovered == 1 else 'notes'} had a missing or damaged note file and "
+             f"{'was' if recovered == 1 else 'were'} recovered. Nothing was deleted." if recovered else ""))
         self.ui.notesFolderLabel.setToolTip(str(root or ""))
         self.fill_list(keep=keep)
 

@@ -7,12 +7,18 @@ Each note is a folder inside the notes folder. The user chooses that folder on t
     Notes/
         0001/
             note.json        title, text, when it was made and changed, and its files in order
+            note.json.bak    a copy of it, so a deleted or damaged note.json loses nothing
             clip.mp4         copies of the clips and pictures added to the note
             .thumbs/clip.mp4.jpg   a small picture of each, made when it is added
 
 Files are copied, so a note keeps working when the original is moved or deleted.
+
+A note whose note.json is gone or damaged is read from note.json.bak. With neither, a numbered note folder
+that still holds clips or pictures comes back as a "Recovered note" with them. load() never writes; the page
+saves a recovered note again, and a damaged note.json is then kept as note-damaged.json. Nothing is deleted.
 """
 import json
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -24,6 +30,9 @@ from PySide6.QtGui import QImageReader
 from .gallery import THUMB_WIDTH, free_path, grab_frame, is_image, is_video, seconds_of
 
 NOTE_FILE = "note.json"
+BACKUP_FILE = "note.json.bak"
+DAMAGED_FILE = "note-damaged.json"
+RECOVERED_TITLE = "Recovered note"
 NOTES_FOLDER = "Notes"  # the name of the notes' own folder inside a gallery folder
 THUMBS = ".thumbs"
 
@@ -36,6 +45,7 @@ class Note:
     made: float = 0.0  # seconds since 1970, as time.time() gives them
     changed: float = 0.0
     files: list = field(default_factory=list)  # names of the copies in the folder, in the order shown
+    recovered: bool = False  # read from the backup or from its files, as its note.json was gone or damaged
 
     def path(self, name):
         return self.folder / name
@@ -49,7 +59,15 @@ class Note:
                 "files": self.files}
         temporary = self.folder / (NOTE_FILE + ".new")
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        temporary.replace(self.folder / NOTE_FILE)
+        target = self.folder / NOTE_FILE
+        if target.exists() and read(target) is None:  # damaged: kept, never written over
+            target.replace(free_path(self.folder, DAMAGED_FILE))
+        temporary.replace(target)
+        try:  # a second copy, so a deleted or damaged note.json loses nothing
+            shutil.copyfile(target, self.folder / BACKUP_FILE)
+        except OSError:
+            pass  # the backup is a help, never a reason not to save
+        self.recovered = False
 
     def matches(self, words):
         """True when every word is in the title, the text or a file name (case doesn't matter)."""
@@ -98,15 +116,37 @@ def usable(path):
     return Path(path).is_file() and (is_video(path) or is_image(path))
 
 
-def load(folder):
-    """The note in this folder, or None when it has no readable note.json."""
-    folder = Path(folder)
+def read(path):
+    """What a note.json (or its backup) holds, or None when it is missing or can't be used."""
     try:
-        data = json.loads((folder / NOTE_FILE).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(data, dict):
-        return None
+    return data if isinstance(data, dict) else None
+
+
+def media_in(folder):
+    """The clips and pictures in a note folder, oldest first."""
+    found = [path for path in folder.iterdir() if path.is_file() and not path.name.startswith(".")
+             and (is_video(path) or is_image(path))]
+    return sorted(found, key=lambda path: (path.stat().st_mtime, path.name))
+
+
+def load(folder):
+    """The note in this folder, or None when it isn't one. Never writes."""
+    folder = Path(folder)
+    data, recovered = read(folder / NOTE_FILE), False
+    if data is None:
+        data, recovered = read(folder / BACKUP_FILE), True
+    if data is None:
+        # nothing to read: a numbered folder that was made as a note still shows, with its files
+        made_by_us = re.fullmatch(r"\d{4,}", folder.name) and any(
+            (folder / name).exists() for name in (NOTE_FILE, THUMBS, DAMAGED_FILE))
+        found = media_in(folder) if made_by_us else []
+        if not found:
+            return None
+        newest = max(path.stat().st_mtime for path in found)
+        return Note(folder, RECOVERED_TITLE, "", found[0].stat().st_mtime, newest, [path.name for path in found], True)
 
     def number(name):
         value = data.get(name)
@@ -114,8 +154,10 @@ def load(folder):
 
     files = data.get("files")
     files = [name for name in files if isinstance(name, str) and name] if isinstance(files, list) else []
+    if recovered:  # the backup may be from before the last file was added
+        files += [path.name for path in media_in(folder) if path.name not in files]
     return Note(folder, str(data.get("title") or ""), str(data.get("text") or ""), number("made"), number("changed"),
-                files)
+                files, recovered)
 
 
 def load_all(root):

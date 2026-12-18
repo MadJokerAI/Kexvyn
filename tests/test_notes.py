@@ -240,6 +240,70 @@ class NotesTest(unittest.TestCase):
         self.page.new_note()
         self.assertEqual(self.page.note.folder.name, "0002")  # the broken one is left alone
 
+    def make_note(self):
+        """A note with a title, text and a picture, as the page makes it."""
+        self.page.shown()
+        self.page.new_note()
+        self.type_note("Dragon clip", "Make the wings slower")
+        self.page.add_files([str(self.picture())])
+        self.page.save_note()
+        return self.page.note.folder
+
+    def files_in(self, folder):
+        return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+    def test_a_deleted_note_file_comes_back_from_its_backup(self):
+        folder = self.make_note()
+        self.assertEqual((folder / "note.json.bak").read_bytes(), (folder / "note.json").read_bytes())
+        (folder / "note.json").unlink()
+        self.page.shown()
+        note = self.page.find(folder)
+        self.assertEqual((note.title, note.text, note.files), ("Dragon clip", "Make the wings slower", ["idea å.png"]))
+        self.assertIn("1 note had a missing or damaged note file and was recovered. Nothing was deleted.",
+                      self.ui.notesFolderLabel.text())
+        self.assertTrue((folder / "note.json").is_file())  # written again, so it is told only once
+        self.page.shown()
+        self.assertNotIn("recovered", self.ui.notesFolderLabel.text())
+
+    def test_a_damaged_note_file_is_kept_beside_the_recovered_note(self):
+        folder = self.make_note()
+        (folder / "note.json").write_text("{ damaged", encoding="utf-8")
+        self.page.shown()
+        self.assertEqual(self.page.find(folder).text, "Make the wings slower")
+        self.assertEqual((folder / "note-damaged.json").read_text(encoding="utf-8"), "{ damaged")
+        self.assertEqual(notes.read(folder / "note.json")["title"], "Dragon clip")
+
+    def test_a_note_without_any_note_file_comes_back_with_its_files(self):
+        folder = self.make_note()
+        (folder / "note.json").unlink()
+        (folder / "note.json.bak").unlink()
+        self.page.shown()
+        note = self.page.find(folder)
+        self.assertEqual((note.title, note.files), ("Recovered note", ["idea å.png"]))
+        self.assertIn("recovered", self.ui.notesFolderLabel.text())
+
+    def test_folders_that_were_never_notes_are_left_alone(self):
+        root = self.gallery / "Notes"
+        (root / "Holiday").mkdir(parents=True)  # the user's own folder of pictures
+        shutil.copyfile(self.picture(), root / "Holiday" / "beach.png")
+        (root / "0007").mkdir()  # numbered, but nothing shows Kexvyn made it
+        shutil.copyfile(self.picture(), root / "0007" / "sea.png")
+        before = self.files_in(root)
+        self.page.shown()
+        self.assertEqual(self.ui.notesList.count(), 0)
+        self.assertEqual(self.files_in(root), before)
+
+    def test_recovering_never_removes_a_file(self):
+        folder = self.make_note()
+        (folder / "note.json").write_text("[]", encoding="utf-8")
+        before = self.files_in(folder)
+        self.page.shown()
+        after = self.files_in(folder)
+        for name, content in before.items():
+            if name not in ("note.json", "note.json.bak"):
+                self.assertEqual(after.get(name), content, name)
+        self.assertEqual(after["note-damaged.json"], b"[]")
+
 
 if __name__ == "__main__":
     unittest.main()

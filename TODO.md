@@ -14,9 +14,9 @@ old-release check (a Gallery and Notes made with the last release, opened with t
       info.json (category, prompts, date); find edited versions again in each versions folder; a folder with
       a picture or clip but no info.json is added under No category, prompts read from the file. Save the
       current list as gallery.json.before-rebuild first, so a rebuild can be undone.
-- [ ] Rebuild Notes on the Notes page: a note folder with files but a missing or damaged note.json comes back
-      as "Recovered note" with its files; text kept where it can be read.
-- [ ] Tests: list deleted, list damaged, item folder without info.json, note without note.json; everything
+- [x] Notes recover by themselves: note.json.bak copy; a deleted or damaged note.json comes back from it (damaged
+      one kept as note-damaged.json); with neither, a note folder with files comes back as "Recovered note".
+- [x] Tests: list deleted, list damaged, item folder without info.json, note without note.json; everything
       that can come back does, and no file is ever removed.
 - [ ] Automatic check in the build (packaging/check_user_data.py): makes a Gallery and Notes with the last
       release's code, opens them with the new code, and stops the build if anything changed or vanished.
