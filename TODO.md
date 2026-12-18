@@ -45,6 +45,17 @@ old-release check (a Gallery and Notes made with the last release, opened with t
 - [x] Keep a merged clip's "Made from" in the gallery.json entry too (only adding), so Rebuild can bring it back.
 - [x] Tests, and the old-release check (packaging/check_user_data.py) still passes.
 
+## Feed: a picture viewer inside Kexvyn, like IrfanView (asked 2026-12-18, not built yet)
+- [ ] Double-click a file in the Feed: it opens large in Kexvyn's own viewer window (dark, picture fitted to the window).
+- [ ] Step through the Feed's other files from there, in the Feed's order and filter (only the ticked kinds, the chosen folder).
+      Suggested (not decided yet): mouse wheel and arrow keys = next / previous, like IrfanView; Ctrl + wheel = zoom,
+      drag to look around when zoomed; Esc closes; F or a double-click = full screen.
+- [ ] Settings: a choice for what a double-click in the Feed does: "Kexvyn's viewer" (default) or "The Windows program"
+      (today's behaviour). The Open button keeps opening the Windows program.
+- [ ] Still to decide: clips in the viewer (suggested: play them with sound off, looping), and whether the Gallery gets
+      the same viewer later (suggested: Feed first).
+- [ ] Tests; wiki Feed and Settings pages at "update github". No new dependencies (Qt can show pictures and play clips).
+
 ## Notes & Ideas
 - [x] Decided 2026-12-18: no moving. When the notes folder is changed, existing notes stay in the old folder (as today).
 
