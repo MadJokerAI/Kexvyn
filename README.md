@@ -12,7 +12,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 > the newest and least tested. If something goes wrong, please tell me in
 > [Issues](https://github.com/MadJokerAI/Kexvyn/issues). It helps a lot.
 
-![Kexvyn's Video page: a text box that slides from Start to End across a clip of a tiger](docs/screenshots/video-text.png)
+![Kexvyn's Video page: the caption "Made with ComfyUI" in a wave shape over a clip of a parrot, with a logo in the corner](docs/screenshots/video-text.png)
 
 ## Features
 
@@ -46,6 +46,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Save the merged video straight into the Gallery, where it shows the clips it was made from
 - Logo, text, colour, sound and metadata work here too, with the same settings and list as Single / Batch
 
+![Merge / Edit: four clips on the timeline, with a Fade at each cut](docs/screenshots/merge-edit.png)
+
 **Images**
 - The same logo, text, colour and metadata tools for pictures
 - Choose the format, size and sharpening, and place the picture on a canvas
@@ -59,14 +61,14 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter
 
-![Adding a clip to the Gallery: pick a category and the start, middle and end frames](docs/screenshots/gallery-add.png)
-
-![A clip in the Gallery, with the ComfyUI prompt and settings that made it](docs/screenshots/gallery-prompt.png)
+![The Gallery: pictures and clips in categories, and the ComfyUI prompt and settings of the chosen one](docs/screenshots/gallery-prompt.png)
 
 **Feed**
 - Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
 - See a file's prompt, and add one or several to the Gallery; files already added get a tick
 - **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page
+
+![The Feed: new pictures and clips from the ComfyUI output folder, with the prompt of the chosen clip](docs/screenshots/feed.png)
 
 **Notes & Ideas**
 - Write down ideas and prompts to try; everything is saved as you type
@@ -161,7 +163,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/merge.py`: Merge / Edit's saving: makes the clips alike, joins them with each cut's transition
   (FFmpeg's xfade, or Seamless cut with RIFE), then saves the result like a single video.
   The page uses the Video page's controls with its own settings and list, kept under `merge_page` in the settings file
-- `kexvyn/timeline.py`: the strip on the Merge Clips page: the clips as blocks, and the cuts between them
+- `kexvyn/timeline.py`: the strip on the Merge / Edit timeline: the clips as blocks, and the cuts between them
 - `kexvyn/images.py`: saving pictures on the Images page (format, size, sharpening, canvas, metadata).
   The Images page uses the Video page's controls with its own settings, kept under `images` in the settings file
 - `kexvyn/text.py`: draws the text box
