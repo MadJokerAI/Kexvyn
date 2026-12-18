@@ -1767,6 +1767,74 @@ class AppTest(unittest.TestCase):
         self.ui.galleryEditedCheck.setChecked(False)
         self.assertEqual(len(self.rows()), 2)
 
+    def test_merged_clip_goes_into_the_gallery(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.open_gallery()
+        self.gallery_add(self.clip("a.mp4", seconds=2))
+        copy = root / "0001" / "a.mp4"  # the Gallery's own copy
+        outside = self.clip("b.mp4", seconds=2)
+        self.click(ui.mergeIntoOneButton)
+        self.add(copy, outside)
+        ui.useLogoCheck.setChecked(False)
+        wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 2)
+        seen = []
+
+        def answer(*buttons):
+            def run(dialog):
+                seen.append({name: (dialog.findChild(QPushButton, name).isVisibleTo(dialog),
+                                    dialog.findChild(QPushButton, name).isChecked())
+                             for name in ("galleryButton", "customButton", "originalButton")})
+                for name in buttons:
+                    dialog.findChild(QPushButton, name).click()
+                return 0
+            return patch.object(QDialog, "exec", run)
+
+        # a clip from the Gallery: "Add to the Gallery" is picked, and "Same folder as the first clip" isn't offered
+        with answer("mergeButton"), patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Merges", "", None)):
+            self.export()
+            self.gallery_idle()
+        self.assertEqual(seen[-1], {"galleryButton": (True, True), "customButton": (True, False),
+                                    "originalButton": (False, False)})
+        item = next(item for item in page.data["items"] if item["id"] == "0002")
+        self.assertTrue(item["merged"])
+        self.assertEqual(item["category"], "Merges")
+        info = json.loads((root / "0002" / "info.json").read_text(encoding="utf-8"))
+        self.assertEqual([(clip["file"], clip.get("id")) for clip in info["made_from"]], [("a.mp4", "0001"), ("b.mp4", None)])
+        self.assertTrue((root / "0002" / item["file"]).is_file())
+        self.assertEqual(self.saved(), [root / "0002" / item["file"]] * 2)  # the rows point at the Gallery's copy
+        self.assertFalse(list(Path(self.window.temp.name).glob("merged-*")))  # the temporary folder is gone
+        # the Gallery: Made from, with a link to item 0001
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        self.assertEqual(page.selected, "0002")
+        label = ui.galleryMadeFromLabel
+        self.assertTrue(label.isVisibleTo(ui.galleryPage))
+        self.assertIn(">0001</a> a.mp4", label.text())
+        self.assertIn("b.mp4", label.text())
+        ui.galleryMergedCheck.setChecked(True)  # only merged clips
+        self.assertEqual(len(self.rows()), 1)
+        label.linkActivated.emit(f"{root}|0001")  # the link: shows item 0001, and the filter goes off
+        self.assertFalse(ui.galleryMergedCheck.isChecked())
+        self.assertEqual(page.selected, "0001")
+        self.assertFalse(label.isVisibleTo(ui.galleryPage))
+        # "Choose a folder…" with "Also add to the Gallery": kept in the folder, and a copy in the Gallery
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        self.click(ui.videoPageButton)
+
+        def also(dialog):
+            dialog.alsoGalleryCheck.setChecked(True)
+            return answer("customButton", "mergeButton").new(dialog)
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *_args: elsewhere.as_posix()), \
+                patch.object(QDialog, "exec", also), \
+                patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            self.export()
+            self.gallery_idle()
+        kept = elsewhere / Path(item["file"]).name
+        self.assertTrue(kept.is_file())
+        self.assertTrue(next(item for item in page.data["items"] if item["id"] == "0003")["merged"])
+        self.assertTrue(self.window.merge_also_gallery)
+
     def test_gallery_versions_in_the_item(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(self.clip())
@@ -3241,6 +3309,30 @@ class AppTest(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"installer " * 5000)
         with self.assertRaisesRegex(updates.UpdateError, "did not match"):
             updates.download(self.release(good=False))
+
+    def test_merge_badge_colours(self):
+        window, page = self.window, self.window.gallery
+        window.show_app_settings()
+        dialog = window.settings_dialog
+        self.assertEqual((page.badge_ring, page.badge_mark), (gallery_page.BADGE_RING, gallery_page.BADGE_MARK))
+        self.assertFalse(dialog.badgeDefaultButton.isEnabled())  # already the default
+        self.assertFalse(dialog.badgePreview.pixmap().isNull())
+        before = dialog.badgePreview.pixmap().toImage()
+        middle = before.pixelColor(before.width() // 2, before.height() // 2)  # on the merge symbol's line
+        self.assertTrue(middle.blue() > 200 and middle.red() < 120, middle.name())  # drawn, in the K's blue
+        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor("#ff0000")):
+            self.click(dialog.badgeRingButton)
+        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor()):  # the picker cancelled
+            self.click(dialog.badgeMarkButton)
+        self.assertEqual((page.badge_ring, page.badge_mark), ("#ff0000", gallery_page.BADGE_MARK))
+        self.assertNotEqual(dialog.badgePreview.pixmap().toImage(), before)
+        self.assertTrue(dialog.badgeDefaultButton.isEnabled())
+        window.save_state()
+        self.restart()
+        self.assertEqual(self.window.gallery.badge_ring, "#ff0000")  # remembered
+        self.window.show_app_settings()
+        self.click(self.window.settings_dialog.badgeDefaultButton)
+        self.assertEqual(self.window.gallery.badge_ring, gallery_page.BADGE_RING)
 
     def test_update_check_and_install(self):
         ui, window = self.ui, self.window

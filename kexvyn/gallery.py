@@ -427,8 +427,10 @@ class Gallery:
         return folder
 
     # ----- items
-    def add(self, source, category="", subcategory="", times=None):
-        """Copy a file in, with its prompts. Returns its id. The original is not touched."""
+    def add(self, source, category="", subcategory="", times=None, made_from=None):
+        """Copy a file in, with its prompts. Returns its id. The original is not touched.
+        made_from: for a merged clip, the clips it was made of, in order: [{"file": name, "path": ...,
+        and when it came from a gallery "gallery": folder, "id": item}, ...]."""
         source = Path(source)
         positive, negative, rows = comfy.read(source)
         seconds = seconds_of(source) if is_video(source) else None
@@ -442,6 +444,8 @@ class Gallery:
                      "saved": time.strftime("%Y-%m-%d %H:%M")}
             if seconds is not None:
                 entry["seconds"] = seconds
+            if made_from:
+                entry["merged"] = True  # kept in gallery.json too, so the Merged filter needn't open every info.json
             with self._lock:
                 data = self.load()
                 entry["category"] = self._ensure(data["categories"], category or NO_CATEGORY)
@@ -451,6 +455,8 @@ class Gallery:
                                 "settings": [list(row) for row in rows]}
                 if times:
                     info["thumb_at"] = times
+                if made_from:
+                    info["made_from"] = made_from
                 (folder / "info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
                 data["items"].append(entry)
                 self._save(data)

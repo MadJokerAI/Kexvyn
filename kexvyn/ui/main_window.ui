@@ -5724,6 +5724,16 @@ QDialog { background: #13151a; }</string>
                </widget>
               </item>
               <item>
+               <widget class="QCheckBox" name="galleryMergedCheck">
+                <property name="text">
+                 <string>Merged</string>
+                </property>
+                <property name="toolTip">
+                 <string>Show only clips merged with Merge / Edit and added to the Gallery</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <spacer name="spacer1103">
                 <property name="orientation">
                  <enum>Qt::Orientation::Horizontal</enum>
@@ -6117,6 +6127,22 @@ QDialog { background: #13151a; }</string>
               </property>
               <property name="wordWrap">
                <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="galleryMadeFromLabel">
+              <property name="text">
+               <string />
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+              <property name="textFormat">
+               <enum>Qt::TextFormat::RichText</enum>
+              </property>
+              <property name="toolTip">
+               <string>The clips this one was merged from. Click an item number to show that item</string>
               </property>
              </widget>
             </item>

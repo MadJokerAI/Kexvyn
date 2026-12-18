@@ -7,6 +7,7 @@ import math
 import os
 import re
 import sys
+import shutil
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -19,11 +20,13 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDia
 from . import __version__, comfy, exiftool, images, state, theme, video
 from . import merge as merging
 from .color import Grade
-from .gallery import IMAGE_EXTS, VERSIONS, Gallery, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
+from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
+                      inside_a_gallery, seconds_of)
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
 from .notes_page import NotesPage
-from .gallery_page import GALLERY_DRAG, GalleryPage, Task, show_in_folder
+from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
+                           show_in_folder)
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
@@ -306,7 +309,10 @@ class MainWindow(QObject):
         self.facts_task = None
         self.clip_frames = set()  # the clips whose frames were asked for
         self.frames_task = None
-        self.merge_where = "original"  # where Merge saves: next to the "original" clips, or the "custom" folder
+        self.merge_where = "original"  # where Merge saves: the "gallery", the "custom" folder, or the first ("original") clip's
+        self.merge_also_gallery = False  # with the custom folder: a copy goes into the Gallery too
+        self.merge_to_gallery = ""  # the gallery folder the merge being made goes into afterwards, "" for none
+        self.merged = ""  # the merged video just made
         self.merge_custom_folder = ""
         self.version_where = "item"  # where files from the Gallery are saved: in the "item", or the "custom" folder
         self.clip_fill = {}  # file -> how it is fitted in when it isn't the first clip's size (Blurred when missing)
@@ -535,7 +541,7 @@ class MainWindow(QObject):
         ui = self.ui
         return ({"gallery_thumb": ui.gallerySizeSlider},
                 {"gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck,
-                 "gallery_edited": ui.galleryEditedCheck})
+                 "gallery_edited": ui.galleryEditedCheck, "gallery_merged": ui.galleryMergedCheck})
 
     def page_state(self):
         """The settings of the page in use (Video or Images), as saved in the settings file."""
@@ -580,6 +586,7 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
+                 "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "video_merge": self.video_kind == "merge",
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
@@ -686,8 +693,10 @@ class MainWindow(QObject):
             self.version_where = data["version_where"]
         if isinstance(data.get("version_custom_folder"), str):
             self.outside_gallery = data["version_custom_folder"]
-        if data.get("merge_where") in ("original", "custom"):
+        if data.get("merge_where") in ("gallery", "original", "custom"):
             self.merge_where = data["merge_where"]
+        if isinstance(data.get("merge_also_gallery"), bool):
+            self.merge_also_gallery = data["merge_also_gallery"]
         if isinstance(data.get("merge_custom_folder"), str):
             self.merge_custom_folder = data["merge_custom_folder"]
         if data.get("theme") in theme.MODES:
@@ -721,6 +730,7 @@ class MainWindow(QObject):
         self.find_prompts()
         self.gallery.search_selected()
         self.gallery.fill_list()
+        self.gallery.show_details()  # the Made from links' colour
         self.refresh()
 
     def system_theme_changed(self, *_):
@@ -742,8 +752,13 @@ class MainWindow(QObject):
             dialog.showGallerySettingsCheck.toggled.connect(lambda on: self.show_part("show_gallery_settings", on))
             dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
             dialog.checkUpdatesAtStartCheck.toggled.connect(self.pick_update_check)
+            dialog.badgeRingButton.clicked.connect(lambda: self.pick_badge_colour("ring"))
+            dialog.badgeMarkButton.clicked.connect(lambda: self.pick_badge_colour("mark"))
+            dialog.badgeDefaultButton.clicked.connect(
+                lambda: (self.gallery.set_badge_colours(BADGE_RING, BADGE_MARK), self.show_badge()))
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
+        self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
@@ -751,6 +766,22 @@ class MainWindow(QObject):
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+
+    def pick_badge_colour(self, part):
+        """Settings: the colour of the merge badge's ring or symbol, from the colour picker."""
+        gallery = self.gallery
+        now = gallery.badge_ring if part == "ring" else gallery.badge_mark
+        colour = QColorDialog.getColor(QColor(now), self.settings_dialog,
+                                       "Ring colour" if part == "ring" else "Symbol colour")
+        if colour.isValid():
+            gallery.set_badge_colours(colour.name() if part == "ring" else gallery.badge_ring,
+                                      colour.name() if part == "mark" else gallery.badge_mark)
+            self.show_badge()
+
+    def show_badge(self):
+        dialog, gallery = self.settings_dialog, self.gallery
+        dialog.badgePreview.setPixmap(badge_picture(gallery.badge_ring, gallery.badge_mark))
+        dialog.badgeDefaultButton.setEnabled((gallery.badge_ring, gallery.badge_mark) != (BADGE_RING, BADGE_MARK))
 
     def pick_update_check(self, on):
         if on != self.check_updates_at_start:
@@ -2490,14 +2521,25 @@ class MainWindow(QObject):
         return "item" if choice[0] == "item" else self.outside_gallery
 
     def ask_where_to_merge(self, chosen, settings):
-        """Before merging: next to the original clips, or in a chosen folder.
-        Returns the folder ("" for next to the clips), or None when cancelled."""
+        """Before merging: into the Gallery, into a chosen folder, or into the first clip's folder.
+        Returns the folder to save in, or None when cancelled. Sets self.merge_to_gallery: the gallery
+        folder the merged video goes into once it is made, or "" for none."""
         dialog = load_ui("merge_save.ui", self.ui)
         first = Path(chosen[0]).parent
-        buttons = {"original": dialog.originalButton, "custom": dialog.customButton}
+        galleries = list(self.gallery.folders)
+        # a Gallery copy's folder is a gallery item's own: never saved into, so that choice isn't offered
+        from_gallery = any(self.gallery_item_of(path) for path in chosen)
+        buttons = {"gallery": dialog.galleryButton, "custom": dialog.customButton, "original": dialog.originalButton}
+        offered = [key for key in buttons if not (key == "gallery" and not galleries)
+                   and not (key == "original" and from_gallery)]
         group = QButtonGroup(dialog)
-        for button in buttons.values():
+        for key, button in buttons.items():
             group.addButton(button)
+            button.setVisible(key in offered)
+        for widget in (dialog.galleryFolder, dialog.alsoGalleryCheck):
+            widget.setVisible(bool(galleries))
+        dialog.originalFolder.setVisible("original" in offered)
+
         def show_folder(label, folder, empty=""):
             """A long folder is shortened in the middle to fit one line; the whole of it shows on hover."""
             text = os.path.normpath(folder) if folder else empty
@@ -2505,6 +2547,17 @@ class MainWindow(QObject):
             label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 410))
         show_folder(dialog.originalFolder, str(first))
         show_folder(dialog.customFolder, self.merge_custom_folder, "Opens a folder picker")
+        # which gallery folder: the one the Gallery page shows, with a dropdown when there are several
+        combo = dialog.galleryCombo
+        for folder in galleries:
+            combo.addItem(Path(folder).name or folder, folder)
+        shown = str(self.gallery.gallery.root) if self.gallery.gallery else ""
+        combo.setCurrentIndex(next((i for i, folder in enumerate(galleries) if same_folder(folder, shown)), 0))
+        combo.setVisible(len(galleries) > 1)
+        combo.currentIndexChanged.connect(lambda _i: show_folder(dialog.galleryFolder, combo.currentData()))
+        if galleries:
+            show_folder(dialog.galleryFolder, combo.currentData())
+        dialog.alsoGalleryCheck.setChecked(self.merge_also_gallery)
         # the name can be changed here; it starts as the name the merged video would get
         suggested = merging.output_path(chosen, replace(settings, outdir=""), self.merge_options()).stem
         automatic = merging.output_path(chosen, replace(settings, outdir=""),
@@ -2512,7 +2565,18 @@ class MainWindow(QObject):
         dialog.nameEdit.setText(suggested)
         dialog.nameEdit.setPlaceholderText(automatic)
         dialog.nameEdit.selectAll()
-        choice = ["custom" if self.merge_where == "custom" and self.merge_custom_folder else "original"]
+        if from_gallery and "gallery" in offered:
+            start = "gallery"  # clips from the Gallery: the merged one goes back into it
+        elif self.merge_where in offered and not (self.merge_where == "custom" and not self.merge_custom_folder):
+            start = self.merge_where
+        else:
+            start = next(key for key in offered if key != "custom" or self.merge_custom_folder) \
+                if any(key != "custom" or self.merge_custom_folder for key in offered) else "custom"
+        choice = [start]
+
+        def show_choice():
+            buttons[choice[0]].setChecked(True)
+            dialog.alsoGalleryCheck.setEnabled(choice[0] == "custom")
 
         def pick(key):
             if key == "custom":
@@ -2524,10 +2588,10 @@ class MainWindow(QObject):
                 elif not self.merge_custom_folder:  # nothing chosen: the earlier choice stays
                     key = choice[0]
             choice[0] = key
-            buttons[key].setChecked(True)
+            show_choice()
         for key, button in buttons.items():
             button.clicked.connect(lambda _=False, k=key: pick(k))
-        buttons[choice[0]].setChecked(True)
+        show_choice()
         merge = []
 
         def merge_now():
@@ -2538,6 +2602,10 @@ class MainWindow(QObject):
                 QMessageBox.information(dialog, "Kexvyn", f"The merged video's name can't contain any of these:  "
                                                           f"{' '.join(NOT_IN_NAMES)}")
                 return
+            if choice[0] == "custom" and not self.merge_custom_folder:
+                pick("custom")  # Merge with no folder picked yet: pick one now
+                if not self.merge_custom_folder:
+                    return
             if name != suggested:  # changed: it goes into the Merge tab's name box too (empty: the suggested name)
                 self.ui.mergeNameEdit.setText("" if name == automatic else name)
             merge.append(True)
@@ -2546,10 +2614,18 @@ class MainWindow(QObject):
         dialog.cancelButton.clicked.connect(dialog.reject)
         dialog.adjustSize()
         dialog.exec()
+        gallery_folder = combo.currentData() or ""
+        also = dialog.alsoGalleryCheck.isChecked()
         dialog.deleteLater()
         if not merge:
             return None
         self.merge_where = choice[0]
+        self.merge_also_gallery = also
+        if choice[0] == "gallery":
+            # made in a folder of its own first, then copied into the gallery, then that folder goes
+            self.merge_to_gallery = gallery_folder
+            return tempfile.mkdtemp(prefix="merged-", dir=self.temp.name)
+        self.merge_to_gallery = gallery_folder if choice[0] == "custom" and also else ""
         return self.merge_custom_folder if choice[0] == "custom" else ""
 
     def ready_to_merge(self, chosen):
@@ -2679,6 +2755,8 @@ class MainWindow(QObject):
         self.clear_marks()
         self.marks_with = self.fingerprint()
         if self.merging():
+            self.merged = ""
+            self.merge_made_from = self.made_from(self.ticked())
             self.worker = MergeThread(self.ticked(), settings, self.merge_options(), self, pieces=self.pieces())
         else:
             self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image", folders=folders)
@@ -2708,6 +2786,59 @@ class MainWindow(QObject):
         return next((item for item in self.items() if self.key_of(item) == key), None) or \
             next((item for item in self.items() if item.data(PATH_ROLE) == key), None)
 
+    def made_from(self, keys):
+        """What a merged clip is made of, for the Gallery: each file once, in order, with its gallery item
+        when it is a Gallery copy (see Gallery.add)."""
+        found = []
+        for file in dict.fromkeys(file_of(key) for key in keys):
+            entry = {"file": Path(file).name, "path": str(file)}
+            belongs = self.gallery_item_of(file)
+            if belongs:
+                entry |= {"gallery": belongs[0], "id": belongs[1]}
+            found.append(entry)
+        return found
+
+    def add_merged_to_gallery(self):
+        """After a merge with "Add to the Gallery" (or "Also add to the Gallery"): the usual Add to Gallery
+        window, then the merged video becomes a Gallery item. Made in a folder of its own, that folder then goes."""
+        path, root = self.merged, self.merge_to_gallery
+        made_here = self.merge_where == "gallery"  # in the temporary folder, not one the user chose
+        self.merge_to_gallery = ""
+
+        def added(ids):
+            if made_here:
+                shutil.rmtree(Path(path).parent, ignore_errors=True)
+            if not ids:
+                return
+            media = Path(root) / ids[-1] / Path(path).name
+            for item in self.items():  # the rows now point at the Gallery's copy
+                mark = item.data(MARK_ROLE)
+                if made_here and mark and mark[0] == "saved" and mark[1] == path:
+                    item.setData(MARK_ROLE, ("saved", str(media)))
+                    item.setToolTip(f"Merged into the Gallery, item {ids[-1]}\n"
+                                    "Double-click to open it. Right-click to show it in its folder.")
+        if self.gallery.add([path], made_from=self.merge_made_from, root=root, then=added) or not made_here:
+            return
+        # the Add to Gallery window was cancelled: the merged video is only in the temporary folder
+        answer = QMessageBox.question(self.ui, "Kexvyn", "The merged video was not added to the Gallery. "
+                                                         "Save it in a folder instead? Otherwise it is deleted.")
+        folder = QFileDialog.getExistingDirectory(self.ui, "Save the merged video to", self.merge_custom_folder) \
+            if answer == QMessageBox.StandardButton.Yes else ""
+        if folder:
+            target = free_path(folder, Path(path).name)
+            shutil.move(path, target)
+            for item in self.items():
+                mark = item.data(MARK_ROLE)
+                if mark and mark[0] == "saved" and mark[1] == path:
+                    item.setData(MARK_ROLE, ("saved", str(target)))
+                    item.setToolTip(f"Merged into {target}\nDouble-click to open it. Right-click to show it in its folder.")
+        else:
+            for item in self.items():
+                if item.data(MARK_ROLE) and item.data(MARK_ROLE)[0] == "saved" and item.data(MARK_ROLE)[1] == path:
+                    item.setData(MARK_ROLE, None)
+                    item.setToolTip("")
+        shutil.rmtree(Path(path).parent, ignore_errors=True)
+
     def export_saved(self, src, dst):
         belongs = None if isinstance(self.worker, MergeThread) else self.gallery_item_of(src)
         if belongs:
@@ -2716,6 +2847,8 @@ class MainWindow(QObject):
                     self.edits_saved = True
             except (OSError, ValueError):
                 pass  # the saved file is fine; only the note in the gallery is missing
+        if isinstance(self.worker, MergeThread):
+            self.merged = dst
         item = self.item_of(src)
         if item is not None:
             item.setData(MARK_ROLE, ("saved", dst))
@@ -2754,6 +2887,12 @@ class MainWindow(QObject):
                                 f"Some {self.noun(True)} were not saved:\n\n" + "\n\n".join(self.failures))
         else:
             self.progress.end("Completed")
+        if isinstance(worker, MergeThread):
+            if self.merge_to_gallery and self.merged and not cancelled and not self.failures:
+                self.add_merged_to_gallery()
+            elif self.merge_where == "gallery" and self.merged:  # stopped or failed: its folder goes
+                shutil.rmtree(Path(self.merged).parent, ignore_errors=True)
+            self.merge_to_gallery = ""
 
     def open_saved(self, item):
         """Double-click or the menu: open what the row was saved as."""

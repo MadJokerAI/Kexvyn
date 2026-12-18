@@ -1,14 +1,16 @@
 """The Gallery page: saved videos and pictures, with the prompts that made them."""
 import base64
 import binascii
+import html
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QDrag, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
+                           QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QStyledItemDelegate, QTreeWidgetItem)
 
@@ -25,6 +27,33 @@ NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
 VERSION_THUMB = 84  # the height of the pictures in the Versions strip
+BADGE_RING, BADGE_MARK = "#3e88ff", "#3b82f6"  # the merge badge's ring and symbol, as in the Kexvyn logo
+
+
+def ring_gradient(colour, start, end):
+    """A ring that shines like the logo's frame: the colour at start, fading to near black at end."""
+    gradient, base = QLinearGradient(start, end), QColor(colour)
+    for at, strength in ((0, 1), (0.5, 0.635), (1, 0.165)):
+        gradient.setColorAt(at, QColor(round(base.red() * strength), round(base.green() * strength),
+                                       round(base.blue() * strength)))
+    return gradient
+
+
+def badge_picture(ring, mark, size=44, ratio=2.0):
+    """The merge badge alone, as Settings shows it."""
+    picture = QPixmap(round(size * ratio), round(size * ratio))
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    scale = ratio * size / 44  # the badge is 44 px across in the Gallery
+    pad = round(6 * scale)  # draw_badge leaves this gap at the top; moved up to fill the picture
+    painter.translate(0, -pad)
+    GalleryPage.draw_badge(painter, picture.width() + pad, 1, scale, icon="merge", scale=2, logo=True,
+                           ring=ring, mark=mark)
+    painter.end()
+    picture.setDevicePixelRatio(ratio)
+    return picture
+
+
 VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
@@ -170,6 +199,7 @@ class GalleryPage(QObject):
         self.filling = False
         self.closing = False
         self.waiting = []  # list rows whose pictures are still to be loaded
+        self.badge_ring, self.badge_mark = BADGE_RING, BADGE_MARK  # the merge badge's colours, set in Settings
         self.picture_timer = QTimer(self, interval=0)
         self.picture_timer.timeout.connect(self.load_some_pictures)
 
@@ -183,6 +213,9 @@ class GalleryPage(QObject):
         ui.galleryVideosCheck.toggled.connect(self.refresh)
         ui.galleryEditedCheck.toggled.connect(self.refresh)
         ui.galleryEditedCheck.toggled.connect(lambda _on: self.changed.emit())
+        ui.galleryMergedCheck.toggled.connect(self.refresh)
+        ui.galleryMergedCheck.toggled.connect(lambda _on: self.changed.emit())
+        ui.galleryMadeFromLabel.linkActivated.connect(self.show_made_from)
         ui.galleryTree.currentItemChanged.connect(self.pick_view)
         ui.newCategoryButton.clicked.connect(lambda: self.new_category(""))
         ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(self.view[0]))
@@ -265,9 +298,13 @@ class GalleryPage(QObject):
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
                 "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString(),
-                "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how}
+                "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
+                "merge_badge_ring": self.badge_ring, "merge_badge_mark": self.badge_mark}
 
     def restore(self, data):
+        for key, name in (("merge_badge_ring", "badge_ring"), ("merge_badge_mark", "badge_mark")):
+            if isinstance(data.get(key), str) and QColor.isValidColorName(data[key]):
+                setattr(self, name, data[key])
         if isinstance(data.get("gallery_export_folder"), str):
             self.export_folder = data["gallery_export_folder"]
         if data.get("gallery_export_how") in ("file", "all", "zip"):
@@ -490,6 +527,8 @@ class GalleryPage(QObject):
             return False
         if self.ui.galleryEditedCheck.isChecked() and not self.edits_of(item):
             return False
+        if self.ui.galleryMergedCheck.isChecked() and not item.get("merged"):
+            return False
         if self.filter:  # the search's own choice of files, not the Images and Videos boxes
             return self.filter in self.search_text(item) and self.of_kind(item)
         images, videos = self.ui.galleryImagesCheck.isChecked(), self.ui.galleryVideosCheck.isChecked()
@@ -555,7 +594,8 @@ class GalleryPage(QObject):
         images, videos = ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()
         items = [item for item in self.data["items"]
                  if (images == videos or (is_image if images else is_video)(item.get("file") or ""))
-                 and (self.edits_of(item) or not ui.galleryEditedCheck.isChecked())]
+                 and (self.edits_of(item) or not ui.galleryEditedCheck.isChecked())
+                 and (item.get("merged") or not ui.galleryMergedCheck.isChecked())]
         for kind, view, picked in (("model", ui.galleryModelsList, self.model), ("lora", ui.galleryLorasList, self.lora)):
             counts = {}
             for item in items:
@@ -775,7 +815,7 @@ class GalleryPage(QObject):
     def fill_tree(self):
         tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
         filtered = (self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked() or bool(self.filter)
-                    or self.ui.galleryEditedCheck.isChecked())
+                    or self.ui.galleryEditedCheck.isChecked() or self.ui.galleryMergedCheck.isChecked())
         closed = {tuple(tree.topLevelItem(i).data(0, ROLE)) for i in range(tree.topLevelItemCount())
                   if not tree.topLevelItem(i).isExpanded()}
         self.filling = True
@@ -830,6 +870,8 @@ class GalleryPage(QObject):
                                           "No files here were made with the picked LoRA." if self.lora else
                                           "No edited files here yet. Use Edit in Video or Edit in Images, then save."
                                           if self.ui.galleryEditedCheck.isChecked() and self.gallery else
+                                          "No merged clips here yet. Merge clips with Merge / Edit and choose "
+                                          "Add to the Gallery." if self.ui.galleryMergedCheck.isChecked() and self.gallery else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)
@@ -869,34 +911,50 @@ class GalleryPage(QObject):
         for image in images:
             painter.drawImage(x, 0, image)
             x += image.width() + gap
+        right = whole.width()
+        if item.get("merged"):  # a merged clip: a big merge mark in the top right corner
+            right = self.draw_badge(painter, right, 1, ratio, icon="merge", scale=2, logo=True,
+                                    ring=self.badge_ring, mark=self.badge_mark)
         count = len(self.edits_of(item))
-        if count:  # edited versions: a pencil in the top right corner, with how many when more than one
-            self.draw_badge(painter, whole.width(), count, ratio)
+        if count:  # edited versions: a pencil in the top right corner (left of the merge mark), with how many
+            self.draw_badge(painter, right, count, ratio)
         painter.end()
         whole.setDevicePixelRatio(ratio)
         return whole
 
-    def draw_badge(self, painter, width, count, ratio):
-        """A small dark pill with a pencil (and a number), like the Feed's badges."""
-        side, pad = round(22 * ratio), round(6 * ratio)
+    @staticmethod
+    def draw_badge(painter, right, count, ratio, icon="pencil", scale=1, logo=False, ring=BADGE_RING, mark=BADGE_MARK):
+        """A small dark pill with a pencil (and a number), like the Feed's badges, ending at right.
+        scale: 2 for twice the size. logo: a ring like the K logo's frame (bright blue fading to near black)
+        and a mark in the K's blue, or the ring and mark colours given. Returns where it starts, for the next
+        badge to go left of it."""
+        side, pad = round(22 * scale * ratio), round(6 * ratio)
         font = painter.font()
         font.setPixelSize(round(12 * ratio))
         font.setBold(True)
         painter.setFont(font)
         text = str(count) if count > 1 else ""
         text_width = painter.fontMetrics().horizontalAdvance(text) + round(4 * ratio) if text else 0
-        box = QRect(width - pad - side - text_width, pad, side + text_width, side)
+        box = QRect(right - pad - side - text_width, pad, side + text_width, side)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 170))
-        painter.drawRoundedRect(box, side / 2, side / 2)
-        mark = round(14 * ratio)
-        painter.drawPixmap(box.left() + (side - mark) // 2, box.top() + (side - mark) // 2,
-                           icons.pixmap("pencil", "#ffffff", 14, ratio))
+        painter.setBrush(QColor(0, 0, 0, 200 if logo else 170))
+        if logo:
+            width = 3 * ratio
+            painter.setPen(QPen(QBrush(ring_gradient(ring, QPointF(box.topLeft()), QPointF(box.bottomRight()))), width))
+            painter.drawRoundedRect(QRectF(box).adjusted(width / 2, width / 2, -width / 2, -width / 2),
+                                    (side - width) / 2, (side - width) / 2)
+        else:
+            painter.drawRoundedRect(box, side / 2, side / 2)
+        symbol = round(14 * scale * ratio)
+        # into an exact square: the icon is made for sharp screens and would otherwise be drawn at its own size
+        painter.drawPixmap(QRect(box.left() + (side - symbol) // 2, box.top() + (side - symbol) // 2, symbol, symbol),
+                           icons.pixmap(icon, mark if logo else "#ffffff", 14 * scale, ratio))
         if text:
             painter.setPen(QColor("#ffffff"))
             painter.drawText(QRect(box.left() + side - round(4 * ratio), box.top(), text_width, side),
                              Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        return box.left()
 
     @staticmethod
     def edits_of(item):
@@ -906,9 +964,19 @@ class GalleryPage(QObject):
             if isinstance(edits, list) else []
 
     def fit(self, *_):
-        """Wide rows of thumbnails shrink to fit the list."""
+        """Wide rows of thumbnails shrink to fit the list. Room for the scroll bar is always kept: otherwise
+        at some sizes the bar appearing shrinks the thumbnails, so they fit without it, so it goes, so they
+        grow again, over and over (a flicker)."""
         view = self.ui.galleryList
-        view.setIconSize(QSize(max(60, view.viewport().width() - 30), self.ui.gallerySizeSlider.value()))
+        room = view.contentsRect().width() - view.verticalScrollBar().sizeHint().width()
+        view.setIconSize(QSize(max(60, room - 30), self.ui.gallerySizeSlider.value()))
+
+    def set_badge_colours(self, ring, mark):
+        """New merge badge colours, from Settings: the thumbnails are drawn again."""
+        if (ring, mark) != (self.badge_ring, self.badge_mark):
+            self.badge_ring, self.badge_mark = ring, mark
+            self.fill_list()
+            self.changed.emit()
 
     def resize_thumbs(self, value):
         self.ui.gallerySizeLabel.setText(f"{value} px")
@@ -951,6 +1019,7 @@ class GalleryPage(QObject):
         self.item_title = ui.galleryTitle.text()
         self.fill_versions(item)
         self.version_picked()  # the buttons, and the Edit button's words, for the item or a picked version
+        self.show_made_from_line(info)
         ui.galleryMeta.setText("   ·   ".join(
             str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
@@ -968,14 +1037,60 @@ class GalleryPage(QObject):
         ui.galleryCopySettingsButton.setEnabled(bool(shown_settings(ui.gallerySettingsView)))
         self.search_selected()
 
+    # ----- merged clips: what they were made from
+    def show_made_from_line(self, info):
+        """ "Made from: 0012 · 0015 · beach.mp4", where each Gallery item is a link to it."""
+        label = self.ui.galleryMadeFromLabel
+        parts = []
+        made_from = info.get("made_from")
+        for clip in made_from if isinstance(made_from, list) else []:
+            if not isinstance(clip, dict):
+                continue
+            name = html.escape(str(clip.get("file") or ""))
+            if clip.get("id") and clip.get("gallery"):
+                link = html.escape(f"{clip['gallery']}|{clip['id']}", quote=True)
+                # light blue on dark, darker blue in light mode: readable in both
+                parts.append(f'<a href="{link}" style="color: {"#2563eb" if theme.light() else "#60a5fa"}; '
+                             f'text-decoration: none; font-weight: bold;">{html.escape(str(clip["id"]))}</a> {name}')
+            else:
+                parts.append(name)
+        label.setText("Made from: " + "  ·  ".join(parts) if parts else "")
+        label.setVisible(bool(parts))
+
+    def show_made_from(self, link):
+        """A "Made from" link: show that item, in its own gallery folder."""
+        root, _, item_id = link.rpartition("|")
+        if self.gallery is None or not same_folder(self.gallery.root, root):
+            listed = self.listed(root)
+            if listed is None:
+                self.complain(f"Item {item_id} is in a gallery folder that is no longer on the list:\n{root}")
+                return
+            self.switch_to(listed)
+        item = next((item for item in self.reload() if item["id"] == item_id), None)
+        if item is None:
+            self.complain(f"Item {item_id} is no longer in the gallery.")
+            return
+        for check in (self.ui.galleryEditedCheck, self.ui.galleryMergedCheck):  # or they could hide it
+            check.setChecked(False)
+        self.view = item["category"], item["subcategory"]
+        self.selected = item_id
+        self.refresh()
+        row = self.ui.galleryList.currentItem()
+        if row:
+            self.ui.galleryList.scrollToItem(row)
+
     # ----- adding
     def browse(self):
         paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add to the gallery", "", FILTER)
         self.add(paths)
 
-    def add(self, paths):
-        """Ask for a category, then copy the files in, in the background. False if nothing was started."""
+    def add(self, paths, made_from=None, root=None, then=None):
+        """Ask for a category, then copy the files in, in the background. False if nothing was started.
+        For a merged clip: made_from (what it was made of, see Gallery.add), root (the gallery folder it
+        goes into, which is then shown), and then (called with the new ids once the copy is done, to tidy up)."""
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
+        if root and self.listed(root):
+            self.switch_to(self.listed(root))
         if not paths or not self.ready():
             return False
         if self.problem:
@@ -994,12 +1109,16 @@ class GalleryPage(QObject):
                 if self.closing:
                     break
                 try:
-                    added.append(gallery.add(path, category, sub, times))
+                    added.append(gallery.add(path, category, sub, times, made_from=made_from))
                     sources.append(str(path))
                 except Exception as exc:  # noqa: BLE001  one bad file must not stop the rest
                     failed.append(f"{Path(path).name}: {exc}")
             return added, failed, sources
-        self.run(work, lambda task: self.added(task, gallery))
+        def finished(task):
+            self.added(task, gallery)
+            if then is not None:
+                then(task.result[0] if task.result else [])
+        self.run(work, finished)
         return True
 
     def added(self, task, gallery=None):
