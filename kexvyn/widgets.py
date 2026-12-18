@@ -479,6 +479,8 @@ class PreviewWidget(QFrame):
                     painter.setPen(QColor("#ffffff"))
                     painter.drawText(label, Qt.AlignmentFlag.AlignCenter, place.capitalize())
                     painter.setPen(dashes)
+        if layer.motion.move == "Drift":  # everything it covers while it circles; it moves with the place
+            painter.drawRect(self.to_screen(*layer.drift_area()))
         if layer.motion.move == "Bounce":
             painter.drawRect(self.area_rect(name))
             for box, _opposite in self.handles(name):

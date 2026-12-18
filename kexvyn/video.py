@@ -362,6 +362,17 @@ class Layer:
         out_x, out_y = int(vw * self.overhang), int(vh * self.overhang)
         return max(-out_x, min(x, vw - w + out_x)), max(-out_y, min(y, vh - h + out_y)), w, h
 
+    def drift_reach(self):
+        """How far Drift goes from its place, in pixels: sideways and up/down."""
+        return max(2, int(self.vw * 0.06)), max(2, int(self.vh * 0.04))
+
+    def drift_area(self):
+        """Everything Drift covers while it circles its place, inside the video: (x, y, width, height)."""
+        x, y, w, h = self.box()
+        dx, dy = self.drift_reach()
+        left, top = max(0, x - dx), max(0, y - dy)
+        return left, top, min(self.vw, x + w + dx) - left, min(self.vh, y + h + dy) - top
+
     def tracks(self, duration):
         """How it moves. Slide2 is two copies that cross-fade; everything else is one."""
         vw, vh, m = self.vw, self.vh, self.motion
@@ -371,8 +382,9 @@ class Layer:
             return [Track(str(x), str(y))]
         right, bottom = max(0, vw - w), max(0, vh - h)
         if m.move == "Drift":
-            return [Track(f"max(0,min({right},{x}+{max(2, int(vw * 0.06))}*sin(t*1.0472)))",
-                          f"max(0,min({bottom},{y}+{max(2, int(vh * 0.04))}*cos(t*1.0472)))")]
+            dx, dy = self.drift_reach()
+            return [Track(f"max(0,min({right},{x}+{dx}*sin(t*1.0472)))",
+                          f"max(0,min({bottom},{y}+{dy}*cos(t*1.0472)))")]
         if m.move == "Bounce":
             ax, ay, aw, ah = clamp_area(m.area)
 

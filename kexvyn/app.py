@@ -449,8 +449,8 @@ class MainWindow(QObject):
         ui.useTextCheck.clicked.connect(lambda on: ui.captionEdit.setFocus() if on else None)
         ui.captionEdit.textChanged.connect(self.refresh)
         ui.textFontCombo.currentFontChanged.connect(self.refresh)
-        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider, ui.textMarginSlider,
-                       ui.textOpacitySlider, ui.boxOpacitySlider):
+        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider, ui.textBendSlider,
+                       ui.textMarginSlider, ui.textOpacitySlider, ui.boxOpacitySlider):
             slider.valueChanged.connect(self.refresh)
         self.colors = {"text_color": "#ffffff", "box_color": "#111827"}
         self.color_buttons = {"text_color": ui.textColorButton, "box_color": ui.boxColorButton}
@@ -470,6 +470,7 @@ class MainWindow(QObject):
         ui.muteCheck.toggled.connect(self.refresh)
         ui.addMusicButton.clicked.connect(self.add_music)
         ui.removeMusicButton.clicked.connect(lambda: self.set_music(""))
+        ui.musicOnCheck.toggled.connect(self.music_switched)
         for slider in (ui.musicVolumeSlider, ui.musicStartSlider, ui.musicLengthSlider):
             slider.valueChanged.connect(self.refresh)
         for percent in VOLUME_PRESETS:
@@ -503,12 +504,13 @@ class MainWindow(QObject):
         ui = self.ui
         sliders = {"size": ui.sizeSlider, "margin": ui.marginSlider, "opacity": ui.opacitySlider,
                    "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider, "text_padding": ui.textPaddingSlider,
-                   "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
+                   "text_bend": ui.textBendSlider, "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
                    "volume": ui.volumeSlider, "music_volume": ui.musicVolumeSlider, "music_start": ui.musicStartSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
                   "use_color": ui.useColorCheck, "meta_own_date": ui.metaOwnDateCheck,
-                  "drop_location": ui.dropLocationCheck, "merge_crossfade": ui.mergeCrossfadeCheck}
+                  "drop_location": ui.dropLocationCheck, "merge_crossfade": ui.mergeCrossfadeCheck,
+                  "music_on": ui.musicOnCheck}
         choices = {"metadata": self.metadata_buttons, "smooth": self.smooth_buttons, "quality": self.quality_buttons,
                    **self.image_buttons}
         return sliders, checks, choices
@@ -862,7 +864,7 @@ class MainWindow(QObject):
         for widget in (*self.slot_buttons, ui.loadLogoButton, ui.sizeSlider, ui.opacitySlider):
             widget.setEnabled(s.use_logo)
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider,
-                       ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
+                       ui.textBendSlider, ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
             widget.setEnabled(s.use_text)
         # the distance from the edge only matters on the position buttons, so it is greyed out otherwise
         self.show_edge_distance(ui.marginSlider, ui.marginLabel, ui.marginValue, s.use_logo, s.motion)
@@ -884,6 +886,8 @@ class MainWindow(QObject):
         ui.textSizeValue.setText(f"{s.text.size_pct:.1f}% of height")
         ui.textBoxSizeValue.setText(f"{s.text.box_pct}% of width")
         ui.textPaddingValue.setText(f"{s.text.padding_pct:.0f}% of text size")
+        bend = s.text.bend
+        ui.textBendValue.setText("Straight" if not bend else f"Arch {bend}%" if bend > 0 else f"Smile {-bend}%")
         ui.textMarginValue.setText(f"{s.text_margin_pct:.1f}%")
         ui.textOpacityValue.setText(f"{s.text.opacity}%")
         ui.boxOpacityValue.setText(f"{s.text.box_opacity}%")
@@ -919,10 +923,11 @@ class MainWindow(QObject):
                 size_pct=ui.textSizeSlider.value() / 10, box_pct=ui.textBoxSizeSlider.value(),
                 color=self.colors["text_color"], box_color=self.colors["box_color"],
                 opacity=ui.textOpacitySlider.value(), box_opacity=ui.boxOpacitySlider.value(),
-                padding_pct=ui.textPaddingSlider.value()),
+                padding_pct=ui.textPaddingSlider.value(), bend=ui.textBendSlider.value()),
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
-            music=self.music_file, music_volume=ui.musicVolumeSlider.value(),
+            # turned off on the Audio tab: kept there, but left out of the preview and the saved video
+            music=self.music_file if ui.musicOnCheck.isChecked() else "", music_volume=ui.musicVolumeSlider.value(),
             music_start=ui.musicStartSlider.value() / 10,  # the sliders count in tenths of a second
             # all the way to the right means "to the end of the clip", for clips of any length
             music_length=0.0 if ui.musicLengthSlider.value() >= ui.musicLengthSlider.maximum()
@@ -1072,9 +1077,9 @@ class MainWindow(QObject):
         if not tabs.isTabVisible(tabs.currentIndex()):
             tabs.setCurrentWidget(ui.logoTab)
         if pictures:  # a picture can't move
-            ui.moveStillButton.setChecked(True)
-            ui.textMoveStillButton.setChecked(True)
-        for name in ("moveLabel", "movePicker", "moveHint", "textMoveLabel", "textMovePicker", "textMoveHint",
+            for motion in self.motions.values():
+                motion.set_move("Still")
+        for name in ("movePicker", "moveHint", "textMovePicker", "textMoveHint",
                      "previewButton", "previewTimeLabel"):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
@@ -1636,6 +1641,11 @@ class MainWindow(QObject):
         self.music_file, self.music_seconds = path, seconds
         self.refresh()
 
+    def music_switched(self):
+        """The audio's On box: the preview starts again, so it is heard (or not) at once."""
+        self.stop_playback()
+        self.refresh()
+
     def music_room(self):
         """Seconds the added audio can play in: the merged video's length with Merge / Edit, else the
         selected video's. 0 when not known yet."""
@@ -1661,12 +1671,14 @@ class MainWindow(QObject):
                     slider.setValue(tenths)
                 slider.blockSignals(False)
                 s = self.settings()
-        on = bool(s.music)
-        name = Path(s.music).name
-        ui.musicFileLabel.setText(name if on and self.music_seconds else
-                                  f"Not found: {name}" if on else "No audio added")
-        ui.musicFileLabel.setToolTip(s.music)
-        ui.removeMusicButton.setEnabled(on)
+        have = bool(self.music_file)  # added, whether it is on or off
+        on = bool(s.music)  # added and on
+        name = Path(self.music_file).name
+        ui.musicFileLabel.setText(name if have and self.music_seconds else
+                                  f"Not found: {name}" if have else "No audio added")
+        ui.musicFileLabel.setToolTip(self.music_file)
+        ui.removeMusicButton.setEnabled(have)
+        ui.musicOnCheck.setEnabled(have)
         for widget in (ui.musicVolumeLabel, ui.musicVolumeValue, ui.musicVolumeSlider, ui.musicStartLabel,
                        ui.musicStartValue, ui.musicStartSlider, ui.musicLengthLabel, ui.musicLengthValue,
                        ui.musicLengthSlider):
@@ -1675,7 +1687,9 @@ class MainWindow(QObject):
         ui.musicStartValue.setText(f"{s.music_start:.1f} s")
         ui.musicLengthValue.setText("To the end" if s.music_length <= 0 else f"{s.music_length:.1f} s")
         clip = "the merged video" if self.merging() else "this video"
-        if not on:
+        if have and not on:
+            hint = "Turned off: it isn't heard in the preview or the saved video. Tick On to use it again."
+        elif not on:
             hint = ""
         elif room:
             start, length = video.music_window(s, room, self.music_seconds)

@@ -354,6 +354,28 @@ class AppTest(unittest.TestCase):
         self.assertEqual((self.window.settings().music, ui.musicFileLabel.text()), ("", "No audio added"))
         self.assertFalse(ui.removeMusicButton.isEnabled())
 
+    def test_added_audio_can_be_turned_off(self):
+        ui = self.ui
+        ui.useLogoCheck.setChecked(False)
+        self.assertFalse(ui.musicOnCheck.isEnabled())  # nothing added yet
+        self.add(self.clip(seconds=2, audio=False))
+        wait_for(lambda: self.window.player.duration() > 0)
+        music = self.music()
+        self.add_music(music)
+        ui.musicOnCheck.setChecked(False)
+        # still there, but left out
+        self.assertEqual((self.window.settings().music, ui.musicFileLabel.text()), ("", "music å.wav"))
+        self.assertTrue(ui.removeMusicButton.isEnabled() and ui.musicOnCheck.isEnabled())
+        self.assertFalse(ui.musicVolumeSlider.isEnabled())
+        self.assertIn("Turned off", ui.musicTimeHint.text())
+        self.export()
+        self.assertIsNone(video.probe(self.saved()[0]).get("audio_codec"))  # a clip without sound stays so
+        self.window.save_state()
+        self.restart()
+        self.assertFalse(self.ui.musicOnCheck.isChecked())
+        self.ui.musicOnCheck.setChecked(True)
+        self.assertEqual(self.window.settings().music, str(music))
+
     def test_added_audio_must_be_sound(self):
         self.add_music(self.logo)
         self.assertEqual(len(self.boxes), 1)
@@ -518,7 +540,7 @@ class AppTest(unittest.TestCase):
         for move in video.MOVES:
             for angle in (0, 30):
                 with self.subTest(move=move, angle=angle):
-                    self.window.motions["logo"].moves[move].click()
+                    self.window.motions["logo"].set_move(move)
                     self.ui.angleSlider.setValue(angle)
                     self.export()
                     self.assertEqual(self.boxes, [])
@@ -535,7 +557,7 @@ class AppTest(unittest.TestCase):
     def test_slide2_fades_between_the_two_logos(self):
         self.add(self.clip(size="320x180", seconds=3))
         self.add_logo()
-        self.ui.moveSlide2Button.click()
+        self.window.motions["logo"].set_move("Slide2")
         self.export()
         image, = self.frames(self.saved()[0], [37])  # the middle of the cross-fade
         tracks = video.logo_layer(self.window.settings(), 320, 180).tracks(3)
@@ -579,7 +601,7 @@ class AppTest(unittest.TestCase):
     def test_logos_can_be_dragged(self):
         self.add_logo()
         preview = self.ui.preview
-        self.ui.moveSlideButton.click()
+        self.window.motions["logo"].set_move("Slide")
         target = preview.video_rect().center()
         self.drag_preview(preview.places("logo")["end"].center(), target)
         self.assertEqual(self.window.settings().motion.position, "br")
@@ -599,7 +621,7 @@ class AppTest(unittest.TestCase):
     def test_bounce_area_can_be_resized_and_moved(self):
         self.add_logo()
         preview = self.ui.preview
-        self.ui.moveBounceButton.click()
+        self.window.motions["logo"].set_move("Bounce")
         self.assertFalse(self.ui.positionPicker.isEnabled())
         center = preview.video_rect().center()
         self.drag_preview(preview.area_rect("logo").bottomRight() - QPointF(3, 3), center)
@@ -625,10 +647,10 @@ class AppTest(unittest.TestCase):
         text = self.window.motions["text"]
         text.set_area((0.1, 0.2, 0.8, 0.7))
         numbers = (0, 25, 50, 74)
-        for move, button in text.moves.items():
+        for move in text.moves:
             for angle in (0, -40):
                 with self.subTest(move=move, angle=angle):
-                    button.click()
+                    text.set_move(move)
                     self.ui.textAngleSlider.setValue(angle)
                     self.export()
                     self.assertEqual(self.boxes, [])
@@ -707,7 +729,7 @@ class AppTest(unittest.TestCase):
         self.drag_preview(preview.places("text")["start"].center(), QPointF(-5000, -5000))
         x, y = self.window.settings().text_motion.position
         self.assertTrue(-0.25 < x < 0 and -0.25 < y < 0, (x, y))  # may hang outside, but stays grabbable
-        self.ui.textMoveBounceButton.click()
+        self.window.motions["text"].set_move("Bounce")
         self.drag_preview(preview.places("logo")["start"].center(), preview.video_rect().center())
         self.assertIs(self.ui.settingsTabs.currentWidget(), self.ui.logoTab)
 
@@ -717,7 +739,7 @@ class AppTest(unittest.TestCase):
         for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textMarginSlider, ui.textOpacitySlider,
                        ui.boxOpacitySlider, ui.textAngleSlider):
             slider.setValue(slider.value() - 7)
-        ui.textMoveDriftButton.click()
+        self.window.motions["text"].set_move("Drift")
         self.window.motions["text"].set_place("start", (-0.1, 0.5))
         ui.textFontCombo.setCurrentFont(QFont(next(
             ui.textFontCombo.itemText(i) for i in range(ui.textFontCombo.count())
@@ -3367,7 +3389,7 @@ class AppTest(unittest.TestCase):
                 if ui.settingsTabs.isTabVisible(i)]
         self.assertEqual(tabs, ["Logo", "Text", "Color", "Metadata", "Format & Size", "Save"])
         self.assertEqual((ui.useLogoCheck.text(), ui.addVideoButton.text()), ("Add logo to images", "+  Add images"))
-        self.assertTrue(ui.moveStillButton.isChecked() and ui.movePicker.isHidden())  # a picture can't move
+        self.assertTrue(ui.moveCombo.currentText() == "Still" and ui.movePicker.isHidden())  # a picture can't move
         self.assertTrue(ui.previewButton.isHidden())
         self.click(ui.videoPageButton)
         self.assertEqual((ui.useLogoCheck.text(), ui.addVideoButton.text()), ("Add logo to videos", "+  Add video"))

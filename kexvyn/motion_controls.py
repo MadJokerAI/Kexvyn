@@ -10,14 +10,14 @@ MOVE_HINTS = {
     "Still": "Stays where you place it.",
     "Slide": "Moves from Start to End across the video.",
     "Slide2": "Slides from Start to End and fades out. Another fades in at Appear and slides to Finish.",
-    "Drift": "Slowly circles the place you chose.",
+    "Drift": "Slowly circles the place you chose. The dashed box shows how far it goes.",
     "Bounce": "Bounces inside the dashed box. Drag the box or its corners in the preview.",
 }
 
 
 class MotionControls(QObject):
-    """Finds its widgets by name: moveStillButton on the Logo tab, textMoveStillButton on
-    the Text tab. A tab may leave out movements it doesn't offer."""
+    """Finds its widgets by name: moveCombo on the Logo tab, textMoveCombo on the Text tab.
+    The dropdown's words are the movements ("Slide 2" is Slide2); a tab may leave some out."""
 
     changed = Signal()
 
@@ -29,9 +29,10 @@ class MotionControls(QObject):
         self.area = (0.0, 0.0, 1.0, 1.0)  # where Bounce stays
         self.positions = {code: self.widget(f"pos_{code}") for code in POSITIONS}
         self.place_buttons = {name: self.widget(f"place{name.capitalize()}Button") for name in PLACES}
-        self.moves = {move: self.widget(f"move{move}Button") for move in MOVES}
         self.place_buttons = {k: b for k, b in self.place_buttons.items() if b is not None}
-        self.moves = {k: b for k, b in self.moves.items() if b is not None}
+        self.move_combo = self.widget("moveCombo")
+        self.moves = [self.move_combo.itemText(i).replace(" ", "") for i in range(self.move_combo.count())]
+        assert set(self.moves) <= set(MOVES)
         self.angle = self.widget("angleSlider")
         self.picker = self.widget("placePicker")
 
@@ -39,8 +40,7 @@ class MotionControls(QObject):
             button.clicked.connect(lambda _=False, c=code: self.set_place(self.place, c))
         for name, button in self.place_buttons.items():
             button.clicked.connect(lambda _=False, n=name: self.pick_place(n))
-        for button in self.moves.values():
-            button.toggled.connect(self.changed)
+        self.move_combo.currentIndexChanged.connect(self.changed)
         self.angle.valueChanged.connect(self.changed)
         self.widget("resetAngleButton").clicked.connect(lambda: self.angle.setValue(0))
         policy = self.picker.sizePolicy()
@@ -54,7 +54,12 @@ class MotionControls(QObject):
     def motion(self):
         return Motion(position=self.places["start"], end=self.places["end"], appear=self.places["appear"],
                       finish=self.places["finish"], area=self.area, angle=self.angle.value(),
-                      move=next((m for m, button in self.moves.items() if button.isChecked()), "Still"))
+                      move=self.moves[self.move_combo.currentIndex()] if self.moves else "Still")
+
+    def set_move(self, move):
+        """Picks a movement in the dropdown, if this tab has it."""
+        if move in self.moves:
+            self.move_combo.setCurrentIndex(self.moves.index(move))
 
     def pick_place(self, name):
         self.place = name
@@ -114,9 +119,7 @@ class MotionControls(QObject):
                 self.places[name] = fractions(name, 2)
         if fractions("area", 4):
             self.area = clamp_area(fractions("area", 4))
-        for move, button in self.moves.items():
-            if data.get(self.key("move")) == move:
-                button.setChecked(True)
+        self.set_move(data.get(self.key("move")))
         angle = data.get(self.key("angle"))
         if type(angle) is int:
             self.angle.setValue(max(self.angle.minimum(), min(self.angle.maximum(), angle)))
