@@ -27,6 +27,7 @@ class EditPanel(QWidget):
     redoWanted = Signal()
     resetWanted = Signal()
     saveWanted = Signal()
+    saveAsWanted = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -109,7 +110,13 @@ class EditPanel(QWidget):
         self.save_button = self.button("Save", "Save a copy beside the original, called …_edit (Ctrl+S). "
                                        "The original is never changed.", self.saveWanted.emit)
         self.save_button.setProperty("primary", True)  # blue, like Start
-        layout.addWidget(self.save_button)
+        self.save_as_button = self.button("Save as…", "Choose the folder, name and kind of file (Ctrl+Shift+S)",
+                                          self.saveAsWanted.emit)
+        saving = QHBoxLayout()
+        saving.setSpacing(6)
+        saving.addWidget(self.save_button)
+        saving.addWidget(self.save_as_button)
+        layout.addLayout(saving)
         self.status = QLabel(self)
         self.status.setWordWrap(True)
         self.status.setProperty("muted", True)
@@ -165,3 +172,4 @@ class EditPanel(QWidget):
         self.redo_button.setEnabled(can_redo and not cropping)
         self.reset_button.setEnabled(not state.plain and not cropping)
         self.save_button.setEnabled(unsaved and not cropping)
+        self.save_as_button.setEnabled(not cropping)  # also to save a copy in another kind or place

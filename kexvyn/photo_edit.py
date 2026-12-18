@@ -8,6 +8,7 @@ How it works:
   Saving draws the same State once more on the full-size picture.
 - A crop is kept as fractions (0..1) of the picture at that point, so it fits both sizes.
 """
+import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -22,6 +23,9 @@ LUMA = color.LUMA["bt709"]  # pictures on screens use the same colours as HD vid
 PREVIEW_SIDE = 2048  # pixels: the longest side of the copy that is drawn while you work
 AUTO_CLIP = 0.5  # percent of the darkest and brightest pixels that auto fix lets go to black and white
 MOST_STRETCH = 64  # auto fix makes a colour's range at most 4 times wider (255 / 64)
+# the kinds of file a picture can be saved as, by ending
+KINDS = {".png": "PNG", ".jpg": "JPG", ".jpeg": "JPG", ".webp": "WEBP", ".bmp": "BMP", ".tif": "TIFF",
+         ".tiff": "TIFF"}
 ENDING = "_edit"  # the saved copy is called name_edit.png (or name_edit_2.png when that is taken)
 
 
@@ -181,19 +185,29 @@ class PhotoEdit:
         return self.at < len(self.history) - 1
 
     # ----- saving
-    def save(self):
-        """A new file beside the original (name_edit.png, or _edit_2 ...); the original is never touched.
-        PNGs keep their ComfyUI prompt and workflow. Returns the new file's path."""
+    def save(self, target=None):
+        """Saves the corrected picture and returns its path. With no target: a new file beside the original
+        (name_edit.png, or _edit_2 ...), so the original is never touched. Save as gives a target of its own.
+        PNGs keep their ComfyUI prompt and workflow."""
         source = Path(self.path)
-        suffix = source.suffix.lower()
-        if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"):
-            suffix = ".png"  # a kind Qt can't write: saved as PNG
-        target = free_path(source.parent, f"{source.stem}{ENDING}{suffix}")
-        picture = self.full()
-        quality = 95 if suffix in (".jpg", ".jpeg", ".webp") else -1
-        if not picture.save(str(target), None, quality):
+        if target is None:
+            suffix = source.suffix.lower()
+            if suffix not in KINDS:
+                suffix = ".png"  # a kind Qt can't write: saved as PNG
+            target = free_path(source.parent, f"{source.stem}{ENDING}{suffix}")
+        target = Path(target)
+        if target.suffix.lower() not in KINDS:
+            target = target.with_name(target.name + ".png")
+        kind = KINDS[target.suffix.lower()]
+        # written to a temporary file first, then put in place: this also works when Save as picks the original
+        # itself, whose ComfyUI text must be read before it is replaced
+        temporary = target.with_name(target.name + ".saving")
+        quality = 95 if kind in ("JPG", "WEBP") else -1
+        if not self.full().save(str(temporary), kind, quality):
+            temporary.unlink(missing_ok=True)
             raise OSError(f"Couldn't save {target.name}")
-        if suffix == ".png":
-            images.copy_png_text(source, target)
+        if kind == "PNG":
+            images.copy_png_text(source, temporary)
+        os.replace(temporary, target)
         self.saved = self.state
         return target

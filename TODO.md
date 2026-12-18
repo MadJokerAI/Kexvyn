@@ -73,6 +73,9 @@ Step 1, corrections:
 - [x] Auto fix: one button that stretches colours and contrast (auto levels).
 - [x] Save (new file beside it) and a Reset back to the original; tests.
 - [ ] README Feed list and wiki Feed page: the viewer's Edit panel, at "update github".
+- [x] Save as… button beside Save (asked 2026-12-18): a Windows save window that opens in the picture's folder with
+      name_edit.png filled in; you can pick another folder, name and kind (PNG, JPG, WebP). PNGs keep their ComfyUI text.
+      Picking an existing file: Windows asks "Replace?" first. Test it.
 Step 2, brushes (each with size and strength sliders and a round outline that follows the mouse):
 - [ ] Spot heal: paint over a blemish, it is filled from around it (numpy).
 - [ ] Clone: Alt-click a good area, then paint it over a bad one.

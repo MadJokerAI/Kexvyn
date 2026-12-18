@@ -457,6 +457,39 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(picture.width(), picture.height())
         v.close()
 
+    def test_viewer_save_as(self):
+        v = self.open_editor("fox.png", prompt="a red fox in snow")
+        panel = v.panel
+        other = self.output / "elsewhere"
+        other.mkdir()
+        asked = []
+
+        def choose(target):
+            def dialog(parent, title, suggested, kinds, kind):
+                asked.append((Path(suggested), kind))
+                return str(target), kind
+            return dialog
+
+        self.click(panel.right_button)
+        with patch.object(viewer_module.QFileDialog, "getSaveFileName", lambda *a: ("", "")):
+            self.click(panel.save_as_button)  # Cancel: nothing saved
+        self.assertFalse(list(self.output.glob("fox_*")))
+        with patch.object(viewer_module.QFileDialog, "getSaveFileName", choose(other / "turned.jpg")):
+            self.click(panel.save_as_button)
+        self.assertEqual(asked[0], (self.output / "fox_edit.png", "PNG picture (*.png)"))  # suggested beside it
+        picture = QImage(str(other / "turned.jpg"))
+        self.assertEqual((picture.width(), picture.height()), (200, 300))
+        self.assertTrue((other / "turned.jpg").read_bytes().startswith(b"\xff\xd8"))  # really a JPG
+        self.assertIn("turned.jpg", panel.status.text())
+        self.assertFalse(panel.save_button.isEnabled())  # saved
+        with patch.object(viewer_module.QFileDialog, "getSaveFileName", choose(self.output / "fox.png")):
+            QTest.keyClick(v, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        picture = QImage(str(self.output / "fox.png"))  # the original, replaced because you picked it
+        self.assertEqual(picture.width(), 200)
+        self.assertEqual(picture.text("prompt"), "a red fox in snow")  # its ComfyUI text kept
+        self.assertFalse(list(self.output.glob("*.saving")))  # no half-written file left behind
+        v.close()
+
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file
         v = self.open_editor("fox.png")

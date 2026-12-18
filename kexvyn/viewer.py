@@ -20,13 +20,13 @@ from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout,
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
 from . import theme
 from .edit_panel import EditPanel
-from .gallery import is_image, is_video
-from .photo_edit import PhotoEdit
+from .gallery import free_path, is_image, is_video
+from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
 
 BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
@@ -364,6 +364,7 @@ class Viewer(QDialog):
         panel.redoWanted.connect(lambda: self.changed(self.edit.redo))
         panel.resetWanted.connect(lambda: self.changed(self.edit.reset))
         panel.saveWanted.connect(self.save_edit)
+        panel.saveAsWanted.connect(self.save_edit_as)
         self.edit = None  # the corrections of the picture shown, while Edit is on
         self.picture = QImage()  # the picture shown, as read from its file
         self.shown = None  # the file shown
@@ -517,13 +518,13 @@ class Viewer(QDialog):
         self.canvas.stop_crop()
         self.show_edit(keep_view=True)
 
-    def save_edit(self):
-        """A new file beside the original. True when it was saved."""
+    def save_edit(self, target=None):
+        """A new file beside the original, or the target Save as chose. True when it was saved."""
         if self.edit is None or self.canvas.cropping():
             return False
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            target = self.edit.save()
+            target = self.edit.save(target)
         except OSError as error:
             self.panel.status.setText(str(error))
             return False
@@ -532,6 +533,21 @@ class Viewer(QDialog):
         self.panel.status.setText(f"Saved as {target.name}")
         self.show_edit(keep_view=True)
         return True
+
+    def save_edit_as(self):
+        """The Windows save window, in the picture's folder with name_edit filled in."""
+        if self.edit is None or self.canvas.cropping():
+            return False
+        source = Path(self.edit.path)
+        suffix = source.suffix.lower() if source.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
+        suggested = free_path(source.parent, f"{source.stem}{EDIT_ENDING}{suffix}")
+        kinds = {".png": "PNG picture (*.png)", ".jpg": "JPG picture (*.jpg *.jpeg)",
+                 ".jpeg": "JPG picture (*.jpg *.jpeg)", ".webp": "WebP picture (*.webp)"}
+        target, _kind = QFileDialog.getSaveFileName(self, "Save the picture as", str(suggested),
+                                                    ";;".join(dict.fromkeys(kinds.values())), kinds[suffix])
+        if not target:
+            return False  # Cancel
+        return self.save_edit(target)
 
     def leave_ok(self):
         """Before going to another file or closing: unsaved changes are saved, thrown away, or it stays."""
@@ -583,7 +599,8 @@ class Viewer(QDialog):
         key = event.key()
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier and self.edit is not None:
             action = {Qt.Key.Key_Z: self.panel.undoWanted.emit, Qt.Key.Key_Y: self.panel.redoWanted.emit,
-                      Qt.Key.Key_S: self.save_edit}.get(key)
+                      Qt.Key.Key_S: self.save_edit_as if event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                      else self.save_edit}.get(key)
             if action is not None:
                 action()
                 return
