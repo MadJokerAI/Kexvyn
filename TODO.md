@@ -3,14 +3,16 @@
 Changes waiting for "update app".
 
 ## Text tab
-- [ ] Text shapes (step 1 done: Bend slider for arch / smile, the box bends with the text; next: Wave, then 3D): let the text follow a shape, e.g. curved (arc), wavy, 3D (extruded/perspective) and similar.
+- [ ] Text shapes, next steps: **Wave**, then **3D** (extruded/perspective) and similar. Step 1, the Bend slider (arch / smile), is done.
       Text is drawn with QPainter in `kexvyn/text.py`, so the shapes can be drawn there; the preview and the export both use that picture.
 
-## Logo and Text tabs
-- [ ] When Movement is Drift, show the drift area in the preview (like Bounce's dashed box). Drift circles the chosen place: 6% of the video's width sideways and 4% of its height up and down, one round every 6 seconds (`video.py`, `tracks`). Show a dashed box around everything the logo or text covers while drifting, which moves with it when it's dragged; it can't be resized, unlike Bounce's box.
+## Notes & Ideas
+- [ ] Maybe later: when the notes folder is changed and notes already exist, offer to move them to the new folder (today they stay in the old one).
 
-## New page: Notes & Ideas
-- [ ] A Notes & Ideas page: separate notes, each can have clips or pictures added to it. Big change: plan given 2026-12-18, waiting for OK.
-
-## Gallery
-- [ ] Fix the Remove button's tooltip (`galleryRemoveButton` in `kexvyn/ui/main_window.ui`). It says "Moves it to the Trash folder inside the gallery folder", but Remove uses the Recycle Bin (Trash on Mac/Linux), and the gallery's own Trash folder only on network and removable drives. Make the tooltip say that.
+## Done 2026-12-18
+- [x] Bend slider on the Text tab, under Rotation (5725750)
+- [x] Half-size position grid and a Movement dropdown on the Logo and Text tabs; the window fits small screens again (5725750)
+- [x] Drift shows a dashed box in the preview (5725750)
+- [x] Audio tab: On box to turn the added audio off without removing it (5725750)
+- [x] Rounded Font and Movement dropdowns; Gallery Remove tooltip says Recycle Bin (5725750)
+- [x] Notes & Ideas page, with the first-time "Where should your notes be saved?" question

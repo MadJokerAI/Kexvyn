@@ -125,6 +125,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`
+- `kexvyn/notes_page.py`: the Notes & Ideas page, with its own layout `kexvyn/ui/notes_page.ui` and tests `tests/test_notes.py`; `kexvyn/notes.py` reads and writes the notes (each note is a folder with note.json and copies of its clips and pictures)
 - `kexvyn/win_thumbs.py`: on Windows, takes the Feed's thumbnails from Windows' own thumbnail cache when it has them
 - `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows
 - `kexvyn/theme.py`: dark and light mode

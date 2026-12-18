@@ -25,7 +25,7 @@ QPushButton:checked, QPushButton#addVideoButton, QPushButton#startButton { backg
 QPushButton:checked:hover, QPushButton#addVideoButton:hover, QPushButton#startButton:hover { background: #2563eb; }
 QPushButton:disabled, QPushButton#startButton:disabled { background: #2a2e37; color: #6b7280; }
 QPushButton:focus { border: 1px solid #93c5fd; }
-QPushButton#videoPageButton, QPushButton#imagesPageButton, QPushButton#metadataPageButton, QPushButton#galleryPageButton, QPushButton#feedPageButton, QPushButton#startButton { font-weight: bold; }
+QPushButton#videoPageButton, QPushButton#imagesPageButton, QPushButton#metadataPageButton, QPushButton#galleryPageButton, QPushButton#feedPageButton, QPushButton#notesPageButton, QPushButton#startButton { font-weight: bold; }
 QListWidget { background: #2a2e37; border: none; border-radius: 8px; padding: 4px; }
 QListWidget::item { padding: 5px; border-radius: 6px; }
 QListWidget::item:hover { background: #363b46; }
@@ -245,6 +245,31 @@ QDialog { background: #13151a; }</string>
         </property>
         <property name="toolTip">
          <string>The newest pictures and clips in the folders you watch, such as ComfyUI's output</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>120</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="autoExclusive">
+         <bool>true</bool>
+        </property>
+        <property name="checked">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="notesPageButton">
+        <property name="text">
+         <string>Notes &amp;&amp; Ideas</string>
+        </property>
+        <property name="toolTip">
+         <string>Your own notes and ideas, each with the clips and pictures that go with it</string>
         </property>
         <property name="minimumSize">
          <size>

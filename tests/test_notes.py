@@ -1,0 +1,225 @@
+"""The Notes & Ideas page. Drawn off-screen, so the tests don't take focus. Message boxes are answered
+by the test, and the system's Recycle Bin is never used: a folder in the test's temp folder stands in for it."""
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+
+from kexvyn import notes, notes_page, video
+
+APP = QApplication.instance() or QApplication([])
+
+
+class FakeGallery:
+    """The Notes page only needs the Gallery page's list of gallery folders."""
+
+    def __init__(self, folders):
+        self.folders = folders
+
+
+class NotesTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.gallery = self.dir / "gallery å"
+        self.gallery.mkdir()
+        (self.gallery / "gallery.json").write_text("{}", encoding="utf-8")
+        self.messages = []
+        self.answer = QMessageBox.StandardButton.Yes
+        for kind in ("information", "warning"):
+            p = patch.object(notes_page.QMessageBox, kind, lambda *a: self.messages.append(a[2]))
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch.object(notes_page.QMessageBox, "question", lambda *a: self.answer)
+        p.start()
+        self.addCleanup(p.stop)
+        self.bin = self.dir / "bin"  # never the real Recycle Bin
+        self.bin.mkdir()
+
+        def to_bin(path):
+            target = self.bin / Path(path).name
+            shutil.move(str(path), str(target))
+            return str(target)
+        for name, value in (("to_system_trash", to_bin), ("system_trash_usable", lambda _path: True)):
+            p = patch.object(notes_page, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.where = "gallery"  # the answer to "Where should your notes be saved?"
+        self.asked = []  # the gallery place offered, each time it was asked
+
+        def where_dialog(_page, place):
+            self.asked.append(place)
+            return self.where
+        p = patch.object(notes_page.NotesPage, "where_dialog", where_dialog)
+        p.start()
+        self.addCleanup(p.stop)
+        self.parent = QWidget()
+        self.addCleanup(self.parent.deleteLater)
+        self.page = notes_page.NotesPage(FakeGallery([str(self.gallery)]), self.parent)
+        self.ui = self.page.ui
+
+    def picture(self, name="idea å.png", color="#ff0000"):
+        path = self.dir / name
+        image = QImage(320, 200, QImage.Format.Format_RGB32)
+        image.fill(QColor(color))
+        image.save(str(path))
+        return path
+
+    def type_note(self, title, text):
+        self.ui.noteTitleEdit.setText(title)
+        self.ui.noteTitleEdit.textEdited.emit(title)  # setText isn't typing, so say it was
+        self.ui.noteTextEdit.setPlainText(text)
+
+    def test_where_notes_are_kept(self):
+        self.assertEqual(notes.place_for(self.gallery), self.gallery / "Notes")  # never mixed with the gallery
+        item = self.gallery / "0001"
+        item.mkdir()
+        self.assertEqual(notes.place_for(item), self.gallery / "Notes")
+        plain = self.dir / "my notes"
+        self.assertEqual(notes.place_for(plain), plain)
+        self.page.shown()  # the first time, it asks; "In the Gallery" was answered
+        self.assertEqual(self.asked, [self.gallery / "Notes"])
+        self.assertEqual(self.page.root(), self.gallery / "Notes")
+        self.assertIn(str(self.gallery / "Notes"), self.ui.notesFolderLabel.text())
+        self.page.shown()
+        self.assertEqual(len(self.asked), 1)  # only once
+        with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: str(self.gallery)):
+            self.page.choose_folder()
+        self.assertEqual(self.page.save(), {"notes_folder": str(self.gallery / "Notes")})
+        with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: str(plain)):
+            self.page.choose_folder()
+        self.assertEqual(self.page.root(), plain)
+        again = notes_page.NotesPage(FakeGallery([]), self.parent)
+        again.restore(self.page.save())
+        self.assertEqual(again.root(), plain)
+
+    def test_later_and_no_gallery(self):
+        page = notes_page.NotesPage(FakeGallery([]), self.parent)
+        self.where = "later"
+        page.shown()
+        self.assertEqual(self.asked, [None])  # no gallery folder: "In the Gallery" isn't offered
+        self.assertIsNone(page.root())
+        self.assertIn("No folder chosen", page.ui.notesFolderLabel.text())
+        page.new_note()  # asked again, "Later" again: no note
+        self.assertEqual((len(self.asked), page.note), (2, None))
+        # "Choose a folder…": a gallery folder still gets its own Notes folder
+        self.where = "choose"
+        with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: str(self.gallery)):
+            page.new_note()
+        self.assertEqual(page.root(), self.gallery / "Notes")
+        self.assertIsNotNone(page.note)
+        # Choose a folder…, then cancelled: still no folder
+        other = notes_page.NotesPage(FakeGallery([]), self.parent)
+        with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: ""):
+            other.shown()
+        self.assertIsNone(other.root())
+
+    def test_notes_made_before_the_question_are_kept(self):
+        notes.new_note(self.gallery / "Notes")
+        self.page.shown()
+        self.assertEqual((self.asked, self.page.root()), ([], self.gallery / "Notes"))  # not asked
+        self.assertEqual(self.ui.notesList.count(), 1)
+
+    def test_a_note_is_saved_as_you_type(self):
+        self.page.shown()
+        self.page.new_note()
+        self.type_note("Dragon clip", "Make the wings slower\nand add rain")
+        self.assertTrue(self.page.save_timer.isActive())  # saved after a short pause, not on every key
+        self.page.save_note()
+        saved = notes.load_all(self.gallery / "Notes")
+        self.assertEqual([(n.title, n.text) for n in saved], [("Dragon clip", "Make the wings slower\nand add rain")])
+        self.assertIn("Dragon clip", self.ui.notesList.item(0).text())
+        # a second note, then back to the first: each keeps its own words
+        self.page.new_note()
+        self.type_note("Logo idea", "Gold letters")
+        self.page.shown()  # leaving and coming back reads them again
+        titles = [self.ui.notesList.item(i).text().split("\n")[0] for i in range(self.ui.notesList.count())]
+        self.assertEqual(titles, ["Logo idea", "Dragon clip"])  # the most recently changed first
+        self.ui.notesList.setCurrentRow(1)
+        self.assertEqual(self.ui.noteTextEdit.toPlainText(), "Make the wings slower\nand add rain")
+
+    def test_search(self):
+        self.page.shown()
+        for title, text in (("Dragon clip", "wings"), ("Logo idea", "gold letters")):
+            self.page.new_note()
+            self.type_note(title, text)
+        self.ui.notesSearchEdit.setText("GOLD")
+        self.assertEqual(self.ui.notesList.count(), 1)
+        self.assertEqual(self.ui.noteTitleEdit.text(), "Logo idea")
+        self.ui.notesSearchEdit.setText("nothing like this")
+        self.assertEqual(self.ui.notesList.count(), 0)
+        self.assertFalse(self.ui.noteTextEdit.isEnabled())
+        self.ui.notesSearchEdit.clear()
+        self.assertEqual(self.ui.notesList.count(), 2)
+
+    def test_clips_and_pictures_are_copied_into_the_note(self):
+        self.page.shown()
+        self.page.new_note()
+        original = self.picture()
+        clip = self.dir / "clip å.mp4"
+        subprocess.run([video.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=1",
+                        "-pix_fmt", "yuv420p", str(clip)], check=True, creationflags=video.NO_WINDOW)
+        text_file = self.dir / "list.txt"
+        text_file.write_text("not a picture", encoding="utf-8")
+        self.page.add_files([str(original), str(clip), str(text_file), str(original)])
+        note = self.page.note
+        self.assertEqual(note.files, ["idea å.png", "clip å.mp4", "idea å_2.png"])  # never overwritten
+        for name in note.files:
+            self.assertTrue(note.path(name).is_file() and note.thumb(name).is_file(), name)
+        self.assertEqual(len(self.messages), 1)
+        self.assertIn("1 file skipped", self.messages[0])
+        self.assertEqual(self.ui.noteFilesList.count(), 3)
+        # the note's copies don't need the originals
+        original.unlink()
+        clip.unlink()
+        self.page.shown()
+        self.assertEqual(notes.load_all(self.gallery / "Notes")[0].files, ["idea å.png", "clip å.mp4", "idea å_2.png"])
+        self.assertTrue(note.path("clip å.mp4").is_file())
+        # Remove from note: the copy goes to the (stand-in) Recycle Bin
+        self.ui.noteFilesList.setCurrentRow(0)
+        self.page.remove_file()
+        self.assertEqual(self.page.note.files, ["clip å.mp4", "idea å_2.png"])
+        self.assertTrue((self.bin / "idea å.png").is_file())
+
+    def test_dropping_with_no_note_starts_one(self):
+        self.page.shown()
+        self.page.add_files([str(self.picture())])
+        self.assertEqual(len(notes.load_all(self.gallery / "Notes")), 1)
+        self.assertEqual(self.page.note.files, ["idea å.png"])
+
+    def test_delete_goes_to_the_recycle_bin(self):
+        self.page.shown()
+        self.page.new_note()
+        self.type_note("Keep", "")
+        self.page.new_note()
+        self.type_note("Throw away", "")
+        self.answer = QMessageBox.StandardButton.No
+        self.page.delete_note()
+        self.assertEqual(self.ui.notesList.count(), 2)  # said no: nothing happens
+        self.answer = QMessageBox.StandardButton.Yes
+        self.page.delete_note()
+        self.assertEqual([n.title for n in notes.load_all(self.gallery / "Notes")], ["Keep"])
+        self.assertEqual([notes.load(folder).title for folder in self.bin.iterdir()], ["Throw away"])
+        self.assertEqual(self.ui.noteTitleEdit.text(), "Keep")
+
+    def test_a_broken_note_file_is_skipped(self):
+        root = self.gallery / "Notes"
+        (root / "0001").mkdir(parents=True)
+        (root / "0001" / "note.json").write_text("{not json", encoding="utf-8")
+        self.page.shown()
+        self.assertEqual(self.ui.notesList.count(), 0)
+        self.page.new_note()
+        self.assertEqual(self.page.note.folder.name, "0002")  # the broken one is left alone
+
+
+if __name__ == "__main__":
+    unittest.main()

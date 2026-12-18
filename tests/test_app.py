@@ -44,7 +44,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, exiftool, gallery, gallery_page, images, theme, updates, video, widgets
+from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
@@ -85,6 +85,10 @@ class AppTest(unittest.TestCase):
         self.copied = []  # never the real clipboard
         clipboard = type("Clipboard", (), {"setText": lambda _self, text: self.copied.append(text)})()
         p = patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard)
+        p.start()
+        self.addCleanup(p.stop)
+        # the Notes page's first-time question is answered "Later", so it never waits for a click
+        p = patch.object(kexvyn_app.NotesPage, "where_dialog", lambda _page, _place: "later")
         p.start()
         self.addCleanup(p.stop)
         self.bin = self.dir / "bin"  # never the real Recycle Bin; laid out like Windows' own
@@ -458,6 +462,28 @@ class AppTest(unittest.TestCase):
             self.click(self.ui.startButton)
             self.assertIsNone(self.window.worker)
         self.assertEqual([b.split(":")[0] for b in self.boxes], ["Can't save to this folder"] * 2)
+
+    def test_notes_page(self):
+        ui, notes_page = self.ui, self.window.notes
+        self.click(ui.notesPageButton)
+        self.assertIs(ui.pages.currentWidget(), notes_page.ui)
+        folder = self.dir / "notes å"
+        notes_page.chosen = str(folder)
+        notes_page.shown()
+        self.click(notes_page.ui.newNoteButton)
+        notes_page.ui.noteTitleEdit.setText("An idea")
+        notes_page.ui.noteTitleEdit.textEdited.emit("An idea")
+        self.click(ui.videoPageButton)  # leaving the page saves what was typed
+        self.assertEqual([n.title for n in notes.load_all(folder)], ["An idea"])
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.window.notes.root(), folder)
+        # a picture dropped on the page is added to the note
+        self.click(self.ui.notesPageButton)
+        self.window.drop([str(self.logo)])
+        wait_for(lambda: self.window.notes.note is not None and self.window.notes.note.files)
+        self.assertEqual(self.window.notes.note.files, [self.logo.name])
+        self.assertEqual(self.ui.fileList.count(), 0)  # not added to the Video list
 
     def test_settings_survive_a_restart(self):
         self.add_logo()

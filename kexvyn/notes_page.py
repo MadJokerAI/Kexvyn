@@ -1,0 +1,360 @@
+"""The Notes & Ideas page: separate notes, each with its own clips and pictures.
+
+How notes are kept is in notes.py. This file is the page: the list of notes on the left, the note
+being written on the right. Typing is saved after a short pause, so the disk isn't written on every key.
+"""
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox
+
+from . import notes
+from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
+from .gallery_page import FILTER, show_in_folder
+from .widgets import load_ui
+
+NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
+FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
+SAVE_PAUSE = 600  # milliseconds after the last key before the note is saved
+THUMB_SIZE = QSize(160, 100)
+
+
+def when(seconds):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds)) if seconds else ""
+
+
+class NotesPage(QObject):
+    changed = Signal()  # something worth remembering: the notes folder
+
+    def __init__(self, gallery_page, parent_ui):
+        super().__init__(parent_ui)
+        self.gallery = gallery_page  # its first gallery folder gives the default place for notes
+        self.ui = ui = load_ui("notes_page.ui", parent_ui)
+        self.chosen = ""  # the folder the user chose for notes; "" means the default
+        self.notes = []  # every note in the notes folder, most recently changed first
+        self.note = None  # the note being shown
+        self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
+        self.save_timer.timeout.connect(self.write_note)
+
+        files = ui.noteFilesList
+        files.setViewMode(QListView.ViewMode.IconMode)
+        files.setFlow(QListView.Flow.LeftToRight)
+        files.setWrapping(False)  # one row that scrolls sideways
+        files.setMovement(QListView.Movement.Static)
+        files.setIconSize(THUMB_SIZE)
+        files.setGridSize(QSize(THUMB_SIZE.width() + 16, THUMB_SIZE.height() + 30))
+        files.setWordWrap(False)
+        files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+
+        ui.newNoteButton.clicked.connect(self.new_note)
+        ui.deleteNoteButton.clicked.connect(self.delete_note)
+        ui.notesSearchEdit.textChanged.connect(self.fill_list)
+        ui.notesList.currentItemChanged.connect(lambda *_: self.show_note())
+        ui.noteTitleEdit.textEdited.connect(self.typed)
+        ui.noteTextEdit.textChanged.connect(self.typed)
+        ui.addNoteFileButton.clicked.connect(self.pick_files)
+        ui.openNoteFileButton.clicked.connect(self.open_file)
+        ui.showNoteFileButton.clicked.connect(lambda: self.file_path() and show_in_folder(self.file_path()))
+        ui.removeNoteFileButton.clicked.connect(self.remove_file)
+        files.itemDoubleClicked.connect(lambda _item: self.open_file())
+        files.currentItemChanged.connect(lambda *_: self.show_buttons())
+        ui.notesFolderButton.clicked.connect(self.choose_folder)
+        QShortcut(QKeySequence.StandardKey.New, ui, self.new_note,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.show_note()
+
+    # ----- where notes are kept
+    def root(self):
+        """The notes folder the user chose, or None before one is chosen."""
+        return Path(self.chosen) if self.chosen else None
+
+    def gallery_place(self):
+        """Notes in the first gallery folder: offered the first time. None without a gallery folder."""
+        return Path(self.gallery.folders[0]) / notes.NOTES_FOLDER if self.gallery.folders else None
+
+    def set_root(self, folder):
+        self.save_note()
+        self.chosen = str(folder)
+        self.changed.emit()
+        self.reload()
+
+    def choose_folder(self):
+        """Pick any folder. Returns True when one was picked."""
+        start = str(self.root() or self.gallery_place() or "")
+        folder = QFileDialog.getExistingDirectory(self.ui, "Choose where notes are saved", start)
+        if not folder:
+            return False
+        self.set_root(notes.place_for(folder))  # a gallery folder gets its own Notes folder
+        return True
+
+    def ask_where(self):
+        """The first time, before any folder is chosen: ask where notes are saved.
+        Returns True when there is a notes folder afterwards; "Later" leaves it for next time."""
+        if self.chosen:
+            return True
+        place = self.gallery_place()
+        if place is not None and notes.load_all(place):
+            self.set_root(place)  # notes made before this question existed: keep using their folder
+            return True
+        answer = self.where_dialog(place)
+        if answer == "gallery":
+            self.set_root(place)
+            return True
+        return answer == "choose" and self.choose_folder()
+
+    def where_dialog(self, place):
+        """The question itself: "gallery", "choose" or "later". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Notes & Ideas", "Where should your notes be saved?",
+                          parent=self.ui)
+        box.setInformativeText(
+            (f"In the Gallery, they get their own Notes folder:\n{place}\n\n" if place else "") +
+            "You can change it later with the button at the bottom of the Notes page.")
+        gallery = box.addButton("In the Gallery", QMessageBox.ButtonRole.AcceptRole) if place else None
+        choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(gallery or choose)
+        box.exec()
+        clicked = box.clickedButton()
+        return "gallery" if gallery is not None and clicked is gallery else "choose" if clicked is choose else "later"
+
+    def save(self):
+        return {"notes_folder": self.chosen}
+
+    def restore(self, data):
+        if isinstance(data.get("notes_folder"), str):
+            self.chosen = data["notes_folder"]
+
+    def shown(self):
+        """The page came into view: read the notes again. The very first time, ask where they go."""
+        self.reload()
+        if not self.chosen:
+            self.ask_where()
+
+    def reload(self, keep=None):
+        """Read every note from the folder and show them. keep: the folder of the note to select."""
+        self.save_note()  # first, or the note would be read back without the last typing
+        root = self.root()
+        keep = keep or (self.note.folder if self.note else None)
+        self.notes = notes.load_all(root) if root else []
+        self.ui.notesFolderLabel.setText(f"Saved in {root}" if root else "No folder chosen for notes yet.")
+        self.ui.notesFolderLabel.setToolTip(str(root or ""))
+        self.fill_list(keep=keep)
+
+    # ----- the list of notes
+    def fill_list(self, _words=None, keep=None):
+        view = self.ui.notesList
+        keep = str(keep or (self.note.folder if self.note else ""))
+        words = self.ui.notesSearchEdit.text()
+        view.blockSignals(True)  # the shown note changes once, below, not for every row
+        view.clear()
+        for note in self.notes:
+            if words and not note.matches(words):
+                continue
+            item = QListWidgetItem(self.list_text(note))
+            item.setData(NOTE_ROLE, str(note.folder))
+            item.setToolTip(note.title or "Untitled")
+            if note.files:
+                item.setIcon(QIcon(str(note.thumb(note.files[0]))))
+            view.addItem(item)
+            if str(note.folder) == keep:
+                view.setCurrentItem(item)
+        if view.currentRow() < 0 and view.count():
+            view.setCurrentRow(0)
+        view.setIconSize(QSize(40, 28))
+        view.blockSignals(False)
+        self.show_note()
+
+    @staticmethod
+    def list_text(note):
+        first_line = note.text.strip().split("\n")[0][:60]
+        return f"{note.title or 'Untitled'}\n{when(note.changed)}  {first_line}".rstrip()
+
+    def find(self, folder):
+        return next((note for note in self.notes if str(note.folder) == str(folder)), None)
+
+    def new_note(self):
+        if not self.ask_where():  # "Later" was answered: no note yet
+            return
+        root = self.root()
+        self.save_note()
+        self.ui.notesSearchEdit.clear()  # or the new note could be hidden by the search
+        try:
+            note = notes.new_note(root)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "New note", f"The note could not be made in\n{root}\n\n{exc}")
+            return
+        self.reload(keep=note.folder)
+        self.ui.noteTitleEdit.setFocus()
+
+    def delete_note(self):
+        note = self.note
+        if note is None:
+            return
+        name = note.title or "Untitled"
+        count = len(note.files)
+        extra = f", with its {count} clip{'s' if count != 1 else ''} and pictures," if count else ""
+        if system_trash_usable(note.folder):
+            question = f"Move the note “{name}”{extra} to the {TRASH_NAME}?"
+        else:
+            question = (f"This drive has no {TRASH_NAME}, so the note “{name}”{extra} will be deleted "
+                        "for good. Delete it?")
+        if QMessageBox.question(self.ui, "Delete note", question) != QMessageBox.StandardButton.Yes:
+            return
+        self.save_note()  # all of it goes to the Recycle Bin, so it is whole if it is put back
+        self.note = None
+        if not self.throw_away(note.folder):
+            return
+        self.reload()
+
+    def throw_away(self, path):
+        """To the system's trash where there is one, else deleted (the user was told). False if it failed."""
+        import shutil
+        try:
+            if system_trash_usable(path):
+                if to_system_trash(path) is None:
+                    raise OSError(f"It could not be moved to the {TRASH_NAME}.")
+            elif Path(path).is_dir():
+                shutil.rmtree(path)
+            else:
+                Path(path).unlink()
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Delete", f"{path}\n\n{exc}")
+            return False
+        return True
+
+    # ----- the note being shown
+    def show_note(self):
+        ui = self.ui
+        item = ui.notesList.currentItem()
+        note = self.find(item.data(NOTE_ROLE)) if item else None
+        if note is not self.note:
+            self.save_note()  # the one being left
+        self.note = note
+        for widget in (ui.noteTitleEdit, ui.noteTextEdit):
+            widget.blockSignals(True)  # filling them in isn't typing
+        ui.noteTitleEdit.setText(note.title if note else "")
+        if not note or ui.noteTextEdit.toPlainText() != note.text:
+            ui.noteTextEdit.setPlainText(note.text if note else "")
+        for widget in (ui.noteTitleEdit, ui.noteTextEdit):
+            widget.blockSignals(False)
+            widget.setEnabled(note is not None)
+        ui.noteDateLabel.setText(f"Made {when(note.made)}, changed {when(note.changed)}" if note else
+                                 "Click New note to start.")
+        ui.deleteNoteButton.setEnabled(note is not None)
+        ui.addNoteFileButton.setEnabled(note is not None)
+        self.fill_files()
+
+    def typed(self):
+        if self.note is None:
+            return
+        self.note.title = self.ui.noteTitleEdit.text()
+        self.note.text = self.ui.noteTextEdit.toPlainText()
+        self.note.changed = time.time()
+        item = self.ui.notesList.currentItem()
+        if item:
+            item.setText(self.list_text(self.note))
+            item.setToolTip(self.note.title or "Untitled")
+        self.save_timer.start()
+
+    def save_note(self):
+        """Write the shown note now, if there is typing that isn't saved yet."""
+        if self.save_timer.isActive():
+            self.save_timer.stop()
+            self.write_note()
+
+    def write_note(self):
+        if self.note is None:
+            return
+        try:
+            self.note.save()
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Notes", f"The note could not be saved:\n{self.note.folder}\n\n{exc}")
+        else:
+            self.ui.noteDateLabel.setText(f"Made {when(self.note.made)}, changed {when(self.note.changed)}")
+
+    def shut_down(self):
+        """The program is closing: keep what was typed in the last moment."""
+        self.save_note()
+
+    # ----- the note's clips and pictures
+    def fill_files(self):
+        view = self.ui.noteFilesList
+        view.clear()
+        if self.note:
+            for name in self.note.files:
+                item = QListWidgetItem(name)
+                item.setData(FILE_ROLE, name)
+                thumb = QPixmap(str(self.note.thumb(name)))
+                if not thumb.isNull():
+                    item.setIcon(QIcon(thumb.scaled(THUMB_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
+                                                    Qt.TransformationMode.SmoothTransformation)))
+                kind = "Clip" if is_video(name) else "Picture"
+                gone = "" if self.note.path(name).is_file() else "  (not found)"
+                item.setToolTip(f"{kind}: {name}{gone}")
+                view.addItem(item)
+        self.show_buttons()
+
+    def show_buttons(self):
+        chosen = self.file_path() is not None
+        for button in (self.ui.openNoteFileButton, self.ui.showNoteFileButton, self.ui.removeNoteFileButton):
+            button.setEnabled(chosen)
+
+    def file_path(self):
+        item = self.ui.noteFilesList.currentItem()
+        return self.note.path(item.data(FILE_ROLE)) if self.note and item else None
+
+    def pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add clips or pictures to the note", "", FILTER)
+        if paths:
+            self.add_files(paths)
+
+    def add_files(self, paths):
+        """Copy clips and pictures into the shown note (dropped or picked). Other files are skipped."""
+        if self.note is None:
+            self.new_note()  # dropped with no note open: they start a new one (asking where, the first time)
+            if self.note is None:
+                return
+        self.save_note()
+        usable = [path for path in paths if notes.usable(path)]
+        skipped = len(paths) - len(usable)
+        failed = []
+        self.ui.setCursor(Qt.CursorShape.WaitCursor)  # copying a long clip takes a moment
+        try:
+            for path in usable:
+                try:
+                    self.note.add_file(path)
+                except OSError as exc:
+                    failed.append(f"{Path(path).name}: {exc}")
+        finally:
+            self.ui.unsetCursor()
+        self.reload(keep=self.note.folder)
+        self.ui.noteFilesList.setCurrentRow(self.ui.noteFilesList.count() - 1)
+        if skipped or failed:
+            lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only clips and pictures can be added."]
+                     if skipped else []) + failed
+            QMessageBox.information(self.ui, "Add to note", "\n".join(lines))
+
+    def open_file(self):
+        path = self.file_path()
+        if path is not None and path.is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def remove_file(self):
+        path = self.file_path()
+        if path is None:
+            return
+        question = (f"Move the note's copy of “{path.name}” to the {TRASH_NAME}? The original file is not touched."
+                    if system_trash_usable(path) else
+                    f"This drive has no {TRASH_NAME}, so the note's copy of “{path.name}” will be deleted for good. "
+                    "The original file is not touched. Delete it?")
+        if QMessageBox.question(self.ui, "Remove from note", question) != QMessageBox.StandardButton.Yes:
+            return
+        if path.exists() and not self.throw_away(path):
+            return
+        self.note.thumb(path.name).unlink(missing_ok=True)
+        self.note.files.remove(path.name)
+        self.note.changed = time.time()
+        self.note.save()
+        self.reload(keep=self.note.folder)

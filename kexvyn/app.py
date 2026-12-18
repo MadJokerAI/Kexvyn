@@ -22,6 +22,7 @@ from .color import Grade
 from .gallery import IMAGE_EXTS, VERSIONS, Gallery, default_times, grab_frame, in_a_gallery, inside_a_gallery, seconds_of
 from .find import FindBar, TextFinder
 from .feed_page import FeedPage
+from .notes_page import NotesPage
 from .gallery_page import GALLERY_DRAG, GalleryPage, Task, show_in_folder
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
@@ -241,6 +242,9 @@ class MainWindow(QObject):
         self.feed = FeedPage(self.gallery, ui)
         ui.pages.addWidget(self.feed.ui)
         self.feed.changed.connect(self.save_timer.start)
+        self.notes = NotesPage(self.gallery, ui)  # Notes & Ideas: also in its own files (notes_page.py and .ui)
+        ui.pages.addWidget(self.notes.ui)
+        self.notes.changed.connect(self.save_timer.start)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
         self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
@@ -359,7 +363,8 @@ class MainWindow(QObject):
         for button, page in ((ui.videoPageButton, ui.videoPage), (ui.imagesPageButton, ui.videoPage),
                              (ui.metadataPageButton, ui.metadataPage),
                              (ui.galleryPageButton, ui.galleryPage),
-                             (ui.feedPageButton, self.feed.ui)):
+                             (ui.feedPageButton, self.feed.ui),
+                             (ui.notesPageButton, self.notes.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
         ui.saveEachButton.clicked.connect(lambda: self.set_mode("video"))
         ui.mergeIntoOneButton.clicked.connect(lambda: self.set_mode("merge"))
@@ -568,7 +573,7 @@ class MainWindow(QObject):
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "video_merge": self.video_kind == "merge",
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
-        state.save(self.state_file, data | self.gallery.save() | self.feed.save())
+        state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -663,6 +668,7 @@ class MainWindow(QObject):
         self.show_logo()
         self.gallery.restore(data)
         self.feed.restore(data)
+        self.notes.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
@@ -698,7 +704,7 @@ class MainWindow(QObject):
         self.save_timer.start()
 
     def apply_theme(self):
-        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
+        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -1012,6 +1018,10 @@ class MainWindow(QObject):
             self.gallery.shown()
         if page is self.feed.ui:
             self.feed.shown()
+        if page is self.notes.ui:
+            self.notes.shown()
+        else:
+            self.notes.save_note()  # typing not saved yet is kept when the page is left
 
     def set_mode(self, mode):
         """Video (Single / Batch or Merge / Edit) or Images: one page with the same controls. Video and Images
@@ -1142,6 +1152,9 @@ class MainWindow(QObject):
         ui = self.ui
         if ui.pages.currentWidget() is ui.metadataPage:
             self.read_prompts(paths[0])
+        elif ui.pages.currentWidget() is self.notes.ui:
+            # not inside the drop itself: copying could freeze the program the files came from
+            QTimer.singleShot(0, lambda: self.notes.add_files(paths))
         elif ui.pages.currentWidget() is ui.galleryPage:
             # not inside the drop itself: the dialog would freeze the program the files came from
             QTimer.singleShot(0, lambda: self.gallery.add(paths))
@@ -2726,6 +2739,7 @@ class MainWindow(QObject):
         self.save_state()
         self.gallery.shut_down()
         self.feed.shut_down()
+        self.notes.shut_down()
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()
