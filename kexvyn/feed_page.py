@@ -172,6 +172,7 @@ class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
+    shareWanted = Signal(list, object)  # files to make a clean copy of, and the function told how it goes
     key = staticmethod(file_key)  # for the viewer
 
     def __init__(self, gallery_page, parent_ui):
@@ -235,6 +236,7 @@ class FeedPage(QObject):
             [str(path) for path in self.chosen()], ui.feedNoteButton))
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
+        ui.feedShareButton.clicked.connect(lambda: self.share_copy())
         self.say("")  # the status line shows only when it has something to say
         ui.feedAddButton.clicked.connect(lambda: self.add_to_gallery())
         ui.feedRemoveButton.clicked.connect(lambda: self.remove_from_gallery())
@@ -569,6 +571,8 @@ class FeedPage(QObject):
         ui, chosen = self.ui, self.chosen()
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedNoteButton.setEnabled(bool(chosen))
+        ui.feedShareButton.setEnabled(bool(chosen))
+        ui.feedShareButton.setText(f"Share copy ({len(chosen)})" if len(chosen) > 1 else "Share copy")
         ui.feedQuickClipButton.setEnabled(any(is_video(path) for path in chosen))
         ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
         ui.feedAddButton.setToolTip(f"Add {len(chosen)} files to the gallery folder above" if len(chosen) > 1 else
@@ -696,6 +700,17 @@ class FeedPage(QObject):
         path = self.current()
         if path:
             show_in_folder(path)
+
+    def share_copy(self, paths=None):
+        """A clean copy of the selected files (or these), without the prompt and workflow: see share.py."""
+        paths = [path for path in (paths or self.chosen()) if Path(path).is_file()]
+        if paths:
+            self.shareWanted.emit(paths, self.share_said)
+
+    def share_said(self, text, state):
+        self.say(text)
+        if self.viewer is not None:
+            self.viewer.share_said(text, state)
 
     def say(self, text):
         self.ui.feedStatus.setText(text)

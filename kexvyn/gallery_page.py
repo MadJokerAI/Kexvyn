@@ -182,6 +182,7 @@ class GalleryPage(QObject):
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
+    shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
     def __init__(self, ui, parent=None):
@@ -276,6 +277,7 @@ class GalleryPage(QObject):
         ui.galleryFindScopeCombo.setItemDelegate(QStyledItemDelegate(ui.galleryFindScopeCombo))
         ui.galleryRemoveButton.clicked.connect(self.remove)
         ui.galleryExportButton.clicked.connect(self.export_item)
+        ui.galleryShareButton.clicked.connect(self.share_item)
         self.export_folder = ""  # where the last export went; the next one starts there
         self.export_how = "file"  # the last choice: "file", "all" or "zip"
         ui.galleryUndoButton.clicked.connect(self.undo)
@@ -1052,7 +1054,8 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
-                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryNoteButton, ui.galleryRemoveButton):
+                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
+                       ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery_of(item).details(item) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
@@ -1387,7 +1390,7 @@ class GalleryPage(QObject):
         ui.galleryTitle.setText(f"{self.item_title}   ·   version {path.name}" if path else self.item_title)
         there = path is None or path.is_file()
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
-                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryNoteButton):
+                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton):
             button.setEnabled(there)
         ui.galleryRemoveButton.setEnabled(True)
         picture = is_image(file)
@@ -1420,6 +1423,18 @@ class GalleryPage(QObject):
             self.complain(f"{path.name} is no longer there.")
             return
         self.noteWanted.emit([str(path)], self.ui.galleryNoteButton)
+
+    def share_item(self):
+        """Share copy: the picked version, or the gallery's copy, without its prompt and workflow (share.py)."""
+        item = self.current()
+        gallery = self.gallery_of(item) if item else None
+        if gallery is None:
+            return
+        path = self.version() or gallery.media(item)
+        if not path.is_file():
+            self.complain(f"{path.name} is no longer there.")
+            return
+        self.shareWanted.emit([str(path)], lambda text, _state: self.say(text))
 
     def export_item(self):
         """Export: a copy of the selected item somewhere else, as only the file, all its files, or a zip."""

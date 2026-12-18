@@ -1,0 +1,290 @@
+"""Share copy: the copy has no prompt, workflow or other hidden data, and looks exactly like the original."""
+import json
+import os
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+import zlib
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtGui import QColorSpace, QImage, QImageReader
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from kexvyn import app as kexvyn_app
+from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, video
+from kexvyn import viewer as viewer_module
+
+SECRET = "SECRET"  # in every hidden note of the sample files: none may be left
+GRAPH = json.dumps({"1": {"class_type": "CLIPTextEncode", "inputs": {"text": SECRET + " fox " + "x" * 200_000}}})
+
+
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def ffmpeg(*args):
+    subprocess.run([video.FFMPEG, "-y", "-v", "error", *map(str, args)], check=True, stdin=subprocess.DEVNULL)
+
+
+def frames(path):
+    """A checksum of every picture and sound sample, decoded."""
+    return subprocess.run([video.FFMPEG, "-v", "error", "-i", str(path), "-map", "0:v", "-map", "0:a?", "-f", "streamhash",
+                           "-"], capture_output=True, text=True, check=True).stdout
+
+
+class ShareTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        if cls.app.style().objectName().lower() != "fusion":  # again, with windows open, it takes forever
+            cls.app.setStyle("Fusion")
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.out = self.dir / "Shared å"
+        self.out.mkdir()
+
+    def picture(self, name):
+        image = QImage(90, 60, QImage.Format.Format_RGB32)
+        for x in range(90):
+            for y in range(60):
+                image.setPixel(x, y, (x * 2) << 16 | (y * 4) << 8 | (x * y) % 256)
+        image.setColorSpace(QColorSpace(QColorSpace.NamedColorSpace.AdobeRgb))
+        path = self.dir / name
+        self.assertTrue(image.save(str(path)))
+        return path
+
+    def png(self, name="fox å.png"):
+        """A PNG as ComfyUI saves it, with its workflow in every kind of text block, and more after the end."""
+        path = self.picture(name)
+        data = path.read_bytes()
+        at, end = data.index(b"IDAT") - 4, data.index(b"IEND") - 4
+        secret = SECRET.encode()
+        path.write_bytes(data[:at] + chunk(b"tEXt", b"prompt\0" + GRAPH.encode())
+                         + chunk(b"zTXt", b"workflow\0\0" + zlib.compress(GRAPH.encode()))
+                         + chunk(b"iTXt", b"parameters\0\0\0\0\0" + secret) + chunk(b"caBX", secret)
+                         + data[at:end] + chunk(b"tEXt", b"late\0" + secret) + data[end:] + secret)
+        return path
+
+    def clip(self, name, *codec):
+        path = self.dir / name
+        tags = self.dir / "tags.txt"  # in a file: the workflow is longer than a command may be
+        escaped = GRAPH.replace("\\", "\\\\").replace("=", "\\=").replace(";", "\\;").replace("#", "\\#")
+        tags.write_text(f";FFMETADATA1\ntitle={SECRET}\nprompt={escaped}\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=1\n"
+                        f"title={SECRET}\n", encoding="utf-8")
+        ffmpeg("-f", "lavfi", "-i", "testsrc=s=160x120:r=10:d=1", "-f", "lavfi", "-i", "sine=duration=1", "-i", tags,
+               "-map", "0:v", "-map", "1:a", "-map_metadata", "2", "-metadata:s:v", f"title={SECRET}",
+               "-metadata:s:a", f"handler_name={SECRET}", *codec, path)
+        return path
+
+    def check_clean(self, path):
+        data = path.read_bytes()
+        self.assertFalse(SECRET.encode() in data)  # not assertNotIn: it would print the whole file
+        self.assertFalse(b"class_type" in data)
+        self.assertEqual(comfy.read(str(path))[:2], ("", ""))
+
+    def test_png(self):
+        src = self.png()
+        before = src.read_bytes()
+        copy = share.clean_copy(src, self.out)
+        self.assertEqual(copy.name, "fox å_share.png")
+        self.check_clean(copy)
+        self.assertEqual({kind for kind, _ in share.png_chunks(copy.read_bytes())} - set(share.PNG_PICTURE), set())
+        one, two = QImage(str(src)), QImage(str(copy))
+        self.assertEqual(one, two)
+        self.assertEqual(one.colorSpace(), two.colorSpace())
+        self.assertEqual(src.read_bytes(), before)  # the original is never changed
+        self.assertEqual(share.clean_copy(src, self.out).name, "fox å_share_2.png")  # nor an earlier copy
+        self.assertEqual(list(self.out.glob("*part*")), [])
+
+    @unittest.skipUnless(exiftool.EXIFTOOL, "needs ExifTool")
+    def test_jpeg_and_webp(self):
+        for name in ("a å.jpg", "b.webp"):
+            with self.subTest(name):
+                src = self.picture(name)
+                listing = self.dir / "args.txt"
+                tags = ["Artist", "Make", "UserComment", "ImageDescription", "XMP-dc:Title"]
+                listing.write_text("\n".join([*(f"-{tag}={SECRET}" for tag in tags), "-Orientation#=6", "-GPSLatitude=59.1",
+                                              "-GPSLatitudeRef=N", "-overwrite_original", str(src)]), encoding="utf-8")
+                subprocess.run([exiftool.EXIFTOOL, "-q", "-charset", "filename=UTF8", "-@", str(listing)], check=True)
+                self.assertIn(SECRET.encode(), src.read_bytes())
+                copy = share.clean_copy(src, self.out)
+                self.check_clean(copy)
+                said = exiftool.read_all(copy)
+                self.assertNotIn("GPS", said)
+                self.assertIn("Rotate 90", said)  # which way up it is stays
+                one, two = QImageReader(str(src)), QImageReader(str(copy))
+                self.assertEqual(one.transformation(), two.transformation())
+                one, two = one.read(), two.read()
+                self.assertEqual(one, two)
+                self.assertEqual(one.colorSpace(), two.colorSpace())
+
+    def test_clips(self):
+        kinds = {"h264.mp4": ("-c:v", "libx264", "-c:a", "aac", "-movflags", "+use_metadata_tags"),
+                 "hevc.mov": ("-c:v", "libx265", "-x265-params", "log-level=none", "-c:a", "aac", "-movflags", "+use_metadata_tags"),
+                 "h264.mkv": ("-c:v", "libx264", "-c:a", "aac"),
+                 "vp9.webm": ("-c:v", "libvpx-vp9", "-deadline", "realtime", "-c:a", "libopus")}
+        for name, codec in kinds.items():
+            with self.subTest(name):
+                src = self.clip(name, *codec)
+                self.assertIn(SECRET.encode(), src.read_bytes())
+                copy = share.clean_copy(src, self.out)
+                self.check_clean(copy)
+                self.assertFalse(b"x264 - core" in copy.read_bytes())
+                left = {tag: value for tag, value in video.read_tags(copy).items() if "DURATION" not in tag.upper()}
+                self.assertIn(left, ({}, {"encoder": "Lavf"}))  # MKV and WebM must name a program: FFmpeg's, no version
+                self.assertEqual(frames(copy), frames(src))  # the same pictures and sound, to the last bit
+
+    def test_a_broken_file_leaves_nothing_behind(self):
+        for name in ("broken.png", "broken.mp4"):
+            src = self.dir / name
+            src.write_bytes(b"\x89PNG\r\n\x1a\nnot really")
+            with self.assertRaises(RuntimeError):
+                share.clean_copy(src, self.out)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+
+class ShareButtonsTest(ShareTest):
+    """The buttons on the Feed, in the viewer and in the Gallery, and the folder."""
+    test_png = test_jpeg_and_webp = test_clips = test_a_broken_file_leaves_nothing_behind = None
+
+    def setUp(self):
+        super().setUp()
+        self.boxes = []
+        for module in (kexvyn_app, gallery_page, feed_page, share):
+            p = patch.object(module.QMessageBox, "warning", lambda *a: self.boxes.append(a[2]))
+            p.start()
+            self.addCleanup(p.stop)
+        for name, fake in (("to_system_trash", lambda folder: None), ("system_trash_usable", lambda path: False)):
+            p = patch.object(gallery, name, fake)  # never the real Recycle Bin
+            p.start()
+            self.addCleanup(p.stop)
+        self.pick, self.picked = str(self.out), 0  # the folder picker's answer, and how often it was shown
+
+        def picker(*_args):
+            self.picked += 1
+            return self.pick
+        p = patch.object(share.QFileDialog, "getExistingDirectory", picker)
+        p.start()
+        self.addCleanup(p.stop)
+        self.output = self.dir / "output"
+        self.output.mkdir()
+        for number in (1, 2):
+            self.png(f"output/fox{number}.png")
+        self.open_window({"feed_folders": [str(self.output)]})
+
+    def open_window(self, state=None):
+        path = self.dir / "state.json"  # never the real one
+        if state:
+            path.write_text(json.dumps(state), encoding="utf-8")
+        self.window = kexvyn_app.MainWindow(path)
+        self.addCleanup(self.window.shut_down)
+        self.feed = self.window.feed
+        self.window.ui.show()
+        self.window.ui.feedPageButton.click()
+        self.wait(lambda: self.feed.ui.feedList.count() == 2)
+
+    def wait(self, condition):
+        end = time.monotonic() + 20
+        while not condition():
+            self.assertLess(time.monotonic(), end, "timed out")
+            QTest.qWait(20)
+
+    def copies(self):
+        return sorted(path.name for path in self.out.glob("*_share*") if "part" not in path.name)
+
+    def test_feed_asks_for_the_folder_once(self):
+        button, view = self.feed.ui.feedShareButton, self.feed.ui.feedList
+        self.assertFalse(button.isEnabled())
+        view.setCurrentRow(0)
+        self.pick = ""  # Cancel: nothing happens
+        button.click()
+        self.assertEqual((self.picked, self.window.share.folder, self.copies()), (1, "", []))
+        self.pick = str(self.out)
+        view.selectAll()
+        self.assertEqual(button.text(), "Share copy (2)")
+        button.click()
+        self.wait(lambda: self.feed.ui.feedStatus.text().startswith("Saved 2"))
+        self.assertEqual(self.copies(), ["fox1_share.png", "fox2_share.png"])
+        for name in self.copies():
+            self.check_clean(self.out / name)
+        button.click()  # not asked again
+        self.wait(lambda: len(self.copies()) == 4)
+        self.assertEqual(self.picked, 2)
+        self.window.shut_down()
+        self.open_window()
+        self.assertEqual(Path(self.window.share.folder), self.out)  # remembered
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertEqual(Path(dialog.shareFolderLabel.text()), self.out)
+        other = self.dir / "other"
+        other.mkdir()
+        self.pick = str(other)
+        dialog.shareFolderButton.click()
+        self.assertEqual(Path(dialog.shareFolderLabel.text()), other)
+        self.assertEqual(self.boxes, [])
+
+    def test_never_into_a_gallery(self):
+        (self.out / "gallery.json").write_text("{}")
+        self.feed.ui.feedList.setCurrentRow(0)
+        self.feed.ui.feedShareButton.click()
+        self.assertEqual(len(self.boxes), 1)
+        self.assertEqual((self.window.share.folder, self.copies()), ("", []))
+
+    def test_a_file_that_fails_is_named(self):
+        self.window.share.folder = str(self.out)
+        (self.output / "fox1.png").write_bytes(b"broken")
+        self.feed.ui.feedList.selectAll()
+        self.feed.ui.feedShareButton.click()
+        self.wait(lambda: self.boxes)
+        self.assertIn("fox1.png", self.boxes[0])
+        self.assertEqual(self.copies(), ["fox2_share.png"])
+
+    def test_viewer(self):
+        self.window.share.folder = str(self.out)
+        self.feed.select_only(str(self.output / "fox1.png"))
+        self.feed.open_viewer()
+        viewer = self.feed.viewer
+        viewer.share_button.click()
+        self.assertEqual(viewer.share_button.text(), "Saving…")
+        self.wait(lambda: viewer.share_button.text() == "Saved ✓")
+        self.assertEqual(self.copies(), ["fox1_share.png"])
+        # while editing, it is the edited picture: saved first, as Save does
+        viewer.edit_button.click()
+        viewer.changed(viewer.edit.turn, 1)
+        with patch.object(viewer_module.Viewer, "ask_where", lambda _viewer: (viewer_module.SAVE_NEW, False)):
+            viewer.share_button.click()
+        self.wait(lambda: "fox1_edit_share.png" in self.copies())
+        self.check_clean(self.out / "fox1_edit_share.png")
+        image = QImage(str(self.out / "fox1_edit_share.png"))
+        self.assertEqual((image.width(), image.height()), (60, 90))
+        viewer.close()
+
+    def test_gallery(self):
+        root = self.dir / "gallery"
+        root.mkdir()
+        page, ui = self.window.gallery, self.window.ui
+        self.window.share.folder = str(self.out)
+        box = gallery.Gallery(root)
+        box.add(self.output / "fox1.png", "", "")
+        page.folders, page.gallery = [str(root)], box
+        ui.galleryPageButton.click()
+        page.refresh()
+        self.assertFalse(ui.galleryShareButton.isEnabled())
+        ui.galleryList.setCurrentRow(0)
+        ui.galleryShareButton.click()
+        self.wait(lambda: ui.galleryStatus.text().startswith("Saved fox1_share.png"))
+        self.check_clean(self.out / "fox1_share.png")
+        self.assertIn(SECRET.encode(), box.media(page.current()).read_bytes())  # the gallery's copy keeps its workflow
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -296,6 +296,13 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="feedShareButton">
+          <property name="text"><string>Share copy</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="toolTip"><string>Save a copy without the prompt, workflow or other hidden data, ready to share. The original is not changed</string></property>
+         </widget>
+        </item>
+        <item>
          <spacer name="feedQuickSpacer">
           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
           <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>

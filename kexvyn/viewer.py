@@ -16,7 +16,7 @@ hands over each frame as a picture, the same way the Video page's preview does.
 """
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
@@ -405,6 +405,8 @@ class Viewer(QDialog):
                                       self.add_to_gallery)
         self.remove_button = self.button("− Gallery", "Remove this file from its gallery. "
                                          "Your own file is not touched.", self.remove_from_gallery)
+        self.share_button = self.button("Share copy", "Save a copy without the prompt, workflow or other hidden data, "
+                                        "ready to share. The original is not changed.", self.share_copy)
         self.open_button = self.button("Open", "Open it in the Windows program for this kind of file",
                                        self.open_outside)
         self.edit_button = self.button("Edit", "Correct the picture: colour, auto fix, turn, flip, crop and "
@@ -423,7 +425,7 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.prev_button, self.next_button, self.drag_button, self.add_button, self.remove_button,
-                       self.edit_button, self.open_button, self.close_button):
+                       self.edit_button, self.share_button, self.open_button, self.close_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -563,7 +565,7 @@ class Viewer(QDialog):
         self.tick.setVisible(known)
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
-        for button in (self.drag_button, self.open_button):
+        for button in (self.drag_button, self.share_button, self.open_button):
             button.setEnabled(bool(path))
 
     # ----- correcting the picture
@@ -770,6 +772,24 @@ class Viewer(QDialog):
         if self.path():
             self.feed.remove_from_gallery([self.path()])
             self.show_buttons()
+
+    def share_copy(self):
+        """A clean copy of the file shown. While editing it is the edited picture, saved first if it isn't yet."""
+        path = self.path()
+        if not path or self.canvas.cropping():
+            return
+        if self.edit is not None:
+            if self.edit.unsaved() and not self.save_pressed():
+                return
+            path = str(self.last_saved or path)
+        self.feed.share_copy([path])
+
+    def share_said(self, text, state):
+        """How it goes, on the button itself: the Feed's own message is behind this window."""
+        self.share_button.setText({"busy": "Saving…", "done": "Saved ✓"}.get(state, "Share copy"))
+        self.share_button.setToolTip(text)
+        if state == "done":
+            QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share copy"))
 
     def open_outside(self):
         if self.path():
