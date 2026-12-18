@@ -20,8 +20,8 @@ from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
+                               QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
 
 from . import theme
 from .edit_panel import EditPanel
@@ -50,6 +50,9 @@ class Canvas(QWidget):
     stepWanted = Signal(int)  # +1 next file, -1 previous
     dragOutWanted = Signal()
     fullScreenWanted = Signal()
+    strokeStarted = Signal(QPointF)  # painting with a brush, in the picture's own pixels
+    strokeMoved = Signal(QPointF)
+    strokeEnded = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -62,7 +65,10 @@ class Canvas(QWidget):
         self.crop_box = None  # while cropping: the box, in the picture's own pixels
         self.crop_ratio = None  # the box's shape (width / height), or None for any
         self.crop_action = None  # what the mouse is doing to the box: ("move", grab point) or ("size", fixed corner)
-        self.setMouseTracking(False)
+        self.brush = None  # while a brush is picked: its size on the screen, in pixels
+        self.mouse = None  # where the mouse is, for the brush's outline
+        self.painting = False
+        self.setMouseTracking(True)  # the brush's outline follows the mouse
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
     def set_image(self, image, message="", keep_view=False):
@@ -129,6 +135,28 @@ class Canvas(QWidget):
         painter.drawImage(self.picture_rect(), self.image)
         if self.crop_box is not None:
             self.paint_crop(painter)
+        if self.brush and self.mouse is not None:
+            self.paint_brush(painter)
+
+    def paint_brush(self, painter):
+        """The brush's outline: white with a dark edge, so it shows on light and dark pictures."""
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        radius = self.brush / 2
+        for colour, width in ((QColor(0, 0, 0, 160), 3), (QColor("white"), 1.2)):
+            painter.setPen(QPen(colour, width))
+            painter.drawEllipse(self.mouse, radius, radius)
+
+    def set_brush(self, size):
+        """size in screen pixels, or None for no brush."""
+        self.brush = size
+        self.setCursor(Qt.CursorShape.CrossCursor if size else Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    def leaveEvent(self, event):
+        self.mouse = None
+        self.update()
+        super().leaveEvent(event)
 
     def paint_crop(self, painter):
         """Outside the box darker; the box with thirds lines and its corners."""
@@ -256,9 +284,25 @@ class Canvas(QWidget):
             if self.cropping():
                 self.crop_press(event.position())
                 return
+            if self.brush:
+                self.painting = True
+                self.strokeStarted.emit(self.to_image(event.position()))
+                return
             self.drag_from = event.position()
+        elif event.button() == Qt.MouseButton.RightButton and self.brush:
+            self.drag_from = event.position()  # with a brush, the right button looks around
 
     def mouseMoveEvent(self, event):
+        if self.brush:
+            self.mouse = event.position()
+            if self.painting:
+                self.strokeMoved.emit(self.to_image(event.position()))
+            elif self.drag_from is not None and event.buttons() & Qt.MouseButton.RightButton:
+                self.offset += event.position() - self.drag_from
+                self.drag_from = event.position()
+                self.keep_in_view()
+            self.update()
+            return
         if self.cropping():
             if self.crop_action is not None and event.buttons() & Qt.MouseButton.LeftButton:
                 self.crop_move(event.position())
@@ -278,9 +322,12 @@ class Canvas(QWidget):
 
     def mouseReleaseEvent(self, _event):
         self.drag_from = self.crop_action = None
+        if self.painting:
+            self.painting = False
+            self.strokeEnded.emit()
 
     def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and not self.cropping():
+        if event.button() == Qt.MouseButton.LeftButton and not self.cropping() and not self.brush:
             self.fullScreenWanted.emit()
 
 
@@ -349,8 +396,15 @@ class Viewer(QDialog):
         body.setSpacing(0)
         body.addWidget(self.canvas, 1)
         self.panel = EditPanel(self)
-        self.panel.hide()
-        body.addWidget(self.panel)
+        # the panel scrolls when the window is too short for it
+        self.panel_area = QScrollArea(self)
+        self.panel_area.setWidget(self.panel)
+        self.panel_area.setWidgetResizable(True)
+        self.panel_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.panel_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.panel_area.setFixedWidth(self.panel.width() + self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent))
+        self.panel_area.hide()
+        body.addWidget(self.panel_area)
         layout.addLayout(body, 1)
         panel = self.panel
         panel.gradeChanged.connect(lambda grade, slider: self.changed(self.edit.set_grade, grade, slider, keep_view=True))
@@ -366,6 +420,10 @@ class Viewer(QDialog):
         panel.saveWanted.connect(self.save_edit)
         panel.saveAsWanted.connect(self.save_edit_as)
         panel.saveToGalleryWanted.connect(self.save_to_gallery)
+        panel.brushChanged.connect(self.brush_changed)
+        self.canvas.strokeStarted.connect(self.stroke_started)
+        self.canvas.strokeMoved.connect(self.stroke_moved)
+        self.canvas.strokeEnded.connect(self.stroke_ended)
         self.edit = None  # the corrections of the picture shown, while Edit is on
         self.picture = QImage()  # the picture shown, as read from its file
         self.shown = None  # the file shown
@@ -434,7 +492,7 @@ class Viewer(QDialog):
         self.prev_button.setEnabled(index > 0)
         self.next_button.setEnabled(index < len(self.paths) - 1)
         self.edit_button.setVisible(not is_video(path))  # pictures only
-        self.panel.setVisible(self.editing() and not is_video(path))
+        self.panel_area.setVisible(self.editing() and not is_video(path))
         self.picture = QImage()
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
@@ -448,6 +506,7 @@ class Viewer(QDialog):
             self.canvas.set_image(self.picture, "" if not self.picture.isNull() else "This file can't be shown")
             if self.editing():
                 self.start_edit()
+        self.brush_changed()  # no brush on a clip, or while the picture can't be shown
         self.show_buttons()
 
     def show_frame(self, frame):
@@ -468,7 +527,7 @@ class Viewer(QDialog):
     def set_editing(self, on):
         """The Edit button: the panel opens; closing it asks first when there are unsaved changes."""
         if on:
-            self.panel.show()
+            self.panel_area.show()
             if self.edit is None:
                 self.start_edit()
             return
@@ -478,8 +537,9 @@ class Viewer(QDialog):
             self.edit_button.blockSignals(False)
             return
         self.canvas.stop_crop()
+        self.panel.set_brush(None)
         self.edit = None
-        self.panel.hide()
+        self.panel_area.hide()
         self.canvas.set_image(self.picture, keep_view=True)
 
     def start_edit(self):
@@ -489,6 +549,7 @@ class Viewer(QDialog):
         self.last_saved = None  # the file the last save made
         self.panel.status.setText("")
         self.show_edit()
+        self.brush_changed()
 
     def show_edit(self, keep_view=False):
         edit = self.edit
@@ -537,6 +598,28 @@ class Viewer(QDialog):
         self.panel.status.setText(f"Saved as {target.name}")
         self.show_edit(keep_view=True)
         return True
+
+    def brush_changed(self):
+        on = self.panel.brush() is not None and self.edit is not None
+        self.canvas.set_brush(self.panel.size_slider.value() if on else None)
+
+    def stroke_started(self, point):
+        if self.edit is None or self.panel.brush() is None:
+            return
+        radius = self.panel.size_slider.value() / 2 / self.canvas.scale()  # in the picture's pixels
+        self.edit.begin_stroke(self.panel.brush(), radius, self.panel.strength_slider.value() / 100)
+        self.canvas.set_image(self.edit.stroke_to(point.x(), point.y()), keep_view=True)
+
+    def stroke_moved(self, point):
+        if self.edit is not None and self.edit.stroke is not None:
+            self.edit.stroke_to(point.x(), point.y())
+            self.canvas.update()
+
+    def stroke_ended(self):
+        if self.edit is not None and self.edit.stroke is not None:
+            self.edit.end_stroke()
+            self.panel.status.setText("")
+            self.show_edit(keep_view=True)
 
     def save_to_gallery(self):
         """Save (unless just saved) and add the new file to the gallery, with the same popup as + Gallery."""
@@ -616,6 +699,9 @@ class Viewer(QDialog):
             if action is not None:
                 action()
                 return
+        if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight) and self.edit is not None:
+            self.panel.resize_brush(0.8 if key == Qt.Key.Key_BracketLeft else 1.25)
+            return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.canvas.cropping():
                 self.apply_crop()
@@ -638,6 +724,8 @@ class Viewer(QDialog):
     def escape(self):
         if self.canvas.cropping():
             self.cancel_crop()
+        elif self.panel.brush() is not None:
+            self.panel.set_brush(None)  # Esc puts the brush away first
         elif self.isFullScreen():
             self.showNormal()
         else:

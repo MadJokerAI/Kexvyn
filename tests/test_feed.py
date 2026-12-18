@@ -509,6 +509,74 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.name.text(), "fox.png")  # still on the picture
         v.close()
 
+    def striped(self, name):
+        """A picture of thin black and white stripes, so a blur shows."""
+        image = QImage(300, 200, QImage.Format.Format_RGB32)
+        for x in range(300):
+            colour = QColor("white") if x // 2 % 2 else QColor("black")
+            for y in range(200):
+                image.setPixelColor(x, y, colour)
+        self.assertTrue(image.save(str(self.output / name)))
+
+    def mouse(self, widget, button, points):
+        """Press a mouse button at the first point, move through the others, and let go at the last."""
+        last = len(points) - 1
+        for at, point in enumerate(points):
+            kind = QEvent.Type.MouseButtonPress if at == 0 else QEvent.Type.MouseMove
+            QApplication.sendEvent(widget, QMouseEvent(kind, point, widget.mapToGlobal(point), button, button,
+                                                       Qt.KeyboardModifier.NoModifier))
+        QApplication.sendEvent(widget, QMouseEvent(QEvent.Type.MouseButtonRelease, points[last],
+                                                   widget.mapToGlobal(points[last]), button, Qt.MouseButton.NoButton,
+                                                   Qt.KeyboardModifier.NoModifier))
+        QApplication.processEvents()
+
+    @staticmethod
+    def spread(image, x0, x1, y):
+        """How far apart the darkest and lightest pixels are along a line: small once softened."""
+        values = [image.pixelColor(x, y).red() for x in range(x0, x1)]
+        return max(values) - min(values)
+
+    def test_viewer_soften_brush(self):
+        self.striped("stripes.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.select("stripes.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.click(v.edit_button)
+        panel, canvas = v.panel, v.canvas
+        self.assertIsNone(canvas.brush)
+        self.click(panel.brush_buttons["soften"])
+        self.assertEqual(canvas.brush, panel.size_slider.value())  # the outline is as big as the brush
+        QTest.keyClick(v, Qt.Key.Key_BracketRight)  # ] makes it bigger
+        self.assertGreater(panel.size_slider.value(), 40)
+        panel.strength_slider.setValue(100)
+        rect = canvas.picture_rect()
+        y = rect.top() + rect.height() / 2
+        line = [QPointF(rect.left() + rect.width() * part / 20, y) for part in range(4, 17)]
+        self.mouse(canvas, Qt.MouseButton.LeftButton, line)  # one stroke across the middle
+        self.assertLess(self.spread(canvas.image, 120, 180, 100), 60)  # softened under the stroke
+        self.assertGreater(self.spread(canvas.image, 120, 180, 5), 200)  # untouched above it
+        self.assertEqual(v.edit.at, 1)  # one stroke, one step to undo
+        self.assertFalse(v.isFullScreen())
+        QTest.keyClick(v, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertGreater(self.spread(canvas.image, 120, 180, 100), 200)  # undone
+        QTest.keyClick(v, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+        self.click(panel.save_button)
+        saved = QImage(str(self.output / "stripes_edit.png"))
+        self.assertLess(self.spread(saved, 120, 180, 100), 60)  # the saved picture has the stroke too
+        self.assertGreater(self.spread(saved, 120, 180, 5), 200)
+        canvas.zoom_by(3)  # zoomed in, the right button looks around and paints nothing
+        before = QPointF(canvas.offset)
+        self.mouse(canvas, Qt.MouseButton.RightButton, [QPointF(200, 200), QPointF(260, 240)])
+        self.assertNotEqual(canvas.offset, before)
+        self.assertEqual(v.edit.at, 1)
+        QTest.keyClick(v, Qt.Key.Key_Escape)  # Esc puts the brush away, and the viewer stays open
+        self.assertIsNone(panel.brush())
+        self.assertIsNone(canvas.brush)
+        self.assertIs(self.feed.viewer, v)
+        v.close()
+
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file
         v = self.open_editor("fox.png")

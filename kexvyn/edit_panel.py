@@ -12,6 +12,8 @@ SLIDERS = (("brightness", "Brightness", -100, 100, 0, "{:+d}"),
            ("contrast", "Contrast", 0, 200, 100, "{}%"),
            ("saturation", "Saturation", 0, 200, 100, "{}%"),
            ("warmth", "Warmth", -100, 100, 0, "{:+d}"))
+# the brushes: name, button text, icon, tooltip
+BRUSHES = (("soften", "Soften", "droplet", "Paint to blur a small area, such as rough skin or a harsh edge"),)
 SHAPES = {"Free": None, "1:1": 1.0, "9:16": 9 / 16, "16:9": 16 / 9, "4:5": 4 / 5, "3:2": 3 / 2}
 
 
@@ -29,6 +31,7 @@ class EditPanel(QWidget):
     saveWanted = Signal()
     saveAsWanted = Signal()
     saveToGalleryWanted = Signal()
+    brushChanged = Signal()  # a brush was picked or put away, or its size changed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -97,6 +100,43 @@ class EditPanel(QWidget):
         apply_row.addWidget(self.cancel_button)
         layout.addLayout(apply_row)
 
+        layout.addSpacing(6)
+        layout.addWidget(self.heading("Touch up"))
+        tools = QGridLayout()
+        tools.setSpacing(6)
+        self.brush_buttons = {}
+        for at, (name, text, icon, tip) in enumerate(BRUSHES):
+            button = self.button(text, tip + ". Click again to stop painting.", None)
+            button.setCheckable(True)
+            theme.set_icon(button, icon)
+            button.toggled.connect(lambda on, name=name: self.brush_toggled(name, on))
+            tools.addWidget(button, at // 2, at % 2)
+            self.brush_buttons[name] = button
+        layout.addLayout(tools)
+        brush_grid = QGridLayout()
+        brush_grid.setHorizontalSpacing(8)
+        brush_grid.setVerticalSpacing(2)
+        self.size_slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.size_slider.setRange(4, 300)
+        self.size_slider.setValue(40)
+        self.size_slider.setToolTip("How big the brush is on the screen ( [ and ] change it too)")
+        self.strength_slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.strength_slider.setRange(5, 100)
+        self.strength_slider.setValue(50)
+        self.strength_slider.setToolTip("How much each stroke changes")
+        self.size_value, self.strength_value = QLabel(self), QLabel(self)
+        for row, (label, slider, value) in enumerate((("Size", self.size_slider, self.size_value),
+                                                      ("Strength", self.strength_slider, self.strength_value))):
+            slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            slider.valueChanged.connect(self.brush_slider_moved)
+            value.setProperty("muted", True)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight)
+            brush_grid.addWidget(QLabel(label, self), row * 2, 0)
+            brush_grid.addWidget(value, row * 2, 1)
+            brush_grid.addWidget(slider, row * 2 + 1, 0, 1, 2)
+        layout.addLayout(brush_grid)
+        self.brush_slider_moved()
+
         layout.addStretch(1)
         history = QHBoxLayout()
         history.setSpacing(6)
@@ -140,7 +180,8 @@ class EditPanel(QWidget):
         button.setMinimumHeight(30)
         button.setAutoDefault(False)  # Enter never presses a button by itself
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        button.clicked.connect(action)
+        if action is not None:
+            button.clicked.connect(action)
         return button
 
     # ----- the sliders
@@ -156,7 +197,34 @@ class EditPanel(QWidget):
             self.values[name].setText(shown.format(self.sliders[name].value()))
 
     def start_crop(self):
+        self.set_brush(None)  # one thing at a time
         self.cropStarted.emit(SHAPES[self.shape_combo.currentText()])
+
+    # ----- the brushes
+    def brush(self):
+        """The brush picked, or None."""
+        return next((name for name, button in self.brush_buttons.items() if button.isChecked()), None)
+
+    def set_brush(self, name):
+        for other, button in self.brush_buttons.items():
+            button.setChecked(other == name)
+
+    def brush_toggled(self, name, on):
+        if on:  # only one brush at a time
+            for other, button in self.brush_buttons.items():
+                if other != name and button.isChecked():
+                    button.blockSignals(True)
+                    button.setChecked(False)
+                    button.blockSignals(False)
+        self.brushChanged.emit()
+
+    def brush_slider_moved(self):
+        self.size_value.setText(f"{self.size_slider.value()} px")
+        self.strength_value.setText(f"{self.strength_slider.value()}%")
+        self.brushChanged.emit()
+
+    def resize_brush(self, factor):
+        self.size_slider.setValue(round(self.size_slider.value() * factor))
 
     # ----- showing where things stand
     def show_state(self, state, can_undo, can_redo, unsaved, cropping):
@@ -168,7 +236,7 @@ class EditPanel(QWidget):
             slider.blockSignals(False)
         self.show_values()
         for widget in (*self.sliders.values(), self.auto_button, self.left_button, self.right_button,
-                       self.flip_h_button, self.flip_v_button, self.crop_button):
+                       self.flip_h_button, self.flip_v_button, self.crop_button, *self.brush_buttons.values()):
             widget.setEnabled(not cropping)
         self.apply_button.setVisible(cropping)
         self.cancel_button.setVisible(cropping)

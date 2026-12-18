@@ -14,9 +14,10 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QImage, QTransform
+from PySide6.QtGui import QImage, QPainter, QTransform
 
 from . import color, images
+from .brushes import Stroke
 from .gallery import free_path
 
 LUMA = color.LUMA["bt709"]  # pictures on screens use the same colours as HD video
@@ -26,6 +27,7 @@ MOST_STRETCH = 64  # auto fix makes a colour's range at most 4 times wider (255 
 # the kinds of file a picture can be saved as, by ending
 KINDS = {".png": "PNG", ".jpg": "JPG", ".jpeg": "JPG", ".webp": "WEBP", ".bmp": "BMP", ".tif": "TIFF",
          ".tiff": "TIFF"}
+CACHE_SIZE = 12  # screen-sized pictures kept for quick Undo (about 16 MB each at most)
 ENDING = "_edit"  # the saved copy is called name_edit.png (or name_edit_2.png when that is taken)
 
 
@@ -95,15 +97,34 @@ def stretched(image, levels):
     return from_pixels(array)
 
 
-def draw(image, state):
-    """The picture with every change in the State, in order: turns, flips and crops, then levels, then colour."""
-    for kind, value in state.steps:
-        image = {"turn": turned, "flip": flipped, "crop": cropped}[kind](image, value)
+def brushed(image, value):
+    """A brush stroke: (tool, points as fractions of the picture, radius as a fraction of its longer side,
+    strength 0..1)."""
+    tool, points, radius, strength = value
+    w, h = image.width(), image.height()
+    array = pixels(image)
+    Stroke(tool, radius * max(w, h), strength).add(array, [(x * w, y * h) for x, y in points])
+    return from_pixels(array)
+
+
+STEPS = {"turn": turned, "flip": flipped, "crop": cropped, "brush": brushed}
+
+
+def finish(image, state):
+    """Levels, then colour: these work on every pixel by itself, so a small piece can be finished alone too."""
     if state.levels:
         image = stretched(image, state.levels)
     if not state.grade.neutral:
         image = color.apply(image, state.grade, LUMA)
     return image
+
+
+def draw(image, state):
+    """The picture with every change in the State: the steps in order (turns, flips, crops and brush strokes),
+    then levels and colour."""
+    for kind, value in state.steps:
+        image = STEPS[kind](image, value)
+    return finish(image, state)
 
 
 # ----- one picture being corrected
@@ -116,6 +137,10 @@ class PhotoEdit:
         self.saved = State()
         self.last_kind = None  # moving one slider again replaces its last change, so Undo undoes a whole drag
         self.drawn = (None, None)
+        # the screen-sized picture after some steps, before levels and colour; a new step or an Undo
+        # then starts from the nearest one here instead of from the beginning
+        self.cache = {(): self.small}
+        self.stroke = None  # while painting: (Stroke, its pixels, the points so far as pixels, the picture shown)
 
     @property
     def state(self):
@@ -127,8 +152,25 @@ class PhotoEdit:
     def preview(self):
         """The screen-sized copy with every change; drawn again only when something changed."""
         if self.drawn[0] != self.state:
-            self.drawn = (self.state, draw(self.small, self.state))
+            self.drawn = (self.state, finish(self.base(self.state.steps), self.state))
         return self.drawn[1]
+
+    def base(self, steps):
+        """The screen-sized picture after these steps, before levels and colour."""
+        done = len(steps)
+        while steps[:done] not in self.cache:  # the most steps already drawn
+            done -= 1
+        image = self.cache[steps[:done]]
+        for at in range(done, len(steps)):
+            kind, value = steps[at]
+            image = STEPS[kind](image, value)
+            self.remember(steps[:at + 1], image)
+        return image
+
+    def remember(self, steps, image):
+        self.cache[steps] = image
+        while len(self.cache) > CACHE_SIZE:
+            del self.cache[next(key for key in self.cache if key)]  # the oldest, but never the start
 
     def full(self):
         return draw(self.original, self.state)
@@ -162,8 +204,42 @@ class PhotoEdit:
 
     def auto_fix(self):
         """Measured on the picture as it is now, turned and cropped, before any levels or colour."""
-        geometry = draw(self.small, State(steps=self.state.steps))
-        self.change(replace(self.state, levels=auto_levels(geometry)))
+        self.change(replace(self.state, levels=auto_levels(self.base(self.state.steps))))
+
+    # ----- painting with a brush, shown while the mouse moves
+    def begin_stroke(self, tool, radius, strength):
+        """radius in the screen-sized picture's pixels; strength 0..1."""
+        work = pixels(self.base(self.state.steps))
+        self.stroke = (Stroke(tool, radius, strength), work, [], self.preview().copy())
+
+    def stroke_to(self, x, y):
+        """Paint on to this point (screen-sized picture's pixels). Returns the picture to show."""
+        stroke, work, points, shown = self.stroke
+        points.append((x, y))
+        changed = stroke.add(work, [(x, y)])
+        if changed is not None:  # only the changed piece is finished and put in the picture shown
+            x0, y0, x1, y1 = changed
+            piece = finish(from_pixels(work[y0:y1, x0:x1]), self.state)
+            painter = QPainter(shown)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            painter.drawImage(x0, y0, piece)
+            painter.end()
+        return shown
+
+    def end_stroke(self):
+        """The stroke becomes one step (one Undo)."""
+        if self.stroke is None:
+            return
+        stroke, work, points, shown = self.stroke
+        self.stroke = None
+        if not points:
+            return
+        h, w = work.shape[:2]
+        value = (stroke.tool, tuple((x / w, y / h) for x, y in points), stroke.radius / max(w, h), stroke.strength)
+        steps = self.state.steps + (("brush", value),)
+        self.remember(steps, from_pixels(work))  # already painted: no need to paint it again
+        self.change(replace(self.state, steps=steps))
+        self.drawn = (self.state, shown)
 
     def reset(self):
         self.change(State())  # can be undone too
