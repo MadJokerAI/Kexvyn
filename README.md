@@ -12,7 +12,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 > the newest and least tested. If something goes wrong, please tell me in
 > [Issues](https://github.com/MadJokerAI/Kexvyn/issues). It helps a lot.
 
-![Kexvyn's Video page: the caption "Made with ComfyUI" in a wave shape over a clip of a parrot, with a logo in the corner](docs/screenshots/video-text.png)
+![Kexvyn's Video page: the caption "Demo textbox" in a wave shape over a clip of a parrot, with a logo in the corner](docs/screenshots/video-text.png)
 
 ## Features
 
@@ -39,7 +39,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Put clips on a timeline, drag them into order, and choose a transition for each cut: Cut, Fade, Fade to black,
   Fade to white, Slide, Wipe, Seamless cut and many more
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
-- **Play all** plays the ticked clips in timeline order; drag the ▶ handle on the line across the clips, click it to play
+- **Preview with transitions** makes a small, quick version of the merged video and plays it in a window
+- **Play all** plays the ticked clips at once, one after another with plain cuts; drag the ▶ handle on the line across the clips, click it to play
 - **Split** turns the handle into scissors: click it to split a clip there; drag a clip's side to trim it; Undo takes it back
 - The merged video is the first clip's size; a clip of another size is marked, and fits blurred, with black bars or filled
 - The sound can crossfade with the picture
@@ -67,8 +68,15 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
 - See a file's prompt, and add one or several to the Gallery; files already added get a tick
 - **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page
+- **Viewer**: double-click a file to see it large. Step through the others, zoom, go full screen, add it to the
+  Gallery, or drag it out to ComfyUI or a folder. Settings can open your Windows program instead
+- **Edit pictures in the viewer**: colour, Auto fix, turn, flip and crop, and touch up with the Soften, Smudge,
+  Clone and Spot heal brushes. Undo every step, then save over the original, as a new file or into the Gallery.
+  A PNG keeps its ComfyUI prompt and workflow
 
 ![The Feed: new pictures and clips from the ComfyUI output folder, with the prompt of the chosen clip](docs/screenshots/feed.png)
+
+![The viewer with its Edit panel: colour, turn, crop and the touch-up brushes](docs/screenshots/viewer-edit.png)
 
 **Notes & Ideas**
 - Write down ideas and prompts to try; everything is saved as you type
@@ -154,6 +162,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`
+- `kexvyn/viewer.py`: the window a double-click on the Feed opens; `kexvyn/edit_panel.py` holds its Edit controls,
+  `kexvyn/photo_edit.py` does the corrections, undo and saving, and `kexvyn/brushes.py` the touch-up brushes
 - `kexvyn/notes_page.py`: the Notes & Ideas page, with its own layout `kexvyn/ui/notes_page.ui` and tests `tests/test_notes.py`; `kexvyn/notes.py` reads and writes the notes (each note is a folder with note.json and copies of its clips and pictures)
 - `kexvyn/win_thumbs.py`: on Windows, takes the Feed's thumbnails from Windows' own thumbnail cache when it has them
 - `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows
@@ -163,6 +173,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/merge.py`: Merge / Edit's saving: makes the clips alike, joins them with each cut's transition
   (FFmpeg's xfade, or Seamless cut with RIFE), then saves the result like a single video.
   The page uses the Video page's controls with its own settings and list, kept under `merge_page` in the settings file
+- `kexvyn/merge_preview.py`: Preview with transitions: a small temporary merge, and the window that plays it
 - `kexvyn/timeline.py`: the strip on the Merge / Edit timeline: the clips as blocks, and the cuts between them
 - `kexvyn/images.py`: saving pictures on the Images page (format, size, sharpening, canvas, metadata).
   The Images page uses the Video page's controls with its own settings, kept under `images` in the settings file
