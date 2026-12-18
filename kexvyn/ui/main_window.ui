@@ -84,8 +84,8 @@ QPushButton#metaExtraHelpButton { min-width: 20px; max-width: 20px; min-height: 
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
 QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
-QComboBox#textFontCombo::drop-down, QComboBox#moveCombo::drop-down, QComboBox#textMoveCombo::drop-down, QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down, QComboBox#imageSizeCombo::drop-down, QComboBox#imageCanvasCombo::drop-down, QComboBox#mergeSizeCombo::drop-down, QComboBox#mergeSizeCombo::drop-down { width: 32px; border: none; }
-QComboBox#textFontCombo::down-arrow, QComboBox#moveCombo::down-arrow, QComboBox#textMoveCombo::down-arrow, QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow, QComboBox#imageSizeCombo::down-arrow, QComboBox#imageCanvasCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox#textFontCombo::drop-down, QComboBox#textShapeCombo::drop-down, QComboBox#moveCombo::drop-down, QComboBox#textMoveCombo::drop-down, QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down, QComboBox#imageSizeCombo::drop-down, QComboBox#imageCanvasCombo::drop-down, QComboBox#mergeSizeCombo::drop-down, QComboBox#mergeSizeCombo::drop-down { width: 32px; border: none; }
+QComboBox#textFontCombo::down-arrow, QComboBox#textShapeCombo::down-arrow, QComboBox#moveCombo::down-arrow, QComboBox#textMoveCombo::down-arrow, QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow, QComboBox#imageSizeCombo::down-arrow, QComboBox#imageCanvasCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox#smoothModelCombo::down-arrow:disabled, QComboBox#smoothGpuCombo::down-arrow:disabled { image: url(icon:chevron-down:#4b5263); }
 QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
 QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
@@ -2817,8 +2817,18 @@ QDialog { background: #13151a; }</string>
                      <item>
                       <widget class="QLabel" name="textBendLabel">
                        <property name="text">
-                        <string>Bend</string>
+                        <string>Shape</string>
                        </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QComboBox" name="textShapeCombo">
+                       <property name="minimumSize"><size><width>90</width><height>24</height></size></property>
+                       <property name="maximumSize"><size><width>16777215</width><height>24</height></size></property>
+                       <property name="toolTip"><string>Bend: an arch or a smile. Wave: the text rides waves. 3D: the letters stand out with depth</string></property>
+                       <item><property name="text"><string>Bend</string></property></item>
+                       <item><property name="text"><string>Wave</string></property></item>
+                       <item><property name="text"><string>3D</string></property></item>
                       </widget>
                      </item>
                      <item>

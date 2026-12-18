@@ -31,7 +31,7 @@ from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
-from .text import TextStyle
+from .text import SHAPES, TextStyle
 from .timeline import Clip, Gap, Timeline
 from .widgets import MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
 
@@ -470,6 +470,7 @@ class MainWindow(QObject):
         ui.useTextCheck.clicked.connect(lambda on: ui.captionEdit.setFocus() if on else None)
         ui.captionEdit.textChanged.connect(self.refresh)
         ui.textFontCombo.currentFontChanged.connect(self.refresh)
+        ui.textShapeCombo.currentIndexChanged.connect(self.refresh)
         for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider, ui.textBendSlider,
                        ui.textMarginSlider, ui.textOpacitySlider, ui.boxOpacitySlider):
             slider.valueChanged.connect(self.refresh)
@@ -554,7 +555,8 @@ class MainWindow(QObject):
         data |= self.motions["logo"].save() | self.motions["text"].save() | self.colors
         data |= {f"meta_{name}": edit.text() for name, edit in self.metadata_edits.items()}
         data |= {"meta_date": ui.metaDateEdit.text(), "meta_extra": ui.metaExtraEdit.toPlainText()}
-        data |= {"caption": ui.captionEdit.toPlainText(), "text_font": ui.textFontCombo.currentFont().family()}
+        data |= {"caption": ui.captionEdit.toPlainText(), "text_font": ui.textFontCombo.currentFont().family(),
+                 "text_shape": SHAPES[max(0, ui.textShapeCombo.currentIndex())]}
         data |= {"smooth_engine": video.ENGINES[ui.smoothEngineCombo.currentIndex()],
                  "smooth_model": ui.smoothModelCombo.currentData() or "",
                  "gpu": ui.smoothGpuCombo.currentText() if ui.smoothGpuCombo.currentIndex() > 0 else
@@ -638,6 +640,8 @@ class MainWindow(QObject):
         if text("gpu") is not None:
             self.wanted_gpu = text("gpu")
             self.show_gpus()
+        # saved before there was a Shape choice: the slider was Bend
+        ui.textShapeCombo.setCurrentIndex(SHAPES.index(data["text_shape"]) if data.get("text_shape") in SHAPES else 0)
         if data.get("image_size") in images.SIZES:
             ui.imageSizeCombo.setCurrentIndex(images.SIZES.index(data["image_size"]))
         if text("image_canvas") in images.CANVASES:
@@ -911,7 +915,8 @@ class MainWindow(QObject):
         for widget in (*self.slot_buttons, ui.loadLogoButton, ui.sizeSlider, ui.opacitySlider):
             widget.setEnabled(s.use_logo)
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider,
-                       ui.textBendSlider, ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider, ui.boxOpacitySlider):
+                       ui.textShapeCombo, ui.textBendSlider, ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider,
+                       ui.boxOpacitySlider):
             widget.setEnabled(s.use_text)
         # the distance from the edge only matters on the position buttons, so it is greyed out otherwise
         self.show_edge_distance(ui.marginSlider, ui.marginLabel, ui.marginValue, s.use_logo, s.motion)
@@ -934,7 +939,17 @@ class MainWindow(QObject):
         ui.textBoxSizeValue.setText(f"{s.text.box_pct}% of width")
         ui.textPaddingValue.setText(f"{s.text.padding_pct:.0f}% of text size")
         bend = s.text.bend
-        ui.textBendValue.setText("Straight" if not bend else f"Arch {bend}%" if bend > 0 else f"Smile {-bend}%")
+        if s.text.shape == "3d":
+            ui.textBendValue.setText("Flat" if not bend else f"Depth {bend}% right" if bend > 0 else f"Depth {-bend}% left")
+            ui.textBendSlider.setToolTip("0 is flat. Further from the middle gives the letters more depth; "
+                                         "right puts it toward the bottom right, left toward the bottom left.")
+        elif s.text.shape == "wave":
+            ui.textBendValue.setText("Straight" if not bend else f"Up first {bend}%" if bend > 0 else f"Down first {-bend}%")
+            ui.textBendSlider.setToolTip("0 is straight. Further from the middle makes higher waves; "
+                                         "right starts them going up, left going down.")
+        else:
+            ui.textBendValue.setText("Straight" if not bend else f"Arch {bend}%" if bend > 0 else f"Smile {-bend}%")
+            ui.textBendSlider.setToolTip("0 is straight. Right arches the text up, left curves it down like a smile.")
         ui.textMarginValue.setText(f"{s.text_margin_pct:.1f}%")
         ui.textOpacityValue.setText(f"{s.text.opacity}%")
         ui.boxOpacityValue.setText(f"{s.text.box_opacity}%")
@@ -970,7 +985,8 @@ class MainWindow(QObject):
                 size_pct=ui.textSizeSlider.value() / 10, box_pct=ui.textBoxSizeSlider.value(),
                 color=self.colors["text_color"], box_color=self.colors["box_color"],
                 opacity=ui.textOpacitySlider.value(), box_opacity=ui.boxOpacitySlider.value(),
-                padding_pct=ui.textPaddingSlider.value(), bend=ui.textBendSlider.value()),
+                padding_pct=ui.textPaddingSlider.value(), bend=ui.textBendSlider.value(),
+                shape=SHAPES[max(0, ui.textShapeCombo.currentIndex())]),
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
             # turned off on the Audio tab: kept there, but left out of the preview and the saved video

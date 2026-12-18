@@ -19,9 +19,11 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 **Video**
 - **Logo**: place a logo on your videos, with size, distance from the edge, opacity, rotation and position. Choose when it
   appears and leaves, and let it stay still, slide, drift or bounce. Several logo slots to switch between
-- **Text**: a text box with its own size, space inside, position, timing, movement and rotation
+- **Text**: a text box with its own font, size, space inside, position, timing, movement and rotation.
+  Give it a shape: bend it into an arch or a smile, let it ride waves, or give the letters 3D depth
 - **Audio**: change the volume up to 200% (a limiter keeps loud sound clean), mute it, or remove the sound track.
-  Add music or a voice on top, with its own volume, and choose when it starts and how long it plays
+  Add music or a voice on top, with its own volume, and choose when it starts and how long it plays.
+  Turn it off for a while without removing it
 - **Colour**: brightness, contrast, saturation and warmth
 - **Metadata**: keep it, remove all of it, or replace it with your own title, author, comment, copyright,
   description and creation date. Remove the location (GPS), and add extra tags of your own
@@ -40,6 +42,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Split** turns the handle into scissors: click it to split a clip there; drag a clip's side to trim it; Undo takes it back
 - The merged video is the first clip's size; a clip of another size is marked, and fits blurred, with black bars or filled
 - The sound can crossfade with the picture
+- Save the merged video straight into the Gallery, where it shows the clips it was made from
 - Logo, text, colour, sound and metadata work here too, with the same settings and list as Single / Batch
 
 **Images**
@@ -53,6 +56,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Keep your videos and pictures in categories, with thumbnails
 - Keep several gallery folders and switch between them from the dropdown at the top. Search one folder or all of them
 - Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
+- Edited versions and merged clips are kept with the gallery, each with its own mark and filter
 
 ![Adding a clip to the Gallery: pick a category and the start, middle and end frames](docs/screenshots/gallery-add.png)
 
@@ -62,9 +66,13 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
 - See a file's prompt, and add one or several to the Gallery; files already added get a tick
 
+**Notes & Ideas**
+- Write down ideas and prompts to try; everything is saved as you type
+- Keep clips and pictures with a note, added from File Explorer, the Gallery or the Feed
+
 **And also**
 - Dark and light mode
-- Drag and drop files onto the window
+- Drag and drop files onto the window; hold a file over a page button to open that page
 - Checks for new versions in Settings (Windows)
 
 ## Download

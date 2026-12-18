@@ -505,6 +505,28 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: self.window.notes.note is not None and self.window.notes.note.files)
         self.assertEqual(self.window.notes.note.files, [self.logo.name])
 
+    def test_text_shape_choice(self):
+        ui = self.ui
+        ui.useTextCheck.setChecked(True)
+        self.assertEqual(ui.textShapeCombo.currentText(), "Bend")  # as before there was a choice
+        ui.textBendSlider.setValue(40)
+        self.assertEqual(ui.textBendValue.text(), "Arch 40%")
+        ui.textShapeCombo.setCurrentText("Wave")
+        self.assertEqual(ui.textBendValue.text(), "Up first 40%")
+        ui.textBendSlider.setValue(-25)
+        self.assertEqual(ui.textBendValue.text(), "Down first 25%")
+        ui.textShapeCombo.setCurrentText("3D")
+        self.assertEqual(ui.textBendValue.text(), "Depth 25% left")
+        ui.textShapeCombo.setCurrentText("Wave")
+        self.assertEqual((self.window.settings().text.shape, self.window.settings().text.bend), ("wave", -25))
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.ui.textShapeCombo.currentText(), "Wave")  # remembered
+        self.assertEqual(self.window.settings().text.shape, "wave")
+        # settings saved before there was a Shape choice open as Bend
+        self.window.apply_page_state({"text_bend": 30})
+        self.assertEqual((self.ui.textShapeCombo.currentText(), self.ui.textBendValue.text()), ("Bend", "Arch 30%"))
+
     def test_settings_survive_a_restart(self):
         self.add_logo()
         ui = self.ui
@@ -709,6 +731,22 @@ class AppTest(unittest.TestCase):
                     # moved: by more than the 1 pixel the encoder may blur an edge by
                     spread = max(max(box[i] for box in boxes) - min(box[i] for box in boxes) for i in range(4))
                     self.assertEqual(spread > 1, move != "Still", boxes)
+
+    def test_text_shapes_match_between_preview_and_export(self):
+        self.add(self.clip(size="320x180", seconds=1))
+        self.ui.settingsTabs.setCurrentWidget(self.ui.textTab)
+        self.add_text()
+        wait_for(lambda: not self.ui.preview.frame.isNull())
+        self.ui.textBendSlider.setValue(80)
+        for shape in ("Bend", "Wave", "3D"):
+            with self.subTest(shape=shape):
+                self.ui.textShapeCombo.setCurrentText(shape)
+                self.export()
+                self.assertEqual(self.boxes, [])
+                image, = self.frames(self.saved()[0], [5])
+                exported, shown = self.red_box(image), self.red_box(self.preview_image(0.2))
+                for a, b in zip(exported, shown):
+                    self.assertAlmostEqual(a, b, delta=3, msg=f"{exported} {shown}")
 
     def test_text_is_drawn_over_the_logo(self):
         self.add(self.clip(size="320x180"))

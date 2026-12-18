@@ -2,10 +2,6 @@
 
 Changes waiting for "update app".
 
-## Text tab
-- [ ] Text shapes, next steps: **Wave**, then **3D** (extruded/perspective) and similar. Step 1, the Bend slider (arch / smile), is done.
-      Text is drawn with QPainter in `kexvyn/text.py`, so the shapes can be drawn there; the preview and the export both use that picture.
-
 ## Notes & Ideas
 - [ ] Maybe later: when the notes folder is changed and notes already exist, offer to move them to the new folder (today they stay in the old one).
 
@@ -19,3 +15,4 @@ Changes waiting for "update app".
 - [x] Merged clips go into the Gallery: new save popup choices, "Made from" links, merge badge, Merged filter
 - [x] Gallery thumbnails no longer flicker when the scroll bar comes and goes
 - [x] Merge badge: twice the size, top right, logo gradient ring; its colours can be changed in Settings
+- [x] Text Shape dropdown: Bend, Wave and 3D (extruded letters), sharing one slider
