@@ -46,7 +46,7 @@ old-release check (a Gallery and Notes made with the last release, opened with t
 - [ ] Tests, and the old-release check (packaging/check_user_data.py) still passes.
 
 ## Notes & Ideas
-- [ ] Maybe later: when the notes folder is changed and notes already exist, offer to move them to the new folder (today they stay in the old one).
+- [x] Decided 2026-12-18: no moving. When the notes folder is changed, existing notes stay in the old folder (as today).
 
 ## Done 2026-12-18
 - [x] Bend slider on the Text tab, under Rotation (5725750)
