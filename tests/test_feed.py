@@ -645,6 +645,39 @@ class FeedTest(unittest.TestCase):
         self.click(panel.undo_button)  # nothing unsaved, so closing asks nothing
         v.close()
 
+    def test_viewer_spot_heal_brush(self):
+        image = QImage(300, 200, QImage.Format.Format_RGB32)
+        for x in range(300):  # grey with a fine grain
+            for y in range(200):
+                grey = 120 + (x * 7 + y * 13) % 17
+                image.setPixelColor(x, y, QColor(grey, grey, grey))
+        painter = QPainter(image)
+        painter.setBrush(QColor("black"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(150, 100), 6, 6)  # a spot
+        painter.end()
+        self.assertTrue(image.save(str(self.output / "spot.png")))
+        self.open_feed()
+        self.watch(self.output)
+        self.select("spot.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.click(v.edit_button)
+        panel, canvas = v.panel, v.canvas
+        self.click(panel.brush_buttons["heal"])
+        panel.strength_slider.setValue(100)
+        rect = canvas.picture_rect()
+        panel.size_slider.setValue(round(24 * canvas.scale()))  # a brush 24 picture pixels across
+        middle = QPointF(rect.left() + rect.width() / 2, rect.top() + rect.height() / 2)
+        self.mouse(canvas, Qt.MouseButton.LeftButton, [middle - QPointF(2, 0), middle + QPointF(2, 0)])
+        self.assertIsNone(canvas.marked)  # the red area goes once it is healed
+        self.assertGreater(canvas.image.pixelColor(150, 100).red(), 100)  # the spot is gone
+        self.assertEqual(canvas.image.pixelColor(150, 20), image.pixelColor(150, 20))  # nothing else changed
+        self.assertEqual(v.edit.at, 1)
+        self.click(panel.save_button)
+        self.assertGreater(QImage(str(self.output / "spot_edit.png")).pixelColor(150, 100).red(), 100)
+        v.close()
+
     def test_viewer_asks_before_losing_changes(self):
         self.picture("cat.png", age=10)  # the next file
         v = self.open_editor("fox.png")

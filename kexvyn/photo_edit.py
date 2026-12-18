@@ -13,8 +13,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QImage, QPainter, QTransform
+from PySide6.QtCore import QPointF, QRect, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
 from . import color, images
 from .brushes import Stroke
@@ -104,7 +104,9 @@ def brushed(image, value):
     w, h = image.width(), image.height()
     array = pixels(image)
     offset = None if offset is None else (offset[0] * w, offset[1] * h)
-    Stroke(tool, radius * max(w, h), strength, offset).add(array, [(x * w, y * h) for x, y in points])
+    stroke = Stroke(tool, radius * max(w, h), strength, offset)
+    stroke.add(array, [(x * w, y * h) for x, y in points])
+    stroke.end(array)
     return from_pixels(array)
 
 
@@ -142,6 +144,7 @@ class PhotoEdit:
         # then starts from the nearest one here instead of from the beginning
         self.cache = {(): self.small}
         self.stroke = None  # while painting: (Stroke, its pixels, the points so far as pixels, the picture shown)
+        self.marked = None
 
     @property
     def state(self):
@@ -213,27 +216,47 @@ class PhotoEdit:
         strength 0..1."""
         work = pixels(self.base(self.state.steps))
         self.stroke = (Stroke(tool, radius, strength, offset), work, [], self.preview().copy())
+        self.marked = None  # Spot heal: the area painted so far, shown in see-through red until it is healed
+        if tool == "heal":
+            h, w = work.shape[:2]
+            self.marked = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+            self.marked.fill(Qt.GlobalColor.transparent)
 
     def stroke_to(self, x, y):
         """Paint on to this point (screen-sized picture's pixels). Returns the picture to show."""
         stroke, work, points, shown = self.stroke
         points.append((x, y))
-        changed = stroke.add(work, [(x, y)])
-        if changed is not None:  # only the changed piece is finished and put in the picture shown
-            x0, y0, x1, y1 = changed
-            piece = finish(from_pixels(work[y0:y1, x0:x1]), self.state)
-            painter = QPainter(shown)
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-            painter.drawImage(x0, y0, piece)
+        marked_before = len(stroke.places)
+        self.show_piece(stroke.add(work, [(x, y)]))
+        if self.marked is not None and len(stroke.places) > marked_before:
+            painter = QPainter(self.marked)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#ef4444"))
+            for cx, cy in stroke.places[marked_before:]:
+                painter.drawEllipse(QPointF(cx, cy), stroke.radius, stroke.radius)
             painter.end()
         return shown
+
+    def show_piece(self, changed):
+        """Only the changed piece is finished (levels and colour) and put in the picture shown."""
+        if changed is None:
+            return
+        work, shown = self.stroke[1], self.stroke[3]
+        x0, y0, x1, y1 = changed
+        piece = finish(from_pixels(work[y0:y1, x0:x1]), self.state)
+        painter = QPainter(shown)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.drawImage(x0, y0, piece)
+        painter.end()
 
     def end_stroke(self):
         """The stroke becomes one step (one Undo)."""
         if self.stroke is None:
             return
         stroke, work, points, shown = self.stroke
-        self.stroke = None
+        self.show_piece(stroke.end(work))  # Spot heal heals now
+        self.stroke, self.marked = None, None
         if not points:
             return
         h, w = work.shape[:2]

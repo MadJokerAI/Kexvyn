@@ -7,15 +7,18 @@ How a stroke works:
   quick on a big picture as on a small one.
 - A Stroke remembers where it got to, so it can be given points while the mouse moves (to show it as you paint)
   or all at once (when saving, on the full-size picture). Both give the same dabs in the same places.
+- Spot heal is different: it needs the whole painted area, so its dabs only mark the area, and end() heals it
+  when the mouse is let go.
 """
 import math
 
 import numpy as np
 
-SPACING = {"soften": 0.25, "smudge": 0.06, "clone": 0.15}  # dabs are this many radii apart; a smear needs them close
+SPACING = {"soften": 0.25, "smudge": 0.06, "clone": 0.15, "heal": 0.25}  # dabs are this many radii apart; a smear needs them close
 SOFT_EDGE = 0.5  # the outer half of a dab fades out
 SOFTEN_BLUR = 0.35  # Soften blurs by this many radii
 SOFTEN_PER_DAB = 0.4  # how much of the blur one dab gives at full strength; dabs overlap, so it builds up
+HEAL_GRAIN = 0.15  # the grain copied in after healing: the detail finer than this many radii
 SMUDGE_CARRY = 0.9  # at full strength, how much of the colour picked up is laid down at each dab
 
 
@@ -50,6 +53,7 @@ class Stroke:
         self.last = None  # the last point given
         self.gap = 0.0  # how far along the line the next dab goes
         self.carried = None  # Smudge: the colours picked up, a square as big as a dab
+        self.places = []  # Spot heal: where the dabs went, healed all together at the end
 
     def add(self, pixels, points):
         """Paint the line on to these points. Returns the box that changed (x0, y0, x1, y1), or None."""
@@ -80,7 +84,16 @@ class Stroke:
         return places
 
     def dab(self, pixels, cx, cy):
+        if self.tool == "heal":
+            self.places.append((cx, cy))  # only marked now; end() heals
+            return None
         return {"soften": self.soften, "smudge": self.smudge, "clone": self.clone}[self.tool](pixels, cx, cy)
+
+    def end(self, pixels):
+        """The mouse is let go. Spot heal heals the whole area now; returns the box that changed, or None."""
+        if self.tool != "heal" or not self.places:
+            return None
+        return self.heal(pixels)
 
     def box(self, pixels, cx, cy, pad=0):
         """The square around a dab (and pad more), inside the picture; None when it is all outside."""
@@ -148,3 +161,77 @@ class Stroke:
         old = pixels[y0:y1, x0:x1, :3].astype(np.float32)
         pixels[y0:y1, x0:x1, :3] = np.clip(old + (source - old) * amount + 0.5, 0, 255).astype(np.uint8)
         return box
+
+    def heal(self, pixels):
+        """Fill the painted area smoothly from the pixels around it, then add back a little grain copied from
+        nearby, so it doesn't look flat."""
+        h, w = pixels.shape[:2]
+        reach = math.ceil(self.radius)
+        xs, ys = [x for x, _y in self.places], [y for _x, y in self.places]
+        margin = reach * 3 + 4  # pixels around the area: what it is filled from
+        x0, y0 = max(0, int(min(xs)) - margin), max(0, int(min(ys)) - margin)
+        x1, y1 = min(w, int(max(xs)) + margin + 1), min(h, int(max(ys)) + margin + 1)
+        if x0 >= x1 or y0 >= y1:
+            return None
+        painted = np.zeros((y1 - y0, x1 - x0), np.float32)
+        for cx, cy in self.places:  # the whole painted area, with soft edges
+            box = self.box(pixels, cx, cy)
+            if box is None:
+                continue
+            bx0, by0, bx1, by1 = box
+            dab = dab_mask(self.radius, cx, cy, bx0, by0, bx1, by1)
+            spot = painted[by0 - y0:by1 - y0, bx0 - x0:bx1 - x0]
+            np.maximum(spot, dab, out=spot)
+        if not painted.any():
+            return None
+        patch = pixels[y0:y1, x0:x1, :3].astype(np.float32)
+        known = painted <= 0.001  # every pixel the brush touched is filled in again, also at its soft edge
+        healed = smooth_fill(patch, known) + self.grain(pixels, (x0, y0, x1, y1), painted)
+        amount = (np.clip(painted * 2, 0, 1) * self.strength)[..., None]  # the soft edge blends in
+        pixels[y0:y1, x0:x1, :3] = np.clip(patch + (healed - patch) * amount + 0.5, 0, 255).astype(np.uint8)
+        return x0, y0, x1, y1
+
+    def grain(self, pixels, box, painted):
+        """The fine detail (grain, skin texture) of a piece of picture beside the painted area, as big as it.
+        Zero when there is no room beside it."""
+        h, w = pixels.shape[:2]
+        x0, y0, x1, y1 = box
+        bw, bh = x1 - x0, y1 - y0
+        ys, xs = np.nonzero(painted)
+        span_x, span_y = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1  # the painted part only
+        for dx, dy in ((span_x, 0), (-span_x, 0), (0, span_y), (0, -span_y),
+                       (span_x, span_y), (-span_x, -span_y), (span_x, -span_y), (-span_x, span_y)):
+            fx, fy = x0 + dx, y0 + dy
+            if 0 <= fx and 0 <= fy and fx + bw <= w and fy + bh <= h:
+                piece = pixels[fy:fy + bh, fx:fx + bw, :3].astype(np.float32)
+                return piece - box_blur(piece, max(1, round(self.radius * HEAL_GRAIN)))
+        return 0.0
+
+
+def smooth_fill(patch, known):
+    """The unknown pixels filled smoothly from the known ones around them, as a soap film stretched over a hole.
+    Quick, even for big holes: it is worked out on a half-size copy first (and that on a half-size copy of
+    itself, and so on), then only touched up at each size."""
+    h, w = known.shape
+    if known.all():
+        return patch
+    if min(h, w) > 8:
+        # half size: each pixel the average of the known ones among its 2 x 2
+        h2, w2 = (h + 1) // 2, (w + 1) // 2
+        padded = np.zeros((h2 * 2, w2 * 2, 3), np.float32)
+        weight = np.zeros((h2 * 2, w2 * 2), np.float32)
+        padded[:h, :w] = patch * known[..., None]
+        weight[:h, :w] = known
+        sums = padded.reshape(h2, 2, w2, 2, 3).sum(axis=(1, 3))
+        counts = weight.reshape(h2, 2, w2, 2).sum(axis=(1, 3))
+        small_known = counts > 0
+        small = sums / np.maximum(counts, 1)[..., None]
+        guess = smooth_fill(small, small_known).repeat(2, axis=0).repeat(2, axis=1)[:h, :w]
+    else:
+        guess = np.broadcast_to(patch[known].mean(axis=0), patch.shape).copy() if known.any() else patch.copy()
+    result = np.where(known[..., None], patch, guess)
+    for _ in range(20):  # touched up: each unknown pixel becomes the average of its four neighbours
+        edged = np.pad(result, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        average = (edged[:-2, 1:-1] + edged[2:, 1:-1] + edged[1:-1, :-2] + edged[1:-1, 2:]) / 4
+        result = np.where(known[..., None], patch, average)
+    return result

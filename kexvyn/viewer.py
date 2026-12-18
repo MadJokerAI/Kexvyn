@@ -69,6 +69,7 @@ class Canvas(QWidget):
         self.brush = None  # while a brush is picked: its size on the screen, in pixels
         self.mouse = None  # where the mouse is, for the brush's outline
         self.painting = False
+        self.marked = None  # Spot heal: the area painted so far, drawn see-through over the picture
         self.clone_source = None  # Clone: where it copies from (picture pixels), until the first stroke
         self.clone_offset = None  # Clone: after the first stroke, how far away it copies from
         self.setMouseTracking(True)  # the brush's outline follows the mouse
@@ -136,6 +137,10 @@ class Canvas(QWidget):
             return
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.scale() < 2)  # sharp pixels close up
         painter.drawImage(self.picture_rect(), self.image)
+        if self.marked is not None:
+            painter.setOpacity(0.45)
+            painter.drawImage(self.picture_rect(), self.marked)
+            painter.setOpacity(1)
         if self.crop_box is not None:
             self.paint_crop(painter)
         if self.brush and self.mouse is not None:
@@ -670,6 +675,7 @@ class Viewer(QDialog):
             offset = (canvas.clone_offset.x(), canvas.clone_offset.y())
         self.edit.begin_stroke(self.panel.brush(), radius, self.panel.strength_slider.value() / 100, offset)
         self.canvas.set_image(self.edit.stroke_to(point.x(), point.y()), keep_view=True)
+        self.canvas.marked = self.edit.marked
 
     def stroke_moved(self, point):
         if self.edit is not None and self.edit.stroke is not None:
@@ -679,6 +685,7 @@ class Viewer(QDialog):
     def stroke_ended(self):
         if self.edit is not None and self.edit.stroke is not None:
             self.edit.end_stroke()
+            self.canvas.marked = None
             self.panel.status.setText("")
             self.show_edit(keep_view=True)
 

@@ -15,7 +15,9 @@ SLIDERS = (("brightness", "Brightness", -100, 100, 0, "{:+d}"),
 # the brushes: name, button text, icon, tooltip
 BRUSHES = (("soften", "Soften", "droplet", "Paint to blur a small area, such as rough skin or a harsh edge"),
            ("smudge", "Smudge", "smudge", "Drag to push the colours along, like a finger in wet paint"),
-           ("clone", "Clone", "stamp", "Alt-click a good area to copy from, then paint over a bad one"))
+           ("clone", "Clone", "stamp", "Alt-click a good area to copy from, then paint over a bad one"),
+           ("heal", "Spot heal", "bandage", "Paint over a spot or blemish: when you let go, it is filled in "
+            "from the skin or background around it"))
 SHAPES = {"Free": None, "1:1": 1.0, "9:16": 9 / 16, "16:9": 16 / 9, "4:5": 4 / 5, "3:2": 3 / 2}
 
 
