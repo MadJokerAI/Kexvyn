@@ -1,6 +1,7 @@
 """The gallery on disk. The same format as the old Kexvyn, so both can open the same folder:
 
     gallery.json          categories and the list of items
+    gallery.json.bak      a copy of the list, to rebuild from if the list is lost or damaged
     0001/info.json        prompts, settings, and where the file came from
     0001/<the file>       a copy of the video or picture
     0001/thumb*.jpg       one small picture, or three for a video
@@ -30,6 +31,9 @@ VERSIONS = "versions"  # inside an item's folder: the edited versions saved ther
 THUMB_WIDTH = 480
 NO_CATEGORY = "Uncategorized"
 TRASH = "Trash"
+LIST = "gallery.json"
+BACKUP = "gallery.json.bak"  # a copy of the list, written after it; only read to rebuild it
+BEFORE_REBUILD = "gallery.json.before-rebuild"  # the list as it was when Rebuild was used, so it can be undone
 NOT_IN_NAMES = '\\ / : * ? " < > |'
 RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"{kind}{n}" for kind in ("com", "lpt") for n in range(1, 10))}
 
@@ -174,15 +178,25 @@ class Gallery:
     # ----- the list
     def load(self):
         """Never writes. Raises ValueError if the list is there but can't be used."""
-        path = self.root / "gallery.json"
+        data = self._read(LIST)
+        if data is None:
+            raise ValueError(f"The gallery's list is damaged, so it was left alone:\n{self.root / LIST}\n\n"
+                             "Pick “Rebuild” in the folder list to make it again from the item folders.")
+        return data
+
+    def _read(self, name):
+        """The list in this file, tidied. An empty one when there is no such file, None when it can't be used."""
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads((self.root / name).read_text(encoding="utf-8"))
         except FileNotFoundError:
             data = {}
         except ValueError:
             data = None
-        if not isinstance(data, dict):
-            raise ValueError(f"The gallery's list is damaged, so it was left alone:\n{path}")
+        return self._tidy(data) if isinstance(data, dict) else None
+
+    @staticmethod
+    def _tidy(data):
+        """The list with anything unusable left out, so the rest of the code can trust it."""
         data["categories"] = [c for c in data.get("categories") or [] if isinstance(c, str) and c.strip()]
         if not any(same(c, NO_CATEGORY) for c in data["categories"]):
             data["categories"].append(NO_CATEGORY)
@@ -203,7 +217,11 @@ class Gallery:
         """Written next to the old list and then swapped in, so a crash can't leave half a list."""
         part = self.root / "gallery.json.part"
         part.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(part, self.root / "gallery.json")
+        os.replace(part, self.root / LIST)
+        try:  # a second copy, so a lost or damaged list can be rebuilt with everything in it
+            shutil.copyfile(self.root / LIST, self.root / BACKUP)
+        except OSError:
+            pass  # the backup is a help, never a reason not to save
 
     def info(self, item_id):
         try:
@@ -554,30 +572,141 @@ class Gallery:
 
     def adopt(self):
         """Put back on the list item folders that are there but not listed, such as one restored by
-        hand from the Recycle Bin. Returns their ids."""
-        found = []
+        hand from the Recycle Bin. When the list itself is gone, its backup is used first: it still has
+        the edited versions and the order of the categories. Returns the ids put back."""
         with self._lock:
             data = self.load()
-            listed = {item["id"] for item in data["items"]}
-            for folder in sorted(self.root.iterdir()) if self.root.is_dir() else ():
-                if not (folder.is_dir() and re.fullmatch(r"\d{4,}", folder.name) and folder.name not in listed):
-                    continue
-                info = self.info(folder.name)
-                name = Path(str(info.get("file") or "")).name
-                if not name or not (folder / name).is_file():
-                    continue  # not one of ours, or still being added
-                entry = {"id": folder.name, "file": name, "saved": str(info.get("saved") or "")}
-                if isinstance(info.get("seconds"), (int, float)):
-                    entry["seconds"] = info["seconds"]
-                entry["category"] = self._ensure(data["categories"], str(info.get("category") or NO_CATEGORY))
-                sub = str(info.get("subcategory") or "")
-                entry["subcategory"] = self._ensure(data["subcategories"].setdefault(entry["category"], []), sub) if sub else ""
-                data["items"].append(entry)
-                found.append(folder.name)
+            found = self._from_backup(data) if not (self.root / LIST).exists() else []
+            found += self._add_unlisted(data, without_info=False)
             if found:
-                data["items"].sort(key=lambda item: (not item["id"].isdigit(), int(item["id"]) if item["id"].isdigit() else 0))
+                self._sort(data)
                 self._save(data)
         return found
+
+    def rebuild(self):
+        """Make the list again from what is in the gallery folder, for when it was lost or damaged.
+        Starts from the list (or, when that can't be read, an empty one), adds what its backup still has,
+        then every item folder that isn't listed, and the edited versions in each versions folder.
+        Nothing is deleted: the list as it was is first kept as gallery.json.before-rebuild.
+        Returns how many items came from the backup, from the item folders, and how many versions were found."""
+        with self._lock:
+            current = self.root / LIST
+            if current.is_file():
+                keep, number = self.root / BEFORE_REBUILD, 1
+                while keep.exists():
+                    number += 1
+                    keep = self.root / f"{BEFORE_REBUILD}-{number}"
+                shutil.copyfile(current, keep)
+            data = self._read(LIST) or self._tidy({})
+            from_backup = self._from_backup(data)
+            found = self._add_unlisted(data, without_info=True)
+            versions = sum(self._find_versions(item) for item in data["items"])
+            self._sort(data)
+            self._save(data)
+            return {"backup": len(from_backup), "folders": len(found), "versions": versions,
+                    "items": len(data["items"])}
+
+    def _from_backup(self, data):
+        """Add to the list what the backup has and the list doesn't: categories, and items whose folders
+        are still here. Returns their ids."""
+        backup = self._read(BACKUP)
+        if not backup:
+            return []
+        if not data["items"]:  # the list is gone: the backup's order of the categories is the user's
+            data["categories"], data["subcategories"] = backup["categories"], backup["subcategories"]
+        else:
+            for category in backup["categories"]:
+                name = self._ensure(data["categories"], category)
+                for sub in backup["subcategories"].get(category, []):
+                    self._ensure(data["subcategories"].setdefault(name, []), sub)
+        listed = {item["id"] for item in data["items"]}
+        found = []
+        for item in backup["items"]:
+            if item["id"] not in listed and (self.root / item["id"]).is_dir():
+                item["category"] = self._ensure(data["categories"], item["category"])
+                if item["subcategory"]:
+                    subs = data["subcategories"].setdefault(item["category"], [])
+                    item["subcategory"] = self._ensure(subs, item["subcategory"])
+                data["items"].append(item)
+                found.append(item["id"])
+        return found
+
+    def _add_unlisted(self, data, without_info):
+        """Add item folders that aren't on the list, from their info.json. With without_info, also a folder
+        that has no usable info.json but holds one clip or picture. Returns their ids."""
+        listed = {item["id"] for item in data["items"]}
+        found = []
+        for folder in sorted(self.root.iterdir()) if self.root.is_dir() else ():
+            if not (folder.is_dir() and re.fullmatch(r"\d{4,}", folder.name) and folder.name not in listed):
+                continue
+            entry = self._entry_from_info(folder) or (self._entry_from_file(folder) if without_info else None)
+            if not entry:
+                continue  # not one of ours, or still being added
+            entry["category"] = self._ensure(data["categories"], entry["category"] or NO_CATEGORY)
+            sub = entry["subcategory"]
+            entry["subcategory"] = self._ensure(data["subcategories"].setdefault(entry["category"], []), sub) if sub else ""
+            self._find_versions(entry)
+            data["items"].append(entry)
+            found.append(folder.name)
+        return found
+
+    def _entry_from_info(self, folder):
+        """The list entry for an item folder, from its info.json. None if it has none or its file is missing."""
+        info = self.info(folder.name)
+        name = Path(str(info.get("file") or "")).name
+        if not name or not (folder / name).is_file():
+            return None
+        entry = {"id": folder.name, "file": name, "category": str(info.get("category") or ""),
+                 "subcategory": str(info.get("subcategory") or ""), "saved": str(info.get("saved") or "")}
+        if isinstance(info.get("seconds"), (int, float)):
+            entry["seconds"] = info["seconds"]
+        if info.get("made_from"):
+            entry["merged"] = True
+        return entry
+
+    def _entry_from_file(self, folder):
+        """The list entry for an item folder without a usable info.json: its one clip or picture, under
+        Uncategorized, with the prompts read from the file again. An info.json is written only where there
+        is none; a damaged one is left as it is."""
+        files = [path for path in folder.iterdir() if path.is_file() and path.name.lower() not in THUMBS
+                 and (is_video(path) or is_image(path))]
+        if len(files) != 1:
+            return None  # none, or no way to tell which one is the item
+        media = files[0]
+        saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(media.stat().st_mtime))
+        entry = {"id": folder.name, "file": media.name, "category": NO_CATEGORY, "subcategory": "", "saved": saved}
+        if is_video(media):
+            seconds = seconds_of(media)
+            if seconds is not None:
+                entry["seconds"] = seconds
+        if not (folder / "info.json").exists():
+            positive, negative, rows = comfy.read(media)
+            info = entry | {"source": "", "positive": positive, "negative": negative,
+                            "settings": [list(row) for row in rows]}
+            (folder / "info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+        return entry
+
+    def _find_versions(self, item):
+        """Add to an item's edits the files in its versions folder that it doesn't list. Returns how many."""
+        inside = self.root / item["id"] / VERSIONS
+        if not inside.is_dir():
+            return 0
+        edits = [edit for edit in item.get("edits") or [] if isinstance(edit, dict)] \
+            if isinstance(item.get("edits"), list) else []
+        known = {os.path.normcase(str(self.edit_path(item, edit))) for edit in edits if isinstance(edit.get("path"), str)}
+        added = 0
+        for path in sorted(inside.iterdir()):
+            if path.is_file() and (is_video(path) or is_image(path)) and os.path.normcase(str(path)) not in known:
+                when = time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
+                edits.append({"path": f"{VERSIONS}/{path.name}", "saved": when})
+                added += 1
+        if added:
+            item["edits"] = edits
+        return added
+
+    @staticmethod
+    def _sort(data):
+        data["items"].sort(key=lambda item: (not item["id"].isdigit(), int(item["id"]) if item["id"].isdigit() else 0))
 
     # ----- categories. An empty subcategory means the category itself.
     def add_category(self, name, parent=""):

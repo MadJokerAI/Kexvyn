@@ -57,6 +57,7 @@ def badge_picture(ring, mark, size=44, ratio=2.0):
 VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
+REBUILD_FOLDER = "\0rebuild"  # the entry above it
 
 
 def same_folder(a, b):
@@ -459,7 +460,10 @@ class GalleryPage(QObject):
         if shown:
             combo.setCurrentIndex(self.folders.index(shown))
             combo.insertSeparator(combo.count())
-            combo.addItem(f"Remove “{combo.currentText().split('  (')[0]}” from the list…", REMOVE_FOLDER)
+            name = combo.currentText().split('  (')[0]
+            if self.gallery.root.is_dir():
+                combo.addItem(f"Rebuild “{name}”…", REBUILD_FOLDER)
+            combo.addItem(f"Remove “{name}” from the list…", REMOVE_FOLDER)
         if not self.folders:
             combo.addItem("No folders yet")
         combo.setEnabled(bool(self.folders))
@@ -469,6 +473,8 @@ class GalleryPage(QObject):
         picked = self.ui.galleryFolderCombo.itemData(index)
         if picked == REMOVE_FOLDER:
             self.remove_folder()
+        elif picked == REBUILD_FOLDER:
+            self.rebuild_folder()
         elif picked:
             self.switch_to(picked)
 
@@ -492,6 +498,33 @@ class GalleryPage(QObject):
             self.say("")
             self.refresh()
             self.changed.emit()
+
+    def rebuild_folder(self):
+        """Make the shown folder's list again from its item folders, for when it was lost or damaged."""
+        answer = QMessageBox.question(
+            self.ui, "Rebuild the gallery",
+            f"Look through this gallery folder and put every clip and picture in it back in the Gallery?\n\n"
+            f"{self.gallery.root}\n\n"
+            "Use this if the Gallery looks empty or damaged, for example after its list file was deleted. "
+            "Categories, prompts and edited versions are kept where they can be found.\n\n"
+            "Nothing is deleted. The list as it is now is saved as gallery.json.before-rebuild.")
+        if answer != QMessageBox.StandardButton.Yes:
+            self.refresh()  # the dropdown goes back to the folder shown
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            done = self.gallery.rebuild()
+        except (OSError, ValueError) as exc:
+            QApplication.restoreOverrideCursor()
+            self.complain(f"Could not rebuild the gallery:\n{exc}")
+            self.refresh()
+            return
+        QApplication.restoreOverrideCursor()
+        self.tried.clear()  # new items get their thumbnails and lengths made
+        self.refresh()
+        put_back = done["backup"] + done["folders"]
+        self.say(f"Rebuilt: {done['items']} items" + (f", {put_back} put back" if put_back else ", none were missing") +
+                 (f", {done['versions']} edited versions found" if done["versions"] else ""))
 
     def complete(self):
         """Make missing thumbnails and lengths, in the background."""
@@ -771,9 +804,14 @@ class GalleryPage(QObject):
         problem = ""
         if there:
             try:
-                found = self.gallery.adopt()  # e.g. restored by hand from the Recycle Bin
-                if found:
-                    self.say(f"Put back {', '.join(found)}, found in the gallery folder")
+                list_missing = not (self.gallery.root / "gallery.json").exists()
+                found = self.gallery.adopt()  # e.g. restored by hand from the Recycle Bin, or the list was deleted
+                if found and list_missing:
+                    self.say(f"The Gallery's list was missing, so it was rebuilt: {len(found)} "
+                             f"{'item' if len(found) == 1 else 'items'} put back. Nothing was deleted.")
+                elif found:
+                    self.say(f"Put back {', '.join(found)}, found in the gallery folder" if len(found) <= 5 else
+                             f"Put back {len(found)} items found in the gallery folder")
                 self.data = self.gallery.load()
             except (OSError, ValueError) as exc:
                 problem = str(exc)

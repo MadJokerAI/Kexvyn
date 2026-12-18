@@ -1292,7 +1292,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
         dogs = self.open_gallery("Dogs")
         self.assertEqual(self.rows(), [])
-        self.assertEqual(self.folder_choices(), ["Cats", "Dogs", "", "Remove “Dogs” from the list…"])
+        self.assertEqual(self.folder_choices(), ["Cats", "Dogs", "", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
         self.assertEqual(ui.galleryFolderCombo.currentText(), "Dogs")
         self.assertEqual(ui.galleryFolderLabel.text(), str(dogs))
         # switching shows the other folder's gallery
@@ -1318,7 +1318,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual((self.folder_choices()[:2], self.ui.galleryFolderCombo.currentText()), (["Cats", "Dogs"], "Cats"))
         with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
             self.pick_folder_choice("Remove “Cats” from the list…")
-        self.assertEqual(self.folder_choices(), ["Dogs", "", "Remove “Dogs” from the list…"])
+        self.assertEqual(self.folder_choices(), ["Dogs", "", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
         self.assertEqual(self.ui.galleryFolderLabel.text(), str(dogs))  # the next one is shown
         self.assertTrue(any(cats.iterdir()))  # its files stay
         with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
@@ -1346,7 +1346,7 @@ class AppTest(unittest.TestCase):
         self.ui.close()
         self.state_file.write_text(json.dumps({"gallery": str(old)}), encoding="utf-8")
         self.open_window()
-        self.assertEqual(self.folder_choices(), ["Old gallery", "", "Remove “Old gallery” from the list…"])
+        self.assertEqual(self.folder_choices(), ["Old gallery", "", "Rebuild “Old gallery”…", "Remove “Old gallery” from the list…"])
 
     def test_search_all_gallery_folders(self):
         ui = self.ui
@@ -2147,6 +2147,33 @@ class AppTest(unittest.TestCase):
         entry = next(item for item in Gallery(root).load()["items"] if item["id"] == "0002")
         self.assertEqual((entry["file"], entry["category"], entry["subcategory"]), ("b.png", "Cats", "Small"))
         self.assertIn("Put back 0002", self.ui.galleryStatus.text())
+
+    def test_gallery_rebuild_from_the_folder_list(self):
+        ui, root = self.ui, self.open_gallery("Pets")
+        self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cats")
+        (root / "gallery.json").write_text("{ damaged", encoding="utf-8")
+        self.restart()
+        self.ui.galleryPageButton.click()
+        self.gallery_idle()
+        self.assertEqual(self.rows(), [])
+        self.assertIn("Rebuild", self.ui.galleryEmptyLabel.text())
+        answers = []
+        with patch.object(gallery_page.QMessageBox, "question",
+                          lambda *a: answers.append(a[2]) or gallery_page.QMessageBox.StandardButton.Yes):
+            self.pick_folder_choice("Rebuild “Pets”…")
+        self.assertIn("Nothing is deleted", answers[0])
+        self.assertEqual(self.rows(), ["0001", "0002"])
+        self.assertEqual(self.tree(), ["All (2)", "Cats (2)", "Uncategorized (0)"])
+        self.assertEqual((root / "gallery.json.before-rebuild").read_text(encoding="utf-8"), "{ damaged")
+        self.assertIn("Rebuilt: 2 items", self.ui.galleryStatus.text())
+        # a deleted list comes back by itself, and says so
+        (root / "gallery.json").unlink()
+        self.restart()
+        self.ui.galleryPageButton.click()
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002"])
+        self.assertEqual(self.ui.galleryStatus.text(), "The Gallery's list was missing, so it was rebuilt: "
+                                                       "2 items put back. Nothing was deleted.")
 
     def test_gallery_shows_its_own_copy(self):
         ui, root = self.ui, self.open_gallery()

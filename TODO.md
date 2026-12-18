@@ -2,6 +2,28 @@
 
 Changes waiting for "update app".
 
+## Keep users' Gallery and Notes safe (plan approved 2026-12-18; build in steps: Gallery first, then Notes)
+Rule for all of it: only add things, never delete a file, loading never writes. Afterwards, run the
+old-release check (a Gallery and Notes made with the last release, opened with the new code).
+- [x] Gallery backup: after each save of gallery.json, a copy is kept as gallery.json.bak.
+- [x] Gallery opens with a missing list: rebuilt by itself (backup first, then each info.json), with the message
+      "The Gallery's list was missing, so it was rebuilt: N items put back. Nothing was deleted." A damaged list
+      says to use Rebuild. (No separate warning bar: the layout stays the same.)
+- [x] Rebuild Gallery (in the Gallery's folder dropdown): start from gallery.json.bak if it
+      is good (keeps edited versions, category order, empty categories); add every missing item from its
+      info.json (category, prompts, date); find edited versions again in each versions folder; a folder with
+      a picture or clip but no info.json is added under No category, prompts read from the file. Save the
+      current list as gallery.json.before-rebuild first, so a rebuild can be undone.
+- [ ] Rebuild Notes on the Notes page: a note folder with files but a missing or damaged note.json comes back
+      as "Recovered note" with its files; text kept where it can be read.
+- [ ] Tests: list deleted, list damaged, item folder without info.json, note without note.json; everything
+      that can come back does, and no file is ever removed.
+- [ ] Automatic check in the build (packaging/check_user_data.py): makes a Gallery and Notes with the last
+      release's code, opens them with the new code, and stops the build if anything changed or vanished.
+- [ ] Info about updates: README section "Updates keep your Gallery and Notes safe" (updates never change or
+      remove your folders; how to rebuild if a file gets lost); the same on the wiki Gallery and Notes &
+      Ideas pages, with a Rebuild section; a line about it in every release's notes.
+
 ## Notes & Ideas
 - [ ] Maybe later: when the notes folder is changed and notes already exist, offer to move them to the new folder (today they stay in the old one).
 
