@@ -151,6 +151,7 @@ class GalleryPage(QObject):
     metadataWanted = Signal(str)  # a file whose metadata should be shown
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
+    noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
     def __init__(self, ui, parent=None):
@@ -191,6 +192,7 @@ class GalleryPage(QObject):
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.galleryEditButton.clicked.connect(self.edit_item)
+        ui.galleryNoteButton.clicked.connect(self.note_item)
         self.item_title = ""  # the title line of the selected item, before a version is picked
         self.picked = (None, "")  # (the item, the version picked in its strip), kept when the list is filled again
         ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.version_picked())
@@ -940,7 +942,7 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
-                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryRemoveButton):
+                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryNoteButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery_of(item).info(item["id"]) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
@@ -1207,7 +1209,7 @@ class GalleryPage(QObject):
         ui.galleryTitle.setText(f"{self.item_title}   ·   version {path.name}" if path else self.item_title)
         there = path is None or path.is_file()
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
-                       ui.galleryMetadataButton, ui.galleryExportButton):
+                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryNoteButton):
             button.setEnabled(there)
         ui.galleryRemoveButton.setEnabled(True)
         picture = is_image(file)
@@ -1228,6 +1230,18 @@ class GalleryPage(QObject):
             return
         # the gallery and item go along, so what is saved from it becomes a version of this item
         self.editWanted.emit(str(path), "image" if is_image(path) else "video", str(gallery.root), item["id"])
+
+    def note_item(self):
+        """Add to note…: the picked version, or the gallery's copy, goes to the Notes page's menu."""
+        item = self.current()
+        gallery = self.gallery_of(item) if item else None
+        if gallery is None:
+            return
+        path = self.version() or gallery.media(item)
+        if not path.is_file():
+            self.complain(f"{path.name} is no longer there.")
+            return
+        self.noteWanted.emit([str(path)], self.ui.galleryNoteButton)
 
     def export_item(self):
         """Export: a copy of the selected item somewhere else, as only the file, all its files, or a zip."""

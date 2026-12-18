@@ -211,6 +211,26 @@ class NotesTest(unittest.TestCase):
         self.assertEqual([notes.load(folder).title for folder in self.bin.iterdir()], ["Throw away"])
         self.assertEqual(self.ui.noteTitleEdit.text(), "Keep")
 
+    def test_add_to_note_menu(self):
+        self.page.shown()
+        self.page.new_note()
+        self.type_note("Dragon clip", "")
+        menu = self.page.note_menu([str(self.picture())])
+        names = [action.text() for action in menu.actions() if not action.isSeparator()]
+        self.assertEqual(names, ["New note", "Dragon clip"])
+        menu.actions()[-1].trigger()  # into "Dragon clip"
+        self.assertEqual(self.page.note.title, "Dragon clip")
+        self.assertEqual(self.page.note.files, ["idea å.png"])
+        # New note: a new note with the file in it
+        menu = self.page.note_menu([str(self.picture("other.png", "#00ff00"))])
+        menu.actions()[0].trigger()
+        saved = notes.load_all(self.gallery / "Notes")
+        self.assertEqual(sorted(n.files for n in saved), [["idea å.png"], ["other.png"]])
+        # "Later" when no folder is chosen yet: no menu
+        page = notes_page.NotesPage(FakeGallery([]), self.parent)
+        self.where = "later"
+        self.assertIsNone(page.note_menu([str(self.picture())]))
+
     def test_a_broken_note_file_is_skipped(self):
         root = self.gallery / "Notes"
         (root / "0001").mkdir(parents=True)

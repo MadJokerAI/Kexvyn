@@ -485,6 +485,26 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.window.notes.note.files, [self.logo.name])
         self.assertEqual(self.ui.fileList.count(), 0)  # not added to the Video list
 
+    def test_holding_a_file_over_a_page_button_opens_the_page(self):
+        ui, mime = self.ui, QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.logo))])
+        enter = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(ui.feedPageButton, enter)
+        self.assertTrue(enter.isAccepted())
+        self.assertIs(ui.pages.currentWidget(), ui.videoPage)  # not straight away
+        wait_for(lambda: ui.pages.currentWidget() is self.window.feed.ui)
+        # let go on the Notes & Ideas button: that page opens and the file goes into a new note
+        self.window.notes.chosen = str(self.dir / "notes")
+        QApplication.sendEvent(ui.notesPageButton, QDragEnterEvent(  # Qt only takes a drop after the drag came in
+            QPoint(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        drop = QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                          Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(ui.notesPageButton, drop)
+        self.assertIs(ui.pages.currentWidget(), self.window.notes.ui)
+        wait_for(lambda: self.window.notes.note is not None and self.window.notes.note.files)
+        self.assertEqual(self.window.notes.note.files, [self.logo.name])
+
     def test_settings_survive_a_restart(self):
         self.add_logo()
         ui = self.ui

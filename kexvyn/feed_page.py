@@ -168,6 +168,7 @@ class TickDelegate(QStyledItemDelegate):
 
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
+    noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
 
     def __init__(self, gallery_page, parent_ui):
         super().__init__(parent_ui)
@@ -222,6 +223,8 @@ class FeedPage(QObject):
         self.size_timer.timeout.connect(lambda: self.resize_thumbs(self.ui.feedSizeSlider.value()))
         ui.feedOpenButton.clicked.connect(self.open_file)
         ui.feedShowButton.clicked.connect(self.show_file)
+        ui.feedNoteButton.clicked.connect(lambda: self.chosen() and self.noteWanted.emit(
+            [str(path) for path in self.chosen()], ui.feedNoteButton))
         ui.feedAddButton.clicked.connect(self.add_to_gallery)
         ui.feedRemoveButton.clicked.connect(self.remove_from_gallery)
         ui.feedPreview.installEventFilter(self)  # double-click opens the file
@@ -545,6 +548,7 @@ class FeedPage(QObject):
     def show_buttons(self):
         ui, chosen = self.ui, self.chosen()
         ui.feedAddButton.setEnabled(bool(chosen))
+        ui.feedNoteButton.setEnabled(bool(chosen))
         ui.feedAddButton.setText(f"Add {len(chosen)} files to Gallery" if len(chosen) > 1 else "Add to Gallery")
         # Remove from (gallery): only for files that are in one
         found = self.in_gallery()

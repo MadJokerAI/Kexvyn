@@ -160,7 +160,7 @@ QPlainTextEdit#noteTextEdit { padding: 6px 8px; }</string>
       </item>
       <item>
        <widget class="QLabel" name="noteFilesHint">
-        <property name="text"><string>Drag clips and pictures here from File Explorer, the Gallery or the Feed.</string></property>
+        <property name="text"><string>Drag clips and pictures here from File Explorer. From the Gallery or the Feed, use their Add to note… button, or drag a thumbnail and hold it over the Notes &amp; Ideas button until this page opens.</string></property>
         <property name="wordWrap"><bool>true</bool></property>
         <property name="muted" stdset="0"><bool>true</bool></property>
        </widget>

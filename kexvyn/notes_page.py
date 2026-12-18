@@ -7,8 +7,8 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QToolTip
 
 from . import notes
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
@@ -18,6 +18,7 @@ from .widgets import load_ui
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
 SAVE_PAUSE = 600  # milliseconds after the last key before the note is saved
+MENU_NOTES = 15  # notes offered by "Add to note…", the most recently changed first
 THUMB_SIZE = QSize(160, 100)
 
 
@@ -61,6 +62,9 @@ class NotesPage(QObject):
         files.itemDoubleClicked.connect(lambda _item: self.open_file())
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
         ui.notesFolderButton.clicked.connect(self.choose_folder)
+        # files dropped anywhere on the page go into the note (app.py handles the drop), not as text into a box
+        for box in (ui.noteTitleEdit, ui.noteTextEdit, ui.notesSearchEdit):
+            box.setAcceptDrops(False)
         QShortcut(QKeySequence.StandardKey.New, ui, self.new_note,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.show_note()
@@ -335,6 +339,41 @@ class NotesPage(QObject):
             lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only clips and pictures can be added."]
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Add to note", "\n".join(lines))
+
+    # ----- "Add to note…" from the Gallery and the Feed
+    def note_menu(self, paths, parent=None):
+        """A menu: New note, then the most recent notes. Picking one adds the files to it.
+        None when there is no notes folder (the user answered "Later")."""
+        if not self.ask_where():
+            return None
+        self.reload()
+        menu = QMenu(parent)
+        new = menu.addAction("New note")
+        new.triggered.connect(lambda: self.add_to(paths, None))
+        if self.notes:
+            menu.addSeparator()
+        for note in self.notes[:MENU_NOTES]:
+            action = menu.addAction(note.title or f"Untitled ({when(note.made)})")
+            action.triggered.connect(lambda _=False, folder=note.folder: self.add_to(paths, folder))
+        return menu
+
+    def offer_menu(self, paths, button):
+        """Show the menu under the button that was clicked."""
+        menu = self.note_menu(paths, button)
+        if menu is not None:
+            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def add_to(self, paths, folder):
+        """Add the files to that note, or to a new one when folder is None, and say so where the mouse is."""
+        if folder is None:
+            self.new_note()
+        else:
+            self.ui.notesSearchEdit.clear()
+            self.reload(keep=folder)
+        if self.note is None or (folder is not None and str(self.note.folder) != str(folder)):
+            return
+        self.add_files(paths)
+        QToolTip.showText(QCursor.pos(), f"Added to “{self.note.title or 'Untitled'}” on the Notes & Ideas page")
 
     def open_file(self):
         path = self.file_path()

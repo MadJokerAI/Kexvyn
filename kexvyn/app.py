@@ -245,6 +245,8 @@ class MainWindow(QObject):
         self.notes = NotesPage(self.gallery, ui)  # Notes & Ideas: also in its own files (notes_page.py and .ui)
         ui.pages.addWidget(self.notes.ui)
         self.notes.changed.connect(self.save_timer.start)
+        self.gallery.noteWanted.connect(self.notes.offer_menu)  # Add to note… in the Gallery and the Feed
+        self.feed.noteWanted.connect(self.notes.offer_menu)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
         self.keep_tasks = []  # ExifTool reading the selected video, the last one for the video shown
@@ -360,12 +362,20 @@ class MainWindow(QObject):
         self.music_stop_timer = QTimer(self, singleShot=True)
         self.music_stop_timer.timeout.connect(self.music_player.stop)
 
+        self.page_buttons = []
+        self.drag_over = None  # the page button a file is held over
+        self.drag_timer = QTimer(self, singleShot=True, interval=500)
+        self.drag_timer.timeout.connect(lambda: self.drag_over is not None and self.drag_over.click())
         for button, page in ((ui.videoPageButton, ui.videoPage), (ui.imagesPageButton, ui.videoPage),
                              (ui.metadataPageButton, ui.metadataPage),
                              (ui.galleryPageButton, ui.galleryPage),
                              (ui.feedPageButton, self.feed.ui),
                              (ui.notesPageButton, self.notes.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
+            # hold a dragged file over a page button and that page opens, so it can be dropped there
+            button.setAcceptDrops(True)
+            button.installEventFilter(self)
+            self.page_buttons.append(button)
         ui.saveEachButton.clicked.connect(lambda: self.set_mode("video"))
         ui.mergeIntoOneButton.clicked.connect(lambda: self.set_mode("merge"))
         ui.pages.setCurrentWidget(ui.videoPage)
@@ -1135,6 +1145,9 @@ class MainWindow(QObject):
                 self.remove_video(self.ui.fileList.currentRow(), undoable=self.merging())
                 return True
             return False
+        if watched in self.page_buttons and event.type() in (
+                QEvent.Type.DragEnter, QEvent.Type.DragLeave, QEvent.Type.Drop):
+            return self.drag_on_page_button(watched, event)
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.Drop):
             if (event.mimeData().hasFormat(GALLERY_DRAG)
                     and self.ui.pages.currentWidget() is self.ui.galleryPage):
@@ -1147,6 +1160,29 @@ class MainWindow(QObject):
                     self.drop(paths)
                 return True
         return False
+
+    def drag_on_page_button(self, button, event):
+        """A file held over a page button opens that page after a moment; let go on it and it opens at once,
+        and the files are dropped on that page."""
+        if event.type() == QEvent.Type.DragLeave:
+            self.drag_timer.stop()
+            self.drag_over = None
+            return True
+        if not any(url.isLocalFile() for url in event.mimeData().urls()):
+            return False
+        event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are
+        event.accept()
+        if event.type() == QEvent.Type.DragEnter:
+            self.drag_over = button
+            self.drag_timer.start()
+            return True
+        self.drag_timer.stop()  # let go on the button
+        self.drag_over = None
+        if not button.isChecked():
+            button.click()
+        if not (event.mimeData().hasFormat(GALLERY_DRAG) and self.ui.pages.currentWidget() is self.ui.galleryPage):
+            self.drop([url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()])
+        return True
 
     def drop(self, paths):
         ui = self.ui

@@ -276,6 +276,13 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
           <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
          </widget>
         </item>
+        <item>
+         <widget class="QPushButton" name="feedNoteButton">
+          <property name="text"><string>Add to note…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="toolTip"><string>Put a copy of the selected files in a note on the Notes &amp; Ideas page, or start a new note with them</string></property>
+         </widget>
+        </item>
        </layout>
       </item>
       <item>
