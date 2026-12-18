@@ -31,6 +31,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   with RIFE on the graphics card, or FFmpeg on the processor. "Try 3 seconds" shows the result before you save
 - **Save**: choose the name ending and the folder; many videos are saved in one go
 - A live preview shows the logo, text and colours while you set them up
+- **Presets** keep all these settings under a name, to pick again from a dropdown
 
 **Merge / Edit** (on the Video page)
 - The switch above the list chooses **Single / Batch** (a finished file for every video) or **Merge / Edit**
@@ -65,6 +66,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 **Feed**
 - Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
 - See a file's prompt, and add one or several to the Gallery; files already added get a tick
+- **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page
 
 **Notes & Ideas**
 - Write down ideas and prompts to try; everything is saved as you type
