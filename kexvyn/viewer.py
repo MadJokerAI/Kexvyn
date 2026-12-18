@@ -7,6 +7,8 @@
   The file is copied there, never moved.
 - Clips play with the sound off, round and round.
 - + Gallery and - Gallery work on the file shown, through the Feed's own buttons.
+- Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
+  The work is done by photo_edit.PhotoEdit; Save makes a new file beside the original (…_edit.png).
 
 The picture is drawn by Canvas, a plain widget: it keeps the picture (or the clip's newest frame), works
 out how big to draw it, and paints it. Clips are played by Qt's QMediaPlayer into a QVideoSink, which
@@ -15,16 +17,21 @@ hands over each frame as a picture, the same way the Video page's preview does.
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPixmap)
+from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QPainter, QPainterPath, QPen,
+                           QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout,
+                               QWidget)
 
 from . import theme
+from .edit_panel import EditPanel
 from .gallery import is_image, is_video
+from .photo_edit import PhotoEdit
 
 BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
 ZOOM_STEP = 1.25
+CORNER = 14  # pixels: how close to a corner of the crop box a press resizes it
 
 
 def file_drag(source, path, picture=None):
@@ -52,6 +59,9 @@ class Canvas(QWidget):
         self.offset = QPointF(0, 0)  # how far the picture's middle is moved from the window's middle
         self.drag_from = None
         self.wheel_turned = 0  # a mouse wheel's notch is 120; touchpads send smaller bits
+        self.crop_box = None  # while cropping: the box, in the picture's own pixels
+        self.crop_ratio = None  # the box's shape (width / height), or None for any
+        self.crop_action = None  # what the mouse is doing to the box: ("move", grab point) or ("size", fixed corner)
         self.setMouseTracking(False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -117,6 +127,110 @@ class Canvas(QWidget):
             return
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.scale() < 2)  # sharp pixels close up
         painter.drawImage(self.picture_rect(), self.image)
+        if self.crop_box is not None:
+            self.paint_crop(painter)
+
+    def paint_crop(self, painter):
+        """Outside the box darker; the box with thirds lines and its corners."""
+        box = self.screen_box()
+        outside = QPainterPath()
+        outside.addRect(QRectF(self.rect()))
+        inside = QPainterPath()
+        inside.addRect(box)
+        painter.fillPath(outside.subtracted(inside), QColor(0, 0, 0, 150))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(255, 255, 255, 90), 1))
+        for third in (1, 2):
+            x = box.left() + box.width() * third / 3
+            y = box.top() + box.height() * third / 3
+            painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+            painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
+        painter.setPen(QPen(QColor("white"), 1.5))
+        painter.drawRect(box)
+        painter.setBrush(QColor("white"))
+        for corner in (box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()):
+            painter.drawRect(QRectF(corner.x() - 4, corner.y() - 4, 8, 8))
+
+    # ----- cropping
+    def cropping(self):
+        return self.crop_box is not None
+
+    def start_crop(self, ratio):
+        """A box in the middle, as big as fits with the chosen shape."""
+        if self.image.isNull():
+            return
+        self.fit()
+        w, h = self.image.width(), self.image.height()
+        if ratio is None:
+            bw, bh = w * 0.9, h * 0.9
+        else:
+            bw = min(w * 0.9, h * 0.9 * ratio)
+            bh = bw / ratio
+        self.crop_ratio = ratio
+        self.crop_box = QRectF((w - bw) / 2, (h - bh) / 2, bw, bh)
+        self.update()
+
+    def stop_crop(self):
+        self.crop_box = self.crop_action = None
+        self.update()
+
+    def crop_fractions(self):
+        b, w, h = self.crop_box, self.image.width(), self.image.height()
+        return b.x() / w, b.y() / h, b.width() / w, b.height() / h
+
+    def to_image(self, point):
+        """A point on the screen, in the picture's own pixels."""
+        rect, s = self.picture_rect(), self.scale()
+        return QPointF((point.x() - rect.x()) / s, (point.y() - rect.y()) / s)
+
+    def screen_box(self):
+        rect, s, b = self.picture_rect(), self.scale(), self.crop_box
+        return QRectF(rect.x() + b.x() * s, rect.y() + b.y() * s, b.width() * s, b.height() * s)
+
+    def box_from(self, fixed, point):
+        """A box from a fixed corner to the mouse: the chosen shape, and inside the picture."""
+        w, h = self.image.width(), self.image.height()
+        dx, dy = point.x() - fixed.x(), point.y() - fixed.y()
+        room_x = w - fixed.x() if dx >= 0 else fixed.x()  # how far it can go toward the mouse
+        room_y = h - fixed.y() if dy >= 0 else fixed.y()
+        bw, bh = min(abs(dx), room_x), min(abs(dy), room_y)
+        ratio = self.crop_ratio
+        if ratio:
+            bw = max(bw, bh * ratio)
+            bh = bw / ratio
+            if bw > room_x:
+                bw, bh = room_x, room_x / ratio
+            if bh > room_y:
+                bw, bh = room_y * ratio, room_y
+        return QRectF(fixed.x() if dx >= 0 else fixed.x() - bw, fixed.y() if dy >= 0 else fixed.y() - bh, bw, bh)
+
+    def crop_press(self, at):
+        box, point = self.screen_box(), self.to_image(at)
+        corners = ((box.topLeft(), self.crop_box.bottomRight()), (box.topRight(), self.crop_box.bottomLeft()),
+                   (box.bottomLeft(), self.crop_box.topRight()), (box.bottomRight(), self.crop_box.topLeft()))
+        for corner, opposite in corners:
+            if (at - corner).manhattanLength() <= CORNER:
+                self.crop_action = ("size", opposite)  # resized from the corner across
+                return
+        if self.crop_box.contains(point):
+            self.crop_action = ("move", point - self.crop_box.topLeft())
+        else:  # a new box, from here
+            fixed = QPointF(max(0.0, min(self.image.width(), point.x())), max(0.0, min(self.image.height(), point.y())))
+            self.crop_action = ("size", fixed)
+
+    def crop_move(self, at):
+        kind, value = self.crop_action
+        point = self.to_image(at)
+        if kind == "size":
+            box = self.box_from(value, point)
+            if box.width() >= 4 and box.height() >= 4:
+                self.crop_box = box
+        else:
+            top_left = point - value
+            x = max(0.0, min(self.image.width() - self.crop_box.width(), top_left.x()))
+            y = max(0.0, min(self.image.height() - self.crop_box.height(), top_left.y()))
+            self.crop_box.moveTo(x, y)
+        self.update()
 
     def resizeEvent(self, event):
         self.keep_in_view()
@@ -129,6 +243,8 @@ class Canvas(QWidget):
             if turned:
                 self.zoom_by(ZOOM_STEP if turned > 0 else 1 / ZOOM_STEP, event.position())
             return
+        if self.cropping():
+            return  # no other file while cropping
         self.wheel_turned += turned
         while abs(self.wheel_turned) >= 120:  # one step per notch of the wheel
             step = -1 if self.wheel_turned > 0 else 1  # wheel away from you: the previous file
@@ -137,9 +253,16 @@ class Canvas(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.cropping():
+                self.crop_press(event.position())
+                return
             self.drag_from = event.position()
 
     def mouseMoveEvent(self, event):
+        if self.cropping():
+            if self.crop_action is not None and event.buttons() & Qt.MouseButton.LeftButton:
+                self.crop_move(event.position())
+            return
         if self.drag_from is None or not event.buttons() & Qt.MouseButton.LeftButton:
             return
         moved = event.position() - self.drag_from
@@ -154,10 +277,10 @@ class Canvas(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, _event):
-        self.drag_from = None
+        self.drag_from = self.crop_action = None
 
     def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton and not self.cropping():
             self.fullScreenWanted.emit()
 
 
@@ -197,6 +320,11 @@ class Viewer(QDialog):
                                          "Your own file is not touched.", self.remove_from_gallery)
         self.open_button = self.button("Open", "Open it in the Windows program for this kind of file",
                                        self.open_outside)
+        self.edit_button = self.button("Edit", "Correct the picture: colour, auto fix, turn, flip and crop. "
+                                       "Saved as a new file; the original is never changed.", None)
+        self.edit_button.setCheckable(True)
+        theme.set_icon(self.edit_button, "pencil")
+        self.edit_button.toggled.connect(self.set_editing)
         self.close_button = self.button("", "Close (Esc)", self.close)
         theme.set_icon(self.close_button, "x")
 
@@ -208,7 +336,7 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.prev_button, self.next_button, self.drag_button, self.add_button, self.remove_button,
-                       self.open_button, self.close_button):
+                       self.edit_button, self.open_button, self.close_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -216,7 +344,29 @@ class Viewer(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.top)
-        layout.addWidget(self.canvas, 1)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        body.addWidget(self.canvas, 1)
+        self.panel = EditPanel(self)
+        self.panel.hide()
+        body.addWidget(self.panel)
+        layout.addLayout(body, 1)
+        panel = self.panel
+        panel.gradeChanged.connect(lambda grade, slider: self.changed(self.edit.set_grade, grade, slider, keep_view=True))
+        panel.autoWanted.connect(lambda: self.changed(self.edit.auto_fix, keep_view=True))
+        panel.turnWanted.connect(lambda by: self.changed(self.edit.turn, by))
+        panel.flipWanted.connect(lambda way: self.changed(self.edit.flip, way))
+        panel.cropStarted.connect(self.start_crop)
+        panel.cropApplied.connect(self.apply_crop)
+        panel.cropCancelled.connect(self.cancel_crop)
+        panel.undoWanted.connect(lambda: self.changed(self.edit.undo))
+        panel.redoWanted.connect(lambda: self.changed(self.edit.redo))
+        panel.resetWanted.connect(lambda: self.changed(self.edit.reset))
+        panel.saveWanted.connect(self.save_edit)
+        self.edit = None  # the corrections of the picture shown, while Edit is on
+        self.picture = QImage()  # the picture shown, as read from its file
+        self.shown = None  # the file shown
 
         # clips: played without sound (no audio output), round and round
         self.sink = QVideoSink(self)
@@ -246,6 +396,7 @@ class Viewer(QDialog):
         button.setToolTip(tip)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the arrow keys stay with the viewer
         button.setMinimumHeight(30)
+        button.setAutoDefault(False)  # Enter never presses a button by itself
         if action is not None:
             button.clicked.connect(action)
         return button
@@ -258,12 +409,19 @@ class Viewer(QDialog):
         if self.paths:
             self.go(max(0, min(len(self.paths) - 1, self.index + by)))
 
+    def editing(self):
+        return self.edit_button.isChecked()
+
     def go(self, index):
         if not self.paths:
             self.canvas.set_image(QImage(), "No files to show")
             return
+        if self.paths[index] == self.shown or not self.leave_ok():
+            return  # already shown, or the changes to this one aren't saved yet and Cancel was picked
         self.index = index
-        path = self.path()
+        path = self.shown = self.path()
+        self.edit = None
+        self.canvas.stop_crop()
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
@@ -272,6 +430,9 @@ class Viewer(QDialog):
         self.count.setText(f"{index + 1} / {len(self.paths)}")
         self.prev_button.setEnabled(index > 0)
         self.next_button.setEnabled(index < len(self.paths) - 1)
+        self.edit_button.setVisible(not is_video(path))  # pictures only
+        self.panel.setVisible(self.editing() and not is_video(path))
+        self.picture = QImage()
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
             self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…")
@@ -280,8 +441,10 @@ class Viewer(QDialog):
         else:
             reader = QImageReader(path)
             reader.setAutoTransform(True)  # turned the way the camera meant
-            image = reader.read()
-            self.canvas.set_image(image, "" if not image.isNull() else "This file can't be shown")
+            self.picture = reader.read()
+            self.canvas.set_image(self.picture, "" if not self.picture.isNull() else "This file can't be shown")
+            if self.editing():
+                self.start_edit()
         self.show_buttons()
 
     def show_frame(self, frame):
@@ -297,6 +460,94 @@ class Viewer(QDialog):
         self.remove_button.setEnabled(known)
         for button in (self.drag_button, self.open_button):
             button.setEnabled(bool(path))
+
+    # ----- correcting the picture
+    def set_editing(self, on):
+        """The Edit button: the panel opens; closing it asks first when there are unsaved changes."""
+        if on:
+            self.panel.show()
+            if self.edit is None:
+                self.start_edit()
+            return
+        if not self.leave_ok():
+            self.edit_button.blockSignals(True)
+            self.edit_button.setChecked(True)  # Cancel: still editing
+            self.edit_button.blockSignals(False)
+            return
+        self.canvas.stop_crop()
+        self.edit = None
+        self.panel.hide()
+        self.canvas.set_image(self.picture, keep_view=True)
+
+    def start_edit(self):
+        if self.picture.isNull():
+            return
+        self.edit = PhotoEdit(self.path(), self.picture)
+        self.panel.status.setText("")
+        self.show_edit()
+
+    def show_edit(self, keep_view=False):
+        edit = self.edit
+        if edit is None:
+            return
+        self.canvas.set_image(edit.preview(), keep_view=keep_view)
+        self.panel.show_state(edit.state, edit.can_undo(), edit.can_redo(), edit.unsaved(), self.canvas.cropping())
+
+    def changed(self, action, *values, keep_view=False):
+        """Do one correction (a PhotoEdit method), then show the result."""
+        if self.edit is not None and not self.canvas.cropping():
+            action(*values)
+            self.panel.status.setText("")
+            self.show_edit(keep_view)
+
+    def start_crop(self, ratio):
+        if self.edit is not None:
+            self.canvas.set_image(self.edit.preview())
+            self.canvas.start_crop(ratio)
+            self.show_edit(keep_view=True)
+
+    def apply_crop(self):
+        if self.edit is not None and self.canvas.cropping():
+            box = self.canvas.crop_fractions()
+            self.canvas.stop_crop()
+            self.edit.crop(box)
+            self.show_edit()
+
+    def cancel_crop(self):
+        self.canvas.stop_crop()
+        self.show_edit(keep_view=True)
+
+    def save_edit(self):
+        """A new file beside the original. True when it was saved."""
+        if self.edit is None or self.canvas.cropping():
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            target = self.edit.save()
+        except OSError as error:
+            self.panel.status.setText(str(error))
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.panel.status.setText(f"Saved as {target.name}")
+        self.show_edit(keep_view=True)
+        return True
+
+    def leave_ok(self):
+        """Before going to another file or closing: unsaved changes are saved, thrown away, or it stays."""
+        if self.edit is None or not self.edit.unsaved():
+            return True
+        answer = QMessageBox.question(
+            self, "Kexvyn", f"Save the changes to {Path(self.edit.path).name}?\n\n"
+            "They are saved as a new file beside it; the original is not changed.",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_edit()
+        if answer == QMessageBox.StandardButton.Discard:
+            self.edit = None
+            return True
+        return False
 
     # ----- what the buttons do
     def add_to_gallery(self):
@@ -329,7 +580,21 @@ class Viewer(QDialog):
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, event):
-        action = self.keys.get(event.key())
+        key = event.key()
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier and self.edit is not None:
+            action = {Qt.Key.Key_Z: self.panel.undoWanted.emit, Qt.Key.Key_Y: self.panel.redoWanted.emit,
+                      Qt.Key.Key_S: self.save_edit}.get(key)
+            if action is not None:
+                action()
+                return
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.canvas.cropping():
+                self.apply_crop()
+            return
+        if self.canvas.cropping() and key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_PageUp,
+                                              Qt.Key.Key_PageDown, Qt.Key.Key_Space, Qt.Key.Key_Home, Qt.Key.Key_End):
+            return  # no other file while cropping
+        action = self.keys.get(key)
         if action is None:
             super().keyPressEvent(event)
         else:
@@ -342,12 +607,17 @@ class Viewer(QDialog):
             self.showFullScreen()
 
     def escape(self):
-        if self.isFullScreen():
+        if self.canvas.cropping():
+            self.cancel_crop()
+        elif self.isFullScreen():
             self.showNormal()
         else:
             self.close()
 
     def closeEvent(self, event):
+        if not self.leave_ok():
+            event.ignore()  # Cancel: the viewer stays open
+            return
         self.player.stop()
         self.player.setSource(QUrl())
         super().closeEvent(event)

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however t
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
 from test_app import ffmpeg, wait_for
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QCloseEvent, QColor, QImage, QMouseEvent, QPainter, QWheelEvent
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
@@ -321,6 +321,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.count.text(), "1 / 1")  # the picture is filtered out, as on the Feed
         self.assertEqual(Path(v.player.source().toLocalFile()), self.output / "clip.mp4")
         self.assertIsNone(v.player.audioOutput())  # no sound
+        self.assertTrue(v.edit_button.isHidden())  # clips can't be edited here
         self.assertEqual(v.player.loops(), QMediaPlayer.Loops.Infinite)  # round and round
         wait_for(lambda: not v.canvas.image.isNull(), 15)  # a frame of the clip
         player = v.player
@@ -378,6 +379,124 @@ class FeedTest(unittest.TestCase):
         self.assertTrue(v.tick.isHidden())
         self.assertTrue((self.output / "cat.png").is_file())  # your own file is not touched
         v.close()
+
+    def open_editor(self, name, prompt=None):
+        """The viewer on one picture, with Edit on."""
+        self.picture(name, prompt=prompt)
+        self.open_feed()
+        self.watch(self.output)
+        self.select(name)
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.assertTrue(v.edit_button.isVisible())  # pictures can be edited
+        self.click(v.edit_button)
+        self.assertTrue(v.panel.isVisible())
+        return v
+
+    def test_viewer_edit_colour_turn_and_save(self):
+        v = self.open_editor("fox.png", prompt="a red fox in snow")
+        original = (self.output / "fox.png").read_bytes()
+        panel, canvas = v.panel, v.canvas
+        self.assertFalse(panel.save_button.isEnabled())  # nothing to save yet
+        panel.sliders["brightness"].setValue(40)
+        panel.sliders["brightness"].setValue(60)  # one drag of a slider is one step to undo
+        self.assertEqual(panel.values["brightness"].text(), "+60")
+        self.assertGreater(canvas.image.pixelColor(5, 5).lightness(), QColor("#336699").lightness())
+        self.click(panel.right_button)
+        self.assertEqual((canvas.image.width(), canvas.image.height()), (200, 300))  # turned
+        QTest.keyClick(v, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # undo the turn
+        self.assertEqual(canvas.image.width(), 300)
+        self.click(panel.undo_button)  # undo the brightness
+        self.assertEqual(panel.sliders["brightness"].value(), 0)  # the slider follows
+        self.assertFalse(panel.undo_button.isEnabled())
+        QTest.keyClick(v, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+        self.click(panel.redo_button)
+        self.assertEqual(panel.sliders["brightness"].value(), 60)
+        self.assertEqual(canvas.image.width(), 200)
+        self.click(panel.flip_h_button)
+        self.click(panel.save_button)
+        saved = self.output / "fox_edit.png"
+        self.assertTrue(saved.is_file())
+        self.assertIn("fox_edit.png", panel.status.text())
+        picture = QImage(str(saved))
+        self.assertEqual((picture.width(), picture.height()), (200, 300))
+        self.assertEqual(picture.text("prompt"), "a red fox in snow")  # ComfyUI's text comes along
+        self.assertEqual((self.output / "fox.png").read_bytes(), original)  # the original is never changed
+        self.assertFalse(panel.save_button.isEnabled())  # saved
+        self.click(panel.reset_button)  # back to the original, and saved again: a second file
+        self.assertEqual(canvas.image.width(), 300)
+        self.click(panel.save_button)
+        self.assertTrue((self.output / "fox_edit_2.png").is_file())
+        v.close()
+
+    def test_viewer_crop(self):
+        v = self.open_editor("fox.png")
+        panel, canvas = v.panel, v.canvas
+        panel.shape_combo.setCurrentText("1:1")
+        self.click(panel.crop_button)
+        self.assertTrue(canvas.cropping())
+        self.assertTrue(panel.apply_button.isVisible())
+        self.assertFalse(panel.right_button.isEnabled())  # one thing at a time
+        box = QRectF(canvas.crop_box)  # a copy: the box itself moves
+        self.assertAlmostEqual(box.width(), box.height())  # the chosen shape
+        self.drag(canvas)  # the middle of the box moves it, and it stays square
+        self.assertNotEqual(canvas.crop_box.topLeft(), box.topLeft())
+        self.assertAlmostEqual(canvas.crop_box.width(), canvas.crop_box.height())
+        QTest.keyClick(v, Qt.Key.Key_Right)  # no other file while cropping
+        QTest.keyClick(v, Qt.Key.Key_Escape)  # Esc: no crop, and the viewer stays open
+        self.assertFalse(canvas.cropping())
+        self.assertEqual(canvas.image.width(), 300)
+        self.assertFalse(panel.save_button.isEnabled())
+        self.click(panel.crop_button)
+        QTest.keyClick(v, Qt.Key.Key_Return)  # Enter crops
+        self.assertFalse(canvas.cropping())
+        self.assertEqual(canvas.image.width(), canvas.image.height())
+        self.assertLess(canvas.image.width(), 200)
+        self.click(panel.save_button)
+        picture = QImage(str(self.output / "fox_edit.png"))
+        self.assertEqual(picture.width(), picture.height())
+        v.close()
+
+    def test_viewer_asks_before_losing_changes(self):
+        self.picture("cat.png", age=10)  # the next file
+        v = self.open_editor("fox.png")
+        self.assertEqual(v.name.text(), "fox.png")
+        v.panel.sliders["warmth"].setValue(30)
+        Box = viewer_module.QMessageBox
+        with patch.object(Box, "question", lambda *a: Box.StandardButton.Cancel):
+            QTest.keyClick(v, Qt.Key.Key_Right)
+            self.assertEqual(v.name.text(), "fox.png")  # Cancel: still here, changes kept
+            v.close()
+            self.assertIs(self.feed.viewer, v)  # still open
+        self.assertEqual(v.panel.sliders["warmth"].value(), 30)
+        with patch.object(Box, "question", lambda *a: Box.StandardButton.Save):
+            QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual(v.name.text(), "cat.png")
+        self.assertTrue((self.output / "fox_edit.png").is_file())  # Save: saved, then moved on
+        self.assertEqual(v.panel.sliders["warmth"].value(), 0)  # a fresh start on the next picture
+        v.panel.sliders["warmth"].setValue(30)
+        with patch.object(Box, "question", lambda *a: Box.StandardButton.Discard):
+            v.close()
+        wait_for(lambda: self.feed.viewer is None, 5)
+        self.assertFalse((self.output / "cat_edit.png").exists())  # Don't save: nothing written
+
+    def test_auto_fix_stretches_the_colours(self):
+        from kexvyn import photo_edit
+        image = QImage(256, 10, QImage.Format.Format_RGB32)
+        for x in range(256):  # a grey ramp from 60 to 190
+            grey = 60 + x * 130 // 255
+            for y in range(10):
+                image.setPixelColor(x, y, QColor(grey, grey, grey))
+        edit = photo_edit.PhotoEdit("ramp.png", image)
+        edit.auto_fix()
+        fixed = edit.preview()
+        self.assertLess(fixed.pixelColor(0, 0).red(), 5)  # the darkest is black now
+        self.assertGreater(fixed.pixelColor(255, 0).red(), 250)  # and the brightest white
+        flat = QImage(50, 50, QImage.Format.Format_RGB32)
+        flat.fill(QColor("#404040"))
+        edit = photo_edit.PhotoEdit("flat.png", flat)
+        edit.auto_fix()  # a picture of one colour stays about the same, not black
+        self.assertAlmostEqual(edit.preview().pixelColor(5, 5).red(), 0x40, delta=8)
 
     def test_double_click_choice_in_settings(self):
         self.picture("fox.png")

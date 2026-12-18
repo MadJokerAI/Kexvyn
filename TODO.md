@@ -67,11 +67,12 @@ original, name ending _edit (never overwrites: _edit_2 and so on); the original 
 Feed by itself. Undo / Redo (Ctrl+Z / Ctrl+Y) for every change. No OpenCV: start with numpy only (user decided);
 add OpenCV (opencv-python-headless, ~40 MB) later only if the simple spot heal isn't good enough, after asking.
 Step 1, corrections:
-- [ ] Colour sliders: brightness, contrast, saturation, warmth (reuse color.py's Grade and apply()), live in the viewer.
-- [ ] Rotate 90° left / right, flip sideways / upside down.
-- [ ] Crop: drag a box; free, or fixed shapes 1:1, 9:16, 16:9 (and 4:5, 3:2 if room).
-- [ ] Auto fix: one button that stretches colours and contrast (auto levels).
-- [ ] Save (new file beside it) and a Reset back to the original; tests.
+- [x] Colour sliders: brightness, contrast, saturation, warmth (reuse color.py's Grade and apply()), live in the viewer.
+- [x] Rotate 90° left / right, flip sideways / upside down.
+- [x] Crop: drag a box; free, or fixed shapes 1:1, 9:16, 16:9 (and 4:5, 3:2 if room).
+- [x] Auto fix: one button that stretches colours and contrast (auto levels).
+- [x] Save (new file beside it) and a Reset back to the original; tests.
+- [ ] README Feed list and wiki Feed page: the viewer's Edit panel, at "update github".
 Step 2, brushes (each with size and strength sliders and a round outline that follows the mouse):
 - [ ] Spot heal: paint over a blemish, it is filled from around it (numpy).
 - [ ] Clone: Alt-click a good area, then paint it over a bad one.
