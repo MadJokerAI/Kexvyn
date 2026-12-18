@@ -510,6 +510,10 @@ def build_command(src, dst, s, info, text_file="", frames=None):
         if gain > 1:
             graph += ",alimiter=limit=0.97:level=false"  # stops clipping when boosting
         graph += "[a]"
+    keep_from = None
+    if s.metadata.mode == "Keep" and info.get("tags_file"):  # a merged video: the first clip's, read from its own file
+        keep_from = cmd.count("-i")  # the next input's number
+        cmd += ["-i", str(info["tags_file"])]
     cmd += ["-filter_complex", graph, "-map", "[v]",
             "-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf), "-pix_fmt", "yuv420p"]
     if change_volume:
@@ -518,7 +522,7 @@ def build_command(src, dst, s, info, text_file="", frames=None):
         cmd += ["-map", "0:a:0", "-c:a", "copy"]
     elif keep_audio:
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
-    args, movflags = arguments(s.metadata, info["tags"], explicit=info.get("tags_from_elsewhere", False))
+    args, movflags = arguments(s.metadata, info["tags"], keep_from)
     return cmd + args + ["-movflags", "+faststart" + movflags, str(dst)]
 
 
@@ -569,7 +573,7 @@ class Exporter:
                 raise RuntimeError(f"The added audio file was not found:\n{s.music}")
             info["music_seconds"], info["music_channels"] = audio_facts(s.music)
         if metadata_from:
-            info["tags"], info["tags_from_elsewhere"] = read_tags(metadata_from), True
+            info["tags"], info["tags_file"] = read_tags(metadata_from), metadata_from
         self.engine = ""  # which smoothing was used: "RIFE", "FFmpeg" or ""
         if length:
             # the part is cut out first, nearly losslessly, and then handled like a whole video

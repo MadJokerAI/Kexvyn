@@ -2912,6 +2912,29 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: not window.playing and not window.playing_all, 15)
         self.assertEqual(played, ["a.mp4", "c.mp4"])
 
+    def test_merge_keeps_a_large_workflow(self):
+        """A ComfyUI workflow can be longer than a whole command may be on Windows (about 32,000 characters)."""
+        plain, second = self.clip("plain.mp4", seconds=1), self.clip("second.mp4", seconds=1)
+        workflow = json.dumps({"nodes": ["a = b; #c \\ d"] * 6000})
+        tags, first = self.dir / "tags.txt", self.dir / "first.mp4"
+        escaped = "".join("\\" + c if c in "=;#\\\n" else c for c in workflow)
+        tags.write_text(f";FFMETADATA1\ntitle=First\nworkflow={escaped}\n", encoding="utf-8")
+        subprocess.run([video.FFMPEG, "-y", "-v", "error", "-i", str(plain), "-i", str(tags), "-map", "0",
+                        "-map_metadata", "1", "-c", "copy", "-movflags", "+use_metadata_tags", str(first)], check=True)
+        self.assertEqual(video.read_tags(first)["workflow"], workflow)
+        self.click(self.ui.mergeIntoOneButton)
+        self.add(first, second)
+        self.ui.useLogoCheck.setChecked(False)
+        wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 2)
+        settings, merged = self.window.settings(), self.dir / "merged.mp4"
+        clips = self.window.ticked()
+        merging.Merger().merge(clips, merged, settings, self.window.merge_options())
+        kept = video.read_tags(merged)
+        self.assertEqual((kept["title"], kept["workflow"]), ("First", workflow))
+        removed = replace(settings, metadata=replace(settings.metadata, mode="Remove"))
+        merging.Merger().merge(clips, merged, removed, self.window.merge_options())
+        self.assertNotIn("workflow", video.read_tags(merged))  # Remove still removes it
+
     def test_preview_with_transitions(self):
         ui, window = self.ui, self.window
         self.merge_clips()

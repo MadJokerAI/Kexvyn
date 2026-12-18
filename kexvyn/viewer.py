@@ -407,8 +407,8 @@ class Viewer(QDialog):
                                          "Your own file is not touched.", self.remove_from_gallery)
         self.open_button = self.button("Open", "Open it in the Windows program for this kind of file",
                                        self.open_outside)
-        self.edit_button = self.button("Edit", "Correct the picture: colour, auto fix, turn, flip and crop. "
-                                       "Saved as a new file; the original is never changed.", None)
+        self.edit_button = self.button("Edit", "Correct the picture: colour, auto fix, turn, flip, crop and "
+                                       "touch-up brushes. Nothing is saved until you choose Save.", None)
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
         self.edit_button.toggled.connect(self.set_editing)
