@@ -99,11 +99,12 @@ def stretched(image, levels):
 
 def brushed(image, value):
     """A brush stroke: (tool, points as fractions of the picture, radius as a fraction of its longer side,
-    strength 0..1)."""
-    tool, points, radius, strength = value
+    strength 0..1, and for Clone how far away it copies from as fractions, else None)."""
+    tool, points, radius, strength, offset = value
     w, h = image.width(), image.height()
     array = pixels(image)
-    Stroke(tool, radius * max(w, h), strength).add(array, [(x * w, y * h) for x, y in points])
+    offset = None if offset is None else (offset[0] * w, offset[1] * h)
+    Stroke(tool, radius * max(w, h), strength, offset).add(array, [(x * w, y * h) for x, y in points])
     return from_pixels(array)
 
 
@@ -207,10 +208,11 @@ class PhotoEdit:
         self.change(replace(self.state, levels=auto_levels(self.base(self.state.steps))))
 
     # ----- painting with a brush, shown while the mouse moves
-    def begin_stroke(self, tool, radius, strength):
-        """radius in the screen-sized picture's pixels; strength 0..1."""
+    def begin_stroke(self, tool, radius, strength, offset=None):
+        """radius and offset (Clone: how far away it copies from) in the screen-sized picture's pixels;
+        strength 0..1."""
         work = pixels(self.base(self.state.steps))
-        self.stroke = (Stroke(tool, radius, strength), work, [], self.preview().copy())
+        self.stroke = (Stroke(tool, radius, strength, offset), work, [], self.preview().copy())
 
     def stroke_to(self, x, y):
         """Paint on to this point (screen-sized picture's pixels). Returns the picture to show."""
@@ -235,7 +237,9 @@ class PhotoEdit:
         if not points:
             return
         h, w = work.shape[:2]
-        value = (stroke.tool, tuple((x / w, y / h) for x, y in points), stroke.radius / max(w, h), stroke.strength)
+        offset = None if stroke.offset is None else (stroke.offset[0] / w, stroke.offset[1] / h)
+        value = (stroke.tool, tuple((x / w, y / h) for x, y in points), stroke.radius / max(w, h), stroke.strength,
+                 offset)
         steps = self.state.steps + (("brush", value),)
         self.remember(steps, from_pixels(work))  # already painted: no need to paint it again
         self.change(replace(self.state, steps=steps))

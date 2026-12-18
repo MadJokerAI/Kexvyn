@@ -53,6 +53,7 @@ class Canvas(QWidget):
     strokeStarted = Signal(QPointF)  # painting with a brush, in the picture's own pixels
     strokeMoved = Signal(QPointF)
     strokeEnded = Signal()
+    sourcePicked = Signal(QPointF)  # Alt-click with a brush: where Clone copies from
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -68,6 +69,8 @@ class Canvas(QWidget):
         self.brush = None  # while a brush is picked: its size on the screen, in pixels
         self.mouse = None  # where the mouse is, for the brush's outline
         self.painting = False
+        self.clone_source = None  # Clone: where it copies from (picture pixels), until the first stroke
+        self.clone_offset = None  # Clone: after the first stroke, how far away it copies from
         self.setMouseTracking(True)  # the brush's outline follows the mouse
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -137,6 +140,34 @@ class Canvas(QWidget):
             self.paint_crop(painter)
         if self.brush and self.mouse is not None:
             self.paint_brush(painter)
+        mark = self.clone_mark()
+        if mark is not None:
+            self.paint_mark(painter, mark)
+
+    def to_screen(self, point):
+        rect, s = self.picture_rect(), self.scale()
+        return QPointF(rect.x() + point.x() * s, rect.y() + point.y() * s)
+
+    def clone_mark(self):
+        """Where Clone copies from, on the screen: the picked spot, or once painting, the mouse plus the offset."""
+        if not self.brush:
+            return None
+        if self.clone_offset is not None and self.mouse is not None:
+            return self.to_screen(self.to_image(self.mouse) + self.clone_offset)
+        if self.clone_source is not None:
+            return self.to_screen(self.clone_source)
+        return None
+
+    def paint_mark(self, painter, at):
+        """A small cross in a circle where Clone copies from."""
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        radius = max(4.0, self.brush / 2)
+        for colour, width in ((QColor(0, 0, 0, 160), 3), (QColor("#60a5fa"), 1.4)):
+            painter.setPen(QPen(colour, width, Qt.PenStyle.DashLine if width < 2 else Qt.PenStyle.SolidLine))
+            painter.drawEllipse(at, radius, radius)
+            painter.drawLine(at - QPointF(6, 0), at + QPointF(6, 0))
+            painter.drawLine(at - QPointF(0, 6), at + QPointF(0, 6))
 
     def paint_brush(self, painter):
         """The brush's outline: white with a dark edge, so it shows on light and dark pictures."""
@@ -284,6 +315,9 @@ class Canvas(QWidget):
             if self.cropping():
                 self.crop_press(event.position())
                 return
+            if self.brush and event.modifiers() & Qt.KeyboardModifier.AltModifier:
+                self.sourcePicked.emit(self.to_image(event.position()))
+                return
             if self.brush:
                 self.painting = True
                 self.strokeStarted.emit(self.to_image(event.position()))
@@ -411,6 +445,8 @@ class Viewer(QDialog):
         panel.autoWanted.connect(lambda: self.changed(self.edit.auto_fix, keep_view=True))
         panel.turnWanted.connect(lambda by: self.changed(self.edit.turn, by))
         panel.flipWanted.connect(lambda way: self.changed(self.edit.flip, way))
+        for moved in (panel.turnWanted, panel.flipWanted, panel.cropApplied, panel.resetWanted):
+            moved.connect(lambda *_: self.forget_clone_source())
         panel.cropStarted.connect(self.start_crop)
         panel.cropApplied.connect(self.apply_crop)
         panel.cropCancelled.connect(self.cancel_crop)
@@ -424,6 +460,7 @@ class Viewer(QDialog):
         self.canvas.strokeStarted.connect(self.stroke_started)
         self.canvas.strokeMoved.connect(self.stroke_moved)
         self.canvas.strokeEnded.connect(self.stroke_ended)
+        self.canvas.sourcePicked.connect(self.source_picked)
         self.edit = None  # the corrections of the picture shown, while Edit is on
         self.picture = QImage()  # the picture shown, as read from its file
         self.shown = None  # the file shown
@@ -546,6 +583,7 @@ class Viewer(QDialog):
         if self.picture.isNull():
             return
         self.edit = PhotoEdit(self.path(), self.picture)
+        self.forget_clone_source()
         self.last_saved = None  # the file the last save made
         self.panel.status.setText("")
         self.show_edit()
@@ -602,12 +640,35 @@ class Viewer(QDialog):
     def brush_changed(self):
         on = self.panel.brush() is not None and self.edit is not None
         self.canvas.set_brush(self.panel.size_slider.value() if on else None)
+        if self.panel.brush() == "clone" and self.canvas.clone_source is None and self.canvas.clone_offset is None:
+            self.panel.status.setText("Clone: Alt-click a good area to copy from, then paint over the bad one.")
+
+    def forget_clone_source(self):
+        """After turning, flipping, cropping or another picture, the spot picked is somewhere else."""
+        self.canvas.clone_source = self.canvas.clone_offset = None
+        self.canvas.update()
+
+    def source_picked(self, point):
+        if self.panel.brush() != "clone":
+            return
+        self.canvas.clone_source, self.canvas.clone_offset = point, None  # the next stroke starts copying here
+        self.panel.status.setText("")
+        self.canvas.update()
 
     def stroke_started(self, point):
         if self.edit is None or self.panel.brush() is None:
             return
         radius = self.panel.size_slider.value() / 2 / self.canvas.scale()  # in the picture's pixels
-        self.edit.begin_stroke(self.panel.brush(), radius, self.panel.strength_slider.value() / 100)
+        offset = None
+        if self.panel.brush() == "clone":
+            canvas = self.canvas
+            if canvas.clone_offset is None:
+                if canvas.clone_source is None:
+                    self.panel.status.setText("Clone: first Alt-click a good area to copy from.")
+                    return
+                canvas.clone_offset = canvas.clone_source - point  # kept for the next strokes too
+            offset = (canvas.clone_offset.x(), canvas.clone_offset.y())
+        self.edit.begin_stroke(self.panel.brush(), radius, self.panel.strength_slider.value() / 100, offset)
         self.canvas.set_image(self.edit.stroke_to(point.x(), point.y()), keep_view=True)
 
     def stroke_moved(self, point):

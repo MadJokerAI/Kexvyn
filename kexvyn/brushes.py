@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-SPACING = {"soften": 0.25, "smudge": 0.06}  # dabs are this many radii apart; a smear needs them close
+SPACING = {"soften": 0.25, "smudge": 0.06, "clone": 0.15}  # dabs are this many radii apart; a smear needs them close
 SOFT_EDGE = 0.5  # the outer half of a dab fades out
 SOFTEN_BLUR = 0.35  # Soften blurs by this many radii
 SOFTEN_PER_DAB = 0.4  # how much of the blur one dab gives at full strength; dabs overlap, so it builds up
@@ -43,8 +43,9 @@ def box_blur(patch, r):
 
 
 class Stroke:
-    def __init__(self, tool, radius, strength):
+    def __init__(self, tool, radius, strength, offset=None):
         self.tool, self.radius, self.strength = tool, max(1.0, radius), strength
+        self.offset = offset  # Clone: how far away (x, y) the pixels are copied from, in pixels
         self.spacing = max(1.0, self.radius * SPACING[tool])
         self.last = None  # the last point given
         self.gap = 0.0  # how far along the line the next dab goes
@@ -79,7 +80,7 @@ class Stroke:
         return places
 
     def dab(self, pixels, cx, cy):
-        return {"soften": self.soften, "smudge": self.smudge}[self.tool](pixels, cx, cy)
+        return {"soften": self.soften, "smudge": self.smudge, "clone": self.clone}[self.tool](pixels, cx, cy)
 
     def box(self, pixels, cx, cy, pad=0):
         """The square around a dab (and pad more), inside the picture; None when it is all outside."""
@@ -128,3 +129,22 @@ class Stroke:
             return None
         pixels[y0:y1, x0:x1, :3] = np.clip(mixed[y0 - top:y1 - top, x0 - left:x1 - left] + 0.5, 0, 255).astype(np.uint8)
         return x0, y0, x1, y1
+
+    def clone(self, pixels, cx, cy):
+        """Copy the pixels from offset away on to the dab. Where that is outside the picture, nothing is copied."""
+        box = self.box(pixels, cx, cy)
+        if box is None or self.offset is None:
+            return None
+        h, w = pixels.shape[:2]
+        x0, y0, x1, y1 = box
+        dx, dy = round(self.offset[0]), round(self.offset[1])
+        from_y, from_x = np.arange(y0, y1) + dy, np.arange(x0, x1) + dx
+        inside = ((from_y >= 0) & (from_y < h))[:, None] & ((from_x >= 0) & (from_x < w))[None, :]
+        if not inside.any():
+            return None
+        ys, xs = np.clip(from_y, 0, h - 1), np.clip(from_x, 0, w - 1)
+        source = pixels[ys[:, None], xs[None, :], :3].astype(np.float32)
+        amount = (dab_mask(self.radius, cx, cy, x0, y0, x1, y1) * inside)[..., None] * self.strength
+        old = pixels[y0:y1, x0:x1, :3].astype(np.float32)
+        pixels[y0:y1, x0:x1, :3] = np.clip(old + (source - old) * amount + 0.5, 0, 255).astype(np.uint8)
+        return box

@@ -518,16 +518,16 @@ class FeedTest(unittest.TestCase):
                 image.setPixelColor(x, y, colour)
         self.assertTrue(image.save(str(self.output / name)))
 
-    def mouse(self, widget, button, points):
+    def mouse(self, widget, button, points, modifiers=Qt.KeyboardModifier.NoModifier):
         """Press a mouse button at the first point, move through the others, and let go at the last."""
         last = len(points) - 1
         for at, point in enumerate(points):
             kind = QEvent.Type.MouseButtonPress if at == 0 else QEvent.Type.MouseMove
             QApplication.sendEvent(widget, QMouseEvent(kind, point, widget.mapToGlobal(point), button, button,
-                                                       Qt.KeyboardModifier.NoModifier))
+                                                       modifiers))
         QApplication.sendEvent(widget, QMouseEvent(QEvent.Type.MouseButtonRelease, points[last],
                                                    widget.mapToGlobal(points[last]), button, Qt.MouseButton.NoButton,
-                                                   Qt.KeyboardModifier.NoModifier))
+                                                   modifiers))
         QApplication.processEvents()
 
     @staticmethod
@@ -602,6 +602,47 @@ class FeedTest(unittest.TestCase):
         self.click(panel.save_button)
         saved = QImage(str(self.output / "half_edit.png"))
         self.assertLess(saved.pixelColor(115, 100).red(), 200)  # saved with the smudge
+        v.close()
+
+    def test_viewer_clone_brush(self):
+        image = QImage(300, 200, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        painter.fillRect(0, 0, 100, 200, QColor("black"))  # black on the left, white on the right
+        painter.end()
+        self.assertTrue(image.save(str(self.output / "half.png")))
+        self.open_feed()
+        self.watch(self.output)
+        self.select("half.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.click(v.edit_button)
+        panel, canvas = v.panel, v.canvas
+        self.click(panel.brush_buttons["clone"])
+        self.assertIn("Alt-click", panel.status.text())  # it says what to do first
+        panel.strength_slider.setValue(100)
+        rect = canvas.picture_rect()
+
+        def at(x, y):  # a point on the screen, from the picture's own pixels
+            return QPointF(rect.left() + rect.width() * x / 300, rect.top() + rect.height() * y / 200)
+
+        self.mouse(canvas, Qt.MouseButton.LeftButton, [at(200, 50), at(240, 50)])  # no spot picked yet: nothing
+        self.assertEqual(v.edit.at, 0)
+        self.mouse(canvas, Qt.MouseButton.LeftButton, [at(50, 100)], Qt.KeyboardModifier.AltModifier)  # copy from the black
+        self.assertIsNotNone(canvas.clone_mark())  # the spot is marked
+        self.assertEqual(v.edit.at, 0)  # picking a spot paints nothing
+        self.mouse(canvas, Qt.MouseButton.LeftButton, [at(200, 100), at(230, 100)])
+        self.assertLess(canvas.image.pixelColor(215, 100).red(), 40)  # the black copied over the white
+        self.assertEqual(canvas.image.pixelColor(215, 20).red(), 255)
+        self.mouse(canvas, Qt.MouseButton.LeftButton, [at(200, 150), at(230, 150)])  # the next stroke: same distance
+        self.assertLess(canvas.image.pixelColor(215, 150).red(), 40)
+        self.assertEqual(v.edit.at, 2)
+        self.click(panel.save_button)
+        saved = QImage(str(self.output / "half_edit.png"))
+        self.assertLess(saved.pixelColor(215, 100).red(), 40)
+        self.click(panel.right_button)  # after turning, the spot picked is forgotten
+        self.assertIsNone(canvas.clone_mark())
+        self.click(panel.undo_button)  # nothing unsaved, so closing asks nothing
         v.close()
 
     def test_viewer_asks_before_losing_changes(self):
