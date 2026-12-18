@@ -6356,7 +6356,7 @@ QDialog { background: #13151a; }</string>
               <item row="2" column="0">
                <widget class="QPushButton" name="galleryShareButton">
                 <property name="text">
-                 <string>Share copy</string>
+                 <string>Share copy&#8230;</string>
                 </property>
                 <property name="minimumSize">
                  <size>

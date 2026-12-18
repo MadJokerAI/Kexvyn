@@ -6,7 +6,7 @@ Nothing is encoded again, so the copy looks and sounds exactly like the original
 - JPEG, WebP and GIF: ExifTool removes every tag, except which way up the picture is and its colour profile.
 - Clips: FFmpeg copies the picture and sound as they are into a new file, without the tags.
 
-clean_copy() does the work. ShareCopy asks for the folder the first time and runs it in the background.
+clean_copy() does the work. ShareCopy asks where to save (and under which name) and runs it in the background.
 """
 import os
 import shutil
@@ -15,11 +15,11 @@ import subprocess
 import zlib
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Signal
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from . import video
-from .gallery import free_path, inside_a_gallery, is_video
+from .gallery import free_path, in_a_gallery, is_video
 from .gallery_page import Task
 from .images import png_chunks
 from .video import NO_WINDOW
@@ -30,10 +30,17 @@ PNG_PICTURE = (b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"
                b"bKGD", b"pHYs", b"mDCV", b"cLLI", b"acTL", b"fcTL", b"fdAT")
 
 
-def clean_copy(src, folder):
-    """Make the clean copy in folder and return its path. Never overwrites. Raises OSError or RuntimeError."""
-    src = Path(src)
-    target = free_path(folder, f"{src.stem}{ENDING}{src.suffix}")
+def copy_name(path):
+    """fox.png -> fox_share.png"""
+    path = Path(path)
+    return f"{path.stem}{ENDING}{path.suffix}"
+
+
+def clean_copy(src, target):
+    """Make the clean copy and return its path. Raises OSError or RuntimeError."""
+    src, target = Path(src), Path(target)
+    if target.exists() and target.samefile(src):
+        raise ValueError("The copy can't replace the original. Give it another name.")
     part = target.with_name(f"{target.stem}.kexvyn-part{target.suffix}")  # gets its real name when it is finished
     try:
         if is_video(src):
@@ -96,44 +103,54 @@ def run(command, what, text=None):
 
 class ShareCopy(QObject):
     """Behind the Share copy buttons on the Feed, in the viewer and in the Gallery."""
-    changed = Signal()  # the folder was chosen: worth remembering
+    changed = Signal()  # another folder was used: worth remembering
 
     def __init__(self, ui):
         super().__init__(ui)
         self.ui = ui
-        self.folder = ""  # where the copies go
+        self.folder = ""  # where the last copies went: the next window opens there
         self.tasks = []
 
-    def choose_folder(self, parent=None):
-        """The folder picker. True when a folder was chosen."""
-        folder = QFileDialog.getExistingDirectory(parent or self.ui, "Choose the folder for your Share copies",
-                                                  self.folder or str(Path.home()))
-        if not folder:
-            return False
-        if inside_a_gallery(folder):  # the gallery would take the copies for files of its own
-            QMessageBox.warning(parent or self.ui, "Share copy", "Choose a folder outside the gallery folder.")
-            return False
-        self.folder = str(Path(folder))
-        self.changed.emit()
-        return True
+    def ask_where(self, paths, window):
+        """Where the copies go, as (file, copy) pairs; none when the user cancels.
+        One file: the Save as window, with its name to change. Several: a folder, and each gets its own name."""
+        start = self.folder if Path(self.folder or "?").is_dir() else \
+            QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+        if len(paths) > 1:
+            folder = QFileDialog.getExistingDirectory(window, f"Save {len(paths)} clean copies in", start)
+            return [(path, Path(folder) / copy_name(path)) for path in paths] if folder else []
+        source = Path(paths[0])
+        typed, _kind = QFileDialog.getSaveFileName(window, "Save a clean copy as", str(free_path(start, copy_name(source))),
+                                                   f"{source.suffix[1:].upper()} file (*{source.suffix})")
+        if not typed:
+            return []
+        target = Path(typed)
+        if target.suffix.lower() != source.suffix.lower():  # the copy is the same kind of file as the original
+            target = free_path(target.parent, target.name + source.suffix)
+        return [(paths[0], target)]
 
     def start(self, paths, report):
         """Make clean copies of these files. report(text, state) is told how it goes: "busy", then "done" or "failed"."""
         window = QApplication.activeWindow() or self.ui
-        if not Path(self.folder or "?").is_dir() and not self.choose_folder(window):
+        pairs = self.ask_where(list(paths), window)
+        if not pairs:
             return
-        paths, folder = list(paths), self.folder
+        if in_a_gallery(pairs[0][1]):  # beside an item's own file, the gallery could take it for the item
+            QMessageBox.warning(window, "Share copy", "This folder belongs to an item in a gallery. Choose another folder.")
+            return
 
         def work():
             made, failed = [], []
-            for path in paths:
+            for path, target in pairs:
                 try:
-                    made.append(clean_copy(path, folder))
+                    made.append(clean_copy(path, target if len(pairs) == 1 else free_path(target.parent, target.name)))
+                except PermissionError:
+                    failed.append(f"{Path(path).name}: not allowed to save in {target.parent}. Choose another folder.")
                 except (OSError, RuntimeError, ValueError) as exc:
                     failed.append(f"{Path(path).name}: {exc}")
             return made, failed
 
-        report("Making a clean copy…" if len(paths) == 1 else f"Making {len(paths)} clean copies…", "busy")
+        report("Making a clean copy…" if len(pairs) == 1 else f"Making {len(pairs)} clean copies…", "busy")
         task = Task(work, self)
         self.tasks = [known for known in self.tasks if not known.isFinished()] + [task]
         task.done.connect(lambda done: self.finished(done, report))
@@ -141,7 +158,10 @@ class ShareCopy(QObject):
 
     def finished(self, task, report):
         made, failed = task.result or ([], [task.error])
-        where = Path(made[0]).parent.name if made else ""
+        if made:  # only a folder that worked is remembered
+            self.folder = str(made[0].parent)
+            self.changed.emit()
+        where = (made[0].parent.name or str(made[0].parent)) if made else ""
         text = (f"Saved {made[0].name} in {where}, without hidden data." if len(made) == 1 else
                 f"Saved {len(made)} clean copies in {where}." if made else "No copy was made.")
         report(text, "failed" if failed else "done")

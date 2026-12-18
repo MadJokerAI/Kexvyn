@@ -405,7 +405,7 @@ class Viewer(QDialog):
                                       self.add_to_gallery)
         self.remove_button = self.button("− Gallery", "Remove this file from its gallery. "
                                          "Your own file is not touched.", self.remove_from_gallery)
-        self.share_button = self.button("Share copy", "Save a copy without the prompt, workflow or other hidden data, "
+        self.share_button = self.button("Share copy…", "Save a copy without the prompt, workflow or other hidden data, "
                                         "ready to share. The original is not changed.", self.share_copy)
         self.open_button = self.button("Open", "Open it in the Windows program for this kind of file",
                                        self.open_outside)
@@ -786,10 +786,10 @@ class Viewer(QDialog):
 
     def share_said(self, text, state):
         """How it goes, on the button itself: the Feed's own message is behind this window."""
-        self.share_button.setText({"busy": "Saving…", "done": "Saved ✓"}.get(state, "Share copy"))
+        self.share_button.setText({"busy": "Saving…", "done": "Saved ✓"}.get(state, "Share copy…"))
         self.share_button.setToolTip(text)
         if state == "done":
-            QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share copy"))
+            QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share copy…"))
 
     def open_outside(self):
         if self.path():

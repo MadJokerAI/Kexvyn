@@ -2492,7 +2492,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(sections.count(), pages.count())
         first_in = {"General": dialog.themeDarkButton, "Feed & viewer": dialog.feedOpenViewerButton,
                     "Saving": dialog.feedSaveAskCheck, "Gallery & prompts": dialog.showGallerySettingsCheck,
-                    "Folders": dialog.shareFolderButton, "Updates": dialog.checkUpdatesButton}
+                    "Updates": dialog.checkUpdatesButton}
         self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
         self.assertTrue(dialog.themeDarkButton.isVisible())  # General is shown first
         for row, shown in enumerate(first_in.values()):

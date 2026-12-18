@@ -254,7 +254,6 @@ class MainWindow(QObject):
         self.feed.quickClipWanted.connect(self.quick_clip_menu)
         self.share = ShareCopy(ui)  # Share copy on the Feed, in the viewer and in the Gallery
         self.share.changed.connect(self.save_timer.start)
-        self.share.changed.connect(self.show_share_folder)
         self.gallery.shareWanted.connect(self.share.start)
         self.feed.shareWanted.connect(self.share.start)
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
@@ -602,7 +601,7 @@ class MainWindow(QObject):
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
-                 "share_folder": self.share.folder,
+                 "share_last_folder": self.share.folder,
                  "video_merge": self.video_kind == "merge",
                  "presets": self.presets, "preset": self.preset_name,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
@@ -703,8 +702,8 @@ class MainWindow(QObject):
         self.show_logo()
         self.gallery.restore(data)
         self.feed.restore(data)
-        if isinstance(data.get("share_folder"), str):
-            self.share.folder = data["share_folder"]
+        if isinstance(data.get("share_last_folder"), str):
+            self.share.folder = data["share_last_folder"]
         self.notes.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
@@ -794,11 +793,9 @@ class MainWindow(QObject):
             dialog.feedSaveNewButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_NEW))
             dialog.feedSaveOriginalButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_ORIGINAL))
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
-            dialog.shareFolderButton.clicked.connect(lambda: self.share.choose_folder(dialog))
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
         self.show_badge()
-        self.show_share_folder()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
@@ -812,11 +809,6 @@ class MainWindow(QObject):
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
-
-    def show_share_folder(self):
-        """Settings: the folder Share copy saves in."""
-        if self.settings_dialog is not None:
-            self.settings_dialog.shareFolderLabel.setText(self.share.folder or "Not chosen yet: Kexvyn asks the first time")
 
     def pick_badge_colour(self, part):
         """Settings: the colour of the merge badge's ring or symbol, from the colour picker."""

@@ -572,7 +572,7 @@ class FeedPage(QObject):
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedNoteButton.setEnabled(bool(chosen))
         ui.feedShareButton.setEnabled(bool(chosen))
-        ui.feedShareButton.setText(f"Share copy ({len(chosen)})" if len(chosen) > 1 else "Share copy")
+        ui.feedShareButton.setText(f"Share copy ({len(chosen)})…" if len(chosen) > 1 else "Share copy…")
         ui.feedQuickClipButton.setEnabled(any(is_video(path) for path in chosen))
         ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
         ui.feedAddButton.setToolTip(f"Add {len(chosen)} files to the gallery folder above" if len(chosen) > 1 else

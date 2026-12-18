@@ -85,6 +85,9 @@ class ShareTest(unittest.TestCase):
                "-metadata:s:a", f"handler_name={SECRET}", *codec, path)
         return path
 
+    def copy(self, src):
+        return share.clean_copy(src, self.out / share.copy_name(src))
+
     def check_clean(self, path):
         data = path.read_bytes()
         self.assertFalse(SECRET.encode() in data)  # not assertNotIn: it would print the whole file
@@ -94,7 +97,7 @@ class ShareTest(unittest.TestCase):
     def test_png(self):
         src = self.png()
         before = src.read_bytes()
-        copy = share.clean_copy(src, self.out)
+        copy = self.copy(src)
         self.assertEqual(copy.name, "fox å_share.png")
         self.check_clean(copy)
         self.assertEqual({kind for kind, _ in share.png_chunks(copy.read_bytes())} - set(share.PNG_PICTURE), set())
@@ -102,7 +105,6 @@ class ShareTest(unittest.TestCase):
         self.assertEqual(one, two)
         self.assertEqual(one.colorSpace(), two.colorSpace())
         self.assertEqual(src.read_bytes(), before)  # the original is never changed
-        self.assertEqual(share.clean_copy(src, self.out).name, "fox å_share_2.png")  # nor an earlier copy
         self.assertEqual(list(self.out.glob("*part*")), [])
 
     @unittest.skipUnless(exiftool.EXIFTOOL, "needs ExifTool")
@@ -116,7 +118,7 @@ class ShareTest(unittest.TestCase):
                                               "-GPSLatitudeRef=N", "-overwrite_original", str(src)]), encoding="utf-8")
                 subprocess.run([exiftool.EXIFTOOL, "-q", "-charset", "filename=UTF8", "-@", str(listing)], check=True)
                 self.assertIn(SECRET.encode(), src.read_bytes())
-                copy = share.clean_copy(src, self.out)
+                copy = self.copy(src)
                 self.check_clean(copy)
                 said = exiftool.read_all(copy)
                 self.assertNotIn("GPS", said)
@@ -136,7 +138,7 @@ class ShareTest(unittest.TestCase):
             with self.subTest(name):
                 src = self.clip(name, *codec)
                 self.assertIn(SECRET.encode(), src.read_bytes())
-                copy = share.clean_copy(src, self.out)
+                copy = self.copy(src)
                 self.check_clean(copy)
                 self.assertFalse(b"x264 - core" in copy.read_bytes())
                 left = {tag: value for tag, value in video.read_tags(copy).items() if "DURATION" not in tag.upper()}
@@ -148,7 +150,7 @@ class ShareTest(unittest.TestCase):
             src = self.dir / name
             src.write_bytes(b"\x89PNG\r\n\x1a\nnot really")
             with self.assertRaises(RuntimeError):
-                share.clean_copy(src, self.out)
+                self.copy(src)
         self.assertEqual(list(self.out.iterdir()), [])
 
 
@@ -167,14 +169,15 @@ class ShareButtonsTest(ShareTest):
             p = patch.object(gallery, name, fake)  # never the real Recycle Bin
             p.start()
             self.addCleanup(p.stop)
-        self.pick, self.picked = str(self.out), 0  # the folder picker's answer, and how often it was shown
+        self.name, self.suggested = "", ""  # the Save as window: the name typed ("" keeps the suggestion, None cancels)
 
-        def picker(*_args):
-            self.picked += 1
-            return self.pick
-        p = patch.object(share.QFileDialog, "getExistingDirectory", picker)
-        p.start()
-        self.addCleanup(p.stop)
+        def save_as(_parent, _title, suggested, _kinds):
+            self.suggested = suggested
+            return ("" if self.name is None else str(self.out / (self.name or Path(suggested).name))), ""
+        for name, fake in (("getSaveFileName", save_as), ("getExistingDirectory", lambda *_args: str(self.out))):
+            p = patch.object(share.QFileDialog, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
         self.output = self.dir / "output"
         self.output.mkdir()
         for number in (1, 2):
@@ -201,43 +204,58 @@ class ShareButtonsTest(ShareTest):
     def copies(self):
         return sorted(path.name for path in self.out.glob("*_share*") if "part" not in path.name)
 
-    def test_feed_asks_for_the_folder_once(self):
-        button, view = self.feed.ui.feedShareButton, self.feed.ui.feedList
+    def test_one_file_is_saved_as(self):
+        button, status = self.feed.ui.feedShareButton, self.feed.ui.feedStatus
         self.assertFalse(button.isEnabled())
-        view.setCurrentRow(0)
-        self.pick = ""  # Cancel: nothing happens
+        self.feed.select_only(str(self.output / "fox1.png"))
+        self.name = None  # Cancel: nothing happens
         button.click()
-        self.assertEqual((self.picked, self.window.share.folder, self.copies()), (1, "", []))
-        self.pick = str(self.out)
-        view.selectAll()
-        self.assertEqual(button.text(), "Share copy (2)")
+        self.assertEqual((self.window.share.folder, self.copies(), status.text()), ("", [], ""))
+        self.name = "my picture.png"
+        button.click()
+        self.wait(lambda: status.text().startswith("Saved my picture.png"))
+        self.assertEqual(Path(self.suggested).name, "fox1_share.png")
+        self.check_clean(self.out / "my picture.png")
+        self.name = "another"  # typed without its ending
+        button.click()
+        self.wait(lambda: status.text().startswith("Saved another.png"))
+        self.assertEqual(Path(self.suggested).parent, self.out)  # opens where the last copy went
+        self.window.shut_down()
+        self.open_window()
+        self.assertEqual(Path(self.window.share.folder), self.out)  # also next time
+        self.assertEqual(self.boxes, [])
+
+    def test_several_files_go_in_a_folder(self):
+        button = self.feed.ui.feedShareButton
+        self.feed.ui.feedList.selectAll()
+        self.assertEqual(button.text(), "Share copy (2)…")
         button.click()
         self.wait(lambda: self.feed.ui.feedStatus.text().startswith("Saved 2"))
         self.assertEqual(self.copies(), ["fox1_share.png", "fox2_share.png"])
         for name in self.copies():
             self.check_clean(self.out / name)
-        button.click()  # not asked again
+        button.click()  # again: the earlier copies are kept
         self.wait(lambda: len(self.copies()) == 4)
-        self.assertEqual(self.picked, 2)
-        self.window.shut_down()
-        self.open_window()
-        self.assertEqual(Path(self.window.share.folder), self.out)  # remembered
-        self.window.show_app_settings()
-        dialog = self.window.settings_dialog
-        self.assertEqual(Path(dialog.shareFolderLabel.text()), self.out)
-        other = self.dir / "other"
-        other.mkdir()
-        self.pick = str(other)
-        dialog.shareFolderButton.click()
-        self.assertEqual(Path(dialog.shareFolderLabel.text()), other)
-        self.assertEqual(self.boxes, [])
 
-    def test_never_into_a_gallery(self):
-        (self.out / "gallery.json").write_text("{}")
-        self.feed.ui.feedList.setCurrentRow(0)
+    def test_where_it_can_not_save(self):
+        self.feed.select_only(str(self.output / "fox1.png"))
+        before = (self.output / "fox1.png").read_bytes()
+        real = share.clean_copy
+        with patch.object(share, "clean_copy", side_effect=PermissionError(13, "Permission denied")):  # such as C:/
+            self.feed.ui.feedShareButton.click()
+            self.wait(lambda: self.boxes)
+        self.assertIn("not allowed to save in", self.boxes.pop())
+        self.assertEqual(self.window.share.folder, "")  # not remembered
+        with self.assertRaises(ValueError):  # never over the original
+            real(self.output / "fox1.png", self.output / "fox1.png")
+        self.assertEqual((self.output / "fox1.png").read_bytes(), before)
+        (self.dir / "gallery.json").write_text("{}")  # a gallery folder itself is fine, as the Desktop can be one...
         self.feed.ui.feedShareButton.click()
-        self.assertEqual(len(self.boxes), 1)
-        self.assertEqual((self.window.share.folder, self.copies()), ("", []))
+        self.wait(lambda: self.copies() == ["fox1_share.png"])
+        (self.out / "info.json").write_text("{}")  # ...but not the folder of one of its items
+        self.feed.ui.feedShareButton.click()
+        self.assertIn("belongs to an item", self.boxes[0])
+        self.assertEqual(self.copies(), ["fox1_share.png"])
 
     def test_a_file_that_fails_is_named(self):
         self.window.share.folder = str(self.out)
