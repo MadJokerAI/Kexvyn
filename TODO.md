@@ -25,16 +25,24 @@ old-release check (a Gallery and Notes made with the last release, opened with t
       Ideas pages, with a Rebuild section; a line about it in every release's notes.
 
 ## Presets and Quick-Clip (plan approved 2026-12-18; build presets first, then Quick-Clip)
-- [ ] Video page (Single / Batch only): a **Preset** dropdown at the right end of the tab row, after the Save tab.
+- [x] Video page (Single / Batch and Merge / Edit): a **Preset** dropdown, beside + Add video (the tab row had no room after the Save tab).
       Picking a preset fills every tab (Logo, Text, Audio, Color, Metadata, Quality & Motion, Format & Size, Save).
       At the bottom: "Save current settings as new preset…" (asks for a name), "Update “name”", "Rename…",
       "Delete…" (asks first). Kept in the settings file; only add fields, never break old presets.
-- [ ] Each preset has an "Also add to the Gallery" tick box, off by default (used by Quick-Clip).
+- [x] Each preset has an "Also add to the Gallery" tick box, off by default (used by Quick-Clip).
 - [ ] Feed page: a **Quick-Clip** button beside Open / Show / Add to note. It shows one button per preset; the
       selected clips (several with Ctrl/Shift) are saved at once with that preset, to its Save tab's place,
       without opening the Video page or changing its settings. Status: "2 clips saved with “name”".
       With no presets: "Make a preset on the Video page first".
 - [ ] Tests, README and wiki (Video and Feed pages, new screenshots).
+
+## Gallery: a missing or damaged info.json in an item folder (approved 2026-12-18)
+- [ ] When an item's info.json is missing or damaged, show its prompts and ComfyUI settings read from the item's
+      own file instead (read only; the Models filter and search use them too).
+- [ ] Rebuild also repairs such items: writes a new info.json from the list entry and the file's prompts; a
+      damaged one is kept as info-damaged.json.
+- [ ] Keep a merged clip's "Made from" in the gallery.json entry too (only adding), so Rebuild can bring it back.
+- [ ] Tests, and the old-release check (packaging/check_user_data.py) still passes.
 
 ## Notes & Ideas
 - [ ] Maybe later: when the notes folder is changed and notes already exist, offer to move them to the new folder (today they stay in the old one).

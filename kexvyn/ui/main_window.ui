@@ -84,8 +84,8 @@ QPushButton#metaExtraHelpButton { min-width: 20px; max-width: 20px; min-height: 
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
 QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
-QComboBox#textFontCombo::drop-down, QComboBox#textShapeCombo::drop-down, QComboBox#moveCombo::drop-down, QComboBox#textMoveCombo::drop-down, QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down, QComboBox#imageSizeCombo::drop-down, QComboBox#imageCanvasCombo::drop-down, QComboBox#mergeSizeCombo::drop-down, QComboBox#mergeSizeCombo::drop-down { width: 32px; border: none; }
-QComboBox#textFontCombo::down-arrow, QComboBox#textShapeCombo::down-arrow, QComboBox#moveCombo::down-arrow, QComboBox#textMoveCombo::down-arrow, QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow, QComboBox#imageSizeCombo::down-arrow, QComboBox#imageCanvasCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox#textFontCombo::drop-down, QComboBox#presetCombo::drop-down, QComboBox#textShapeCombo::drop-down, QComboBox#moveCombo::drop-down, QComboBox#textMoveCombo::drop-down, QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down, QComboBox#imageSizeCombo::drop-down, QComboBox#imageCanvasCombo::drop-down, QComboBox#mergeSizeCombo::drop-down, QComboBox#mergeSizeCombo::drop-down { width: 32px; border: none; }
+QComboBox#textFontCombo::down-arrow, QComboBox#presetCombo::down-arrow, QComboBox#textShapeCombo::down-arrow, QComboBox#moveCombo::down-arrow, QComboBox#textMoveCombo::down-arrow, QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow, QComboBox#imageSizeCombo::down-arrow, QComboBox#imageCanvasCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox#smoothModelCombo::down-arrow:disabled, QComboBox#smoothGpuCombo::down-arrow:disabled { image: url(icon:chevron-down:#4b5263); }
 QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
 QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
@@ -401,7 +401,7 @@ QDialog { background: #13151a; }</string>
               </property>
 
               <item>
-               <layout class="QHBoxLayout" name="videoKindRow">
+               <layout class="QHBoxLayout" name="videoKindRow" stretch="1,1,0,0">
                 <property name="spacing">
                  <number>8</number>
                 </property>
@@ -452,6 +452,26 @@ QDialog { background: #13151a; }</string>
                   </property>
                  </widget>
                 </item>
+                <item>
+                 <spacer name="videoKindSpacer">
+                  <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>0</width><height>10</height></size></property>
+                 </spacer>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="clearButton">
+                  <property name="text">
+                   <string>Clear</string>
+                  </property>
+                  <property name="minimumSize">
+                   <size>
+                    <width>84</width>
+                    <height>32</height>
+                   </size>
+                  </property>
+                  <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                 </widget>
+                </item>
                </layout>
               </item>
               <item>
@@ -472,7 +492,7 @@ QDialog { background: #13151a; }</string>
               </item>
 <item><widget class="QLabel" name="mergeSummaryLabel"><property name="text"><string></string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item><item><widget class="QLabel" name="mergeSizeWarning"><property name="text"><string></string></property><property name="wordWrap"><bool>true</bool></property><property name="visible"><bool>false</bool></property></widget></item>
               <item>
-               <layout class="QHBoxLayout" name="fileButtons" stretch="0,0,1">
+               <layout class="QHBoxLayout" name="fileButtons" stretch="0,1,0">
                 <property name="spacing">
                  <number>8</number>
                 </property>
@@ -489,36 +509,21 @@ QDialog { background: #13151a; }</string>
                  <number>0</number>
                 </property>
                 <item>
-                 <widget class="QPushButton" name="clearButton">
-                  <property name="text">
-                   <string>Clear</string>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>84</width>
-                    <height>36</height>
-                   </size>
-                  </property>
-                 </widget>
+                 <spacer name="fileButtonsSpacer">
+                  <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>0</width><height>10</height></size></property>
+                 </spacer>
                 </item>
                 <item>
-                 <widget class="QPushButton" name="fileMetadataButton">
-                  <property name="text">
-                   <string>Metadata</string>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>90</width>
-                    <height>36</height>
-                   </size>
-                  </property>
-                  <property name="toolTip">
-                   <string>Every metadata tag of the selected video</string>
-                  </property>
+                 <widget class="QComboBox" name="presetCombo">
+                  <property name="minimumSize"><size><width>150</width><height>36</height></size></property>
+                  <property name="maximumSize"><size><width>16777215</width><height>36</height></size></property>
+                  <property name="toolTip"><string>Presets: your own sets of all the settings in the tabs. Pick one to fill in every tab, or save the settings as a new one. Quick-Clip on the Feed page uses them too</string></property>
                  </widget>
                 </item>
                 <item>
                  <widget class="QPushButton" name="addVideoButton">
+                  <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
                   <property name="text">
                    <string>+  Add video</string>
                   </property>

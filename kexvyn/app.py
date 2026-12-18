@@ -15,9 +15,10 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRectF, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import QApplication, QButtonGroup, QColorDialog, QFileDialog, QListWidgetItem, QMenu, QMessageBox, QToolTip
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QInputDialog,
+                               QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
-from . import __version__, comfy, exiftool, images, state, theme, video
+from . import __version__, comfy, exiftool, images, presets, state, theme, video
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
@@ -48,7 +49,6 @@ PICTURE_FILTER = f"Images ({' '.join('*' + ext for ext in images.IMAGE_EXTS)})" 
 
 # texts that differ on the Images page: widget, property, text there
 IMAGE_TEXTS = (
-    ("fileMetadataButton", "toolTip", "Every metadata tag of the selected image"),
     ("addVideoButton", "text", "+  Add images"),
     ("useLogoCheck", "text", "Add logo to images"),
     ("metadataKeepHint", "text", "The original metadata is kept. This is what the selected image has:"),
@@ -59,7 +59,6 @@ IMAGE_TEXTS = (
     ("outputFolderEdit", "placeholderText", "Same folder as each image"),
 )
 MERGE_TEXTS = (
-    ("fileMetadataButton", "toolTip", "Every metadata tag of the selected clip"),
     ("addVideoButton", "text", "+  Add clips"),
     ("startButton", "text", "Merge"),
 )
@@ -425,8 +424,6 @@ class MainWindow(QObject):
         ui.saveToGalleryButton.setEnabled(False)
         ui.promptMetadataButton.setEnabled(False)
         ui.promptMetadataButton.clicked.connect(lambda: self.show_metadata(self.prompt_path))
-        ui.fileMetadataButton.setEnabled(False)
-        ui.fileMetadataButton.clicked.connect(lambda: self.show_metadata(self.current))
         ui.fileList.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         ui.fileList.customContextMenuRequested.connect(self.file_menu)
         ui.fileList.itemDoubleClicked.connect(self.open_saved)
@@ -513,6 +510,10 @@ class MainWindow(QObject):
         self.progress = StartProgress(ui.startButton, ui.statusLabel)
         self.player.positionChanged.connect(self.show_time)
         self.player.durationChanged.connect(self.show_time)
+        self.presets = []  # named sets of the Video page's settings; see presets.py
+        self.preset_name = ""  # the one picked last
+        self.preset_combo = ui.presetCombo  # beside + Add video: the tab row has no room left
+        ui.presetCombo.activated.connect(self.preset_picked)
         self.restore_state()
         if self.video_kind == "merge":  # the Video page opens as it was left
             self.set_mode("merge")
@@ -591,6 +592,7 @@ class MainWindow(QObject):
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "video_merge": self.video_kind == "merge",
+                 "presets": self.presets, "preset": self.preset_name,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save())
 
@@ -703,6 +705,9 @@ class MainWindow(QObject):
             self.merge_also_gallery = data["merge_also_gallery"]
         if isinstance(data.get("merge_custom_folder"), str):
             self.merge_custom_folder = data["merge_custom_folder"]
+        self.presets = presets.tidy(data.get("presets"))
+        self.preset_name = data["preset"] if presets.find(self.presets, data.get("preset")) else ""
+        self.fill_presets()
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
@@ -1150,6 +1155,7 @@ class MainWindow(QObject):
                      "previewButton", "previewTimeLabel"):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
+        self.preset_combo.setVisible(self.mode != "image")  # Single / Batch and Merge / Edit share the settings
         self.show_merge_mode()
         wanted = {(name, prop): text for name, prop, text in {"image": IMAGE_TEXTS, "merge": MERGE_TEXTS}.get(self.mode, ())}
         for name, prop, _text in IMAGE_TEXTS + MERGE_TEXTS:
@@ -1163,6 +1169,107 @@ class MainWindow(QObject):
             button.setVisible(not pictures)
             button.setChecked(self.mode == kind)
         self.remove_buttons.set_hint(IMAGE_HINT if pictures else MERGE_HINT if self.mode == "merge" else VIDEO_HINT)
+
+    # ----- presets: named sets of the Video page's settings (Single / Batch)
+    def fill_presets(self):
+        """The Preset dropdown: the presets, then what can be done with them."""
+        combo = self.preset_combo
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("Preset…" if not self.preset_name else self.preset_name, "")  # shown when closed
+        for preset in self.presets:
+            combo.addItem(preset["name"], ("pick", preset["name"]))
+        if self.presets:
+            combo.insertSeparator(combo.count())
+        combo.addItem("Save current settings as new preset…", ("new", ""))
+        if self.preset_name:
+            for action, words in (("update", "Update “{}” with the current settings"), ("rename", "Rename “{}”…"),
+                                  ("gallery", "Quick-Clip adds “{}” clips to the Gallery"), ("delete", "Delete “{}”…")):
+                combo.addItem(words.format(self.preset_name), (action, self.preset_name))
+                if action == "gallery":
+                    combo.setItemData(combo.count() - 1, Qt.CheckState.Checked if presets.find(
+                        self.presets, self.preset_name)["gallery"] else Qt.CheckState.Unchecked,
+                        Qt.ItemDataRole.CheckStateRole)
+        combo.setItemData(0, "Your presets: pick one to fill in every tab", Qt.ItemDataRole.ToolTipRole)
+        combo.setCurrentIndex(0)
+        # the first row only names the shown preset; the list itself starts below it
+        combo.view().setRowHidden(0, True)
+        combo.blockSignals(False)
+
+    def preset_picked(self, index):
+        picked = self.preset_combo.itemData(index)
+        if not picked:
+            return
+        action, name = picked
+        preset = presets.find(self.presets, name)
+        if action == "pick":
+            self.use_preset(preset)
+        elif action == "new":
+            self.new_preset()
+        elif action == "update" and preset:
+            answer = QMessageBox.question(self.ui, "Update preset",
+                                          f"Save the current settings in “{preset['name']}”? Its old settings are replaced.")
+            if answer == QMessageBox.StandardButton.Yes:
+                preset["settings"] = self.preset_settings()
+                self.ui.statusLabel.setText(f"Preset “{preset['name']}” updated")
+        elif action == "rename" and preset:
+            self.rename_preset(preset)
+        elif action == "gallery" and preset:
+            preset["gallery"] = not preset["gallery"]
+        elif action == "delete" and preset:
+            answer = QMessageBox.question(self.ui, "Delete preset",
+                                          f"Delete the preset “{preset['name']}”? The settings on the page stay as they are.")
+            if answer == QMessageBox.StandardButton.Yes:
+                self.presets.remove(preset)
+                self.preset_name = ""
+        self.fill_presets()
+        self.save_timer.start()
+
+    def preset_settings(self):
+        return presets.from_page(self.page_state(), self.logo_slots[self.logo_slot])
+
+    def ask_preset_name(self, title, text, keep=None):
+        """A name typed by the user, checked; "" when cancelled."""
+        name = text
+        while True:
+            name, ok = QInputDialog.getText(self.ui, title, "Name:", text=name)
+            if not ok:
+                return ""
+            problem = presets.check_name(self.presets, name, keep)
+            if not problem:
+                return name.strip()
+            QMessageBox.warning(self.ui, title, problem)
+
+    def new_preset(self):
+        name = self.ask_preset_name("New preset", "")
+        if name:
+            self.presets.append({"name": name, "settings": self.preset_settings(), "gallery": False})
+            self.preset_name = name
+            self.ui.statusLabel.setText(f"Saved the settings as the preset “{name}”")
+
+    def rename_preset(self, preset):
+        name = self.ask_preset_name("Rename preset", preset["name"], keep=preset)
+        if name:
+            preset["name"] = self.preset_name = name
+
+    def use_preset(self, preset):
+        """Set the page from a preset. A setting it doesn't hold stays as it is."""
+        if preset is None:
+            return
+        settings = preset["settings"]
+        self.apply_page_state(settings)
+        logo = settings.get("logo_path")
+        if isinstance(logo, str) and logo:
+            if logo in self.logo_slots:
+                self.logo_slot = self.logo_slots.index(logo)
+            else:  # into an empty slot when there is one, so no logo of the user's is pushed out
+                empty = next((index for index, path in enumerate(self.logo_slots) if not path), None)
+                if empty is not None:
+                    self.logo_slot = empty
+                self.set_logo(logo)
+        self.show_logo()
+        self.preset_name = preset["name"]
+        self.ui.statusLabel.setText(f"Using the preset “{preset['name']}”")
 
     def explain_extra_tags(self):
         """The ? next to Extra tags: the help, shown at once below it."""
@@ -1535,7 +1642,6 @@ class MainWindow(QObject):
         self.player.setSource(QUrl())
         self.ui.previewButton.setEnabled(False)
         self.show_tags(f"Select {'an image' if self.mode == 'image' else 'a video'} to see its metadata.")
-        self.ui.fileMetadataButton.setEnabled(bool(self.current))
         self.picture, self.picture_shown = QImage(), None
         self.show_merge(self.settings())  # the selected clip on the timeline
         if self.mode == "image":

@@ -527,6 +527,80 @@ class AppTest(unittest.TestCase):
         self.window.apply_page_state({"text_bend": 30})
         self.assertEqual((self.ui.textShapeCombo.currentText(), self.ui.textBendValue.text()), ("Bend", "Arch 30%"))
 
+    def preset_choices(self):
+        combo = self.ui.presetCombo
+        return [combo.itemText(i) for i in range(combo.count())]
+
+    def pick_preset_choice(self, text, typed=None, answer=True):
+        """Choose an entry of the Preset dropdown, as a click on it does; typed answers the name question."""
+        combo = self.ui.presetCombo
+        index = self.preset_choices().index(text)
+        yes = kexvyn_app.QMessageBox.StandardButton.Yes if answer else kexvyn_app.QMessageBox.StandardButton.No
+        with patch.object(kexvyn_app.QInputDialog, "getText", lambda *a, **k: (typed or "", typed is not None)), \
+                patch.object(kexvyn_app.QMessageBox, "question", lambda *a: yes):
+            combo.setCurrentIndex(index)
+            combo.activated.emit(index)
+
+    def test_presets(self):
+        ui = self.ui
+        self.assertEqual(self.preset_choices(), ["Preset…", "Save current settings as new preset…"])
+        self.add_logo()
+        ui.sizeSlider.setValue(33)
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("Hello")
+        self.pick_preset_choice("Save current settings as new preset…", typed="Instagram + logo")
+        self.assertEqual(ui.presetCombo.currentText(), "Instagram + logo")
+        self.assertIn("Update “Instagram + logo” with the current settings", self.preset_choices())
+        # a second one, with other settings; the same name again is refused
+        ui.sizeSlider.setValue(10)
+        ui.useLogoCheck.setChecked(False)
+        with patch.object(kexvyn_app.QMessageBox, "warning", lambda *a: self.boxes.append(a[2])):
+            asked = iter(["instagram + LOGO", "Clean"])
+            with patch.object(kexvyn_app.QInputDialog, "getText", lambda *a, **k: (next(asked), True)):
+                index = self.preset_choices().index("Save current settings as new preset…")
+                ui.presetCombo.activated.emit(index)
+        self.assertIn("There is already a preset called “Instagram + logo”.", self.boxes)
+        # picking a preset sets every tab from it
+        self.pick_preset_choice("Instagram + logo")
+        self.assertEqual((ui.sizeSlider.value(), ui.useLogoCheck.isChecked(), ui.captionEdit.toPlainText()),
+                         (33, True, "Hello"))
+        self.assertEqual(self.window.logo_slots[self.window.logo_slot], str(self.logo))
+        self.pick_preset_choice("Clean")
+        self.assertEqual((ui.sizeSlider.value(), ui.useLogoCheck.isChecked()), (10, False))
+        # update, rename, the Gallery tick and delete
+        ui.sizeSlider.setValue(20)
+        self.pick_preset_choice("Update “Clean” with the current settings")
+        self.pick_preset_choice("Rename “Clean”…", typed="Clean 20")
+        self.pick_preset_choice("Quick-Clip adds “Clean 20” clips to the Gallery")
+        self.assertEqual(self.window.presets[1]["settings"]["size"], 20)
+        self.assertEqual((self.window.presets[1]["name"], self.window.presets[1]["gallery"]), ("Clean 20", True))
+        self.window.save_state()
+        self.restart()  # remembered
+        ui = self.ui
+        self.assertEqual(self.preset_choices()[:3], ["Clean 20", "Instagram + logo", "Clean 20"])
+        self.pick_preset_choice("Delete “Clean 20”…", answer=False)
+        self.assertEqual(len(self.window.presets), 2)
+        self.pick_preset_choice("Delete “Clean 20”…")
+        self.assertEqual(self.preset_choices(), ["Preset…", "Instagram + logo", "", "Save current settings as new preset…"])
+        self.assertEqual(ui.sizeSlider.value(), 20)  # the page's settings stay
+        # in Single / Batch and Merge / Edit, which share the settings, but not on the Images page
+        self.click(ui.mergeIntoOneButton)
+        self.assertTrue(ui.presetCombo.isVisible())
+        self.pick_preset_choice("Instagram + logo")
+        self.assertEqual(ui.sizeSlider.value(), 33)
+        self.click(ui.imagesPageButton)
+        self.assertFalse(ui.presetCombo.isVisible())
+        self.click(ui.videoPageButton)
+        self.click(ui.saveEachButton)
+        self.assertTrue(ui.presetCombo.isVisible())
+        ui.sizeSlider.setValue(20)
+        # a preset from the settings file that can't be used is left out; a setting it lacks stays as it is
+        self.window.apply_page_state({"size": 44})
+        self.assertEqual(kexvyn_app.presets.tidy([{"name": ""}, "x", {"name": "Old", "settings": {"size": 5}}]),
+                         [{"name": "Old", "settings": {"size": 5}, "gallery": False}])
+        self.window.use_preset({"name": "Old", "settings": {"size": 5}, "gallery": False})
+        self.assertEqual((ui.sizeSlider.value(), ui.captionEdit.toPlainText()), (5, "Hello"))
+
     def test_settings_survive_a_restart(self):
         self.add_logo()
         ui = self.ui
@@ -2416,9 +2490,8 @@ class AppTest(unittest.TestCase):
 
     @unittest.skipUnless(exiftool.EXIFTOOL, "ExifTool is not installed")
     def test_metadata_window(self):
-        self.assertFalse(self.ui.fileMetadataButton.isEnabled())
         self.add(self.clip(extra=("-metadata", "comment=" + "x" * 5000)))
-        self.click(self.ui.fileMetadataButton)
+        self.window.show_metadata(self.window.current)  # from the list's right-click menu
         window = self.window.metadata_window
         view = window.ui.allMetadataView
         wait_for(lambda: "Comment" in view.toPlainText())
