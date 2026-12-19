@@ -18,7 +18,7 @@ from pathlib import Path
 from time import localtime, strftime
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPixmap,
+from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
@@ -32,6 +32,8 @@ from .widgets import load_ui
 PATH_ROLE = Qt.ItemDataRole.UserRole
 ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a gallery
 GREEN = "#4ade80"  # the tick of a file already in a gallery
+SELECTED = "#2563eb"  # the frame around a selected file, when names are off
+NARROWEST, WIDEST = 0.4, 3.0  # without names: how wide a file's place can be, compared with its height
 TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
 THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
 MOST_SHOWN = 3000  # newest files shown; a folder with years of output would otherwise make a huge list
@@ -151,7 +153,7 @@ class ThumbMaker(QThread):
 
 class TickDelegate(QStyledItemDelegate):
     """Draws a file in the grid as usual, with a green tick in front of its name when it is in a gallery.
-    Without names, only the thumbnail is drawn, with the tick in its top left corner."""
+    Without names, only the picture is drawn, filling its place, with the tick in its top left corner."""
     names = True
 
     def paint(self, painter, option, index):
@@ -174,21 +176,23 @@ class TickDelegate(QStyledItemDelegate):
         painter.drawPixmap(left + 1, box.center().y() - size // 2 + 1, icons.pixmap("check", theme.color(GREEN).name(), size))
 
     def paint_without_name(self, painter, option, index):
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        opt.text = ""
-        opt.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDisplay  # no room kept for a name either
-        style = opt.widget.style() if opt.widget else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        place = option.rect
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        if icon is not None:
+            icon.paint(painter, place)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if option.state & QStyle.StateFlag.State_Selected:  # a blue frame and a blue tint over the picture
+            painter.setPen(QPen(QColor(SELECTED), 4))
+            painter.setBrush(QColor(37, 99, 235, 60))
+            painter.drawRect(place.adjusted(2, 2, -2, -2))
         if index.data(ADDED_ROLE):  # on a dark square, readable on light and dark pictures
-            box = QRect(opt.rect.left() + 9, opt.rect.top() + 9, 22, 22)
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            box = QRect(place.left() + 5, place.top() + 5, 22, 22)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 150))
             painter.drawRoundedRect(box, 6, 6)
             painter.drawPixmap(box.left() + 4, box.top() + 4, icons.pixmap("check", GREEN, 14))
-            painter.restore()
+        painter.restore()
 
 
 class FeedPage(QObject):
@@ -235,10 +239,8 @@ class FeedPage(QObject):
         view.setViewMode(QListView.ViewMode.IconMode)
         view.setResizeMode(QListView.ResizeMode.Adjust)  # the grid reflows when the window is resized
         view.setMovement(QListView.Movement.Static)
-        view.setUniformItemSizes(True)
         view.setWordWrap(False)
         view.setSelectionMode(QListView.SelectionMode.ExtendedSelection)  # Ctrl or Shift to add several at once
-        view.setSpacing(4)
         view.setItemDelegate(TickDelegate(view))
         ui.feedTitleTick.setProperty("iconSize", 16)
         theme.set_icon(ui.feedTitleTick, "check", GREEN)  # in front of the name of a file that is in a gallery
@@ -252,6 +254,9 @@ class FeedPage(QObject):
             check.toggled.connect(lambda _on: self.fill_list())
             check.toggled.connect(lambda _on: self.changed.emit())
         ui.feedNamesCheck.toggled.connect(self.show_names)
+        ui.feedSpacingSlider.valueChanged.connect(self.show_spacing)
+        self.place_timer = QTimer(self, singleShot=True, interval=100)  # thumbnails arrive in a stream: one new
+        self.place_timer.timeout.connect(self.place_again)  # layout for many of them
         ui.feedSizeSlider.valueChanged.connect(self.size_moved)
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
@@ -281,6 +286,7 @@ class FeedPage(QObject):
         ui.feedGalleryCombo.setItemDelegate(QStyledItemDelegate(ui.feedGalleryCombo))
         self.gallery.changed.connect(self.show_galleries)  # its folder list may have changed
         self.gallery.filesAdded.connect(self.files_added)
+        self.ui.feedList.setSpacing(ui.feedSpacingSlider.value())
         self.resize_thumbs(ui.feedSizeSlider.value(), remember=False)
         self.show_folders()
         self.show_galleries()
@@ -297,7 +303,7 @@ class FeedPage(QObject):
         ui = self.ui
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
-                "feed_names": ui.feedNamesCheck.isChecked(),
+                "feed_names": ui.feedNamesCheck.isChecked(), "feed_spacing": ui.feedSpacingSlider.value(),
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
@@ -311,6 +317,8 @@ class FeedPage(QObject):
             self.folders = [folder for folder in data["feed_folders"] if isinstance(folder, str) and folder]
         if isinstance(data.get("feed_names"), bool):
             ui.feedNamesCheck.setChecked(data["feed_names"])
+        if type(data.get("feed_spacing")) is int:
+            ui.feedSpacingSlider.setValue(data["feed_spacing"])  # the slider keeps it within its limits
         if type(data.get("feed_size")) is int:
             ui.feedSizeSlider.setValue(max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), data["feed_size"])))
             self.size_timer.stop()
@@ -470,7 +478,7 @@ class FeedPage(QObject):
             row.setData(PATH_ROLE, path)
             row.setData(ADDED_ROLE, file_key(path) in self.known)
             row.setToolTip(self.tip_for(path))
-            row.setSizeHint(self.cell())
+            row.setSizeHint(self.cell(path, changed))
             self.rows[file_key(path)] = row
             if path in selected:
                 row.setSelected(True)
@@ -505,12 +513,23 @@ class FeedPage(QObject):
         where = self.where(path)
         return path + (f"\nAlready in the gallery: {where}" if where else "")
 
-    def cell(self):
+    def picture_size(self, path, changed):
+        """How large a file is drawn. With names: a square, so the names line up. Without: as high as the
+        size chosen, and as wide as the picture then is, so more files fit on a row."""
         side = self.ui.feedSizeSlider.value()
-        return QSize(side + 12, side + 34) if self.ui.feedNamesCheck.isChecked() else QSize(side + 8, side + 8)
+        thumb = self.thumbs.get(file_key(path))
+        if self.ui.feedNamesCheck.isChecked() or not thumb or thumb[0] != changed or thumb[1].isNull():
+            return QSize(side, side)
+        shape = thumb[1].width() / thumb[1].height()
+        return QSize(round(side * max(NARROWEST, min(WIDEST, shape))), side)
+
+    def cell(self, path, changed):
+        """The room a file takes in the list: with names, a frame around it and a line for the name too."""
+        size = self.picture_size(path, changed)
+        return size + QSize(12, 34) if self.ui.feedNamesCheck.isChecked() else size
 
     def icon_for(self, path, changed):
-        """The thumbnail, centred in a square, so the grid stays even whatever the picture's shape.
+        """The thumbnail, centred in its place (see picture_size).
         A file still waiting for its thumbnail gets a grey square that is drawn once and shared."""
         side, ratio = self.ui.feedSizeSlider.value(), self.ui.devicePixelRatioF()
         kind = "film" if is_video(path) else "image"
@@ -519,13 +538,18 @@ class FeedPage(QObject):
         shared = ("square", kind, side, ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
         if waiting and shared in self.drawn:
             return self.drawn[shared]
-        square = QPixmap(round(side * ratio), round(side * ratio))
+        size = self.picture_size(path, changed)
+        square = QPixmap(round(size.width() * ratio), round(size.height() * ratio))
         square.fill(Qt.GlobalColor.transparent)
         painter = QPainter(square)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not waiting:
             image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
+            if 0 < square.width() - image.width() <= 2 or 0 < square.height() - image.height() <= 2:
+                # a rounding error: fill the place, so no hairline shows beside the picture
+                image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                        Qt.TransformationMode.SmoothTransformation)
             left, top = (square.width() - image.width()) // 2, (square.height() - image.height()) // 2
             painter.drawImage(left, top, image)
             picture = image.rect().translated(left, top)
@@ -565,6 +589,10 @@ class FeedPage(QObject):
         row = self.rows.get(key)
         if row is not None:
             row.setIcon(self.icon_for(path, changed))
+            if row.sizeHint() != self.cell(path, changed):  # its shape is known now
+                row.setSizeHint(self.cell(path, changed))
+                if not self.place_timer.isActive():
+                    self.place_timer.start()
             if row is self.ui.feedList.currentItem():
                 self.show_preview(path)
 
@@ -593,18 +621,30 @@ class FeedPage(QObject):
         ui = self.ui
         ui.feedSizeLabel.setText(f"{value} px")
         ui.feedList.setIconSize(QSize(value, value))
-        ui.feedList.setGridSize(self.cell() + QSize(4, 4))  # a little room between the files
-        for row in self.rows.values():
-            row.setSizeHint(self.cell())
+        ui.feedList.setUniformItemSizes(ui.feedNamesCheck.isChecked())  # all the same: quicker to lay out
         if self.rows:
             self.fill_list()
         if remember:
             self.changed.emit()
 
     def show_names(self, on):
-        """Names on or off: without them the thumbnails sit closer together."""
+        """Filenames on or off: without them each file is only as wide as its picture."""
         self.ui.feedList.itemDelegate().names = on
         self.resize_thumbs(self.ui.feedSizeSlider.value())
+
+    def show_spacing(self, value):
+        self.ui.feedSpacingLabel.setText(f"{value} px")
+        self.ui.feedList.setSpacing(value)
+        self.changed.emit()
+
+    def place_again(self):
+        """Lay the files out again after their shapes became known, with the same file still at the top."""
+        view = self.ui.feedList
+        top = next((view.item(i) for i in range(view.count())
+                    if view.visualItemRect(view.item(i)).bottom() > 0), None) if view.verticalScrollBar().value() else None
+        view.doItemsLayout()
+        if top is not None:
+            view.scrollToItem(top, QListView.ScrollHint.PositionAtTop)
 
     # ----- the chosen file
     def chosen(self):

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however t
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
 from test_app import ffmpeg, wait_for
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QCloseEvent, QColor, QImage, QMouseEvent, QPainter, QWheelEvent
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
@@ -1211,38 +1211,58 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(len(drawn), 1)  # once, when it stopped
         self.assertEqual(self.f.feedList.iconSize().width(), 250)
 
-    def test_names_on_and_off(self):
-        """Without names the thumbnails sit closer together; the choice is remembered."""
+    def test_filenames_on_and_off(self):
+        """Without filenames each file is only as wide as its picture, so more fit on a row."""
         for number in range(12):
-            self.picture(f"a rather long file name {number}.png", age=number)
+            path = self.picture(f"a rather long file name {number}.png")
+            image = QImage(200, 300, QImage.Format.Format_RGB32)  # portrait, as many ComfyUI pictures are
+            image.fill(QColor("#336699"))
+            image.save(str(path))
+            when = time.time() - number
+            os.utime(path, (when, when))
         self.open_feed()
         self.watch(self.output)
         self.thumbs_made()
-        view = self.f.feedList
+        view, spacing = self.f.feedList, self.f.feedSpacingSlider
 
         def place(row):
+            QApplication.processEvents()
             return view.visualItemRect(view.item(row))
+
+        def gap():
+            return place(1).left() - place(0).right() - 1
+
+        def on_first_row():
+            return sum(place(row).top() == place(0).top() for row in range(view.count()))
         self.assertTrue(self.f.feedNamesCheck.isChecked())
-        grid, name = view.gridSize(), view.item(0).text()
+        before, name = on_first_row(), view.item(0).text()
+        self.assertEqual(place(0).size(), view.iconSize() + QSize(12, 34))
         view.item(0).setSelected(True)
         self.click(self.f.feedNamesCheck)
-        smaller = view.gridSize()
-        self.assertTrue(smaller.width() < grid.width() and smaller.height() < grid.height() - 20)
-        QApplication.processEvents()
-        self.assertEqual(place(1).left() - place(0).left(), smaller.width())
-        self.assertGreaterEqual(place(0).height(), view.iconSize().height())  # the whole thumbnail fits
+        self.assertEqual((place(0).width(), place(0).height()), (93, 140))  # 2:3, at the Medium size
+        self.assertGreater(on_first_row(), before)
         self.assertTrue(view.item(0).isSelected())
         self.assertIn(name, view.item(0).toolTip())  # the name shows when the mouse is held over it
-        # the tick of a file in a gallery is on the thumbnail instead of in front of the name
-        corner = place(0).topLeft() + QPoint(11, 20)
-        before = view.viewport().grab().toImage()
+        # the space between the files
+        for wanted in (0, 25, 40):
+            spacing.setValue(wanted)
+            self.assertEqual((gap(), self.f.feedSpacingLabel.text()), (wanted, f"{wanted} px"))
+        # the tick of a file in a gallery is on the picture instead of in front of the name
+        corner = place(0).topLeft() + QPoint(7, 16)
+        shot = view.viewport().grab().toImage()
         view.item(0).setData(feed_page.ADDED_ROLE, True)
-        self.assertNotEqual(view.viewport().grab().toImage().pixelColor(corner), before.pixelColor(corner))
+        self.assertNotEqual(view.viewport().grab().toImage().pixelColor(corner), shot.pixelColor(corner))
+        # both are remembered; the shapes are used as soon as the thumbnails are made
         self.restart()
-        self.assertFalse(self.f.feedNamesCheck.isChecked())
-        self.assertEqual(self.f.feedList.gridSize(), smaller)
+        self.open_feed()
+        view, spacing = self.f.feedList, self.f.feedSpacingSlider
+        self.assertEqual((self.f.feedNamesCheck.isChecked(), spacing.value()), (False, 40))
+        wait_for(lambda: self.f.feedList.count() == 12)
+        self.thumbs_made()
+        wait_for(lambda: not self.feed.place_timer.isActive())
+        self.assertEqual((place(11).width(), gap()), (93, 40))
         self.f.feedNamesCheck.setChecked(True)
-        self.assertEqual(self.f.feedList.gridSize(), grid)
+        self.assertEqual((place(0).size(), gap()), (view.iconSize() + QSize(12, 34), 40))
 
     def test_size_buttons(self):
         self.picture("fox.png")
