@@ -65,10 +65,10 @@ def default_times(seconds):
     return [round(t, 3) for t in (min(0.5, seconds / 2), seconds / 2, max(0.0, seconds - 0.2))]
 
 
-def grab_frame(media, dest, at):
+def grab_frame(media, dest, at, width=THUMB_WIDTH):
     """Save one frame as a small picture. False if there is none at that time."""
     subprocess.run([video.FFMPEG, "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(media), "-frames:v", "1",
-                    "-vf", f"scale='min({THUMB_WIDTH},iw)':-2", "-update", "1", str(dest)],
+                    "-vf", f"scale='min({width},iw)':-2", "-update", "1", str(dest)],
                    stdin=subprocess.DEVNULL, capture_output=True, creationflags=video.NO_WINDOW)
     return dest.is_file() and dest.stat().st_size > 0
 

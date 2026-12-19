@@ -109,6 +109,11 @@ class FeedTest(unittest.TestCase):
                              for view_path in (self.f.feedList.item(i).data(feed_page.PATH_ROLE)
                                                for i in range(self.f.feedList.count()))))
 
+    def icon(self, row):
+        """The file as the list draws it."""
+        item = self.f.feedList.item(row)
+        return self.feed.icon_for(item.data(feed_page.PATH_ROLE), item.data(feed_page.CHANGED_ROLE))
+
     def select(self, *names):
         view = self.f.feedList
         view.clearSelection()
@@ -1090,7 +1095,7 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.watch(self.output)
         self.thumbs_made()
-        icon = self.f.feedList.item(0).icon().pixmap(self.f.feedList.iconSize()).toImage()
+        icon = self.icon(0).pixmap(self.f.feedList.iconSize()).toImage()
         ratio = icon.devicePixelRatio()
         # the picture is 3:2, so it sits in the middle of the square; the badge is in its top right corner
         side = icon.width()
@@ -1264,6 +1269,56 @@ class FeedTest(unittest.TestCase):
         self.f.feedNamesCheck.setChecked(True)
         self.assertEqual((place(0).size(), gap()), (view.iconSize() + QSize(12, 34), 40))
 
+    def test_large_files_in_view_are_sharp(self):
+        """Larger than its thumbnail, a file in view is read again at that size; the others aren't."""
+        stripes = QImage(800, 1200, QImage.Format.Format_RGB32)
+        stripes.fill(QColor("#000000"))
+        painter = QPainter(stripes)
+        for x in range(0, 800, 4):  # fine stripes, gone in the small thumbnail
+            painter.fillRect(x, 0, 2, 1200, QColor("#ffffff"))
+        painter.end()
+        for number in range(30):
+            path = self.output / f"{number:02}.png"
+            stripes.save(str(path))
+            os.utime(path, (time.time() - number,) * 2)
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:d=1", "-pix_fmt", "yuv420p", self.output / "clip.mp4")
+        self.open_feed()
+        self.watch(self.output)
+        self.thumbs_made()
+        self.f.feedNamesCheck.setChecked(False)
+        feed, view = self.feed, self.f.feedList
+
+        def sharp(row):
+            item = view.item(row)
+            path, changed = item.data(feed_page.PATH_ROLE), item.data(feed_page.CHANGED_ROLE)
+            return feed.icon_key(path, changed, feed.picture_size(path, changed), True) in feed.icons
+
+        def contrast(row):
+            shot = self.icon(row).pixmap(view.iconSize()).toImage()
+            light = [shot.pixelColor(x, shot.height() // 2).lightness() for x in range(100, 200)]
+            return max(light) - min(light)
+        QTest.qWait(300)
+        self.assertFalse(any(sharp(row) for row in range(view.count())))  # Medium: the thumbnails are sharp enough
+        self.f.feedSizeSlider.setValue(600)  # the largest
+        self.assertEqual(self.f.feedSizeSlider.maximum(), 600)
+        wait_for(lambda: view.iconSize().height() == 600)
+        wait_for(lambda: not feed.place_timer.isActive())
+        self.assertLess(view.visualItemRect(view.item(0)).right(), view.viewport().width())  # a wide clip fits
+        self.ui.resize(2300, 1300)  # room for several large files
+        wait_for(lambda: view.visualItemRect(view.item(0)).size() == QSize(1067, 600))  # now at its full height
+        soft = contrast(1)
+        wait_for(lambda: sharp(0) and sharp(1), 20)  # the first is the clip
+        self.assertGreater(contrast(1), soft + 40)
+        self.assertFalse(sharp(view.count() - 1))  # far below: not read
+        view.scrollToBottom()
+        wait_for(lambda: sharp(view.count() - 1), 20)
+        # never more memory than allowed: the files not seen for longest are dropped
+        with patch.object(feed_page, "ICON_ROOM", 5_000_000):
+            view.scrollToTop()
+            view.item(2).setSelected(True)
+            wait_for(lambda: feed.icons_size <= 5_000_000 and sharp(1), 20)
+        self.assertEqual(feed.icons_size, sum(size for _icon, size in feed.icons.values()))
+
     def test_size_buttons(self):
         self.picture("fox.png")
         self.open_feed()
@@ -1302,7 +1357,7 @@ class FeedTest(unittest.TestCase):
         with patch.object(feed_page.ThumbMaker, "want", lambda maker, files: None):  # no thumbnails yet
             self.open_feed()
             self.watch(self.output)
-            icons = {self.f.feedList.item(i).icon().cacheKey() for i in range(3)}
+            icons = {self.icon(i).cacheKey() for i in range(3)}
             self.assertEqual(len(icons), 1)  # one placeholder, drawn once
         with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
             self.window.gallery.add([str(self.output / "p1.png")])

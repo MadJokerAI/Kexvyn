@@ -14,6 +14,7 @@ How it keeps up without slowing the window down:
 import os
 import tempfile
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from time import localtime, strftime
 
@@ -24,18 +25,20 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
                                QStyledItemDelegate, QStyleOptionViewItem)
 
 from . import comfy, icons, theme, video, win_thumbs
-from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
+from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a gallery
+CHANGED_ROLE = Qt.ItemDataRole.UserRole + 2  # when the file was changed
 GREEN = "#4ade80"  # the tick of a file already in a gallery
 SELECTED = "#2563eb"  # the frame around a selected file, when names are off
 NARROWEST, WIDEST = 0.4, 3.0  # without names: how wide a file's place can be, compared with its height
 TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
 THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
+ICON_ROOM = 200_000_000  # bytes: the memory drawn files may take; the ones not seen for longest are dropped first
 MOST_SHOWN = 3000  # newest files shown; a folder with years of output would otherwise make a huge list
 MOST_WATCHED = 300  # subfolders watched for changes, at most
 SCAN_PAUSE = 700  # ms to wait after a change before reading the folders: files often arrive in a burst
@@ -75,43 +78,44 @@ def scan(folders, depth=3):
     return files, subfolders
 
 
-def make_thumb(path, temp):
-    """A small picture of the file, at most THUMB_SIDE on its longer side. Null if it can't be read yet
+def make_thumb(path, temp, side=THUMB_SIDE):
+    """A small picture of the file, at most side pixels on its longer side. Null if it can't be read yet
     (a clip that is still being written, say)."""
-    image = win_thumbs.thumbnail(path, THUMB_SIDE, cached_only=True)  # one Windows already made: fastest
-    if not image.isNull():
-        return image
+    if side == THUMB_SIDE:
+        image = win_thumbs.thumbnail(path, side, cached_only=True)  # one Windows already made: fastest
+        if not image.isNull():
+            return image
     if is_video(path):
         if not video.FFMPEG:
             return QImage()
         frame = Path(temp) / f"frame{threading.get_ident()}.jpg"
         frame.unlink(missing_ok=True)
-        if not (grab_frame(path, frame, 0.5) or grab_frame(path, frame, 0)):
+        if not any(grab_frame(path, frame, at, max(side, THUMB_WIDTH)) for at in (0.5, 0)):
             return QImage()
         image = QImage(str(frame))
     else:
         reader = QImageReader(str(path))
         reader.setAutoTransform(True)
         size = reader.size()
-        if size.isValid() and max(size.width(), size.height()) > THUMB_SIDE:
+        if size.isValid() and max(size.width(), size.height()) > side:
             # read at the small size straight away: much faster than reading it whole and shrinking it
-            reader.setScaledSize(size.scaled(THUMB_SIDE, THUMB_SIDE, Qt.AspectRatioMode.KeepAspectRatio))
+            reader.setScaledSize(size.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio))
         image = reader.read()
     if image.isNull():
         return image
-    if max(image.width(), image.height()) > THUMB_SIDE:
-        image = image.scaled(THUMB_SIDE, THUMB_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+    if max(image.width(), image.height()) > side:
+        image = image.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
     return image
 
 
 class ThumbMaker(QThread):
     """Makes thumbnails in the background, one at a time, in the order asked for."""
-    made = Signal(str, QImage, float)  # path, its thumbnail (null when it couldn't be read), its time changed
+    made = Signal(str, QImage, float, int)  # path, its thumbnail (null: couldn't be read), time changed, side asked for
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.wanted = []  # (path, time changed), the first one next
+        self.wanted = []  # (path, time changed, how many pixels on its longer side), the first one next
         self.lock = threading.Condition()
         self.stopping = False
         self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-feed-", ignore_cleanup_errors=True)
@@ -143,18 +147,29 @@ class ThumbMaker(QThread):
                     self.lock.wait()
                 if self.stopping:
                     return
-                path, changed = self.wanted.pop(0)
+                path, changed, side = self.wanted.pop(0)
             try:
-                image = make_thumb(path, self.temp.name)
+                image = make_thumb(path, self.temp.name, side)
             except Exception:  # noqa: BLE001  one bad file must not stop the rest
                 image = QImage()
-            self.made.emit(path, image, changed)
+            self.made.emit(path, image, changed, side)
 
 
 class TickDelegate(QStyledItemDelegate):
     """Draws a file in the grid as usual, with a green tick in front of its name when it is in a gallery.
     Without names, only the picture is drawn, filling its place, with the tick in its top left corner."""
     names = True
+
+    def __init__(self, page):
+        super().__init__(page.ui.feedList)
+        self.page = page
+
+    def initStyleOption(self, opt, index):
+        """The picture comes from the page when the file is drawn, so only files that have been in view take memory."""
+        super().initStyleOption(opt, index)
+        opt.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
+        opt.icon = self.page.icon_for(index.data(PATH_ROLE), index.data(CHANGED_ROLE))
+        opt.decorationSize = self.page.ui.feedList.iconSize()
 
     def paint(self, painter, option, index):
         if not self.names:
@@ -177,9 +192,7 @@ class TickDelegate(QStyledItemDelegate):
 
     def paint_without_name(self, painter, option, index):
         place = option.rect
-        icon = index.data(Qt.ItemDataRole.DecorationRole)
-        if icon is not None:
-            icon.paint(painter, place)
+        self.page.icon_for(index.data(PATH_ROLE), index.data(CHANGED_ROLE)).paint(painter, place)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if option.state & QStyle.StateFlag.State_Selected:  # a blue frame and a blue tint over the picture
@@ -214,6 +227,9 @@ class FeedPage(QObject):
         self.known = {}  # file_key(source) -> (gallery folder, id): files already in a gallery
         self.rows = {}  # file_key(path) -> its row in the list
         self.drawn = {}  # drawn once, used for every file: placeholder squares and badge marks
+        self.icons = OrderedDict()  # files as drawn in the list (see icon_for) -> (icon, bytes), the latest used last
+        self.icons_size = 0  # the bytes they take together
+        self.unreadable = set()  # (file_key(path), time changed) of files that couldn't be read again, sharp
         self.scanned = False
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
@@ -234,6 +250,11 @@ class FeedPage(QObject):
         self.maker = ThumbMaker(self)
         self.maker.made.connect(self.thumb_made)
         self.maker.start()
+        self.sharpener = ThumbMaker(self)  # reads the files in view again, at the size they are shown
+        self.sharpener.made.connect(self.sharp_made)
+        self.sharpener.start()
+        self.sharp_timer = QTimer(self, singleShot=True, interval=150)
+        self.sharp_timer.timeout.connect(self.look_sharp)
 
         view = ui.feedList
         view.setViewMode(QListView.ViewMode.IconMode)
@@ -241,7 +262,11 @@ class FeedPage(QObject):
         view.setMovement(QListView.Movement.Static)
         view.setWordWrap(False)
         view.setSelectionMode(QListView.SelectionMode.ExtendedSelection)  # Ctrl or Shift to add several at once
-        view.setItemDelegate(TickDelegate(view))
+        for moved in (view.verticalScrollBar().valueChanged, view.verticalScrollBar().rangeChanged):
+            moved.connect(self.look_soon)
+        self.list_area = view.viewport()
+        self.list_area.installEventFilter(self)  # a larger window shows more files
+        view.setItemDelegate(TickDelegate(self))
         ui.feedTitleTick.setProperty("iconSize", 16)
         theme.set_icon(ui.feedTitleTick, "check", GREEN)  # in front of the name of a file that is in a gallery
         view.currentItemChanged.connect(lambda *_: self.show_details())
@@ -296,6 +321,10 @@ class FeedPage(QObject):
         if watched is self.ui.feedPreview and event.type() == QEvent.Type.MouseButtonDblClick:
             self.double_clicked()
             return True
+        if watched is self.list_area and not self.closing and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.look_soon()
+            if not self.ui.feedNamesCheck.isChecked() and not self.place_timer.isActive():
+                self.place_timer.start()  # wide pictures may have more or less room now
         return False
 
     # ----- remembered between runs
@@ -354,7 +383,9 @@ class FeedPage(QObject):
         if self.viewer is not None:
             self.viewer.close()
         self.scan_timer.stop()
+        self.sharp_timer.stop()
         self.maker.stop()
+        self.sharpener.stop()
         for task in self.tasks:
             task.wait()
 
@@ -474,8 +505,9 @@ class FeedPage(QObject):
         self.rows = {}
         waiting = []
         for path, _root, changed, _size in shown:
-            row = QListWidgetItem(self.icon_for(path, changed), Path(path).name, view)
+            row = QListWidgetItem(Path(path).name, view)
             row.setData(PATH_ROLE, path)
+            row.setData(CHANGED_ROLE, changed)
             row.setData(ADDED_ROLE, file_key(path) in self.known)
             row.setToolTip(self.tip_for(path))
             row.setSizeHint(self.cell(path, changed))
@@ -486,10 +518,11 @@ class FeedPage(QObject):
                 view.setCurrentItem(row, QItemSelectionModel.SelectionFlag.NoUpdate)  # keeps the selection as it is
             thumb = self.thumbs.get(file_key(path))
             if (not thumb or thumb[0] != changed) and self.failed.get(file_key(path), (None,))[0] != changed:
-                waiting.append((path, changed))
+                waiting.append((path, changed, THUMB_SIDE))
         view.blockSignals(False)
         view.verticalScrollBar().setValue(scroll)
         self.maker.want(waiting)
+        self.look_soon()
         empty = not shown
         view.setVisible(not empty)
         ui.feedEmptyLabel.setVisible(empty)
@@ -521,7 +554,12 @@ class FeedPage(QObject):
         if self.ui.feedNamesCheck.isChecked() or not thumb or thumb[0] != changed or thumb[1].isNull():
             return QSize(side, side)
         shape = thumb[1].width() / thumb[1].height()
-        return QSize(round(side * max(NARROWEST, min(WIDEST, shape))), side)
+        width, height = side * max(NARROWEST, min(WIDEST, shape)), side
+        view = self.ui.feedList
+        room = max(80, view.width() - 30 - 2 * view.spacing())  # 30: the scroll bar and the list's edges
+        if width > room:  # wider than the list: smaller, so all of it shows
+            width, height = room, height * room / width
+        return QSize(round(width), round(height))
 
     def cell(self, path, changed):
         """The room a file takes in the list: with names, a frame around it and a line for the name too."""
@@ -529,30 +567,55 @@ class FeedPage(QObject):
         return size + QSize(12, 34) if self.ui.feedNamesCheck.isChecked() else size
 
     def icon_for(self, path, changed):
-        """The thumbnail, centred in its place (see picture_size).
+        """The file as it is drawn in the list, centred in its place (see picture_size). Drawn when the file comes
+        into view, and kept for next time: the sharp one when it is there (see look_sharp), else the thumbnail.
         A file still waiting for its thumbnail gets a grey square that is drawn once and shared."""
-        side, ratio = self.ui.feedSizeSlider.value(), self.ui.devicePixelRatioF()
+        size, ratio = self.picture_size(path, changed), self.ui.devicePixelRatioF()
+        for sharp in (True, False):
+            key = self.icon_key(path, changed, size, sharp)
+            if key in self.icons:
+                self.icons.move_to_end(key)  # used just now: the last to be dropped
+                return self.icons[key][0]
         kind = "film" if is_video(path) else "image"
         thumb = self.thumbs.get(file_key(path))
-        waiting = not (thumb and thumb[0] == changed and not thumb[1].isNull())
-        shared = ("square", kind, side, ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
-        if waiting and shared in self.drawn:
-            return self.drawn[shared]
-        size = self.picture_size(path, changed)
+        if thumb and thumb[0] == changed and not thumb[1].isNull():
+            return self.keep_icon(key, self.draw_icon(thumb[1], size, kind))
+        shared = ("square", kind, size.width(), ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
+        if shared not in self.drawn:
+            self.drawn[shared] = self.draw_icon(None, size, kind)
+        return self.drawn[shared]
+
+    def icon_key(self, path, changed, size, sharp):
+        return file_key(path), changed, size.width(), size.height(), self.ui.devicePixelRatioF(), sharp
+
+    def keep_icon(self, key, icon):
+        """Keep a drawn file, and drop those not seen for the longest time when they take too much memory."""
+        if key in self.icons:
+            self.icons_size -= self.icons.pop(key)[1]
+        _path, _changed, width, height, ratio, _sharp = key
+        self.icons[key] = icon, round(width * height * ratio * ratio) * 4  # 4 bytes for each pixel
+        self.icons_size += self.icons[key][1]
+        while self.icons_size > ICON_ROOM and len(self.icons) > 1:
+            self.icons_size -= self.icons.popitem(last=False)[1][1]
+        return icon
+
+    def draw_icon(self, image, size, kind):
+        """A picture in its place, with its badge. No image: a grey square."""
+        ratio = self.ui.devicePixelRatioF()
         square = QPixmap(round(size.width() * ratio), round(size.height() * ratio))
         square.fill(Qt.GlobalColor.transparent)
         painter = QPainter(square)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if not waiting:
-            image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
+        if image is not None:
+            shown = image.scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
-            if 0 < square.width() - image.width() <= 2 or 0 < square.height() - image.height() <= 2:
+            if 0 < square.width() - shown.width() <= 2 or 0 < square.height() - shown.height() <= 2:
                 # a rounding error: fill the place, so no hairline shows beside the picture
-                image = thumb[1].scaled(square.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                shown = image.scaled(square.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
                                         Qt.TransformationMode.SmoothTransformation)
-            left, top = (square.width() - image.width()) // 2, (square.height() - image.height()) // 2
-            painter.drawImage(left, top, image)
-            picture = image.rect().translated(left, top)
+            left, top = (square.width() - shown.width()) // 2, (square.height() - shown.height()) // 2
+            painter.drawImage(left, top, shown)
+            picture = shown.rect().translated(left, top)
         else:  # not made yet, or it can't be read
             painter.fillRect(square.rect(), theme.color("#1d2027"))
             painter.setPen(theme.color("#6b7280"))
@@ -574,12 +637,12 @@ class FeedPage(QObject):
             painter.drawPixmap(box.x() + (badge - mark.width()) // 2, box.y() + (badge - mark.height()) // 2, mark)
         painter.end()
         square.setDevicePixelRatio(ratio)
-        if waiting:
-            self.drawn[shared] = QIcon(square)
-            return self.drawn[shared]
         return QIcon(square)
 
-    def thumb_made(self, path, image, changed):
+    def redraw(self, row):
+        self.ui.feedList.viewport().update(self.ui.feedList.visualItemRect(row))
+
+    def thumb_made(self, path, image, changed, _side):
         key = file_key(path)
         if image.isNull():
             self.failed[key] = (changed, None)  # tried again when the file changes (still being written)
@@ -588,13 +651,52 @@ class FeedPage(QObject):
         self.failed.pop(key, None)
         row = self.rows.get(key)
         if row is not None:
-            row.setIcon(self.icon_for(path, changed))
             if row.sizeHint() != self.cell(path, changed):  # its shape is known now
                 row.setSizeHint(self.cell(path, changed))
                 if not self.place_timer.isActive():
                     self.place_timer.start()
+            self.redraw(row)
+            self.look_soon()
             if row is self.ui.feedList.currentItem():
                 self.show_preview(path)
+
+    # ----- sharp pictures: drawn larger than its thumbnail, a file in view is read again, at the size it is shown
+    def sharp_side(self, path, changed):
+        """How many pixels the file needs on its longer side, or 0 when its thumbnail is sharp enough."""
+        size = self.picture_size(path, changed)
+        side = round(max(size.width(), size.height()) * self.ui.devicePixelRatioF())
+        return side if side > THUMB_SIDE * 1.1 else 0
+
+    def look_soon(self, *_):
+        if not self.sharp_timer.isActive():
+            self.sharp_timer.start()
+
+    def look_sharp(self):
+        """Ask for the files in view that aren't sharp yet. What was asked for before and has scrolled away is not read."""
+        view, wanted = self.ui.feedList, []
+        if self.closing or not view.isVisible():
+            return
+        seen = view.viewport().rect()
+        for row in self.rows.values():
+            path, changed = row.data(PATH_ROLE), row.data(CHANGED_ROLE)
+            side = self.sharp_side(path, changed) if view.visualItemRect(row).intersects(seen) else 0
+            if side and (file_key(path), changed) not in self.unreadable and \
+                    self.icon_key(path, changed, self.picture_size(path, changed), True) not in self.icons:
+                wanted.append((path, changed, side))
+        self.sharpener.want(wanted)
+
+    def sharp_made(self, path, image, changed, side):
+        row = self.rows.get(file_key(path))
+        if image.isNull():
+            self.unreadable.add((file_key(path), changed))  # its thumbnail is shown instead
+        elif row is not None and row.data(CHANGED_ROLE) == changed:
+            if side != self.sharp_side(path, changed):  # the size was changed meanwhile
+                self.look_soon()
+                return
+            size = self.picture_size(path, changed)
+            icon = self.draw_icon(image, size, "film" if is_video(path) else "image")
+            self.keep_icon(self.icon_key(path, changed, size, True), icon)
+            self.redraw(row)
 
     def pick_size(self, name):
         """Small, Medium or Large: that size at once, without the slider."""
@@ -638,11 +740,19 @@ class FeedPage(QObject):
         self.changed.emit()
 
     def place_again(self):
-        """Lay the files out again after their shapes became known, with the same file still at the top."""
+        """Lay the files out again after their shapes became known or the window was resized, with the same
+        file still at the top."""
         view = self.ui.feedList
+        if self.closing:
+            return
         top = next((view.item(i) for i in range(view.count())
                     if view.visualItemRect(view.item(i)).bottom() > 0), None) if view.verticalScrollBar().value() else None
+        for row in self.rows.values():
+            size = self.cell(row.data(PATH_ROLE), row.data(CHANGED_ROLE))
+            if row.sizeHint() != size:
+                row.setSizeHint(size)
         view.doItemsLayout()
+        self.look_soon()
         if top is not None:
             view.scrollToItem(top, QListView.ScrollHint.PositionAtTop)
 

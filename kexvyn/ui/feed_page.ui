@@ -224,7 +224,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         <item>
          <widget class="QSlider" name="feedSizeSlider">
           <property name="minimum"><number>80</number></property>
-          <property name="maximum"><number>320</number></property>
+          <property name="maximum"><number>600</number></property>
           <property name="value"><number>140</number></property>
           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
           <property name="minimumSize"><size><width>120</width><height>0</height></size></property>
