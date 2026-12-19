@@ -269,6 +269,8 @@ class MainWindow(QObject):
         self.notes = NotesPage(self.gallery, ui)  # Notes & Ideas: also in its own files (notes_page.py and .ui)
         ui.pages.addWidget(self.notes.ui)
         self.notes.changed.connect(self.save_timer.start)
+        self.notes_handle = self.notes.split_handle
+        self.notes_handle.installEventFilter(self)  # it draws a small grip
         self.gallery.noteWanted.connect(self.notes.offer_menu)  # Add to note… in the Gallery and the Feed
         self.feed.noteWanted.connect(self.notes.offer_menu)
         self.feed.letGoWanted.connect(self.let_go)
@@ -1642,7 +1644,7 @@ class MainWindow(QObject):
     def eventFilter(self, watched, event):
         if watched is self.ui and event.type() == QEvent.Type.Show:
             QTimer.singleShot(0, self.fit_timeline)  # the sizes are known once it is shown
-        if watched is self.split_handle:
+        if watched in (self.split_handle, self.notes_handle):
             if event.type() == QEvent.Type.Paint:
                 self.paint_grip(watched)
                 return True

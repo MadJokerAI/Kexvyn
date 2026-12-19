@@ -6,7 +6,7 @@ being written on the right. Typing is saved after a short pause, so the disk isn
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QToolTip
 
@@ -21,7 +21,8 @@ NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder,
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
 SAVE_PAUSE = 600  # milliseconds after the last key before the note is saved
 MENU_NOTES = 15  # notes offered by "Add to note…", the most recently changed first
-THUMB_SIZE = QSize(160, 100)
+NAME_WIDTH = 100  # the least room for a file's name below its thumbnail; a longer one is shortened
+FILES_HEIGHT = 188  # the buttons and thumbnails below the divider, until it is dragged
 
 
 def when(seconds):
@@ -48,10 +49,16 @@ class NotesPage(QObject):
         files.setFlow(QListView.Flow.LeftToRight)
         files.setWrapping(False)  # one row that scrolls sideways
         files.setMovement(QListView.Movement.Static)
-        files.setIconSize(THUMB_SIZE)
-        files.setGridSize(QSize(THUMB_SIZE.width() + 16, THUMB_SIZE.height() + 30))
         files.setWordWrap(False)
         files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+
+        # the divider between the text and the thumbnails: the thumbnails grow with their part
+        self.files_height = FILES_HEIGHT
+        self.split_handle = ui.notesSplitter.handle(1)  # app.py draws a small grip on it, as above the timeline
+        self.split_handle.setToolTip("Drag up for bigger thumbnails, down for more text")
+        ui.notesSplitter.splitterMoved.connect(self.divider_dragged)
+        ui.notesSplitter.installEventFilter(self)
+        files.installEventFilter(self)
 
         ui.newNoteButton.clicked.connect(self.new_note)
         ui.deleteNoteButton.clicked.connect(self.delete_note)
@@ -128,11 +135,42 @@ class NotesPage(QObject):
         return "gallery" if gallery is not None and clicked is gallery else "choose" if clicked is choose else "later"
 
     def save(self):
-        return {"notes_folder": self.chosen}
+        return {"notes_folder": self.chosen, "notes_files_height": self.files_height}
 
     def restore(self, data):
         if isinstance(data.get("notes_folder"), str):
             self.chosen = data["notes_folder"]
+        if type(data.get("notes_files_height")) is int and data["notes_files_height"] > 0:
+            self.files_height = data["notes_files_height"]
+            self.place_divider()
+
+    # ----- the divider between the text and the thumbnails
+    def divider_dragged(self, *_):
+        self.files_height = self.ui.notesSplitter.sizes()[1]
+        self.changed.emit()
+
+    def place_divider(self):
+        """The thumbnails keep the height they were dragged to; the text gets the rest."""
+        splitter = self.ui.notesSplitter
+        splitter.setSizes([max(1, splitter.height() - splitter.handleWidth() - self.files_height), self.files_height])
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize:
+            if watched is self.ui.notesSplitter:
+                QTimer.singleShot(0, self, self.place_divider)  # the window was resized: once Qt is done with it
+            else:
+                self.size_files()
+        return False
+
+    def size_files(self):
+        """Thumbnails as high as their part allows, each with the width its picture needs."""
+        view = self.ui.noteFilesList
+        high = view.height() - 50  # room for the name and the scroll bar
+        view.setIconSize(QSize(round(high * 1.6), high))
+        for row in range(view.count()):
+            item = view.item(row)
+            wide = item.icon().actualSize(view.iconSize()).width()
+            item.setSizeHint(QSize(max(wide, NAME_WIDTH) + 16, high + 30))
 
     def shown(self):
         """The page came into view: read the notes again. The very first time, ask where they go."""
@@ -308,12 +346,12 @@ class NotesPage(QObject):
                 item.setData(FILE_ROLE, name)
                 thumb = QPixmap(str(self.note.thumb(name)))
                 if not thumb.isNull():
-                    item.setIcon(QIcon(thumb.scaled(THUMB_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
-                                                    Qt.TransformationMode.SmoothTransformation)))
+                    item.setIcon(QIcon(thumb))  # the list draws it at its own icon size
                 kind = "Clip" if is_video(name) else "Picture"
                 gone = "" if self.note.path(name).is_file() else "  (not found)"
                 item.setToolTip(f"{kind}: {name}{gone}")
                 view.addItem(item)
+        self.size_files()
         self.show_buttons()
 
     def show_buttons(self):

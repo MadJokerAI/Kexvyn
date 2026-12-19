@@ -714,6 +714,43 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(opened, ["c.png"])
         self.assertEqual(self.boxes, [])
 
+    def test_notes_divider(self):
+        page, splitter = self.window.notes, self.window.notes.ui.notesSplitter
+        page.set_root(self.dir / "Notes")
+        page.new_note()
+        page.add_files([str(self.picture("a.png"))])
+        self.click(self.ui.notesPageButton)
+        files = page.ui.noteFilesList
+        wait_for(lambda: splitter.sizes()[1] == notes_page.FILES_HEIGHT)
+        self.assertEqual(files.iconSize(), QSize(160, 100))  # as before the divider could be dragged
+        handle, middle = splitter.handle(1), splitter.handle(1).rect().center()
+        QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=middle)
+        for up in (20, 20, 80):  # 120 in all: the handle moves along each time
+            spot = middle - QPoint(0, up)
+            QApplication.sendEvent(handle, QMouseEvent(
+                                              QEvent.Type.MouseMove, QPointF(spot), QPointF(handle.mapToGlobal(spot)),
+                                              Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                                              Qt.KeyboardModifier.NoModifier))
+        QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=middle)
+        dragged = splitter.sizes()[1]
+        self.assertEqual(dragged, notes_page.FILES_HEIGHT + 120)
+        self.assertEqual(files.iconSize().height(), 100 + 120)  # the thumbnails grew with it
+        self.assertEqual(page.save()["notes_files_height"], dragged)
+        # a much smaller window and back: the thumbnails keep their height
+        size = self.ui.size()
+        self.ui.resize(size.width(), 500)
+        QTest.qWait(50)
+        self.assertGreaterEqual(page.ui.noteTextEdit.height(), 80)
+        self.ui.resize(size)
+        wait_for(lambda: splitter.sizes()[1] == dragged)
+        # remembered; a damaged setting is ignored
+        page.files_height = 1
+        page.restore({"notes_files_height": dragged})
+        self.assertEqual(splitter.sizes()[1], dragged)
+        for wrong in ("300", -5, True, None):
+            page.restore({"notes_files_height": wrong})
+            self.assertEqual(page.files_height, dragged)
+
     def edit_shown(self):
         """Turn the picture the viewer shows. Returns the viewer."""
         v = self.feed.viewer

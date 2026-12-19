@@ -96,7 +96,7 @@ class NotesTest(unittest.TestCase):
         self.assertEqual(len(self.asked), 1)  # only once
         with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: str(self.gallery)):
             self.page.choose_folder()
-        self.assertEqual(self.page.save(), {"notes_folder": str(self.gallery / "Notes")})
+        self.assertEqual(self.page.save()["notes_folder"], str(self.gallery / "Notes"))
         with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: str(plain)):
             self.page.choose_folder()
         self.assertEqual(self.page.root(), plain)

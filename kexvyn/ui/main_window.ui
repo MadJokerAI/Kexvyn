@@ -71,7 +71,7 @@ QListWidget#settingsSections { outline: none; }
 QListWidget#settingsSections::item { padding: 9px 10px; }
 QWidget#galleryVersionsBox { background: transparent; }
 QListWidget#galleryList::item:selected { background: #2563eb; }
-QSplitter::handle { background: transparent; }
+QSplitter::handle, #notesSplitter, #noteFilesPane { background: transparent; }
 QScrollBar { background: transparent; border: none; margin: 0px; }
 QScrollBar:vertical { width: 10px; }
 QScrollBar:horizontal { height: 10px; }
