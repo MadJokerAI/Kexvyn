@@ -180,7 +180,7 @@ QDialog { background: #13151a; }</string>
       <item>
        <widget class="QPushButton" name="imagesPageButton">
         <property name="text">
-         <string>Images</string>
+         <string>Image</string>
         </property>
         <property name="minimumSize">
          <size>
@@ -193,28 +193,6 @@ QDialog { background: #13151a; }</string>
         </property>
         <property name="autoExclusive">
          <bool>true</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="metadataPageButton">
-        <property name="text">
-         <string>Metadata</string>
-        </property>
-        <property name="minimumSize">
-         <size>
-          <width>120</width>
-          <height>32</height>
-         </size>
-        </property>
-        <property name="checkable">
-         <bool>true</bool>
-        </property>
-        <property name="autoExclusive">
-         <bool>true</bool>
-        </property>
-        <property name="checked">
-         <bool>false</bool>
         </property>
        </widget>
       </item>
@@ -266,6 +244,31 @@ QDialog { background: #13151a; }</string>
        </widget>
       </item>
       <item>
+       <widget class="QPushButton" name="projectsPageButton">
+        <property name="text">
+         <string>Projects</string>
+        </property>
+        <property name="toolTip">
+         <string>Work in Merge / Edit that you saved to go on with later</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>120</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="autoExclusive">
+         <bool>true</bool>
+        </property>
+        <property name="checked">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="notesPageButton">
         <property name="text">
          <string>Notes &amp;&amp; Ideas</string>
@@ -291,12 +294,9 @@ QDialog { background: #13151a; }</string>
        </widget>
       </item>
       <item>
-       <widget class="QPushButton" name="projectsPageButton">
+       <widget class="QPushButton" name="metadataPageButton">
         <property name="text">
-         <string>Projects</string>
-        </property>
-        <property name="toolTip">
-         <string>Work in Merge / Edit that you saved to go on with later</string>
+         <string>Metadata</string>
         </property>
         <property name="minimumSize">
          <size>
@@ -5812,7 +5812,7 @@ QDialog { background: #13151a; }</string>
                  <string>Edited</string>
                 </property>
                 <property name="toolTip">
-                 <string>Show only files with edited versions, saved with Edit in Video or Edit in Images</string>
+                 <string>Show only files with edited versions, saved with Edit in Video or Edit in Image</string>
                 </property>
                </widget>
               </item>
@@ -6553,7 +6553,7 @@ QDialog { background: #13151a; }</string>
                     <enum>Qt::TextElideMode::ElideMiddle</enum>
                    </property>
                    <property name="toolTip">
-                    <string>Edited versions saved from this item with Edit in Video or Edit in Images. Double-click one to open it</string>
+                    <string>Edited versions saved from this item with Edit in Video or Edit in Image. Double-click one to open it</string>
                    </property>
                   </widget>
                  </item>

@@ -38,12 +38,12 @@ def draw_off_screen():
 
 draw_off_screen()
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
-from kexvyn import merge_preview, project_bar, projects, projects_page
+from kexvyn import merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -587,7 +587,7 @@ class AppTest(unittest.TestCase):
         self.pick_preset_choice("Delete “Clean 20”…")
         self.assertEqual(self.preset_choices(), ["Preset…", "Instagram + logo", "", "Save current settings as new preset…"])
         self.assertEqual(ui.sizeSlider.value(), 20)  # the page's settings stay
-        # in Single / Batch and Merge / Edit, which share the settings, but not on the Images page
+        # in Single / Batch and Merge / Edit, which share the settings, but not on the Image page
         self.click(ui.mergeIntoOneButton)
         self.assertTrue(ui.presetCombo.isVisible())
         self.pick_preset_choice("Instagram + logo")
@@ -1784,8 +1784,8 @@ class AppTest(unittest.TestCase):
         ui.galleryList.setCurrentRow(0)  # the clip
         self.assertEqual(ui.galleryEditButton.text(), "Edit in Video")
         ui.galleryList.setCurrentRow(1)
-        self.assertEqual(ui.galleryEditButton.text(), "Edit in Images")
-        self.click(ui.galleryEditButton)  # the picture goes to the Images page, selected
+        self.assertEqual(ui.galleryEditButton.text(), "Edit in Image")
+        self.click(ui.galleryEditButton)  # the picture goes to the Image page, selected
         self.assertIs(ui.pages.currentWidget(), ui.videoPage)
         self.assertEqual(self.window.mode, "image")
         self.assertTrue(ui.imagesPageButton.isChecked())
@@ -2538,6 +2538,44 @@ class AppTest(unittest.TestCase):
         self.window.open_start_page()
         self.assertEqual(self.window.page_name(), "video")
 
+    def test_page_order(self):
+        """The pages start in Kexvyn's order; the list in Settings changes it, and it is remembered."""
+        def shown():
+            names = {getattr(self.ui, button): name for name, button in kexvyn_app.PAGE_BUTTONS.items()}
+            return [names[button] for button in sorted(names, key=lambda button: button.x())]
+        default = ["video", "images", "gallery", "feed", "projects", "notes", "metadata"]
+        self.assertEqual(shown(), default)
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        pages = dialog.pageOrderList
+        self.assertEqual([pages.item(row).text() for row in range(7)],
+                         ["Video", "Image", "Gallery", "Feed", "Projects", "Notes & Ideas", "Metadata"])
+        self.assertFalse(dialog.pageUpButton.isEnabled() or dialog.pageOrderDefaultButton.isEnabled())
+        pages.setCurrentRow(6)
+        self.assertFalse(dialog.pageDownButton.isEnabled())
+        self.click(dialog.pageUpButton)
+        self.click(dialog.pageUpButton)
+        QApplication.processEvents()
+        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "metadata", "projects", "notes"])
+        self.assertEqual(pages.currentItem().text(), "Metadata")  # still selected, to move it further
+        pages.model().moveRow(QModelIndex(), 3, QModelIndex(), 0)  # as a drag does: the Feed first
+        QApplication.processEvents()
+        mine = ["feed", "video", "images", "gallery", "metadata", "projects", "notes"]
+        self.assertEqual(shown(), mine)
+        self.click(self.ui.feedPageButton)  # they still open their own pages
+        self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
+        self.restart()
+        QApplication.processEvents()
+        self.assertEqual(shown(), mine)
+        self.window.show_app_settings()
+        self.click(self.window.settings_dialog.pageOrderDefaultButton)
+        QApplication.processEvents()
+        self.assertEqual(shown(), default)
+        # a page that came later goes to its usual place; nonsense is left out
+        self.assertEqual(page_order.tidy(["feed", "video", "gallery", 5, "feed", "gone", []], default),
+                         ["feed", "projects", "notes", "metadata", "video", "images", "gallery"])
+        self.assertEqual(page_order.tidy("x", default), default)
+
     def test_folders_in_settings(self):
         """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""
         old, new, merged = self.dir / "old notes", self.dir / "new notes", self.dir / "merged"
@@ -2601,7 +2639,7 @@ class AppTest(unittest.TestCase):
         self.restart()
         self.assertEqual(mode(), "Remove")
         self.click(self.ui.imagesPageButton)
-        self.assertEqual(mode(), "Remove")  # the Images page too
+        self.assertEqual(mode(), "Remove")  # the Image page too
         self.click(self.ui.videoPageButton)
         choose("metadataAlwaysKeepButton")
         self.restart()
@@ -3116,7 +3154,7 @@ class AppTest(unittest.TestCase):
         with patch.object(bar, "free_space", lambda: 10):
             self.click(page.ui.projectDuplicateButton)
         self.assertIn("isn't enough room", self.boxes.pop())
-        # open it with a double-click: in Merge / Edit, also when the Images page was used last
+        # open it with a double-click: in Merge / Edit, also when the Image page was used last
         self.click(ui.imagesPageButton)
         self.click(ui.projectsPageButton)
         copy = page.current().folder
@@ -3210,7 +3248,7 @@ class AppTest(unittest.TestCase):
         delete("Last")
         self.assertIn("open on the Video page", asked[-1])
         self.assertEqual((self.names_in_list(), window.current, bar.project), ([], "", None))
-        # the same when the Images page was used last: its own list stays
+        # the same when the Image page was used last: its own list stays
         bar.open(next(p.folder for p in page.projects if p.name == "Other"))
         self.assertEqual(len(self.names_in_list()), 3)
         self.click(ui.imagesPageButton)
@@ -3395,7 +3433,7 @@ class AppTest(unittest.TestCase):
         ui = self.ui
         self.assertFalse(hasattr(ui, "mergePageButton"))  # merging is part of the Video page
         order = sorted((ui.videoPageButton, ui.imagesPageButton), key=lambda button: button.x())
-        self.assertEqual([button.text() for button in order], ["Video", "Images"])
+        self.assertEqual([button.text() for button in order], ["Video", "Image"])
         self.assertEqual([ui.saveEachButton.text(), ui.mergeIntoOneButton.text()], ["Single / Batch", "Merge / Edit"])
         self.assertLess(ui.saveEachButton.mapTo(ui, QPoint()).y(), ui.fileList.mapTo(ui, QPoint()).y())
         self.click(ui.mergeIntoOneButton)
@@ -3733,7 +3771,7 @@ class AppTest(unittest.TestCase):
         self.click(ui.saveEachButton)
         self.assertEqual(self.names_in_list(), ["b.mp4", "a.mp4", "c.mp4", "d.mp4"])
         self.assertFalse(self.window.remove_buttons.numbered)
-        self.click(ui.imagesPageButton)  # the Images page has a list of its own
+        self.click(ui.imagesPageButton)  # the Image page has a list of its own
         self.assertEqual(self.names_in_list(), [])
         self.click(ui.videoPageButton)
         self.click(ui.mergeIntoOneButton)
@@ -4305,7 +4343,7 @@ class AppTest(unittest.TestCase):
         QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))  # nothing to search on the Video page
         self.assertTrue(ui.galleryFindBar.isHidden() and ui.promptFindBar.isHidden())
 
-    # ----- Images page
+    # ----- Image page
     def photo(self, name="photo.jpg", size=(300, 200), color="#00ff00", **tags):
         """A JPEG with EXIF tags written by ExifTool, e.g. **{"Orientation#": "6"} (stored on its side)."""
         image = QImage(*size, QImage.Format.Format_RGB32)

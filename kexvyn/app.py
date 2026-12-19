@@ -15,10 +15,10 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRectF, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
-from . import __version__, comfy, exiftool, images, presets, state, theme, video
+from . import __version__, comfy, exiftool, images, page_order, presets, state, theme, video
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
@@ -51,9 +51,9 @@ MUSIC_FILTER = "Audio (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.opus *.wma);;All f
 VIDEO_HINT = "Drop videos or logos here"
 IMAGE_HINT = "Drop images here"
 MERGE_HINT = "Drop the clips to merge here"
-PICTURE_FILTER = f"Images ({' '.join('*' + ext for ext in images.IMAGE_EXTS)})"  # the Images page reads TIFF too
+PICTURE_FILTER = f"Images ({' '.join('*' + ext for ext in images.IMAGE_EXTS)})"  # the Image page reads TIFF too
 
-# texts that differ on the Images page: widget, property, text there
+# texts that differ on the Image page: widget, property, text there
 IMAGE_TEXTS = (
     ("addVideoButton", "text", "+  Add images"),
     ("useLogoCheck", "text", "Add logo to images"),
@@ -99,9 +99,10 @@ SHORTEST_PIECE = 0.2  # seconds
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
 # the pages by the name used in the settings file, and the choices for Start page in Settings
-PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "metadata": "metadataPageButton",
-                "gallery": "galleryPageButton", "feed": "feedPageButton", "notes": "notesPageButton",
-                "projects": "projectsPageButton"}
+# the pages are in their default order, the same as in main_window.ui; Settings can change it (page_order.py)
+PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
+                "feed": "feedPageButton", "projects": "projectsPageButton", "notes": "notesPageButton",
+                "metadata": "metadataPageButton"}
 START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "gallery": "startGalleryButton",
                  "last": "startLastButton"}
 DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "folder": "doneFolderButton"}
@@ -256,7 +257,7 @@ class MainWindow(QObject):
         self.page_files = {"video": ([], -1, None), "image": ([], -1, None)}
         self.picture = QImage()  # the selected picture, upright
         self.picture_shown = None  # the options its canvas in the preview was made with
-        self.video_texts = {}  # the Video page's texts, put back when leaving the Images page or Merge / Edit
+        self.video_texts = {}  # the Video page's texts, put back when leaving the Image page or Merge / Edit
         self.playing = False
         self.loading = False
         self.still_ms = 0
@@ -270,7 +271,7 @@ class MainWindow(QObject):
         self.gallery.letGoWanted.connect(self.let_go)
         self.outside_gallery = ""  # where files from the gallery were last saved: never into the gallery itself
         self.edits_saved = False  # a save noted an edited version in a gallery
-        self.from_gallery = {}  # a file sent by Edit in Video / Images -> (its gallery folder, its item id)
+        self.from_gallery = {}  # a file sent by Edit in Video / Image -> (its gallery folder, its item id)
         # the Feed page lives in its own files (feed_page.py and ui/feed_page.ui) and is added to the pages here
         self.feed = FeedPage(self.gallery, ui)
         ui.pages.addWidget(self.feed.ui)
@@ -442,6 +443,11 @@ class MainWindow(QObject):
         ui.setAcceptDrops(True)
         ui.installEventFilter(self)
         self.theme_mode = "Dark"
+        self.page_order = list(PAGE_BUTTONS)  # the page buttons from left to right
+        self.page_row = ui.findChild(QHBoxLayout, "pageButtons")
+        # Kept although nothing else uses it: moving the buttons ties them to this widget in Python, and without a
+        # lasting reference to it they would count as deleted a moment later.
+        self.page_row_widget = self.page_row.parentWidget()
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
         self.metadata_start = "last"  # or "Keep" or "Remove": what the Metadata tab is on when Kexvyn starts
         self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
@@ -596,7 +602,7 @@ class MainWindow(QObject):
         return sliders, checks, choices
 
     def shared(self):
-        """Widgets both pages share: they are not part of the Video or Images page."""
+        """Widgets both pages share: they are not part of the Video or Image page."""
         ui = self.ui
         return ({"gallery_thumb": ui.gallerySizeSlider},
                 {"gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck,
@@ -645,7 +651,7 @@ class MainWindow(QObject):
         data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
-                 "start_page": self.start_page, "last_page": self.page_name(),
+                 "page_order": self.page_order, "start_page": self.start_page, "last_page": self.page_name(),
                  "when_done": self.when_done, "metadata_start": self.metadata_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
@@ -725,7 +731,7 @@ class MainWindow(QObject):
                             max(length.minimum(), min(length.maximum(), data["music_length"])))
 
     def restore_state(self):
-        """The Video page's settings are at the top of the file, the Images page's under "images"."""
+        """The Video page's settings are at the top of the file, the Image page's under "images"."""
         data = state.load(self.state_file)
         sliders, checks = self.shared()
         for name, slider in sliders.items():
@@ -779,6 +785,7 @@ class MainWindow(QObject):
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
+        self.set_page_order(page_order.tidy(data.get("page_order"), list(PAGE_BUTTONS)))
         if data.get("start_page") in START_BUTTONS:
             self.start_page = data["start_page"]
         if data.get("when_done") in DONE_BUTTONS:
@@ -850,6 +857,11 @@ class MainWindow(QObject):
         page = self.last_page if self.start_page == "last" else self.start_page
         if page != self.page_name():
             getattr(self.ui, PAGE_BUTTONS[page]).click()
+
+    def set_page_order(self, order):
+        self.page_order = order
+        page_order.put_in_order(self.page_row, [getattr(self.ui, PAGE_BUTTONS[page]) for page in order])
+        self.save_timer.start()
 
     def pick_start_page(self, page):
         self.start_page = page
@@ -965,6 +977,9 @@ class MainWindow(QObject):
                 button = getattr(dialog, name)
                 dialog.startGroup.addButton(button)
                 button.clicked.connect(lambda _=False, p=page: self.pick_start_page(p))
+            texts = {page: getattr(self.ui, button).text().replace("&&", "&") for page, button in PAGE_BUTTONS.items()}
+            dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), texts)
+            dialog.order_list.changed.connect(self.set_page_order)
             dialog.doneGroup = QButtonGroup(dialog)
             for what, name in DONE_BUTTONS.items():
                 button = getattr(dialog, name)
@@ -1015,6 +1030,7 @@ class MainWindow(QObject):
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
+        dialog.order_list.show(self.page_order)
         getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
         getattr(dialog, VIEWER_BUTTONS[self.feed.viewer_size]).setChecked(True)
         getattr(dialog, SIDE_BUTTONS[self.feed.viewer_side]).setChecked(True)
@@ -1381,7 +1397,7 @@ class MainWindow(QObject):
         self.mode = mode
         if self.page_data.get(page_of(mode)):
             self.apply_page_state(self.page_data[page_of(mode)])
-        # the first time, the Images page starts from the Video page's settings
+        # the first time, the Image page starts from the Video page's settings
         self.show_mode()
         ui.fileList.blockSignals(True)
         ui.fileList.clear()
@@ -1762,7 +1778,7 @@ class MainWindow(QObject):
                 QTimer.singleShot(0, ui, lambda: self.ask_about_pictures(pictures))  # not after the window closed
 
     def ask_about_pictures(self, pictures):
-        """Pictures dropped on the Video page: a logo (in which slot), or pictures for the Images page?"""
+        """Pictures dropped on the Video page: a logo (in which slot), or pictures for the Image page?"""
         ui = self.ui
         dialog = load_ui("picture_drop.ui", ui)
         first = images.read(pictures[0])
@@ -1943,7 +1959,7 @@ class MainWindow(QObject):
         return self.key_of(item) if item is not None else ""
 
     def gallery_item_of(self, path):
-        """The gallery and item a file belongs to: one sent by Edit in Video / Images (also a version),
+        """The gallery and item a file belongs to: one sent by Edit in Video / Image (also a version),
         or the gallery's own copy of an item. None for any other file."""
         known = self.from_gallery.get(os.path.normcase(os.path.abspath(path)))
         if known:
@@ -1953,7 +1969,7 @@ class MainWindow(QObject):
         return None
 
     def edit_from_gallery(self, path, mode, root, item_id):
-        """Edit in Video / Edit in Images: switch to that page, add the file and select it."""
+        """Edit in Video / Edit in Image: switch to that page, add the file and select it."""
         self.from_gallery[os.path.normcase(os.path.abspath(path))] = (root, item_id)
         getattr(self.ui, MODE_BUTTONS[mode]).click()
         if mode == "video":  # a saved version is made by Single / Batch, not by Merge / Edit
@@ -2036,7 +2052,7 @@ class MainWindow(QObject):
         self.select_video(None)
 
     def clear_video_page(self):
-        """Empty the Video page's list, also while the Images page shows its own."""
+        """Empty the Video page's list, also while the Image page shows its own."""
         if self.mode == "image":
             self.page_files["video"] = ([], -1, None)
         else:

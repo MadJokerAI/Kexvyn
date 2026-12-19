@@ -128,7 +128,7 @@ QPushButton#imagesButton { background: #3b82f6; color: #ffffff; padding: 0px 16p
      <property name="spacing"><number>8</number></property>
      <item>
       <widget class="QPushButton" name="imagesButton">
-       <property name="text"><string>Add to the Images page</string></property>
+       <property name="text"><string>Add to the Image page</string></property>
        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
       </widget>
      </item>

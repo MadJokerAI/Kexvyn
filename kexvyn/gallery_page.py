@@ -915,7 +915,7 @@ class GalleryPage(QObject):
                                           "No files here were made with the picked model and LoRA." if self.model and self.lora else
                                           "No files here were made with the picked model." if self.model else
                                           "No files here were made with the picked LoRA." if self.lora else
-                                          "No edited files here yet. Use Edit in Video or Edit in Images, then save."
+                                          "No edited files here yet. Use Edit in Video or Edit in Image, then save."
                                           if self.ui.galleryEditedCheck.isChecked() and self.gallery else
                                           "No merged clips here yet. Merge clips with Merge / Edit and choose "
                                           "Add to the Gallery." if self.ui.galleryMergedCheck.isChecked() and self.gallery else
@@ -1452,13 +1452,13 @@ class GalleryPage(QObject):
             button.setEnabled(there)
         ui.galleryRemoveButton.setEnabled(True)
         picture = is_image(file)
-        ui.galleryEditButton.setText("Edit in Images" if picture else "Edit in Video")
+        ui.galleryEditButton.setText("Edit in Image" if picture else "Edit in Video")
         what = "this version" if path else "the gallery's copy"
-        ui.galleryEditButton.setToolTip(f"Add {what} to the {'Images' if picture else 'Video'} page to add a logo, "
+        ui.galleryEditButton.setToolTip(f"Add {what} to the {'Image' if picture else 'Video'} page to add a logo, "
                                         "text or colour. The result becomes a version of this item")
 
     def edit_item(self):
-        """Edit in Video or Edit in Images: the gallery's copy goes to that page's list."""
+        """Edit in Video or Edit in Image: the gallery's copy goes to that page's list."""
         item = self.current()
         gallery = self.gallery_of(item) if item else None
         if gallery is None:

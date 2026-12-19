@@ -9,7 +9,7 @@ so a preset from an older version keeps working when new settings are added. "ga
 the saved clips to the Gallery.
 """
 
-# Settings of Merge / Edit and the Images page, not of a single clip
+# Settings of Merge / Edit and the Image page, not of a single clip
 LEFT_OUT = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_name", "timeline_height",
             "image_size", "image_canvas", "image_format")
 
