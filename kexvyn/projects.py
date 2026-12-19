@@ -1,4 +1,5 @@
-"""Projects: how the work in Merge / Edit is kept and read back. The buttons and windows are in project_bar.py.
+"""Projects: how the work in Merge / Edit is kept and read back. The buttons and windows are in project_bar.py
+and projects_page.py.
 
 Each project is a folder inside the projects folder, which the user chooses the first time:
 
@@ -27,11 +28,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from PySide6.QtCore import QCoreApplication, QEventLoop
+
 from .gallery import PROJECT_FILE, free_path
 from .notes import make_thumb, read
 
 VERSION = 1  # of project.json
-PROJECTS_FOLDER = "Projects"  # the name of the projects' own folder inside a gallery folder
+PROJECTS_FOLDER = "Projects"  # their own folder when the user chooses a gallery folder
+DOCUMENTS_FOLDER = "Kexvyn Projects"  # the one suggested the first time, in Documents
 BACKUP_FILE = PROJECT_FILE + ".bak"
 COPIES = "files"
 PICTURE = "picture.jpg"
@@ -123,6 +127,91 @@ def load_all(root):
     return sorted(found, key=lambda project: project.changed, reverse=True)
 
 
+def size_text(size):
+    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{max(1, round(size / 1e6))} MB"
+
+
+def copies_of(project):
+    """The files the project uses that are its own copies."""
+    return [Path(path) for path in files_of(project.content) if Path(path).parent == project.folder / COPIES and Path(path).is_file()]
+
+
+def size_of_copies(project):
+    return sum(path.stat().st_size for path in copies_of(project))
+
+
+def copy_name(name, taken):
+    """A name for a duplicate: "Trip copy", then "Trip copy 2"..."""
+    wanted, number = f"{name} copy", 2
+    while wanted in taken:
+        wanted, number = f"{name} copy {number}", number + 1
+    return wanted
+
+
+def write(folder, data):
+    """Write project.json and its .bak. The new file is swapped in whole, so a crash can't leave half a file."""
+    new = folder / (PROJECT_FILE + ".new")
+    new.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(new, folder / PROJECT_FILE)
+    try:
+        shutil.copyfile(folder / PROJECT_FILE, folder / BACKUP_FILE)
+    except OSError:
+        pass  # it helps, but is never a reason not to save
+
+
+def read_data(project):
+    """What is in its project.json now, to write it again with something changed."""
+    data = read(project.folder / PROJECT_FILE) or read(project.folder / BACKUP_FILE)
+    if data is None:
+        raise OSError(f"The project's folder is no longer there:\n{project.folder}")
+    return data
+
+
+def rename(project, name):
+    write(project.folder, read_data(project) | {"name": name})
+
+
+def duplicate(project, root, name, on_progress=lambda fraction: None, stopped=lambda: False):
+    """Another project like this one, with copies of its own copies. Returns its folder."""
+    data, files = read_data(project), copies_of(project)
+    total, done = max(1, size_of_copies(project)), 0
+
+    def count(size):
+        nonlocal done
+        done += size
+        on_progress(min(1.0, done / total))
+    folder = new_folder(root)
+    try:
+        if files:
+            (folder / COPIES).mkdir()
+        for file in files:
+            copy_file(file, folder / COPIES / file.name, count, stopped)
+        if (project.folder / PICTURE).is_file():
+            shutil.copyfile(project.folder / PICTURE, folder / PICTURE)
+        now = time.time()
+        write(folder, data | {"name": name, "made": now, "changed": now})
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)  # made a moment ago, with only our own copies in it
+        raise
+    return folder
+
+
+def delete_for_good(project):
+    """For a drive without a Recycle Bin. Renamed first: that fails while any file in it is open, so a project is
+    deleted whole or not at all."""
+    going = project.folder.with_name(project.folder.name + ".deleting")
+    for attempt in range(20):  # a clip just shown by the player is held a moment longer
+        try:
+            project.folder.rename(going)
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+            time.sleep(0.05)
+    shutil.rmtree(going)
+
+
 def new_folder(root):
     """The next free numbered folder (0001, 0002...)."""
     root = Path(root)
@@ -193,9 +282,7 @@ def save(where, name, content, copies, old=None, on_progress=lambda fraction: No
         now = time.time()
         data = {"version": VERSION, "name": name, "made": old.made if old else now, "changed": now, "copies": copies,
                 "copied": copied} | map_files(content, lambda path: names.get(path, path))
-        new = folder / (PROJECT_FILE + ".new")
-        new.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(new, folder / PROJECT_FILE)  # swapped in whole, so a crash can't leave half a file
+        write(folder, data)
     except BaseException:
         if old:
             for copy in made:
@@ -203,8 +290,7 @@ def save(where, name, content, copies, old=None, on_progress=lambda fraction: No
         else:
             shutil.rmtree(folder, ignore_errors=True)  # made a moment ago, with only our own copies in it
         raise
-    try:  # these two help, but are never a reason not to save
-        shutil.copyfile(folder / PROJECT_FILE, folder / BACKUP_FILE)
+    try:  # the picture helps, but is never a reason not to save
         first = next((row["file"] for row in content["rows"] if row["ticked"]), content["rows"][0]["file"])
         make_thumb(first, folder / PICTURE)
     except (OSError, IndexError):

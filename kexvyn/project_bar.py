@@ -7,19 +7,16 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, Qt, QTimer
+from PySide6.QtCore import QObject, QPoint, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
                                QPushButton, QVBoxLayout)
 
 from . import notes, projects
 from .gallery_page import Task
+from .projects import size_text
 
 MENU_PROJECTS = 20  # shown by Open project, the most recently saved first
 SAVE = "Save project…"
-
-
-def size_text(size):
-    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{max(1, round(size / 1e6))} MB"
 
 
 class NewProjectWindow(QDialog):
@@ -99,6 +96,9 @@ class NewProjectWindow(QDialog):
 
 
 class ProjectBar(QObject):
+    changed = Signal()  # the projects folder is another one, or a project was saved: for the Projects page
+    said = Signal(str)  # a line for the Projects page, said on the Video page too
+
     def __init__(self, window):
         super().__init__(window)
         self.window, self.ui = window, window.ui
@@ -107,7 +107,8 @@ class ProjectBar(QObject):
         self.project = None  # the open project
         self.saved = None  # what was on the page when it was saved or opened, to notice changes
         self.missing = []  # its files that were gone when it was opened
-        self.task = None  # the saving, in the background
+        self.task = None  # the saving or copying, in the background
+        self.busy = False  # while it runs
         self.progress = 0.0
         self.stopping = False  # Kexvyn is closing
         self.cleared = False  # Clear was clicked during the saving
@@ -136,30 +137,33 @@ class ProjectBar(QObject):
         """The first time: ask where projects are saved. True when there is a folder afterwards."""
         if self.chosen:
             return True
-        folders = self.window.gallery.folders
-        place = Path(folders[0]) / projects.PROJECTS_FOLDER if folders else None
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        place = Path(documents) / projects.DOCUMENTS_FOLDER
         answer = self.where_dialog(place)
-        if answer == "gallery":
+        if answer == "documents":
             self.set_root(place)
             return True
         return answer == "choose" and self.choose_folder()
 
     def where_dialog(self, place):
-        """The question itself: "gallery", "choose" or "cancel". Tests answer it in its place."""
+        """The question itself: "documents", "choose" or "cancel". Tests answer it in its place."""
         box = QMessageBox(QMessageBox.Icon.Question, "Projects", "Where should your projects be saved?", parent=self.ui)
         box.setInformativeText(
-            (f"In the Gallery, they get their own Projects folder:\n{place}\n\n" if place else "") +
-            "You can change it later at the bottom of the Open project menu.")
-        gallery = box.addButton("In the Gallery", QMessageBox.ButtonRole.AcceptRole) if place else None
+            f"In Documents, they get a folder of their own:\n{place}\n\n"
+            "You can change it later on the Projects page or in Settings, under Folders.")
+        documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(gallery or choose)
+        box.setDefaultButton(documents)
         box.exec()
         clicked = box.clickedButton()
-        return "gallery" if gallery is not None and clicked is gallery else "choose" if clicked is choose else "cancel"
+        return "documents" if clicked is documents else "choose" if clicked is choose else "cancel"
 
-    def choose_folder(self):
-        folder = QFileDialog.getExistingDirectory(self.ui, "Choose where projects are saved", self.chosen)
+    def choose_folder(self, window=None):
+        """Pick any folder. Returns True when one was picked. window: the one asking, when it isn't Kexvyn's own."""
+        if self.busy:
+            return False
+        folder = QFileDialog.getExistingDirectory(window or self.ui, "Choose where projects are saved", self.chosen)
         if not folder:
             return False
         self.set_root(notes.place_for(folder, projects.PROJECTS_FOLDER))  # in a gallery: a folder of their own
@@ -168,6 +172,18 @@ class ProjectBar(QObject):
     def set_root(self, folder):
         self.chosen = str(folder)
         self.window.save_timer.start()
+        self.changed.emit()
+
+    def free_space(self):
+        """The free bytes on the projects folder's drive, or None, and then it is said why."""
+        place = Path(self.chosen)
+        while not place.is_dir() and place != place.parent:
+            place = place.parent  # not made yet: the room on its drive is the same
+        try:
+            return shutil.disk_usage(place).free
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Projects", f"Projects can't be saved in\n{self.chosen}\n\n{exc}")
+            return None
 
     # ----- the open project
     def short_name(self):
@@ -184,6 +200,33 @@ class ProjectBar(QObject):
         """Clear: the next clips are something new, so Save must not suggest the project that was open."""
         self.project, self.saved, self.missing, self.cleared = None, None, [], True
         self.show_name()
+
+    def reread(self, folder):
+        """The Projects page changed this project: when it is the open one, know its new name or copies."""
+        if self.project is not None and self.project.folder == folder:
+            self.project = projects.load(folder)
+            self.show_name()
+
+    def let_go(self, folder):
+        """Before a project is deleted: nothing here may use its copies, or Windows can't move them. False when
+        something is being saved, which may be reading them."""
+        if self.window.worker is not None or self.window.sample is not None:
+            self.say("Wait until saving has finished")
+            return False
+        self.window.let_go(folder)  # its clips go off the list
+        if self.window.music_file and folder in Path(self.window.music_file).parents:
+            self.window.set_music("")
+        for slot, logo in enumerate(self.window.logo_slots):
+            if logo and folder in Path(logo).parents:
+                self.window.logo_slots[slot] = ""
+        self.window.show_logo()
+        if self.project is not None and self.project.folder == folder:
+            self.forget()
+        return True
+
+    def say(self, text):
+        self.ui.statusLabel.setText(text)
+        self.said.emit(text)
 
     def unsaved(self):
         """Whether there are clips on the list that would be lost, as they are, by opening another project."""
@@ -208,14 +251,8 @@ class ProjectBar(QObject):
     def save_new(self):
         if not self.ask_where():
             return
-        content = self.window.project_data()
-        place = Path(self.chosen)
-        while not place.is_dir() and place != place.parent:
-            place = place.parent  # not made yet: the room on its drive is the same
-        try:
-            free = shutil.disk_usage(place).free
-        except OSError as exc:
-            QMessageBox.warning(self.ui, "Save project", f"Projects can't be saved in\n{self.chosen}\n\n{exc}")
+        content, free = self.window.project_data(), self.free_space()
+        if free is None:
             return
         name = self.ui.mergeNameEdit.text().strip() or Path(content["rows"][0]["file"]).stem
         answer = NewProjectWindow(self.ui, name, projects.size_of(content), free, self.copies).ask()
@@ -235,37 +272,52 @@ class ProjectBar(QObject):
         self.start(self.project.name, self.window.project_data(), self.project.copies, self.project)
 
     def start(self, name, content, copies, old=None):
-        """In the background, as copying long clips takes a while."""
-        self.progress, self.cleared, self.content = 0.0, False, content
-        for button in (self.ui.saveProjectButton, self.ui.openProjectButton):
-            button.setEnabled(False)
+        self.cleared = False
+
+        def done(folder):
+            if not self.cleared:
+                self.project, self.saved, self.missing = projects.load(folder), content, []
+                self.show_name()
+            self.say("Project saved")
+            self.changed.emit()
+        self.run("The project was not saved.",
+                 lambda progress, stopped: projects.save(self.chosen, name, content, copies, old, progress, stopped), done)
+
+    # ----- one thing at a time in the background, as copying long clips takes a while
+    def run(self, failed, work, after):
+        """Do work(progress, stopped) in the background and then after(its result). failed: said when it fails."""
+        self.progress, self.failed, self.after = 0.0, failed, after
 
         def progress(fraction):
             self.progress = fraction  # only kept here, in the background; the timer shows it
-        self.task = Task(lambda: projects.save(self.chosen, name, content, copies, old, progress, lambda: self.stopping),
-                         self)
+        self.task = Task(lambda: work(progress, lambda: self.stopping), self)
         self.task.done.connect(self.finished)
+        self.set_busy(True)
         self.progress_timer.start()
         self.task.start()
 
+    def set_busy(self, busy):
+        self.busy = busy
+        for button in (self.ui.saveProjectButton, self.ui.openProjectButton):
+            button.setEnabled(not busy)
+        self.window.projects_page.show_buttons()
+
     def show_progress(self):
-        self.ui.saveProjectButton.setText(f"Saving… {self.progress:.0%}" if self.progress else "Saving…")
+        text = f"Saving… {self.progress:.0%}" if self.progress else "Saving…"
+        self.ui.saveProjectButton.setText(text)
+        self.said.emit(text)
 
     def finished(self, task):
         if self.stopping:
             return
         self.progress_timer.stop()
         self.ui.saveProjectButton.setText(SAVE)
-        for button in (self.ui.saveProjectButton, self.ui.openProjectButton):
-            button.setEnabled(True)
+        self.said.emit("")
+        self.set_busy(False)
         if task.error:
-            QMessageBox.warning(self.ui, "Save project", f"The project was not saved.\n\n{task.error}")
-            return
-        project = projects.load(task.result)
-        if not self.cleared:
-            self.project, self.saved, self.missing = project, self.content, []
-            self.show_name()
-        self.ui.statusLabel.setText("Project saved")
+            QMessageBox.warning(self.ui, "Projects", f"{self.failed}\n\n{task.error}")
+        else:
+            self.after(task.result)
 
     # ----- opening
     def open_clicked(self):
@@ -284,13 +336,16 @@ class ProjectBar(QObject):
         self.show_menu(menu, self.ui.openProjectButton)
 
     def open(self, folder):
+        """From the menu here or from the Projects page: it opens in Merge / Edit on the Video page."""
         if self.window.worker is not None or self.window.sample is not None:
-            self.ui.statusLabel.setText("Wait until saving has finished")  # the list must not change then
+            self.say("Wait until saving has finished")  # the list must not change then
             return
         project = projects.load(folder)
         if project is None:
             QMessageBox.warning(self.ui, "Open project", "That project is no longer there.")
             return
+        self.ui.videoPageButton.click()
+        self.ui.mergeIntoOneButton.click()
         if self.unsaved() and QMessageBox.question(
                 self.ui, "Open project", f"Open “{project.name}”?\n\nThe clips on the list now, with their cuts and "
                 "settings, are not saved in a project. They are replaced.") != QMessageBox.StandardButton.Yes:

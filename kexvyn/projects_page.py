@@ -1,0 +1,213 @@
+"""The Projects page: the saved projects of Merge / Edit as cards, to open, rename, duplicate and delete.
+
+How projects are kept is in projects.py. The projects folder, the open project and the copying in the background
+belong to project_bar.py ("bar" here), which the Video page's buttons use too.
+"""
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
+
+from . import gallery, projects
+from .gallery import TRASH_NAME, trash_file
+from .gallery_page import show_in_folder
+from .widgets import load_ui
+
+FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the list: the project's folder, as text
+PICTURE = QSize(240, 135)
+
+
+def card_picture(path):
+    """The project's picture in the middle of a dark field, so every card is the same size."""
+    field = QPixmap(PICTURE)
+    field.fill(QColor("#0e0f12"))
+    picture = QPixmap(str(path))
+    if not picture.isNull():
+        picture = picture.scaled(PICTURE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        painter = QPainter(field)
+        painter.drawPixmap((PICTURE.width() - picture.width()) // 2, (PICTURE.height() - picture.height()) // 2, picture)
+        painter.end()
+    icon = QIcon(field)
+    icon.addPixmap(field, QIcon.Mode.Selected)  # not tinted when it is selected
+    return icon
+
+
+class ProjectsPage(QObject):
+    def __init__(self, bar, parent_ui):
+        super().__init__(parent_ui)
+        self.bar = bar
+        self.ui = ui = load_ui("projects_page.ui", parent_ui)
+        self.projects = []
+        cards = ui.projectsList
+        cards.setViewMode(QListView.ViewMode.IconMode)
+        cards.setResizeMode(QListView.ResizeMode.Adjust)
+        cards.setMovement(QListView.Movement.Static)
+        cards.setIconSize(PICTURE)
+        cards.setSpacing(8)
+        cards.setWordWrap(False)
+        cards.itemDoubleClicked.connect(lambda _item: self.open())
+        cards.currentItemChanged.connect(lambda *_: self.show_buttons())
+        ui.projectOpenButton.clicked.connect(self.open)
+        ui.projectRenameButton.clicked.connect(self.rename)
+        ui.projectDuplicateButton.clicked.connect(self.duplicate)
+        ui.projectCopiesButton.clicked.connect(self.make_copies)
+        ui.projectFolderButton.clicked.connect(self.show_folder)
+        ui.projectDeleteButton.clicked.connect(self.delete)
+        ui.projectsFolderButton.clicked.connect(lambda: self.bar.choose_folder())
+        for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
+            QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
+        bar.changed.connect(self.reload)
+        bar.said.connect(ui.projectsStatusLabel.setText)
+        self.show_buttons()
+
+    def shown(self):
+        self.ui.projectsStatusLabel.setText("")
+        self.reload()
+
+    # ----- the cards
+    def reload(self, keep=None):
+        """Read the projects again. keep: the folder of the one to select, or else the one selected now."""
+        cards = self.ui.projectsList
+        keep = str(keep or (self.current().folder if self.current() else ""))
+        self.projects = projects.load_all(self.bar.chosen) if self.bar.chosen else []
+        cards.blockSignals(True)
+        cards.clear()
+        for project in self.projects:
+            rows = len(project.content["rows"])
+            name = cards.fontMetrics().elidedText(project.name, Qt.TextElideMode.ElideRight, PICTURE.width() - 10)
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(project.changed))
+            kind = "own copies" if project.copies else "linked files"
+            item = QListWidgetItem(card_picture(project.folder / projects.PICTURE),
+                                   f"{name}\n{when}\n{rows} clip{'' if rows == 1 else 's'} · {kind}")
+            item.setToolTip(f"{project.name}\n" + ("It has copies of its files, so your own can be moved or deleted"
+                                                   if project.copies else "Its files must stay where they are"))
+            item.setData(FOLDER_ROLE, str(project.folder))
+            cards.addItem(item)
+            if str(project.folder) == keep:
+                cards.setCurrentItem(item)
+        if cards.currentItem() is None and cards.count():
+            cards.setCurrentRow(0)
+        cards.blockSignals(False)
+        cards.setVisible(bool(self.projects))
+        self.ui.projectsEmptyLabel.setVisible(not self.projects)
+        where = self.ui.projectsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
+        where.setText("Saved in " + where.fontMetrics().elidedText(self.bar.chosen, Qt.TextElideMode.ElideMiddle, 600)
+                      if self.bar.chosen else "You choose the folder when you save your first project.")
+        where.setToolTip(self.bar.chosen)
+        self.show_buttons()
+
+    def current(self):
+        """The selected project, or None."""
+        item = self.ui.projectsList.currentItem()
+        return item and next((p for p in self.projects if str(p.folder) == item.data(FOLDER_ROLE)), None)
+
+    def show_buttons(self):
+        ui, project = self.ui, self.current()
+        free = not self.bar.busy
+        for button in (ui.projectOpenButton, ui.projectRenameButton, ui.projectDuplicateButton, ui.projectDeleteButton):
+            button.setEnabled(project is not None and free)
+        ui.projectFolderButton.setEnabled(project is not None)
+        ui.projectCopiesButton.setEnabled(project is not None and free and not project.copies)
+        ui.projectsFolderButton.setEnabled(free)
+
+    def chosen(self):
+        """The selected project when something can be done with it now, or None. The keys come here too."""
+        return None if self.bar.busy else self.current()
+
+    # ----- what the buttons do
+    def open(self):
+        if self.chosen():
+            self.bar.open(self.chosen().folder)
+
+    def show_folder(self):
+        if self.current():
+            show_in_folder(self.current().folder / projects.PROJECT_FILE)
+
+    def rename(self):
+        project = self.chosen()
+        if project is None:
+            return
+        name, ok = QInputDialog.getText(self.ui, "Rename project", "Name of the project:", text=project.name)
+        name = name.strip()[:100]
+        if not ok or not name or name == project.name:
+            return
+        try:
+            projects.rename(project, name)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Rename project", f"The project could not be renamed.\n\n{exc}")
+            return
+        self.bar.reread(project.folder)
+        self.reload()
+
+    def room_for(self, size, what):
+        """Ask before copying this many bytes. False on No, or when there isn't enough room for them."""
+        free = self.bar.free_space()
+        if free is None:
+            return False
+        need, left = projects.size_text(size), projects.size_text(free)
+        if size >= free:
+            QMessageBox.warning(self.ui, "Projects", f"There isn't enough room: this takes {need}, and {left} is free.")
+            return False
+        return QMessageBox.question(self.ui, "Projects", f"{what}\n\nThis takes {need} of the {left} that is free."
+                                    ) == QMessageBox.StandardButton.Yes
+
+    def duplicate(self):
+        project = self.chosen()
+        if project is None:
+            return
+        size = projects.size_of_copies(project)
+        if size and not self.room_for(size, f"Duplicate “{project.name}”, with its copies of the clips, music and logo?"):
+            return
+        name = projects.copy_name(project.name, [p.name for p in self.projects])
+        self.bar.run("The project was not duplicated.",
+                     lambda progress, stopped: projects.duplicate(project, self.bar.chosen, name, progress, stopped),
+                     lambda folder: (self.reload(folder), self.bar.say(f"Made “{name}”")))
+
+    def make_copies(self):
+        project = self.chosen()
+        if project is None or project.copies:
+            return
+        missing = projects.for_opening(project)[1]
+        if missing:
+            QMessageBox.warning(self.ui, "Projects", "These files are no longer there, so they can't be copied:\n\n"
+                                + "\n".join(missing[:10]) + "\n\nThe project is not changed.")
+            return
+        if not self.room_for(projects.size_of(project.content), f"Copy the clips, music and logo of “{project.name}” into the "
+                             "project? Your own files stay where they are."):
+            return
+
+        def done(folder):
+            self.bar.reread(folder)
+            self.reload(folder)
+            self.bar.say(f"“{project.name}” has its own copies now")
+        self.bar.run("The files were not copied.", lambda progress, stopped: projects.save(
+            self.bar.chosen, project.name, project.content, True, project, progress, stopped), done)
+
+    def delete(self):
+        project = self.chosen()
+        if project is None:
+            return
+        bin_there = gallery.system_trash_usable(project.folder)
+        question = (f"Move the project “{project.name}” to the {TRASH_NAME}?" if bin_there else
+                    f"This drive has no {TRASH_NAME}, so the project “{project.name}” will be deleted for good. Delete it?")
+        question += ("\n\nIts own copies go with it. " if project.copies else "\n\n") + "Your own clips are not touched."
+        others = [p.name for p in self.projects if p.folder != project.folder
+                  and any(project.folder in Path(path).parents for path in projects.files_of(p.content))]
+        if others:
+            question += "\n\nThese projects use its copies and will miss them: " + ", ".join(others[:5])
+        if QMessageBox.question(self.ui, "Delete project", question) != QMessageBox.StandardButton.Yes:
+            return
+        if not self.bar.let_go(project.folder):
+            return
+        try:
+            if bin_there:
+                trash_file(project.folder)
+            else:
+                projects.delete_for_good(project)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Delete project", f"{project.name}: {exc}")
+        else:
+            self.bar.say(f"Moved “{project.name}” to the {TRASH_NAME}" if bin_there else f"Deleted “{project.name}”")
+        self.reload()

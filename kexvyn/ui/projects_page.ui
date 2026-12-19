@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ProjectsPage</class>
+ <widget class="QWidget" name="projectsPage">
+  <property name="styleSheet">
+   <string notr="true">QFrame#projectsCard { background: #1d2027; border-radius: 14px; }
+QListWidget#projectsList { outline: none; }
+QListWidget#projectsList::item { padding: 8px; border-radius: 10px; }
+QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="projectsPageLayout">
+   <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+   <item>
+    <widget class="QFrame" name="projectsCard">
+     <layout class="QVBoxLayout" name="projectsLayout">
+      <property name="spacing"><number>10</number></property>
+      <property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+      <item>
+       <layout class="QHBoxLayout" name="projectsTopRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="projectsTitle">
+          <property name="text"><string>Projects</string></property>
+          <property name="heading" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="projectsTopSpacer">
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="projectsStatusLabel">
+          <property name="text"><string></string></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="projectsButtonRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="projectOpenButton">
+          <property name="text"><string>Open</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Open it in Merge / Edit on the Video page (or double-click it)</string></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectRenameButton">
+          <property name="text"><string>Rename…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Give it another name (F2)</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectDuplicateButton">
+          <property name="text"><string>Duplicate</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Make another project like it, to try something without changing this one</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectCopiesButton">
+          <property name="text"><string>Copy files into it…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Keep copies of its clips, music and logo in the project, so your own can be moved or deleted</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectFolderButton">
+          <property name="text"><string>Show in folder</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Show where the project is on the disk</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="projectsButtonSpacer">
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectDeleteButton">
+          <property name="text"><string>Delete</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Move the project to the Recycle Bin. Your own clips are not touched</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QListWidget" name="projectsList">
+        <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="projectsEmptyLabel">
+        <property name="text"><string>No projects yet. On the Video page, choose Merge / Edit, add some clips and click Save project…</string></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="projectsFolderRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="projectsFolderLabel">
+          <property name="text"><string></string></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="projectsFolderSpacer">
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectsFolderButton">
+          <property name="text"><string>Choose where projects are saved…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Projects you already have stay in the old folder</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

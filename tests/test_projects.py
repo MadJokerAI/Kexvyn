@@ -141,6 +141,48 @@ class ProjectsTest(unittest.TestCase):
         self.assertEqual([p.folder.name for p in projects.load_all(self.root)], ["0001"])
         self.assertEqual(projects.load_all(self.dir / "nowhere"), [])
 
+    def test_rename(self):
+        folder = projects.save(self.root, "Trip", self.content(), copies=True)
+        before = projects.load(folder)
+        projects.rename(before, "Journey")
+        after = projects.load(folder)
+        self.assertEqual((after.name, after.content, after.changed), ("Journey", before.content, before.changed))
+        self.assertEqual((folder / "project.json.bak").read_bytes(), (folder / "project.json").read_bytes())
+        shutil.rmtree(folder)
+        with self.assertRaisesRegex(OSError, "no longer there"):
+            projects.rename(before, "Other")
+        self.assertFalse(folder.exists())
+
+    def test_delete_for_good_is_all_or_nothing(self):
+        project = projects.load(projects.save(self.root, "Trip", self.content(), copies=True))
+        before = sorted(project.folder.rglob("*"))
+        with patch.object(Path, "rename", side_effect=PermissionError("in use")), self.assertRaises(PermissionError):
+            projects.delete_for_good(project)
+        self.assertEqual(sorted(project.folder.rglob("*")), before)
+        projects.delete_for_good(project)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.own_files_untouched()
+
+    def test_duplicate(self):
+        first = projects.load(projects.save(self.root, "Trip", self.content(), copies=True))
+        self.assertEqual(projects.size_of_copies(first), projects.size_of(self.content()))
+        done = []
+        second = projects.load(projects.duplicate(first, self.root, "Trip copy", done.append))
+        self.assertEqual((second.name, second.copies, done[-1]), ("Trip copy", True, 1.0))
+        shutil.rmtree(first.folder)  # they share nothing
+        self.assertEqual(projects.for_opening(second)[1], [])
+        self.assertTrue(all(second.folder in Path(path).parents for path in projects.files_of(second.content)))
+        with self.assertRaises(projects.Stopped):
+            projects.duplicate(second, self.root, "x", stopped=lambda: True)
+        self.assertEqual([p.name for p in self.root.iterdir()], [second.folder.name])
+        # linked: nothing to copy, the same files
+        linked = projects.load(projects.save(self.root, "Links", self.content(), copies=False))
+        self.assertEqual(projects.size_of_copies(linked), 0)
+        self.assertEqual(projects.load(projects.duplicate(linked, self.root, "L2")).content, self.content())
+        self.assertEqual(projects.copy_name("Trip", ["Trip"]), "Trip copy")
+        self.assertEqual(projects.copy_name("Trip", ["Trip copy", "Trip copy 2"]), "Trip copy 3")
+        self.own_files_untouched()
+
     def test_in_a_gallery_they_have_a_folder_of_their_own(self):
         place = self.dir / "gallery"
         place.mkdir()

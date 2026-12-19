@@ -43,7 +43,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QK
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
-from kexvyn import merge_preview, project_bar, projects
+from kexvyn import merge_preview, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -98,7 +98,10 @@ class AppTest(unittest.TestCase):
         def to_bin(folder):
             number = len(list(self.bin.glob("$R*"))) + 1
             where = self.bin / f"$RTEST{number:02d}"
-            Path(folder).rename(where)
+            try:
+                Path(folder).rename(where)
+            except PermissionError:  # still open: the real one says None too, and is asked again
+                return None
             (self.bin / f"$ITEST{number:02d}").write_text(str(folder))
             return str(where)
         for name, fake in (("to_system_trash", to_bin), ("system_trash_usable", lambda path: True)):
@@ -3062,6 +3065,105 @@ class AppTest(unittest.TestCase):
         shutil.rmtree(second)
         bar.open(second)
         self.assertIn("no longer there", self.boxes.pop())
+
+    def test_projects_page(self):
+        ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
+        yes, no = kexvyn_app.QMessageBox.StandardButton.Yes, kexvyn_app.QMessageBox.StandardButton.No
+        asked = []
+
+        def answer(button):
+            return patch.object(kexvyn_app.QMessageBox, "question", lambda *a: asked.append(a[2]) or button)
+
+        def cards():
+            return [page.ui.projectsList.item(row).text().split("\n")[0] for row in range(page.ui.projectsList.count())]
+        self.click(ui.projectsPageButton)
+        self.assertFalse(page.ui.projectsEmptyLabel.isHidden())
+        self.assertFalse(page.ui.projectOpenButton.isEnabled())
+        page.delete(), page.rename(), page.open()  # the keys do nothing without a project
+        self.click(ui.videoPageButton)
+        a, b, c = self.merge_clips()
+        # the first time, a folder in Documents is suggested, not the Gallery
+        places = []
+        window.gallery.folders = [str(self.dir)]
+        with patch.object(project_bar.QStandardPaths, "writableLocation", lambda *_: str(self.dir / "Documents")), \
+                patch.object(project_bar.ProjectBar, "where_dialog", lambda _bar, place: places.append(place) or "documents"):
+            self.save_project("Trip")
+        self.assertEqual(places, [self.dir / "Documents/Kexvyn Projects"])
+        self.assertEqual(bar.chosen, str(places[0]))
+        self.click(ui.projectsPageButton)
+        self.assertEqual(cards(), ["Trip"])
+        self.assertIn("3 clips · linked files", page.ui.projectsList.item(0).text())
+        # rename: the open project on the Video page gets the new name too
+        with patch.object(projects_page.QInputDialog, "getText", lambda *a, **k: (" Journey ", True)):
+            self.click(page.ui.projectRenameButton)
+        self.assertEqual((cards(), bar.project.name), (["Journey"], "Journey"))
+        self.assertIn("Journey", ui.mergeSummaryLabel.text())
+        # duplicate, and give the duplicate copies of the files
+        self.click(page.ui.projectDuplicateButton)
+        wait_for(lambda: not bar.busy)
+        self.assertEqual(sorted(cards()), ["Journey", "Journey copy"])
+        self.assertEqual(page.current().name, "Journey copy")
+        with answer(no):
+            self.click(page.ui.projectCopiesButton)
+        self.assertFalse(bar.busy)
+        with answer(yes):
+            self.click(page.ui.projectCopiesButton)
+            self.assertFalse(page.ui.projectDeleteButton.isEnabled())  # not while files are copied
+            wait_for(lambda: not bar.busy)
+        self.assertIn("MB", asked[-1])
+        self.assertTrue(page.current().copies)
+        self.assertFalse(page.ui.projectCopiesButton.isEnabled())
+        with patch.object(bar, "free_space", lambda: 10):
+            self.click(page.ui.projectDuplicateButton)
+        self.assertIn("isn't enough room", self.boxes.pop())
+        # open it with a double-click: in Merge / Edit, also when the Images page was used last
+        self.click(ui.imagesPageButton)
+        self.click(ui.projectsPageButton)
+        copy = page.current().folder
+        page.ui.projectsList.itemDoubleClicked.emit(page.ui.projectsList.currentItem())
+        self.assertIs(ui.pages.currentWidget(), ui.videoPage)
+        self.assertTrue(ui.videoPageButton.isChecked() and ui.mergeIntoOneButton.isChecked() and window.merging())
+        self.assertEqual(bar.project.folder, copy)
+        self.assertEqual({Path(item.data(kexvyn_app.PATH_ROLE)).parent for item in window.items()}, {copy / "files"})
+        # a linked project made from it uses its copies: deleting says so
+        menus, _ = self.choose_in_menu("Save as a new project…")
+        with menus:
+            self.save_project("User")
+        bar.open(copy)
+        window.logo_slots[4] = str(copy / "files/logo.png")
+        self.click(ui.projectsPageButton)
+        page.reload(copy)
+        with answer(no):
+            self.click(page.ui.projectDeleteButton)
+        self.assertIn("will miss them: User", asked[-1])
+        self.assertTrue(copy.is_dir())
+        window.worker = object()
+        with answer(yes):
+            self.click(page.ui.projectDeleteButton)
+        window.worker = None
+        self.assertTrue(copy.is_dir())  # not while a video is being saved
+        with answer(yes):
+            self.click(page.ui.projectDeleteButton)
+        self.assertFalse(copy.exists())
+        self.assertTrue((self.bin / "$RTEST01/files/a.mp4").is_file())
+        self.assertEqual((sorted(cards()), bar.project, self.names_in_list()), (["Journey", "User"], None, []))
+        self.assertEqual(window.logo_slots[4], "")
+        self.assertTrue(all(Path(clip).is_file() for clip in (a, b, c)))  # the user's own
+        self.assertEqual(self.boxes, [])
+        # a drive without a Recycle Bin: said before
+        page.ui.projectsList.setCurrentRow(0)
+        with answer(no), patch.object(gallery, "system_trash_usable", lambda _path: False):
+            self.click(page.ui.projectDeleteButton)
+        self.assertIn("for good", asked[-1])
+        # Settings shows and changes the folder, and moves nothing
+        window.show_app_settings()
+        dialog, old, new = window.settings_dialog, Path(bar.chosen), self.dir / "other projects"
+        self.assertEqual(dialog.projectsFolderPath.toolTip(), str(old))
+        new.mkdir()
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(new)):
+            self.click(dialog.projectsFolderChange)
+        self.assertEqual((bar.chosen, dialog.projectsFolderPath.toolTip(), cards()), (str(new), str(new), []))
+        self.assertEqual(len(projects.load_all(old)), 2)
 
     def test_new_project_window(self):
         window = project_bar.NewProjectWindow(self.ui, "Trip", 3e9, 2e9, False)

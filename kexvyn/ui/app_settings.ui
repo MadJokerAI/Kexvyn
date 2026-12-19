@@ -1487,6 +1487,75 @@
           </widget>
          </item>
          <item>
+          <widget class="QLabel" name="projectsFolderTitle">
+           <property name="text">
+            <string>Projects</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="heading" stdset="0">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="projectsFolderLayout">
+           <property name="spacing">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QPushButton" name="projectsFolderChange">
+             <property name="text">
+              <string>Change…</string>
+             </property>
+             <property name="toolTip">
+              <string>Choose where projects are saved</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>100</width>
+               <height>32</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="projectsFolderPath">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="projectsFolderLayoutSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>0</width>
+               <height>0</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QLabel" name="projectsFolderHint">
+           <property name="text">
+            <string>Changing it moves nothing: projects you already have stay in the old folder, and show again if you choose it again.</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="muted" stdset="0">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QLabel" name="mergeFolderTitle">
            <property name="text">
             <string>Merged clips</string>

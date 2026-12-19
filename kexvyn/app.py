@@ -28,6 +28,7 @@ from .merge_preview import Preview
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .project_bar import ProjectBar
+from .projects_page import ProjectsPage
 from .share import ShareCopy
 from .viewer import SAVED, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
@@ -99,7 +100,8 @@ VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
 # the pages by the name used in the settings file, and the choices for Start page in Settings
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "metadata": "metadataPageButton",
-                "gallery": "galleryPageButton", "feed": "feedPageButton", "notes": "notesPageButton"}
+                "gallery": "galleryPageButton", "feed": "feedPageButton", "notes": "notesPageButton",
+                "projects": "projectsPageButton"}
 START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "gallery": "startGalleryButton",
                  "last": "startLastButton"}
 DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "folder": "doneFolderButton"}
@@ -291,6 +293,8 @@ class MainWindow(QObject):
         self.gallery.shareWanted.connect(self.share.start)
         self.feed.shareWanted.connect(self.share.start)
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
+        self.projects_page = ProjectsPage(self.projects, ui)
+        ui.pages.addWidget(self.projects_page.ui)
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
@@ -420,7 +424,8 @@ class MainWindow(QObject):
                              (ui.metadataPageButton, ui.metadataPage),
                              (ui.galleryPageButton, ui.galleryPage),
                              (ui.feedPageButton, self.feed.ui),
-                             (ui.notesPageButton, self.notes.ui)):
+                             (ui.notesPageButton, self.notes.ui),
+                             (ui.projectsPageButton, self.projects_page.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
             # hold a dragged file over a page button and that page opens, so it can be dropped there
             button.setAcceptDrops(True)
@@ -814,7 +819,7 @@ class MainWindow(QObject):
         self.save_timer.start()
 
     def apply_theme(self):
-        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
+        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -878,6 +883,7 @@ class MainWindow(QObject):
             label.ensurePolished()  # with its real font, also the first time the window opens
             label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 300))
         show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
+        show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
         show_path(dialog.mergeFolderPath, self.merge_custom_folder, "My folder is not chosen yet")
         getattr(dialog, MERGE_BUTTONS[self.merge_where]).setChecked(True)
         # without a gallery folder, "The Gallery" can't be chosen
@@ -885,6 +891,10 @@ class MainWindow(QObject):
 
     def change_notes_folder(self):
         self.notes.choose_folder(window=self.settings_dialog)
+        self.show_folders()
+
+    def change_projects_folder(self):
+        self.projects.choose_folder(window=self.settings_dialog)
         self.show_folders()
 
     def pick_merge_where(self, where):
@@ -987,6 +997,7 @@ class MainWindow(QObject):
                 dialog.mergeGroup.addButton(button)
                 button.clicked.connect(lambda _=False, w=where: self.pick_merge_where(w))
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
+            dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
             dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
             dialog.feedSaveGroup = QButtonGroup(dialog)
             dialog.feedSaveGroup.addButton(dialog.feedSaveNewButton)
@@ -1328,6 +1339,8 @@ class MainWindow(QObject):
             self.gallery.shown()
         if page is self.feed.ui:
             self.feed.shown()
+        if page is self.projects_page.ui:
+            self.projects_page.shown()
         if page is self.notes.ui:
             self.notes.shown()
         else:
