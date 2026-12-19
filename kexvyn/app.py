@@ -98,6 +98,8 @@ START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "galler
                  "last": "startLastButton"}
 DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "folder": "doneFolderButton"}
 MERGE_BUTTONS = {"original": "mergeFirstButton", "custom": "mergeFolderButton", "gallery": "mergeGalleryButton"}
+METADATA_START_BUTTONS = {"last": "metadataLastButton", "Keep": "metadataAlwaysKeepButton",
+                          "Remove": "metadataAlwaysRemoveButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -410,6 +412,7 @@ class MainWindow(QObject):
         ui.installEventFilter(self)
         self.theme_mode = "Dark"
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
+        self.metadata_start = "last"  # or "Keep" or "Remove": what the Metadata tab is on when Kexvyn starts
         self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
         self.sound = None  # made the first time it is played
         self.last_saved = ""  # the newest file of the job running
@@ -612,7 +615,7 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "start_page": self.start_page, "last_page": self.page_name(),
-                 "when_done": self.when_done,
+                 "when_done": self.when_done, "metadata_start": self.metadata_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
@@ -736,6 +739,9 @@ class MainWindow(QObject):
         self.presets = presets.tidy(data.get("presets"))
         self.preset_name = data["preset"] if presets.find(self.presets, data.get("preset")) else ""
         self.fill_presets()
+        if data.get("metadata_start") in METADATA_START_BUTTONS:
+            self.metadata_start = data["metadata_start"]
+        self.start_metadata()
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
@@ -749,6 +755,21 @@ class MainWindow(QObject):
             self.check_updates_at_start = data["check_updates_at_start"]
         if isinstance(data.get("window"), str) and data["window"]:
             self.ui.restoreGeometry(QByteArray.fromBase64(data["window"].encode("utf-8")))
+
+    def start_metadata(self):
+        """At start: put the Metadata tab on Keep or Remove all when Settings says so, on both pages.
+        A preset still chosen on the Video page goes back to its own choice instead."""
+        if self.metadata_start == "last":
+            return
+        preset = presets.find(self.presets, self.preset_name)
+        mode = preset["settings"].get("metadata") if preset else None
+        self.metadata_buttons[mode if mode in MODES else self.metadata_start].setChecked(True)
+        if self.page_data.get("image"):
+            self.page_data["image"]["metadata"] = self.metadata_start
+
+    def pick_metadata_start(self, mode):
+        self.metadata_start = mode
+        self.save_timer.start()
 
     # ----- app settings, light mode and About
     def parts(self):
@@ -886,6 +907,11 @@ class MainWindow(QObject):
                 button = getattr(dialog, name)
                 dialog.doneGroup.addButton(button)
                 button.clicked.connect(lambda _=False, w=what: self.pick_when_done(w))
+            dialog.metadataGroup = QButtonGroup(dialog)
+            for mode, name in METADATA_START_BUTTONS.items():
+                button = getattr(dialog, name)
+                dialog.metadataGroup.addButton(button)
+                button.clicked.connect(lambda _=False, m=mode: self.pick_metadata_start(m))
             dialog.mergeGroup = QButtonGroup(dialog)
             for where, name in MERGE_BUTTONS.items():
                 button = getattr(dialog, name)
@@ -908,6 +934,7 @@ class MainWindow(QObject):
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
         getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
+        getattr(dialog, METADATA_START_BUTTONS[self.metadata_start]).setChecked(True)
         self.show_folders()
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.feedSaveAskCheck.blockSignals(True)

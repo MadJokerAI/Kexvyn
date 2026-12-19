@@ -2577,6 +2577,43 @@ class AppTest(unittest.TestCase):
         self.click(window.settings_dialog.mergeGalleryButton)
         self.assertEqual(window.merge_where, "gallery")
 
+    def test_metadata_start(self):
+        """Settings chooses what the Metadata tab is on at start. A chosen preset keeps its own choice."""
+        def mode():
+            return self.window.metadata().mode
+
+        def choose(name):
+            self.window.show_app_settings()
+            self.click(getattr(self.window.settings_dialog, name))
+        self.click(self.ui.imagesPageButton)
+        self.ui.metadataReplaceButton.click()
+        self.click(self.ui.videoPageButton)
+        self.ui.metadataReplaceButton.click()
+        self.restart()
+        self.assertEqual(mode(), "Replace")  # at first: the same as last time
+        choose("metadataAlwaysRemoveButton")
+        self.assertEqual(mode(), "Replace")  # only at the next start
+        self.restart()
+        self.assertEqual(mode(), "Remove")
+        self.click(self.ui.imagesPageButton)
+        self.assertEqual(mode(), "Remove")  # the Images page too
+        self.click(self.ui.videoPageButton)
+        choose("metadataAlwaysKeepButton")
+        self.restart()
+        self.assertEqual(mode(), "Keep")
+        # a preset with Remove all, still the chosen one at the next start
+        self.ui.metadataRemoveButton.click()
+        window = self.window
+        window.presets = [{"name": "Clean", "settings": window.preset_settings(), "gallery": False}]
+        window.preset_name = "Clean"
+        self.ui.metadataKeepButton.click()
+        self.restart()
+        self.assertEqual(mode(), "Remove")
+        choose("metadataLastButton")
+        self.ui.metadataReplaceButton.click()
+        self.restart()
+        self.assertEqual(mode(), "Replace")
+
     def test_when_a_job_is_done(self):
         """Settings chooses what happens after saving: nothing at first, a sound, or the folder opens."""
         sounds, shown = [], []

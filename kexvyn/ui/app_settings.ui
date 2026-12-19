@@ -732,6 +732,128 @@
           </layout>
          </item>
          <item>
+          <widget class="QLabel" name="metadataStartTitle">
+           <property name="text">
+            <string>Metadata</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="heading" stdset="0">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="metadataStartLabel">
+           <property name="text">
+            <string>When Kexvyn starts, the Metadata tab is on</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="metadataStartLayout">
+           <property name="spacing">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QPushButton" name="metadataLastButton">
+             <property name="text">
+              <string>Same as last time</string>
+             </property>
+             <property name="toolTip">
+              <string>As you left it when Kexvyn was closed</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>100</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="metadataAlwaysKeepButton">
+             <property name="text">
+              <string>Always Keep</string>
+             </property>
+             <property name="toolTip">
+              <string>Starts on Keep: the original metadata stays in the saved files</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>100</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="metadataAlwaysRemoveButton">
+             <property name="text">
+              <string>Always Remove all</string>
+             </property>
+             <property name="toolTip">
+              <string>Starts on Remove all: no prompts, location or other metadata in the saved files</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>100</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="metadataStartLayoutSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>0</width>
+               <height>0</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QLabel" name="metadataStartHint">
+           <property name="text">
+            <string>You can still change it on the tab. A preset keeps its own choice, also when it is the one chosen at start.</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="muted" stdset="0">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
           <spacer name="savingSectionSpacer">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
