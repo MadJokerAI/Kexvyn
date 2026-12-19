@@ -474,7 +474,7 @@
               <string>Kexvyn's size</string>
              </property>
              <property name="toolTip">
-              <string>As large as Kexvyn's own window, and in the same place</string>
+              <string>As large as Kexvyn's own window</string>
              </property>
              <property name="minimumSize">
               <size>
@@ -614,7 +614,7 @@
               <string>Centered</string>
              </property>
              <property name="toolTip">
-              <string>Over the middle of Kexvyn's window</string>
+              <string>In the middle of the screen Kexvyn is on</string>
              </property>
              <property name="minimumSize">
               <size>
@@ -637,6 +637,28 @@
              </property>
              <property name="toolTip">
               <string>At the right edge of the screen Kexvyn is on</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="viewerOverButton">
+             <property name="text">
+              <string>Over Kexvyn</string>
+             </property>
+             <property name="toolTip">
+              <string>Over the middle of Kexvyn's own window, wherever that is</string>
              </property>
              <property name="minimumSize">
               <size>

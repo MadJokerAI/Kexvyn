@@ -28,7 +28,7 @@ from .merge_preview import Preview
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .share import ShareCopy
-from .viewer import SAVED, SIDE_CENTER, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
+from .viewer import SAVED, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
 from .update_window import Updater
@@ -103,7 +103,8 @@ METADATA_START_BUTTONS = {"last": "metadataLastButton", "Keep": "metadataAlwaysK
                           "Remove": "metadataAlwaysRemoveButton"}
 VIEWER_BUTTONS = {SIZE_WINDOW: "viewerWindowButton", SIZE_MAXIMIZED: "viewerMaximizedButton",
                   SIZE_PICTURE: "viewerPictureButton", SIZE_LAST: "viewerLastButton"}
-SIDE_BUTTONS = {SIDE_LEFT: "viewerLeftButton", SIDE_CENTER: "viewerCenterButton", SIDE_RIGHT: "viewerRightButton"}
+SIDE_BUTTONS = {SIDE_LEFT: "viewerLeftButton", SIDE_CENTER: "viewerCenterButton", SIDE_RIGHT: "viewerRightButton",
+                SIDE_KEXVYN: "viewerOverButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -902,7 +903,7 @@ class MainWindow(QObject):
         self.show_viewer_sides()
 
     def show_viewer_sides(self):
-        """Left, Centered and Right are grey when the size decides the place: Maximized and Last used."""
+        """Left, Centered, Right and Over Kexvyn are grey when the size decides the place: Maximized and Last used."""
         for name in ("viewerSideLabel", *SIDE_BUTTONS.values()):
             getattr(self.settings_dialog, name).setEnabled(self.feed.viewer_size in (SIZE_WINDOW, SIZE_PICTURE))
 

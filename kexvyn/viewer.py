@@ -44,8 +44,8 @@ ZOOM_STEP = 1.25
 SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
 # how large the viewer opens (chosen in Settings): as Kexvyn's window, maximized, as the picture, or as last time
 SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "picture", "last"
-# where it opens with Kexvyn's or the picture's size: at an edge of the screen, or over the middle of Kexvyn's window
-SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT = "left", "center", "right"
+# where it opens with Kexvyn's or the picture's size: a place on the screen, or over the middle of Kexvyn's window
+SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN = "left", "center", "right", "kexvyn"
 CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
@@ -661,12 +661,14 @@ class Viewer(QDialog):
         self.move_to_side()
 
     def move_to_side(self):
-        """To the left or right edge of the screen, at the same height. Centered: it stays where it is."""
+        """To the left, the middle or the right of the screen Kexvyn is on, halfway up. Over Kexvyn: it stays."""
+        if self.side == SIDE_KEXVYN:
+            return
         screen = self.feed.ui.window().screen().availableGeometry()
-        if self.side == SIDE_LEFT:
-            self.move(screen.left(), self.y())
-        elif self.side == SIDE_RIGHT:  # 16: the window's frame
-            self.move(max(screen.left(), screen.right() + 1 - self.width() - 16), self.y())
+        wide = max(0, screen.width() - self.width() - 16)  # the room left beside it; 16 and 40: the window's frame
+        high = max(0, screen.height() - self.height() - 40)
+        self.move(screen.left() + {SIDE_LEFT: 0, SIDE_CENTER: wide // 2, SIDE_RIGHT: wide}[self.side],
+                  screen.top() + high // 2)
 
     def button(self, text, tip, action):
         button = QPushButton(text, self)

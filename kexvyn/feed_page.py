@@ -31,8 +31,8 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, shapes, theme, video, win_thumbs
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED,
-                     SIZE_PICTURE, SIZE_WINDOW, Viewer)
+from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
+                     SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -403,7 +403,7 @@ class FeedPage(QObject):
             self.open_with = data["feed_double_click"]
         if data.get("viewer_size") in (SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST):
             self.viewer_size = data["viewer_size"]
-        if data.get("viewer_side") in (SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT):
+        if data.get("viewer_side") in (SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN):
             self.viewer_side = data["viewer_side"]
         if isinstance(data.get("viewer_place"), str):
             self.viewer_place = data["viewer_place"]

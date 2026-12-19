@@ -1767,7 +1767,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((v.canvas.width(), v.canvas.height()), (1400, 800))
         close()
 
-    def test_viewer_opens_left_centered_or_right(self):
+    def test_viewer_opens_at_a_place_on_the_screen(self):
         image = QImage(600, 400, QImage.Format.Format_RGB32)
         image.fill(QColor("#336699"))
         self.output.mkdir(exist_ok=True)
@@ -1777,11 +1777,12 @@ class FeedTest(unittest.TestCase):
         self.watch(self.output)
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
-        sides = (dialog.viewerLeftButton, dialog.viewerCenterButton, dialog.viewerRightButton)
-        self.assertTrue(dialog.viewerCenterButton.isChecked())  # as it always was
+        sides = (dialog.viewerLeftButton, dialog.viewerCenterButton, dialog.viewerRightButton,
+                 dialog.viewerOverButton)
+        self.assertTrue(dialog.viewerCenterButton.isChecked())  # unless something else is chosen
 
         def opened(name, side):
-            """Where the viewer is: (left edge, right edge, middle from left to right)."""
+            """Where the viewer is, frame included: (left, right, the space above it less the space below it)."""
             self.click(side)
             self.select(name)
             self.feed.open_viewer()
@@ -1789,24 +1790,32 @@ class FeedTest(unittest.TestCase):
             if name == "clip.mp4":
                 wait_for(lambda: not v.fit_wanted, 15)  # placed when its first frame has told its size
             QApplication.processEvents()
-            place = v.x(), v.x() + v.width() + 16, v.geometry().center().x()
+            place = v.x(), v.x() + v.width() + 16, v.y() - screen.top() - (screen.bottom() - v.y() - v.height() - 40)
+            middles.append(v.geometry().center())
             v.close()
             wait_for(lambda: self.feed.viewer is None, 5)
             return place
-        screen = self.ui.screen().availableGeometry()
-        self.click(dialog.viewerPictureButton)
-        for name in ("small.png", "clip.mp4"):
-            self.assertEqual(opened(name, dialog.viewerLeftButton)[0], screen.left())
-            self.assertEqual(opened(name, dialog.viewerRightButton)[1], screen.right() + 1)
-            self.assertAlmostEqual(opened(name, dialog.viewerCenterButton)[2], self.ui.geometry().center().x(), delta=1)
-        self.click(dialog.viewerWindowButton)
-        self.assertEqual(opened("small.png", dialog.viewerLeftButton)[0], screen.left())
-        self.assertEqual(opened("small.png", dialog.viewerCenterButton)[0], self.ui.x())
+        screen, middles = self.ui.screen().availableGeometry(), []
+        self.ui.move(screen.left() + 150, screen.top() + 10)
+        for size in (dialog.viewerPictureButton, dialog.viewerWindowButton):
+            self.click(size)
+            for name in ("small.png", "clip.mp4") if size is dialog.viewerPictureButton else ("small.png",):
+                left, right, uneven = opened(name, dialog.viewerLeftButton)
+                self.assertEqual(left, screen.left())
+                self.assertAlmostEqual(uneven, 0, delta=3)  # halfway up, wherever Kexvyn is
+                left, right, uneven = opened(name, dialog.viewerRightButton)
+                self.assertEqual(right, screen.right() + 1)
+                self.assertAlmostEqual(uneven, 0, delta=3)
+                left, right, uneven = opened(name, dialog.viewerCenterButton)
+                self.assertAlmostEqual(left - screen.left(), screen.right() + 1 - right, delta=1)
+                self.assertAlmostEqual(uneven, 0, delta=3)
+                opened(name, dialog.viewerOverButton)
+                self.assertAlmostEqual(middles[-1].x(), self.ui.geometry().center().x(), delta=3)
         # grey when the size decides the place
         for size, can in ((dialog.viewerMaximizedButton, False), (dialog.viewerLastButton, False),
                           (dialog.viewerPictureButton, True)):
             self.click(size)
-            self.assertEqual([side.isEnabled() for side in sides], [can] * 3)
+            self.assertEqual([side.isEnabled() for side in sides], [can] * 4)
         self.click(dialog.viewerRightButton)
         self.window.save_state()
         self.restart()  # remembered
