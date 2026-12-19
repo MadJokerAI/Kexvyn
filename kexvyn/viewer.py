@@ -6,8 +6,8 @@
 - Not zoomed in, dragging the picture drags the file out: onto ComfyUI in the browser (which opens the
   workflow saved in it), or into a folder. The grip button in the top bar does that at any zoom.
   The file is copied there, never moved.
-- Clips play round and round, with the sound off until it is turned on (M). Space pauses; on a picture it goes
-  to the next file. The bar over the clip (clip_bar.py) does the same, and jumps around in it.
+- Clips play round and round, with sound unless it is turned off (M, or in Settings). Space or a click on the clip
+  pauses; on a picture Space goes to the next file. The bar over the clip (clip_bar.py) does the same, and jumps around in it.
 - + Gallery and - Gallery work on the file shown, through the Feed's own buttons.
 - Prompt (or P) opens a panel with the file's prompts, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
@@ -22,7 +22,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
 
@@ -60,6 +60,7 @@ class Canvas(QWidget):
     """Draws the picture: fitted to the window, or zoomed in and moved around."""
     stepWanted = Signal(int)  # +1 next file, -1 previous
     dragOutWanted = Signal()
+    clicked = Signal()  # pressed and let go in the same place
     fullScreenWanted = Signal()
     strokeStarted = Signal(QPointF)  # painting with a brush, in the picture's own pixels
     strokeMoved = Signal(QPointF)
@@ -75,6 +76,7 @@ class Canvas(QWidget):
         self.zoom = None  # None: fitted to the window; otherwise how many screen pixels per picture pixel
         self.offset = QPointF(0, 0)  # how far the picture's middle is moved from the window's middle
         self.drag_from = None
+        self.pressed_at = None  # where the mouse was pressed, until it has moved too far to be a click
         self.wheel_turned = 0  # a mouse wheel's notch is 120; touchpads send smaller bits
         self.crop_box = None  # while cropping: the box, in the picture's own pixels
         self.crop_ratio = None  # the box's shape (width / height), or None for any
@@ -364,7 +366,7 @@ class Canvas(QWidget):
                 self.painting = True
                 self.strokeStarted.emit(self.to_image(event.position()))
                 return
-            self.drag_from = event.position()
+            self.drag_from = self.pressed_at = event.position()
         elif event.button() == Qt.MouseButton.RightButton and self.brush:
             self.drag_from = event.position()  # with a brush, the right button looks around
 
@@ -386,6 +388,8 @@ class Canvas(QWidget):
         if self.drag_from is None or not event.buttons() & Qt.MouseButton.LeftButton:
             return
         moved = event.position() - self.drag_from
+        if self.pressed_at and (event.position() - self.pressed_at).manhattanLength() >= QApplication.startDragDistance():
+            self.pressed_at = None
         if not self.zoomed_in():
             if moved.manhattanLength() >= QApplication.startDragDistance():
                 self.drag_from = None
@@ -401,6 +405,9 @@ class Canvas(QWidget):
         if self.painting:
             self.painting = False
             self.strokeEnded.emit()
+        if self.pressed_at is not None:
+            self.pressed_at = None
+            self.clicked.emit()
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and not self.cropping() and not self.brush:
@@ -537,7 +544,8 @@ class Viewer(QDialog):
         self.player.setVideoSink(self.sink)
         self.player.setLoops(QMediaPlayer.Loops.Infinite)
         self.sink.videoFrameChanged.connect(self.show_frame)
-        self.audio = None  # made when the sound is first turned on
+        self.audio = None  # made when a clip is first played with sound
+        self.volume = feed.viewer_volume
         self.clip_bar = bar = ClipBar(self.canvas)
         self.canvas.installEventFilter(self)  # the mouse moving over a clip shows the bar
         bar.pauseWanted.connect(self.toggle_pause)
@@ -546,7 +554,13 @@ class Viewer(QDialog):
         self.player.durationChanged.connect(bar.show_length)
         self.player.positionChanged.connect(bar.show_time)
         self.player.hasAudioChanged.connect(lambda _has: self.show_sound())
-        self.set_sound(feed.viewer_sound)
+        bar.volumeMoved.connect(self.try_volume)
+        bar.volumeChosen.connect(self.keep_volume)
+        # a click pauses, but a double-click is for full screen: so wait to see if a second click comes
+        self.click_timer = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval())
+        self.click_timer.timeout.connect(self.toggle_pause)
+        self.canvas.clicked.connect(lambda: self.click_timer.start() if self.clip_shown() else None)
+        self.canvas.fullScreenWanted.connect(self.click_timer.stop)
 
         self.keys = {Qt.Key.Key_Right: lambda: self.step(1), Qt.Key.Key_Left: lambda: self.step(-1),
                 Qt.Key.Key_PageDown: lambda: self.step(1), Qt.Key.Key_PageUp: lambda: self.step(-1),
@@ -647,6 +661,7 @@ class Viewer(QDialog):
         self.edit_button.setChecked(False)  # another file: the Edit panel closes (see set_editing)
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
+        self.click_timer.stop()  # that click was on the file before
         self.clip_bar.put_away()
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
         self.setWindowTitle(f"{Path(path).name} – Kexvyn")
@@ -661,10 +676,10 @@ class Viewer(QDialog):
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
             self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…", real=QSize())
+            self.set_sound(self.feed.viewer_sound)
             self.player.setSource(QUrl.fromLocalFile(path))
             self.player.play()
             self.clip_bar.show_paused(False)
-            self.show_sound()
             self.clip_bar.wake()
         else:
             reader = QImageReader(path)
@@ -717,11 +732,30 @@ class Viewer(QDialog):
     def set_sound(self, on):
         if on and self.audio is None:
             self.audio = QAudioOutput(self)
-        self.player.setAudioOutput(self.audio if on else None)
+        wanted = self.audio if on else None
+        if on:  # ears hear 50% of full strength as much louder than half, so the slider's steps are evened out
+            self.audio.setVolume(QAudio.convertVolume(self.volume / 100, QAudio.VolumeScale.LogarithmicVolumeScale,
+                                                      QAudio.VolumeScale.LinearVolumeScale))
+        if self.player.audioOutput() is not wanted:
+            self.player.setAudioOutput(wanted)
         self.show_sound()
 
     def show_sound(self):
-        self.clip_bar.show_sound(self.feed.viewer_sound, self.player.hasAudio())
+        self.clip_bar.show_sound(self.feed.viewer_sound, self.player.hasAudio(), self.volume)
+
+    def try_volume(self, percent):
+        """The volume slider is being dragged: hear it at once. At 0 the sound is off."""
+        self.feed.viewer_sound = percent > 0
+        if percent:
+            self.volume = percent
+        self.set_sound(self.feed.viewer_sound)
+
+    def keep_volume(self, percent):
+        """The volume slider is let go. Dragged to 0: the volume from before comes back with the sound."""
+        if percent:
+            self.feed.keep_viewer_volume(percent)
+        self.volume = self.feed.viewer_volume
+        self.show_sound()
 
     def show_buttons(self):
         path = self.path()

@@ -1,4 +1,4 @@
-"""The viewer's bar for clips: pause, a slider to jump around with, the time, and the sound on or off.
+"""The viewer's bar for clips: pause, a slider to jump around with, the time, the sound on or off, and the volume.
 
 It lies over the bottom of the clip, so nothing moves when going from a picture to a clip. It shows when the
 mouse moves over the clip and hides again after a moment, but not while the clip is paused.
@@ -43,6 +43,8 @@ class ClipBar(QWidget):
     pauseWanted = Signal()
     soundWanted = Signal()
     jumpWanted = Signal(int)  # ms
+    volumeMoved = Signal(int)  # percent, while the slider is dragged
+    volumeChosen = Signal(int)  # percent, when it is let go
 
     def __init__(self, canvas):
         super().__init__(canvas)
@@ -57,15 +59,21 @@ class ClipBar(QWidget):
         self.slider.sliderMoved.connect(self.jumpWanted)
         self.time = QLabel(self)
         self.sound_button = self.button(self.soundWanted)
+        self.volume = JumpSlider(Qt.Orientation.Horizontal, self)
+        self.volume.setRange(0, 100)
+        self.volume.setFixedWidth(90)
+        self.volume.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.volume.sliderMoved.connect(self.volumeMoved)
+        self.volume.sliderReleased.connect(lambda: self.volumeChosen.emit(self.volume.value()))
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(8)
-        for widget in (self.pause_button, self.slider, self.time, self.sound_button):
+        for widget in (self.pause_button, self.slider, self.time, self.sound_button, self.volume):
             layout.addWidget(widget, widget is self.slider)
         self.timer = QTimer(self, singleShot=True, interval=SHOWN_FOR)
         self.timer.timeout.connect(self.hide_if_idle)
         self.show_paused(False)
-        self.show_sound(False, True)
+        self.show_sound(False, True, 0)
         self.hide()
 
     def button(self, signal):
@@ -91,7 +99,7 @@ class ClipBar(QWidget):
         self.timer.start()
 
     def hide_if_idle(self):
-        if self.paused or self.underMouse() or self.slider.isSliderDown():
+        if self.paused or self.underMouse() or self.slider.isSliderDown() or self.volume.isSliderDown():
             self.timer.start()
         else:
             self.hide()
@@ -121,8 +129,13 @@ class ClipBar(QWidget):
         theme.set_icon(self.pause_button, "play" if paused else "pause", "#ffffff")
         self.pause_button.setToolTip("Play (Space)" if paused else "Pause (Space)")
 
-    def show_sound(self, on, has_sound):
+    def show_sound(self, on, has_sound, volume):
+        """volume: percent. The slider is at 0 while the sound is off."""
         theme.set_icon(self.sound_button, "sound" if on and has_sound else "sound-off", "#ffffff")
         self.sound_button.setEnabled(has_sound)
         self.sound_button.setToolTip("This clip has no sound" if not has_sound else
                                      "Sound off (M)" if on else "Sound on (M)")
+        self.volume.setEnabled(has_sound)
+        if not self.volume.isSliderDown():
+            self.volume.setValue(volume if on else 0)
+        self.volume.setToolTip(f"Volume: {volume if on else 0}%")

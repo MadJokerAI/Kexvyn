@@ -572,6 +572,112 @@
           </layout>
          </item>
          <item>
+          <widget class="QCheckBox" name="viewerSoundCheck">
+           <property name="text">
+            <string>Play clips with sound in the viewer</string>
+           </property>
+           <property name="toolTip">
+            <string>M turns the sound on and off in the viewer, until Kexvyn is closed</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="volumeStartLabel">
+           <property name="text">
+            <string>Volume when Kexvyn starts</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="volumeStartLayout">
+           <property name="spacing">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QPushButton" name="volumeLastButton">
+             <property name="text">
+              <string>Last used</string>
+             </property>
+             <property name="toolTip">
+              <string>The volume you last set in the viewer</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="volumeFixedButton">
+             <property name="text">
+              <string>Always the same</string>
+             </property>
+             <property name="toolTip">
+              <string>The volume you pick here, whatever it was the last time</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QSlider" name="volumeFixedSlider">
+             <property name="minimumSize">
+              <size>
+               <width>120</width>
+               <height>0</height>
+              </size>
+             </property>
+             <property name="minimum">
+              <number>1</number>
+             </property>
+             <property name="maximum">
+              <number>100</number>
+             </property>
+             <property name="value">
+              <number>100</number>
+             </property>
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="volumeFixedValue">
+             <property name="minimumSize">
+              <size>
+               <width>40</width>
+               <height>0</height>
+              </size>
+             </property>
+             <property name="text">
+              <string/>
+             </property>
+             <property name="muted" stdset="0">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
           <spacer name="feedSectionGap">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>

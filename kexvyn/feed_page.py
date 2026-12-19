@@ -253,7 +253,10 @@ class FeedPage(QObject):
         self.closing = False
         self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         self.viewer_size = SIZE_WINDOW  # how large the viewer opens: one of the SIZE_ choices
-        self.viewer_sound = False  # the viewer plays clips with sound; off again each time Kexvyn starts
+        self.viewer_sound = True  # the viewer plays clips with sound right now
+        self.viewer_sound_start = True  # and when Kexvyn starts (chosen in Settings)
+        self.viewer_volume = 100  # percent, as it was last set in the viewer
+        self.viewer_volume_start = None  # the volume when Kexvyn starts, or None: the last used
         self.viewer_prompt = False  # the viewer's Prompt panel is open
         self.prompt = (None, "", "")  # the last file whose prompt was read: (path, positive, negative)
         self.viewer_place = ""  # the size and place it had last, as text
@@ -359,7 +362,8 @@ class FeedPage(QObject):
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_place": self.viewer_place,
-                "viewer_prompt": self.viewer_prompt,
+                "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
+                "viewer_volume": self.viewer_volume, "viewer_volume_start": self.viewer_volume_start,
                 "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode,
                 "feed_delete_ask": self.delete_ask}
 
@@ -399,6 +403,12 @@ class FeedPage(QObject):
             self.viewer_place = data["viewer_place"]
         if isinstance(data.get("viewer_prompt"), bool):
             self.viewer_prompt = data["viewer_prompt"]
+        if isinstance(data.get("viewer_sound"), bool):
+            self.viewer_sound = self.viewer_sound_start = data["viewer_sound"]
+        if type(data.get("viewer_volume")) is int and 0 < data["viewer_volume"] <= 100:
+            self.viewer_volume = data["viewer_volume"]
+        if type(data.get("viewer_volume_start")) is int and 0 < data["viewer_volume_start"] <= 100:
+            self.viewer_volume = self.viewer_volume_start = data["viewer_volume_start"]
         if isinstance(data.get("edit_save_ask"), bool):
             self.save_ask = data["edit_save_ask"]
         if isinstance(data.get("feed_delete_ask"), bool):
@@ -1001,6 +1011,28 @@ class FeedPage(QObject):
 
     def set_viewer_size(self, size):
         self.viewer_size = size
+        self.changed.emit()
+
+    def set_viewer_sound(self, on):
+        """From Settings: clips play with sound, or not. Now, and each time Kexvyn starts."""
+        self.viewer_sound = self.viewer_sound_start = on
+        self.use_viewer_sound()
+
+    def set_viewer_volume_start(self, percent):
+        """From Settings: the volume Kexvyn starts with (and has from now), or None for the last used."""
+        self.viewer_volume_start = percent
+        if percent:
+            self.viewer_volume = percent
+        self.use_viewer_sound()
+
+    def use_viewer_sound(self):
+        if self.viewer is not None:
+            self.viewer.volume = self.viewer_volume
+            self.viewer.set_sound(self.viewer_sound)
+        self.changed.emit()
+
+    def keep_viewer_volume(self, percent):
+        self.viewer_volume = percent
         self.changed.emit()
 
     def keep_viewer_place(self):

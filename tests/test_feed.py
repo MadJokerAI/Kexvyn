@@ -27,6 +27,13 @@ from kexvyn.gallery import Gallery
 GRAPH = test_app.AppTest.GRAPH  # a ComfyUI prompt: "a red fox, {snow}", negative "blurry"
 
 
+class Silent(viewer_module.QAudioOutput):
+    """The viewer plays with sound, but the tests never make any."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMuted(True)
+
+
 class FeedTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -37,6 +44,7 @@ class FeedTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
+        self.enterContext(patch.object(viewer_module, "QAudioOutput", Silent))
         self.boxes = []  # messages that would have been shown
         for module in (kexvyn_app, gallery_page, feed_page):
             for kind in ("information", "warning", "critical"):
@@ -331,7 +339,7 @@ class FeedTest(unittest.TestCase):
         v = self.feed.viewer
         self.assertEqual(v.count.text(), "1 / 1")  # the picture is filtered out, as on the Feed
         self.assertEqual(Path(v.player.source().toLocalFile()), self.output / "clip.mp4")
-        self.assertIsNone(v.player.audioOutput())  # no sound
+        self.assertIs(v.player.audioOutput(), v.audio)  # with sound
         self.assertEqual((v.edit_button.isVisible(), v.edit_button.isEnabled()), (True, False))  # no editing clips
         self.assertEqual(v.player.loops(), QMediaPlayer.Loops.Infinite)  # round and round
         wait_for(lambda: not v.canvas.image.isNull(), 15)  # a frame of the clip
@@ -378,13 +386,6 @@ class FeedTest(unittest.TestCase):
         self.watch(self.output)
         self.select("sound.mp4")
 
-        class Silent(viewer_module.QAudioOutput):  # the tests never make a sound
-            def __init__(self, parent=None):
-                super().__init__(parent)
-                self.setMuted(True)
-        patcher = patch.object(viewer_module, "QAudioOutput", Silent)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.feed.open_viewer()
         v = self.feed.viewer
         bar, player = v.clip_bar, v.player
@@ -408,8 +409,12 @@ class FeedTest(unittest.TestCase):
         self.assertTrue(bar.time.text().startswith("0:0"))
         self.click(bar.pause_button)
         self.assertEqual(player.playbackState(), playing)
-        # the sound: off at first, then on, also for the next clip with sound
+        # the sound: on at first, at full volume; M turns it off and on
+        self.assertIs(player.audioOutput(), v.audio)
+        self.assertEqual(bar.volume.value(), 100)
+        QTest.keyClick(v, Qt.Key.Key_M)
         self.assertIsNone(player.audioOutput())
+        self.assertEqual(bar.volume.value(), 0)
         QTest.keyClick(v, Qt.Key.Key_M)
         self.assertIs(player.audioOutput(), v.audio)
         self.assertEqual(bar.sound_button.toolTip(), "Sound off (M)")
@@ -441,6 +446,81 @@ class FeedTest(unittest.TestCase):
         self.click(bar.sound_button)
         self.assertIsNone(player.audioOutput())
         v.close()
+
+    def test_viewer_click_pauses_and_volume(self):
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:d=4", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p",
+               self.output / "sound.mp4")
+        self.picture("still.png", age=30)
+        self.open_feed()
+        self.watch(self.output)
+        self.select("sound.mp4")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        player, playing = v.player, QMediaPlayer.PlaybackState.PlayingState
+        wait_for(lambda: player.position() > 100 and player.hasAudio(), 15)
+        # a click on the clip pauses, after the time a double-click takes; another plays
+        for paused in (True, False):
+            QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=QPoint(80, 80))
+            self.assertEqual(player.playbackState() != playing, not paused)  # not yet
+            wait_for(lambda: (player.playbackState() != playing) == paused)
+        # a double-click is full screen only
+        middle = QPoint(80, 80)
+        QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
+        QTest.mouseDClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
+        self.assertTrue(v.isFullScreen())
+        self.assertFalse(v.click_timer.isActive())
+        QTest.keyClick(v, Qt.Key.Key_F)
+        # dragging it out, or going to the next file, doesn't pause either
+        with patch.object(v, "drag_out"):
+            self.drag(v.canvas)
+        self.assertFalse(v.click_timer.isActive())
+        QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
+        self.assertTrue(v.click_timer.isActive())
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertFalse(v.click_timer.isActive())
+        QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
+        self.assertFalse(v.click_timer.isActive())  # nothing to pause on a picture
+        QTest.keyClick(v, Qt.Key.Key_Left)
+        wait_for(lambda: player.position() > 100 and player.hasAudio(), 15)
+        # the volume slider: heard while dragging, kept when let go
+        slider = v.clip_bar.volume
+        at = QPoint(slider.width() // 2, slider.height() // 2)
+        QTest.mouseClick(slider, Qt.MouseButton.LeftButton, pos=at)
+        half = self.feed.viewer_volume
+        self.assertTrue(40 <= half <= 60, half)
+        self.assertEqual(slider.value(), half)
+        self.assertLess(v.audio.volume(), 0.5)
+        # at 0 the sound is off, and M brings back the volume from before
+        QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=at)
+        v.try_volume(3)
+        v.try_volume(0)
+        slider.setValue(0)
+        QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=at)
+        self.assertIsNone(player.audioOutput())
+        QTest.keyClick(v, Qt.Key.Key_M)
+        self.assertEqual((slider.value(), self.feed.viewer_volume), (half, half))
+        # turned off with M only until Kexvyn is closed; the volume is remembered
+        QTest.keyClick(v, Qt.Key.Key_M)
+        v.close()
+        self.restart()
+        self.assertEqual((self.feed.viewer_sound, self.feed.viewer_volume), (True, half))
+        # Settings: without sound, and a fixed volume
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertTrue(dialog.viewerSoundCheck.isChecked() and dialog.volumeLastButton.isChecked())
+        self.assertFalse(dialog.volumeFixedSlider.isEnabled())
+        dialog.volumeFixedButton.click()
+        self.assertTrue(dialog.volumeFixedSlider.isEnabled())
+        dialog.volumeFixedSlider.setValue(30)
+        self.assertEqual(dialog.volumeFixedValue.text(), "30%")
+        dialog.viewerSoundCheck.setChecked(False)
+        self.feed.keep_viewer_volume(80)  # set in the viewer later
+        self.restart()
+        self.assertEqual((self.feed.viewer_sound, self.feed.viewer_volume), (False, 30))
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertFalse(dialog.viewerSoundCheck.isChecked())
+        self.assertTrue(dialog.volumeFixedButton.isChecked())
 
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt

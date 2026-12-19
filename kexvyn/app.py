@@ -879,6 +879,21 @@ class MainWindow(QObject):
             self.save_timer.start()
         self.show_folders()  # cancelled: the earlier choice is shown again
 
+    def pick_viewer_volume(self, percent):
+        self.feed.set_viewer_volume_start(percent)
+        self.show_viewer_volume()
+
+    def show_viewer_volume(self):
+        """Settings: the volume when Kexvyn starts. The slider counts only when a fixed volume is chosen."""
+        dialog, fixed = self.settings_dialog, self.feed.viewer_volume_start
+        (dialog.volumeFixedButton if fixed else dialog.volumeLastButton).setChecked(True)
+        slider = dialog.volumeFixedSlider
+        slider.blockSignals(True)
+        slider.setValue(fixed or self.feed.viewer_volume)
+        slider.blockSignals(False)
+        slider.setEnabled(bool(fixed))
+        dialog.volumeFixedValue.setText(f"{slider.value()}%" if fixed else "")
+
     def show_app_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
@@ -921,6 +936,14 @@ class MainWindow(QObject):
                 button = getattr(dialog, name)
                 dialog.viewerGroup.addButton(button)
                 button.clicked.connect(lambda _=False, s=size: self.feed.set_viewer_size(s))
+            dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
+            dialog.volumeGroup = QButtonGroup(dialog)
+            dialog.volumeGroup.addButton(dialog.volumeLastButton)
+            dialog.volumeGroup.addButton(dialog.volumeFixedButton)
+            dialog.volumeLastButton.clicked.connect(lambda: self.pick_viewer_volume(None))
+            dialog.volumeFixedButton.clicked.connect(
+                lambda: self.pick_viewer_volume(dialog.volumeFixedSlider.value()))
+            dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
             dialog.mergeGroup = QButtonGroup(dialog)
             for where, name in MERGE_BUTTONS.items():
                 button = getattr(dialog, name)
@@ -945,6 +968,10 @@ class MainWindow(QObject):
         getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
         getattr(dialog, VIEWER_BUTTONS[self.feed.viewer_size]).setChecked(True)
         getattr(dialog, METADATA_START_BUTTONS[self.metadata_start]).setChecked(True)
+        dialog.viewerSoundCheck.blockSignals(True)
+        dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)
+        dialog.viewerSoundCheck.blockSignals(False)
+        self.show_viewer_volume()
         self.show_folders()
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.feedSaveAskCheck.blockSignals(True)
