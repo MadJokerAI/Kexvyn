@@ -890,6 +890,8 @@ class MainWindow(QObject):
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
         show_path(dialog.mergeFolderPath, self.merge_custom_folder, "Not chosen yet")
         settings_choices.show(dialog.mergeWhereCombo, self.merge_where)
+        for widget in (dialog.mergeFolderLabel, dialog.mergeFolderChange, dialog.mergeFolderPath):
+            widget.setVisible(self.merge_where == "custom")  # only when merged clips go to a folder you choose
         # without a gallery folder, "The Gallery" can't be chosen
         settings_choices.allow(dialog.mergeWhereCombo, "gallery", bool(self.gallery.folders) or self.merge_where == "gallery")
 

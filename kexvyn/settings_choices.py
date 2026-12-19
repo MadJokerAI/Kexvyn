@@ -46,7 +46,7 @@ CHOICES = {
         (SAVE_ORIGINAL, "Over the original", "The original file is replaced by the edited picture")),
     "mergeWhereCombo": (
         ("original", "First clip's folder", "Beside the first of the clips you merge"),
-        ("custom", "My folder", "Always the same folder: the one below"),
+        ("custom", "A folder I choose", "Always the same folder: the one below"),
         ("gallery", "The Gallery", "The merged clip becomes a Gallery item")),
 }
 

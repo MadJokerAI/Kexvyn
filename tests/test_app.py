@@ -2618,15 +2618,19 @@ class AppTest(unittest.TestCase):
         pick(dialog.notesFolderChange, new)
         self.assertEqual((window.notes.root(), dialog.notesFolderPath.toolTip()), (new, str(new)))
         self.assertEqual(sorted(old.rglob("*")), kept)  # the old notes are still there
-        # merged clips: the first clip's folder at first; My folder asks for one the first time
+        # merged clips: the first clip's folder at first; A folder I choose asks for one the first time
         self.assertEqual(dialog.mergeWhereCombo.currentData(), "original")
         self.assertFalse(dialog.mergeWhereCombo.model().item(2).isEnabled())  # no gallery folder yet
+        self.assertFalse(dialog.mergeFolderChange.isVisible() or dialog.mergeFolderLabel.isVisible())
         pick_where("")
+        self.assertFalse(dialog.mergeFolderChange.isVisible())
         self.assertEqual(dialog.mergeWhereCombo.currentData(), "original")  # cancelled: as it was
         self.assertEqual(window.merge_where, "original")
         pick_where(merged)
         self.assertEqual(dialog.mergeWhereCombo.currentData(), "custom")
         self.assertEqual((window.merge_where, window.merge_custom_folder), ("custom", str(merged)))
+        self.assertTrue(dialog.mergeFolderChange.isVisible() and dialog.mergeFolderLabel.isVisible())
+        self.assertEqual(dialog.mergeFolderPath.toolTip(), str(merged))
         pick_choice(dialog.mergeWhereCombo, "original")
         self.assertEqual((window.merge_where, window.merge_custom_folder), ("original", str(merged)))  # kept for later
         pick_choice(dialog.mergeWhereCombo, "custom")  # known now: not asked again

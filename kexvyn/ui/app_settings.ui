@@ -1539,10 +1539,10 @@ QLabel:disabled { color: #6b7280; }</string>
            <item row="3" column="0">
             <widget class="QLabel" name="mergeFolderLabel">
              <property name="text">
-              <string>My folder</string>
+              <string>Folder for merged clips</string>
              </property>
              <property name="toolTip">
-              <string>Where merged clips go when My folder is chosen</string>
+              <string>Merge suggests this folder. Choosing another one in Merge's window changes it here too</string>
              </property>
             </widget>
            </item>
@@ -1569,7 +1569,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Change…</string>
                </property>
                <property name="toolTip">
-                <string>Choose My folder</string>
+                <string>Choose where merged clips are saved</string>
                </property>
                <property name="minimumSize">
                 <size>
