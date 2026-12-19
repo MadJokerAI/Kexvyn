@@ -10,10 +10,13 @@ How it keeps up without slowing the window down:
   own thumbnail cache (win_thumbs.py), which is very quick. Otherwise the Feed makes its own (quicker
   than asking Windows to make and store a new one). They are kept
   in memory, so a file is only read once while the app runs.
+- How wide each file is compared with its height is read first (shapes.py), which is much quicker than a
+  thumbnail. So the list is laid out once, and doesn't move while the thumbnails come in.
 """
 import os
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 from time import localtime, strftime
@@ -24,7 +27,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
-from . import comfy, icons, theme, video, win_thumbs
+from . import comfy, icons, shapes, theme, video, win_thumbs
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
@@ -36,6 +39,8 @@ CHANGED_ROLE = Qt.ItemDataRole.UserRole + 2  # when the file was changed
 GREEN = "#4ade80"  # the tick of a file already in a gallery
 SELECTED = "#2563eb"  # the frame around a selected file, when names are off
 NARROWEST, WIDEST = 0.4, 3.0  # how wide a file's place can be, compared with its height
+SAME_SHAPE = 0.015  # shapes closer than this are the same: a thumbnail's size is rounded to whole pixels
+SHAPE_TIME = 0.1  # seconds: new files' shapes are read at once for this long, the rest in the background
 NAME_ROOM = 100  # pixels: with names, a file's place is at least this wide, so a narrow picture's name can be read
 TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
 THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
@@ -46,6 +51,10 @@ SCAN_PAUSE = 700  # ms to wait after a change before reading the folders: files 
 ALL = ""  # the folder list's first row: every watched folder
 VIEWER, WINDOWS = "viewer", "windows"  # what a double-click opens a file in (chosen in Settings)
 SIZES = {"feedSmallButton": 100, "feedMediumButton": 140, "feedLargeButton": 220}  # thumbnail sizes, in pixels
+
+
+def drawn_shape(shape):
+    return max(NARROWEST, min(WIDEST, shape))
 
 
 def file_key(path):
@@ -224,6 +233,10 @@ class FeedPage(QObject):
         self.folders = []  # the watched folders, as text
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
         self.thumbs = {}  # file_key(path) -> (time changed, thumbnail)
+        self.shapes = shapes.Shapes()  # how wide each file is compared with its height
+        self.shapes_quick, self.shapes_slow = [], []  # (path, time changed) still to read, with shapes.quick or slow
+        self.shapeless = set()  # (file_key(path), time changed) of files whose shape couldn't be read
+        self.shape_task = None  # reading shapes in the background
         self.failed = {}  # file_key(path) -> (time changed, size) of files whose thumbnail couldn't be made yet
         self.known = {}  # file_key(source) -> (gallery folder, id): files already in a gallery
         self.rows = {}  # file_key(path) -> its row in the list
@@ -396,6 +409,7 @@ class FeedPage(QObject):
         self.sharpener.stop()
         for task in self.tasks:
             task.wait()
+        self.shapes.save({file_key(found[0]) for found in self.files} if self.scanned else None)
 
     def shown(self):
         """The page came into view: catch up on what changed meanwhile."""
@@ -505,6 +519,7 @@ class FeedPage(QObject):
         shown = self.wanted()
         total = len(shown)
         shown = shown[:MOST_SHOWN]
+        self.read_shapes(shown)
         selected = {row.data(PATH_ROLE) for row in view.selectedItems()}
         current = view.currentItem().data(PATH_ROLE) if view.currentItem() else None
         scroll = view.verticalScrollBar().value()
@@ -545,6 +560,68 @@ class FeedPage(QObject):
         self.show_details()
         self.show_buttons()
 
+    # ----- the files' shapes, read before their thumbnails are made
+    def read_shapes(self, shown):
+        """The newest at once, as many as there is time for; the rest in the background, then laid out together."""
+        missing = [(path, changed) for path, _root, changed, _size in shown
+                   if self.shapes.get(file_key(path), changed) is None
+                   and (file_key(path), changed) not in self.shapeless]
+        self.shapes_slow = []
+        stop, done = time.perf_counter() + SHAPE_TIME, 0
+        for path, changed in missing:
+            if time.perf_counter() > stop:
+                break
+            self.shape_read(path, changed, shapes.quick(path), self.shapes_slow)
+            done += 1
+        self.shapes_quick = missing[done:]
+        self.start_shapes()
+
+    def shape_read(self, path, changed, shape, retry=None):
+        """Keep a shape. None: try the slow way later (retry), or else use its thumbnail's, if it has one."""
+        key = file_key(path)
+        if shape is None:
+            if retry is not None and is_video(path):
+                retry.append((path, changed))
+                return
+            self.shapeless.add((key, changed))
+            thumb = self.thumbs.get(key)
+            if not thumb or thumb[0] != changed or thumb[1].isNull():
+                return
+            shape = thumb[1].width() / thumb[1].height()
+        self.shapes.put(key, changed, shape)
+
+    def start_shapes(self):
+        """Read the shapes still missing in the background: the quick ones together, then the slow ones."""
+        if self.shape_task is not None or self.closing or not (self.shapes_quick or self.shapes_slow):
+            return
+        if self.shapes_quick:
+            read, wanted, self.shapes_quick = shapes.quick, self.shapes_quick, []
+        else:
+            read, wanted, self.shapes_slow = shapes.slow, self.shapes_slow, []
+
+        def work():
+            found = []
+            for path, changed in wanted:
+                if self.closing:
+                    break
+                found.append((path, changed, read(path)))
+            return found
+        self.tasks = [task for task in self.tasks if not task.isFinished()]
+        self.shape_task = Task(work, self)
+        self.tasks.append(self.shape_task)
+        retry = self.shapes_slow if read is shapes.quick else None
+        self.shape_task.done.connect(lambda task: self.shapes_read(task, retry))
+        self.shape_task.start()
+
+    def shapes_read(self, task, retry):
+        self.shape_task = None
+        if self.closing:
+            return
+        for path, changed, shape in task.result or ():
+            self.shape_read(path, changed, shape, retry)
+        self.place_again()
+        self.start_shapes()
+
     def where(self, path):
         """The gallery a file is in, as "Cats 0003", or ""."""
         found = self.known.get(file_key(path))
@@ -556,13 +633,12 @@ class FeedPage(QObject):
 
     def picture_size(self, path, changed):
         """How large a file is drawn: as high as the size chosen, and as wide as the picture then is, so no
-        room is wasted beside it. A square until its thumbnail is there."""
+        room is wasted beside it. A square until its shape is known."""
         side = self.ui.feedSizeSlider.value()
-        thumb = self.thumbs.get(file_key(path))
-        if not thumb or thumb[0] != changed or thumb[1].isNull():
+        shape = self.shapes.get(file_key(path), changed)
+        if shape is None:
             return QSize(side, side)
-        shape = thumb[1].width() / thumb[1].height()
-        width, height = side * max(NARROWEST, min(WIDEST, shape)), side
+        width, height = side * drawn_shape(shape), side
         view = self.ui.feedList
         room = max(80, view.width() - 42 - 2 * view.spacing())  # 42: the scroll bar, the list's edges and a name's frame
         if width > room:  # wider than the list: smaller, so all of it shows
@@ -579,7 +655,7 @@ class FeedPage(QObject):
     def icon_for(self, path, changed):
         """The file as it is drawn in the list, centred in its place (see picture_size). Drawn when the file comes
         into view, and kept for next time: the sharp one when it is there (see look_sharp), else the thumbnail.
-        A file still waiting for its thumbnail gets a grey square that is drawn once and shared."""
+        A file still waiting for its thumbnail gets a grey place that is drawn once and shared."""
         size, ratio = self.picture_size(path, changed), self.ui.devicePixelRatioF()
         for sharp in (True, False):
             key = self.icon_key(path, changed, size, sharp)
@@ -590,7 +666,7 @@ class FeedPage(QObject):
         thumb = self.thumbs.get(file_key(path))
         if thumb and thumb[0] == changed and not thumb[1].isNull():
             return self.keep_icon(key, self.draw_icon(thumb[1], size, kind))
-        shared = ("square", kind, size.width(), ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
+        shared = ("square", kind, size.width(), size.height(), ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
         if shared not in self.drawn:
             self.drawn[shared] = self.draw_icon(None, size, kind)
         return self.drawn[shared]
@@ -620,7 +696,8 @@ class FeedPage(QObject):
         if image is not None:
             shown = image.scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
-            if 0 < square.width() - shown.width() <= 2 or 0 < square.height() - shown.height() <= 2:
+            near_x, near_y = (max(2, side * SAME_SHAPE) for side in (square.width(), square.height()))
+            if 0 < square.width() - shown.width() <= near_x or 0 < square.height() - shown.height() <= near_y:
                 # a rounding error: fill the place, so no hairline shows beside the picture
                 shown = image.scaled(square.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
                                         Qt.TransformationMode.SmoothTransformation)
@@ -660,9 +737,13 @@ class FeedPage(QObject):
             return
         self.thumbs[key] = (changed, image)
         self.failed.pop(key, None)
+        known, shape = self.shapes.get(key, changed), image.width() / image.height()
+        if known is None and self.shape_task is None or \
+                known is not None and abs(drawn_shape(shape) / drawn_shape(known) - 1) > SAME_SHAPE:
+            self.shapes.put(key, changed, shape)  # its shape couldn't be read before, or not right
         row = self.rows.get(key)
         if row is not None:
-            if row.sizeHint() != self.cell(path, changed):  # its shape is known now
+            if row.sizeHint() != self.cell(path, changed):
                 row.setSizeHint(self.cell(path, changed))
                 if not self.place_timer.isActive():
                     self.place_timer.start()

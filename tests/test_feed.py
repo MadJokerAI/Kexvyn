@@ -13,13 +13,14 @@ import test_app  # noqa: E402  draws windows off-screen, as all the tests do; al
 from test_app import ffmpeg, wait_for
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QCloseEvent, QColor, QImage, QMouseEvent, QPainter, QWheelEvent
+from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QMouseEvent, QPainter,
+                           QWheelEvent)
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import feed_page, gallery, gallery_page, win_thumbs
+from kexvyn import feed_page, gallery, gallery_page, shapes, win_thumbs
 from kexvyn import viewer as viewer_module
 from kexvyn.gallery import Gallery
 
@@ -365,6 +366,77 @@ class FeedTest(unittest.TestCase):
             self.drag(v.drag_button)  # the grip drags it out at any zoom
             self.assertEqual(len(dragged), 2)
         v.close()
+
+    def test_shapes_are_read_from_the_file(self):
+        def save(name, width, height, turned=False):
+            image = QImage(width, height, QImage.Format.Format_RGB32)
+            image.fill(QColor("#336699"))
+            writer = QImageWriter(str(self.output / name))
+            if turned:
+                writer.setTransformation(QImageIOHandler.Transformation.TransformationRotate90)
+            self.assertTrue(writer.write(image))
+            return self.output / name
+        self.assertEqual(shapes.quick(save("a.png", 300, 200)), 1.5)
+        self.assertEqual(shapes.quick(save("b.webp", 200, 400)), 0.5)
+        self.assertEqual(shapes.quick(save("c.jpg", 300, 200)), 1.5)
+        self.assertAlmostEqual(shapes.quick(save("d.jpg", 300, 200, turned=True)), 2 / 3)  # as a phone saves it
+        clip, turned, sound = (self.output / name for name in ("clip.mp4", "turned.mp4", "sound.mp4"))
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x320:d=1", "-pix_fmt", "yuv420p", clip)
+        ffmpeg("-display_rotation", "90", "-i", clip, "-c", "copy", turned)
+        ffmpeg("-f", "lavfi", "-i", "sine=d=1", "-i", clip, "-map", "0", "-map", "1", sound)  # the sound comes first
+        self.assertEqual([shapes.quick(path) for path in (clip, turned, sound)], [2, 0.5, 2])
+        self.assertEqual([shapes.slow(path) for path in (clip, turned, sound)], [2, 0.5, 2])
+        other = self.output / "clip.mkv"
+        ffmpeg("-i", clip, "-c", "copy", other)
+        self.assertEqual((shapes.quick(other), shapes.slow(other)), (None, 2))  # only FFprobe knows these
+        half = self.output / "half.mp4"
+        half.write_bytes(clip.read_bytes()[:500])  # still being written
+        self.assertEqual((shapes.quick(half), shapes.slow(half)), (None, None))
+
+    def test_list_does_not_move_while_thumbnails_load(self):
+        for number in range(40):
+            width, height = ((200, 300), (300, 200), (200, 200), (100, 200))[number % 4]
+            image = QImage(width, height, QImage.Format.Format_RGB32)
+            image.fill(QColor("#336699"))
+            image.save(str(self.output / f"{number:02}.png"))
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x320:d=1", "-pix_fmt", "yuv420p", self.output / "clip.mp4")
+        ffmpeg("-i", self.output / "clip.mp4", "-c", "copy", self.output / "clip.mkv")
+        held = []
+        for at_once in (0.1, -1):  # the shapes read at once, and all of them in the background
+            with patch.object(feed_page, "SHAPE_TIME", at_once):
+                self.open_feed()
+                feed, view = self.feed, self.f.feedList
+                make = feed.maker.want
+                feed.maker.want = held.append  # no thumbnails yet
+                self.watch(self.output)
+                wait_for(lambda: feed.shape_task is None and not feed.shapes_slow)
+            QApplication.processEvents()
+            places = [view.visualItemRect(view.item(i)) for i in range(view.count())]
+            wide = {view.item(i).text(): round(places[i].width() - 12) for i in range(view.count())}
+            self.assertEqual((wide["00.png"], wide["01.png"], wide["02.png"], wide["clip.mp4"], wide["clip.mkv"]),
+                             (100, 210, 140, 280, 280))  # 140 high, and as wide as the picture is
+            moved = []
+            view.verticalScrollBar().rangeChanged.connect(lambda *_: moved.append(1))
+            make(held[-1])
+            self.assertEqual(len(held[-1]), 42)
+            self.thumbs_made()
+            QTest.qWait(250)
+            self.assertEqual(moved, [])
+            self.assertEqual([view.visualItemRect(view.item(i)) for i in range(view.count())], places)
+            # remembered: nothing is read again after a restart
+            self.restart()
+            with patch.object(shapes, "quick", side_effect=AssertionError), \
+                    patch.object(shapes, "slow", side_effect=AssertionError):
+                self.open_feed()
+                wait_for(lambda: self.f.feedList.count() == 42)
+                self.assertIsNone(self.feed.shape_task)
+            # start over without them
+            self.f.feedFolderList.setCurrentRow(1)
+            self.click(self.f.feedRemoveFolderButton)
+            self.window.shut_down()
+            self.ui.close()
+            self.state_file.with_suffix(".shapes.json").unlink()
+            self.open_window()
 
     def test_viewer_name_is_in_the_window_title(self):
         self.picture("a.png", age=20)

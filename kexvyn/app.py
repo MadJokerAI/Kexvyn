@@ -722,6 +722,7 @@ class MainWindow(QObject):
             self.logo_slots[0] = data["logo"]
         self.show_logo()
         self.gallery.restore(data)
+        self.feed.shapes.load(Path(self.state_file).with_suffix(".shapes.json"))
         self.feed.restore(data)
         if isinstance(data.get("share_last_folder"), str):
             self.share.folder = data["share_last_folder"]
