@@ -122,6 +122,43 @@ class ProjectsTest(unittest.TestCase):
         self.assertEqual((content["rows"], content["cuts"]), ([], []))
         self.assertEqual((folder / "project.json").read_bytes(), saved)  # opening never writes
 
+    def test_moved_files_are_found(self):
+        folder = projects.save(self.root, "Trip", self.content(), copies=False)
+        projects.write_notes(projects.load(folder), "by the sea")
+        new = self.dir / "new"
+        for name in ("one", "two"):  # two clips of the same name, told apart by their folders
+            shutil.move(self.dir / name, new / name)
+        (new / "deep/er").mkdir(parents=True)
+        shutil.move(self.music, new / "deep/er/song.mp3")
+        project = projects.load(folder)
+        missing = projects.for_opening(project)[1]
+        self.assertEqual(missing, [self.a, self.b, self.music])
+        self.assertEqual(projects.find_moved(missing, self.dir / "one"), {})
+        found = projects.find_moved(missing, new, [self.logo])
+        self.assertEqual(found, {self.a: (new / "one/clip.mp4").as_posix(), self.b: (new / "two/clip.mp4").as_posix(),
+                                 self.music: (new / "deep/er/song.mp3").as_posix()})
+        self.assertEqual(projects.find_moved(missing, new / "one"), {})  # either of the two: never a guess
+        projects.relink(project, {self.a: found[self.a]})  # the ones not found stay as they were
+        after = projects.load(folder)
+        self.assertEqual([row["file"] for row in after.content["rows"]], [found[self.a]] * 2 + [self.b])
+        self.assertEqual((after.name, after.notes, after.changed), (project.name, "by the sea", project.changed))
+        self.assertEqual(after.content["cuts"], project.content["cuts"])
+        projects.relink(after, found)
+        self.assertEqual(projects.for_opening(projects.load(folder))[1], [])
+        self.assertEqual(projects.load(folder).content["fills"], [[found[self.b], "Black"]])
+
+    def test_a_moved_file_is_never_a_guess(self):
+        new = self.dir / "new"
+        for name in ("x", "y"):
+            (new / name).mkdir(parents=True)
+            (new / name / "gone.mp4").write_bytes(b"?")
+        gone = str(self.dir / "old/gone.mp4")
+        self.assertEqual(projects.find_moved([gone], new), {})  # two files of that name
+        self.assertEqual(projects.find_moved([gone], new / "x"), {gone: (new / "x/gone.mp4").as_posix()})
+        self.assertEqual(projects.find_moved([gone], new / "x", [str(new / "x/gone.mp4")]), {})  # another clip of it
+        with patch.object(projects, "LOOK_SECONDS", -1):  # a folder too large to look through
+            self.assertEqual(projects.find_moved([gone], self.dir), {})
+
     def test_damaged_files(self):
         folder = projects.save(self.root, "Trip", self.content(), copies=False)
         good = (folder / "project.json").read_text("utf-8")

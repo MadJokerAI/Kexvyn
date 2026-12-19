@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +40,7 @@ DOCUMENTS_FOLDER = "Kexvyn Projects"  # the one suggested the first time, in Doc
 BACKUP_FILE = PROJECT_FILE + ".bak"
 COPIES = "files"
 PICTURE = "picture.jpg"
+LOOK_SECONDS = 5  # how long to look through the subfolders for moved files
 PART = 4 * 1024 * 1024  # bytes copied at a time, so a long copy can be followed and stopped
 
 
@@ -101,6 +103,11 @@ def tidy(data):
             "settings": data["settings"] if isinstance(data.get("settings"), dict) else {}}
 
 
+def full_path(folder, path):
+    """A file named in project.json by its full path: a copy is written there as files/name."""
+    return path if Path(path).is_absolute() else str(folder / path)
+
+
 def load(folder):
     """The project in this folder, or None when it isn't one. Never writes."""
     folder = Path(folder)
@@ -108,14 +115,11 @@ def load(folder):
     if data is None:
         return None
 
-    def full(path):
-        return path if Path(path).is_absolute() else str(folder / path)
-
     def seconds(name):
         return float(data[name]) if type(data.get(name)) in (int, float) else 0.0
     copied = data.get("copied") if isinstance(data.get("copied"), dict) else {}
     return Project(folder, str(data.get("name") or "Untitled"), seconds("made"), seconds("changed"),
-                   data.get("copies") is True, map_files(tidy(data), full),
+                   data.get("copies") is True, map_files(tidy(data), lambda path: full_path(folder, path)),
                    {own: copy for own, copy in copied.items() if isinstance(copy, str)},
                    data["notes"] if isinstance(data.get("notes"), str) else "")
 
@@ -302,6 +306,52 @@ def save(where, name, content, copies, old=None, on_progress=lambda fraction: No
     except (OSError, IndexError):
         pass
     return folder
+
+
+def find_moved(missing, folder, used=()):
+    """Look for files that are gone in this folder: {where it was: where it is now}. used: the project's other files.
+    First in the same subfolders as before (clips/day 1/a.mp4 as folder/day 1/a.mp4), then by name in all its
+    subfolders. A name that could be more than one file is left out, so a clip is never swapped for another."""
+    folder = Path(folder)
+    found, taken = {}, {os.path.normcase(Path(path)) for path in used}
+    names = Counter(os.path.normcase(Path(path).name) for path in missing)
+
+    def take(path, new):
+        if os.path.normcase(new) not in taken:
+            taken.add(os.path.normcase(new))
+            found[path] = new.as_posix()
+
+    for path in missing:
+        parts = Path(path).parts[1:]  # without the drive
+        for start in range(len(parts)):  # as many of its folders as possible first
+            new = folder.joinpath(*parts[start:])
+            only_name = start == len(parts) - 1
+            if new.is_file() and not (only_name and names[os.path.normcase(new.name)] > 1):
+                take(path, new)
+                break
+    wanted = {os.path.normcase(Path(path).name): path for path in missing if path not in found}
+    wanted = {name: path for name, path in wanted.items() if names[name] == 1}
+    places, until = {name: [] for name in wanted}, time.monotonic() + LOOK_SECONDS
+    for place, folders, files in os.walk(folder) if wanted else ():
+        if time.monotonic() > until:
+            return found  # a very large folder: what is found by name so far may not be the only one
+        folders[:] = [name for name in folders if not name.startswith(("$", "."))]  # the Recycle Bin and hidden ones
+        for name in files:
+            if os.path.normcase(name) in places:
+                places[os.path.normcase(name)].append(Path(place) / name)
+    for name, path in wanted.items():
+        if len(places[name]) == 1:
+            take(path, places[name][0])
+    return found
+
+
+def relink(project, found):
+    """Write where its moved files are now in project.json. Nothing else in it changes."""
+    data = read_data(project)
+
+    def new(path):
+        return found.get(full_path(project.folder, path), path)
+    write(project.folder, data | map_files(tidy(data), new))
 
 
 def for_opening(project):

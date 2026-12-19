@@ -3098,10 +3098,19 @@ class AppTest(unittest.TestCase):
         with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.No):
             bar.open(second)  # the list was changed: No keeps it
             self.assertEqual(self.boxes, [])
+        listed, told = self.names_in_list(), []
+
+        def answer(reply):
+            return patch.object(project_bar.ProjectBar, "moved_dialog",
+                                lambda _bar, _title, missing, _note, _can: told.append(missing) or reply)
         with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.Yes):
-            bar.open(second)
+            with answer("cancel"):
+                self.assertFalse(bar.open(second))
+            self.assertEqual(self.names_in_list(), listed)
+            with answer("without"):
+                self.assertTrue(bar.open(second))
         self.assertEqual(self.names_in_list(), ["a.mp4", "c.mp4"])
-        self.assertIn("b.mp4", self.boxes.pop())
+        self.assertEqual(told, [[b], [b]])
         self.assertEqual(len(projects.load(second).content["rows"]), 3)
         asked = []
 
@@ -3125,6 +3134,42 @@ class AppTest(unittest.TestCase):
         shutil.rmtree(second)
         bar.open(second)
         self.assertIn("no longer there", self.boxes.pop())
+
+    def test_project_finds_moved_clips(self):
+        ui, window, bar = self.ui, self.window, self.window.projects
+        a, b, c = self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        window.set_cut(0, transition="Wipe")
+        self.save_project("Trip")
+        folder, before = bar.project.folder, window.project_data()
+        self.click(ui.clearButton)
+        wait_for(lambda: window.facts_task is None and window.frames_task is None)  # nothing reads the clips any more
+        for path in (a, b, c):
+            window.let_go(path)
+        new = self.dir / "moved"
+        (new / "sub").mkdir(parents=True)
+        shutil.move(a, new / "a.mp4")
+        shutil.move(b, new / "sub" / "b.mp4")
+        shutil.move(c, self.dir / "Projects" / "c.mp4")  # somewhere else
+        asked, picks = [], ["", str(new), str(self.dir / "Projects")]
+
+        def ask(_bar, _title, missing, note, can_leave_out):
+            asked.append((len(missing), note.partition(" in")[0], can_leave_out))
+            return "choose"
+        with patch.object(project_bar.ProjectBar, "moved_dialog", ask), \
+                patch.object(project_bar.QFileDialog, "getExistingDirectory", lambda *_: picks.pop(0)):
+            self.assertTrue(bar.open(folder))
+        # the folder window cancelled; two found, one of them in a subfolder; then the last one
+        self.assertEqual(asked, [(3, "", True), (3, "", True), (1, "Found 2 of 3", True)])
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        now = window.project_data()
+        self.assertEqual([cut[2] for cut in now["cuts"]], [cut[2] for cut in before["cuts"]])
+        self.assertEqual(bar.missing, [])
+        self.assertFalse(bar.unsaved())
+        self.click(ui.clearButton)
+        self.assertTrue(bar.open(folder))  # the new places are remembered: nothing is asked
+        self.assertEqual(window.project_data(), now)
+        self.assertEqual(self.boxes, [])
 
     def test_projects_page(self):
         ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
@@ -3386,8 +3431,8 @@ class AppTest(unittest.TestCase):
         Path(b).unlink()
         self.click(ui.projectsPageButton)
         page.reload(folder)
-        self.click(page.ui.projectGalleryButton)
-        self.assertIn("b.mp4", self.boxes.pop())
+        with patch.object(project_bar.ProjectBar, "moved_dialog", lambda *_: "cancel"):
+            self.click(page.ui.projectGalleryButton)
         self.assertIsNone(window.worker)
         self.assertEqual(self.names_in_list(), [])
         self.assertEqual(self.boxes, [])

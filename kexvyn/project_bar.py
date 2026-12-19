@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu,
+                               QMessageBox, QPushButton, QVBoxLayout)
 
 from . import notes, projects
 from .gallery_page import Task
@@ -80,7 +80,7 @@ class NewProjectWindow(QDialog):
     def show_choice(self, *_):
         copies, room = self.copy_button.isChecked(), self.bytes < self.free
         if not copies:
-            about = "Saves at once and takes almost no space. The files must stay where they are."
+            about = "Saves at once and takes almost no space. If you move the files, Kexvyn asks where they are."
         elif room:
             about = (f"Takes {size_text(self.bytes)} of the {size_text(self.free)} that is free. "
                      "The project works even when your own files are moved or deleted.")
@@ -343,11 +343,8 @@ class ProjectBar(QObject):
     def save_to_gallery(self, folder):
         """Open the project and merge it, with the Gallery suggested as the place to save in."""
         project = projects.load(folder)
-        missing = projects.for_opening(project)[1] if project else []
-        if missing:  # never a video with clips left out
-            QMessageBox.warning(self.ui, "Save to Gallery", "These files are no longer there, so the video can't be made:\n\n"
-                                + "\n".join(missing[:10]))
-            return
+        if project and self.with_its_files(project, "Save to Gallery") is None:
+            return  # never a video with clips left out
         if not self.open(folder):
             return
         if not self.ui.mergeNameEdit.text().strip():  # the video gets the project's name
@@ -370,6 +367,9 @@ class ProjectBar(QObject):
                 self.ui, "Open project", f"Open “{project.name}”?\n\nThe clips on the list now, with their cuts and "
                 "settings, are not saved in a project. They are replaced.") != QMessageBox.StandardButton.Yes:
             return False
+        project = self.with_its_files(project, "Open project", can_leave_out=True)
+        if project is None:
+            return False
         content, missing = projects.for_opening(project)
         own = next((own for own, copy in project.copied.items() if content["logo"] == str(project.folder / copy)), "")
         if own in self.window.logo_slots and Path(own).is_file():
@@ -377,10 +377,58 @@ class ProjectBar(QObject):
         self.window.use_project(content)
         self.project, self.saved, self.missing = project, self.window.project_data(), missing
         self.show_name()
-        self.ui.statusLabel.setText("Project opened")
-        if missing:
-            more = f"\nand {len(missing) - 10} more" if len(missing) > 10 else ""
-            QMessageBox.warning(self.ui, "Open project", "These files are no longer there:\n\n" + "\n".join(missing[:10]) + more +
-                                "\n\nThe rest of the project is open, and the saved project is not changed. Put the files "
-                                "back and open it again to have them in it.")
+        self.ui.statusLabel.setText("Project opened" + (f", without {len(missing)} missing" if missing else ""))
         return True
+
+    # ----- files that were moved
+    def with_its_files(self, project, title, can_leave_out=False):
+        """Before a project is used: when files of it are gone, ask for the folder they are in now, until all are found.
+        Returns the project with the new places, or None when the user cancelled. can_leave_out: it may be used
+        without them too."""
+        note = ""
+        while missing := projects.for_opening(project)[1]:
+            answer = self.moved_dialog(title, missing, note, can_leave_out)
+            if answer != "choose":
+                return project if answer == "without" else None
+            start = Path(missing[0]).parent
+            while not start.is_dir() and start != start.parent:
+                start = start.parent
+            folder = QFileDialog.getExistingDirectory(self.ui, "Choose the folder the files are in now", str(start))
+            if not folder:
+                note = ""
+                continue
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                used = [path for path in projects.files_of(project.content) if path not in missing]
+                found = projects.find_moved(missing, folder, used)
+                if found:
+                    projects.relink(project, found)
+                    project = projects.load(project.folder)
+                note = f"Found {len(found)} of {len(missing)} in\n{folder}\n\n"
+            except OSError as exc:
+                note = f"The new places could not be saved in the project.\n{exc}\n\n"
+            finally:
+                QApplication.restoreOverrideCursor()
+            self.reread(project.folder)
+            self.window.projects_page.reload(project.folder)
+        return project
+
+    def moved_dialog(self, title, missing, note, can_leave_out):
+        """The question itself: "choose", "without" or "cancel". Tests answer it in its place."""
+        more = f"\nand {len(missing) - 10} more" if len(missing) > 10 else ""
+        one = len(missing) == 1
+        box = QMessageBox(QMessageBox.Icon.Question, title, ("This file is" if one else "These files are") +
+                          " no longer where the project left " + ("it:" if one else "them:"), parent=self.ui)
+        text = note + "\n".join(missing[:10]) + more + (
+            "\n\nIf you moved or renamed the folder, choose where it is now. Kexvyn looks there and in its subfolders "
+            "for every file that is missing, and remembers the new places.")
+        if can_leave_out:
+            text += "\n\nIf you open it without " + ("it, the file stays" if one else "them, they stay") + " in the saved project."
+        box.setInformativeText(text)
+        choose = box.addButton("Choose the folder…", QMessageBox.ButtonRole.AcceptRole)
+        without = box.addButton("Open without " + ("it" if one else "them"), QMessageBox.ButtonRole.ActionRole) if can_leave_out else None
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(choose)
+        box.exec()
+        clicked = box.clickedButton()
+        return "choose" if clicked is choose else "without" if without and clicked is without else "cancel"

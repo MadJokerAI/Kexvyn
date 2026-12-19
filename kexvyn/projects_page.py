@@ -38,7 +38,7 @@ def card_picture(path):
 
 def card_tip(project):
     tip = f"{project.name}\n" + ("It has copies of its files, so your own can be moved or deleted" if project.copies else
-                                 "Its files must stay where they are")
+                                 "It uses your own files. If you move them, it asks where they are")
     notes = project.notes.strip()
     return tip + (f"\n\n{notes[:TIP_NOTES]}{'…' if len(notes) > TIP_NOTES else ''}" if notes else "")
 
@@ -233,10 +233,8 @@ class ProjectsPage(QObject):
         project = self.chosen()
         if project is None or project.copies:
             return
-        missing = projects.for_opening(project)[1]
-        if missing:
-            QMessageBox.warning(self.ui, "Projects", "These files are no longer there, so they can't be copied:\n\n"
-                                + "\n".join(missing[:10]) + "\n\nThe project is not changed.")
+        project = self.bar.with_its_files(project, "Projects")
+        if project is None:
             return
         if not self.room_for(projects.size_of(project.content), f"Copy the clips, music and logo of “{project.name}” into the "
                              "project? Your own files stay where they are."):
