@@ -3221,6 +3221,61 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.names_in_list(), [])
         self.assertTrue(all(Path(clip).is_file() for clip in clips))
 
+    def test_project_notes(self):
+        ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
+        box = page.ui.projectNotesEdit
+        self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        self.save_project("One")
+        bar.forget()
+        self.save_project("Two")
+        one, two = bar.chosen + os.sep + "0001", bar.chosen + os.sep + "0002"
+
+        def kept(folder):
+            return projects.load(folder).notes
+        self.click(ui.projectsPageButton)
+        self.assertEqual(page.current().name, "Two")
+        QTest.keyClicks(box, "Shorter end")
+        self.assertEqual(kept(two), "")  # after a short pause
+        wait_for(lambda: kept(two) == "Shorter end")
+        self.assertIn("Shorter end", page.ui.projectsList.currentItem().toolTip())
+        # another card: what was just typed is saved to the right project
+        QTest.keyClicks(box, "!")
+        page.ui.projectsList.setCurrentRow(1)
+        self.assertEqual((box.toPlainText(), kept(two), kept(one)), ("", "Shorter end!", ""))
+        QTest.keyClicks(box, "First")
+        self.click(ui.videoPageButton)  # leaving the page saves too
+        self.assertEqual(kept(one), "First")
+        # saving the project again keeps them, also when they were typed just before
+        bar.save_again()
+        wait_for(lambda: not bar.busy)
+        self.assertEqual(kept(two), "Shorter end!")
+        self.click(ui.projectsPageButton)
+        page.reload(two)
+        QTest.keyClicks(box, "x")
+        self.click(page.ui.projectDuplicateButton)
+        self.assertTrue(box.isReadOnly())
+        wait_for(lambda: not bar.busy)
+        self.assertFalse(box.isReadOnly())
+        self.assertEqual((page.current().name, box.toPlainText()), ("Two copy", kept(two)))
+        self.assertEqual(len(kept(two)), len("Shorter end!x"))
+        # Ctrl+Z in the box is about the text; Undo of a delete brings the notes back
+        QTest.keyClicks(box, "y")
+        with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.Yes):
+            self.click(page.ui.projectDeleteButton)
+        QTest.keyClicks(box, "z")
+        count = len(page.deleted)
+        QTest.keyClick(box, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(len(page.deleted), count)
+        self.click(page.ui.projectUndoButton)
+        self.assertIn("y", box.toPlainText())
+        self.assertEqual(page.current().name, "Two copy")
+        QTest.keyClicks(box, "q")
+        folder = page.current().folder
+        self.restart()  # closing Kexvyn saves what was just typed
+        self.assertIn("q", kept(folder))
+        self.assertEqual(self.boxes, [])
+
     def test_new_project_window(self):
         window = project_bar.NewProjectWindow(self.ui, "Trip", 3e9, 2e9, False)
         self.addCleanup(window.deleteLater)

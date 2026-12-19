@@ -1341,6 +1341,8 @@ class MainWindow(QObject):
             self.feed.shown()
         if page is self.projects_page.ui:
             self.projects_page.shown()
+        else:
+            self.projects_page.save_notes()
         if page is self.notes.ui:
             self.notes.shown()
         else:
@@ -3524,6 +3526,7 @@ class MainWindow(QObject):
         self.gallery.shut_down()
         self.feed.shut_down()
         self.share.shut_down()
+        self.projects_page.save_notes()
         self.projects.shut_down()
         self.notes.shut_down()
         self.updater.shut_down()

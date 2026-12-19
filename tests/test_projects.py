@@ -153,6 +153,18 @@ class ProjectsTest(unittest.TestCase):
             projects.rename(before, "Other")
         self.assertFalse(folder.exists())
 
+    def test_notes(self):
+        folder = projects.save(self.root, "Trip", self.content(), copies=False)
+        self.assertEqual(projects.load(folder).notes, "")
+        before = projects.load(folder)
+        projects.write_notes(before, "Längre slut\nmusic")
+        after = projects.load(folder)
+        self.assertEqual((after.notes, after.content, after.changed), ("Längre slut\nmusic", before.content, before.changed))
+        projects.save(self.root, "Trip", self.content(), False, before)  # read before the notes were written: they stay
+        self.assertEqual(projects.load(folder).notes, after.notes)
+        projects.rename(after, "Journey")
+        self.assertEqual(projects.load(projects.duplicate(after, self.root, "x")).notes, after.notes)
+
     def test_delete_for_good_is_all_or_nothing(self):
         project = projects.load(projects.save(self.root, "Trip", self.content(), copies=True))
         before = sorted(project.folder.rglob("*"))

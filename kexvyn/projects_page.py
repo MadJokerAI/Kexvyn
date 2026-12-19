@@ -6,7 +6,7 @@ belong to project_bar.py ("bar" here), which the Video page's buttons use too.
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, Qt
+from PySide6.QtCore import QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
 
@@ -17,6 +17,8 @@ from .widgets import load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the list: the project's folder, as text
 PICTURE = QSize(240, 135)
+SAVE_PAUSE = 600  # milliseconds after the last key before the notes are saved
+TIP_NOTES = 300  # letters of the notes shown when the mouse is over a card
 
 
 def card_picture(path):
@@ -34,6 +36,13 @@ def card_picture(path):
     return icon
 
 
+def card_tip(project):
+    tip = f"{project.name}\n" + ("It has copies of its files, so your own can be moved or deleted" if project.copies else
+                                 "Its files must stay where they are")
+    notes = project.notes.strip()
+    return tip + (f"\n\n{notes[:TIP_NOTES]}{'…' if len(notes) > TIP_NOTES else ''}" if notes else "")
+
+
 class ProjectsPage(QObject):
     def __init__(self, bar, parent_ui):
         super().__init__(parent_ui)
@@ -41,6 +50,12 @@ class ProjectsPage(QObject):
         self.ui = ui = load_ui("projects_page.ui", parent_ui)
         self.projects = []
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
+        self.noted = None  # the project whose notes are in the box
+        self.typed = False  # something in the box is not saved yet
+        self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
+        self.notes_timer.timeout.connect(self.save_notes)
+        ui.projectNotesEdit.textChanged.connect(self.notes_typed)
+        ui.projectNotesEdit.setAcceptDrops(False)  # a dropped file would be put in as text
         cards = ui.projectsList
         cards.setViewMode(QListView.ViewMode.IconMode)
         cards.setResizeMode(QListView.ResizeMode.Adjust)
@@ -73,6 +88,7 @@ class ProjectsPage(QObject):
     # ----- the cards
     def reload(self, keep=None):
         """Read the projects again. keep: the folder of the one to select, or else the one selected now."""
+        self.save_notes()
         cards = self.ui.projectsList
         keep = str(keep or (self.current().folder if self.current() else ""))
         self.projects = projects.load_all(self.bar.chosen) if self.bar.chosen else []
@@ -85,8 +101,7 @@ class ProjectsPage(QObject):
             kind = "own copies" if project.copies else "linked files"
             item = QListWidgetItem(card_picture(project.folder / projects.PICTURE),
                                    f"{name}\n{when}\n{rows} clip{'' if rows == 1 else 's'} · {kind}")
-            item.setToolTip(f"{project.name}\n" + ("It has copies of its files, so your own can be moved or deleted"
-                                                   if project.copies else "Its files must stay where they are"))
+            item.setToolTip(card_tip(project))
             item.setData(FOLDER_ROLE, str(project.folder))
             cards.addItem(item)
             if str(project.folder) == keep:
@@ -95,6 +110,7 @@ class ProjectsPage(QObject):
             cards.setCurrentRow(0)
         cards.blockSignals(False)
         cards.setVisible(bool(self.projects))
+        self.ui.projectNotesEdit.setVisible(bool(self.projects))
         self.ui.projectsEmptyLabel.setVisible(not self.projects)
         where = self.ui.projectsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
         where.setText("Saved in " + where.fontMetrics().elidedText(self.bar.chosen, Qt.TextElideMode.ElideMiddle, 600)
@@ -110,6 +126,8 @@ class ProjectsPage(QObject):
     def show_buttons(self):
         ui, project = self.ui, self.current()
         free = not self.bar.busy
+        self.show_notes(project)
+        ui.projectNotesEdit.setReadOnly(not free)  # project.json is being written in the background
         for button in (ui.projectOpenButton, ui.projectRenameButton, ui.projectDuplicateButton, ui.projectDeleteButton):
             button.setEnabled(project is not None and free)
         ui.projectFolderButton.setEnabled(project is not None)
@@ -117,6 +135,40 @@ class ProjectsPage(QObject):
         ui.projectsFolderButton.setEnabled(free)
         ui.projectUndoButton.setVisible(bool(self.deleted))
         ui.projectUndoButton.setEnabled(free)
+
+    # ----- the notes of the selected project
+    def show_notes(self, project):
+        self.save_notes()  # of the one shown until now
+        self.noted = project
+        box, text = self.ui.projectNotesEdit, project.notes if project else ""
+        if box.toPlainText() != text:  # or the cursor would jump while typing
+            box.blockSignals(True)  # filling it in isn't typing
+            box.setPlainText(text)
+            box.blockSignals(False)
+
+    def notes_typed(self):
+        self.typed = True
+        self.notes_timer.start()  # again with every key, so it saves in the first pause
+
+    def save_notes(self):
+        """Save what was typed, if it isn't saved yet."""
+        self.notes_timer.stop()
+        if not self.typed:
+            return
+        self.typed = False
+        project, text = self.noted, self.ui.projectNotesEdit.toPlainText()
+        if project is None or text == project.notes:
+            return
+        try:
+            projects.write_notes(project, text)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Projects", f"The notes of “{project.name}” could not be saved.\n\n{exc}")
+            return
+        project.notes = text
+        for row in range(self.ui.projectsList.count()):
+            item = self.ui.projectsList.item(row)
+            if item.data(FOLDER_ROLE) == str(project.folder):
+                item.setToolTip(card_tip(project))
 
     def chosen(self):
         """The selected project when something can be done with it now, or None. The keys come here too."""
@@ -210,6 +262,7 @@ class ProjectsPage(QObject):
             return
         if not self.bar.let_go(project.folder):
             return
+        self.save_notes()  # so they come back with Undo
         try:
             if bin_there:
                 self.deleted.append((trash_file(project.folder), str(project.folder), project.name))

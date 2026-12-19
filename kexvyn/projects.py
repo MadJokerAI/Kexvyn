@@ -5,7 +5,7 @@ Each project is a folder inside the projects folder, which the user chooses the 
 
     Projects/
         0001/
-            project.json        its name, the clips and their parts, the cuts, and the settings of the tabs
+            project.json        its name and notes, the clips and their parts, the cuts, and the settings of the tabs
             project.json.bak    a copy of it, so a deleted or damaged project.json loses nothing
             picture.jpg         a small picture of the first clip
             files/              only when the user chose copies: the clips, the music and the logo
@@ -55,6 +55,7 @@ class Project:
     copies: bool  # it keeps copies of its files
     content: dict  # with the files by their full path
     copied: dict = field(default_factory=dict)  # the user's file -> its copy, as files/name
+    notes: str = ""  # the user's own, written on the Projects page
 
 
 def map_files(content, change):
@@ -115,7 +116,8 @@ def load(folder):
     copied = data.get("copied") if isinstance(data.get("copied"), dict) else {}
     return Project(folder, str(data.get("name") or "Untitled"), seconds("made"), seconds("changed"),
                    data.get("copies") is True, map_files(tidy(data), full),
-                   {own: copy for own, copy in copied.items() if isinstance(copy, str)})
+                   {own: copy for own, copy in copied.items() if isinstance(copy, str)},
+                   data["notes"] if isinstance(data.get("notes"), str) else "")
 
 
 def load_all(root):
@@ -169,6 +171,10 @@ def read_data(project):
 
 def rename(project, name):
     write(project.folder, read_data(project) | {"name": name})
+
+
+def write_notes(project, text):
+    write(project.folder, read_data(project) | {"notes": text})
 
 
 def duplicate(project, root, name, on_progress=lambda fraction: None, stopped=lambda: False):
@@ -281,7 +287,7 @@ def save(where, name, content, copies, old=None, on_progress=lambda fraction: No
             raise Stopped
         now = time.time()
         data = {"version": VERSION, "name": name, "made": old.made if old else now, "changed": now, "copies": copies,
-                "copied": copied} | map_files(content, lambda path: names.get(path, path))
+                "copied": copied, "notes": load(folder).notes if old else ""} | map_files(content, lambda path: names.get(path, path))
         write(folder, data)
     except BaseException:
         if old:

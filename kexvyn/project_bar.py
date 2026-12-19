@@ -96,7 +96,7 @@ class NewProjectWindow(QDialog):
 
 
 class ProjectBar(QObject):
-    changed = Signal()  # the projects folder is another one, or a project was saved: for the Projects page
+    changed = Signal()  # the projects folder is another one: for the Projects page
     said = Signal(str)  # a line for the Projects page, said on the Video page too
 
     def __init__(self, window):
@@ -283,7 +283,7 @@ class ProjectBar(QObject):
                 self.project, self.saved, self.missing = projects.load(folder), content, []
                 self.show_name()
             self.say("Project saved")
-            self.changed.emit()
+            self.window.projects_page.reload(folder)  # with this one selected
         self.run("The project was not saved.",
                  lambda progress, stopped: projects.save(self.chosen, name, content, copies, old, progress, stopped), done)
 

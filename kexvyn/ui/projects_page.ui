@@ -3,7 +3,8 @@
  <class>ProjectsPage</class>
  <widget class="QWidget" name="projectsPage">
   <property name="styleSheet">
-   <string notr="true">QFrame#projectsCard { background: #1d2027; border-radius: 14px; }
+   <string notr="true">QPlainTextEdit#projectNotesEdit { padding: 6px 8px; }
+QFrame#projectsCard { background: #1d2027; border-radius: 14px; }
 QListWidget#projectsList { outline: none; }
 QListWidget#projectsList::item { padding: 8px; border-radius: 10px; }
 QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }</string>
@@ -105,6 +106,13 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
        <widget class="QListWidget" name="projectsList">
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPlainTextEdit" name="projectNotesEdit">
+        <property name="minimumSize"><size><width>0</width><height>100</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>100</height></size></property>
+        <property name="placeholderText"><string>Notes about this project. They are saved as you type.</string></property>
        </widget>
       </item>
       <item>
