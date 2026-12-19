@@ -43,7 +43,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QK
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
-from kexvyn import merge_preview, page_order, project_bar, projects, projects_page
+from kexvyn import feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -62,6 +62,14 @@ def wait_for(condition, seconds=30):
         if time.monotonic() > end:
             raise AssertionError("timed out")
         QTest.qWait(20)
+
+
+def pick_choice(combo, value):
+    """Pick a choice of a dropdown, as the user does. A grey choice can't be picked."""
+    row = combo.findData(value)
+    assert combo.isEnabled() and combo.model().item(row).isEnabled(), f"{combo.objectName()}: {value} can't be picked"
+    combo.setCurrentIndex(row)
+    combo.activated.emit(row)
 
 
 class AppTest(unittest.TestCase):
@@ -1451,7 +1459,7 @@ class AppTest(unittest.TestCase):
         self.assertIn("fox", ui.galleryPositiveView.toPlainText().casefold())
         self.assertFalse(ui.galleryList.currentItem().icon().isNull())
         # the buttons work on that folder's copy
-        self.window.feed.open_with = kexvyn_app.WINDOWS  # Open uses the Windows program, as chosen in Settings
+        self.window.feed.open_with = feed_page.WINDOWS  # Open uses the Windows program, as chosen in Settings
         opened = []
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
             self.click(ui.galleryOpenButton)
@@ -1858,7 +1866,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(versions.currentRow(), 0)  # the original: the buttons work on the item
         versions.setCurrentRow(1)  # a version: now they work on it
         self.assertTrue(ui.galleryOpenButton.isEnabled())
-        self.window.feed.open_with = kexvyn_app.WINDOWS  # Open uses the Windows program, as chosen in Settings
+        self.window.feed.open_with = feed_page.WINDOWS  # Open uses the Windows program, as chosen in Settings
         opened = []
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())), \
                 patch.object(gallery_page, "show_in_folder", lambda path: opened.append(f"folder {Path(path).name}")):
@@ -2444,8 +2452,8 @@ class AppTest(unittest.TestCase):
         self.click(self.ui.appSettingsButton)
         dialog = self.window.settings_dialog
         self.assertTrue(dialog.isVisible())
-        self.assertTrue(dialog.themeDarkButton.isChecked())
-        self.click(dialog.themeLightButton)
+        self.assertEqual(dialog.themeCombo.currentData(), "Dark")
+        pick_choice(dialog.themeCombo, "Light")
         css = self.ui.styleSheet()
         self.assertNotIn("#13151a", css)
         self.assertIn("#eef0f4", css)
@@ -2455,8 +2463,8 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.window.theme_mode, "Light")
         self.assertIn("#eef0f4", self.ui.styleSheet())
         self.click(self.ui.appSettingsButton)
-        self.assertTrue(self.window.settings_dialog.themeLightButton.isChecked())
-        self.click(self.window.settings_dialog.themeDarkButton)
+        self.assertEqual(self.window.settings_dialog.themeCombo.currentData(), "Light")
+        pick_choice(self.window.settings_dialog.themeCombo, "Dark")
         self.assertIn("#13151a", self.ui.styleSheet())  # back to exactly what the layout says
         self.assertEqual(self.ui.palette().window().color().name(), "#13151a")
 
@@ -2495,15 +2503,23 @@ class AppTest(unittest.TestCase):
         dialog = self.window.settings_dialog
         sections, pages = dialog.settingsSections, dialog.settingsPages
         self.assertEqual(sections.count(), pages.count())
-        first_in = {"General": dialog.themeDarkButton, "Feed & viewer": dialog.feedOpenViewerButton,
-                    "Saving": dialog.feedSaveAskCheck, "Gallery & prompts": dialog.showGallerySettingsCheck,
-                    "Folders": dialog.notesFolderChange, "Updates": dialog.checkUpdatesButton}
+        first_in = {"General": dialog.startPageCombo, "Appearance": dialog.themeCombo, "Viewer": dialog.openWithCombo,
+                    "Saving & deleting": dialog.feedSaveAskCheck, "Folders": dialog.notesFolderChange}
         self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
-        self.assertTrue(dialog.themeDarkButton.isVisible())  # General is shown first
+        self.assertTrue(dialog.startPageCombo.isVisible())  # General is shown first
         for row, shown in enumerate(first_in.values()):
             rect = sections.visualItemRect(sections.item(row))
             QTest.mouseClick(sections.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
             self.assertEqual([w.isVisible() for w in first_in.values()], [w is shown for w in first_in.values()])
+        # with the keyboard; and opening Settings shows the choices without picking them
+        sections.setCurrentRow(0)
+        self.assertEqual(self.window.start_page, "video")
+        QTest.keyClick(dialog.startPageCombo, Qt.Key.Key_Down)
+        self.assertEqual(self.window.start_page, "feed")
+        self.window.when_done = "sound"
+        with patch.object(self.window, "play_done_sound") as sound:
+            self.window.show_app_settings()
+        self.assertEqual((dialog.whenDoneCombo.currentData(), sound.called), ("sound", False))
 
     def test_start_page(self):
         """Settings chooses the page Kexvyn opens on: Video at first, or the page used last."""
@@ -2513,23 +2529,22 @@ class AppTest(unittest.TestCase):
             self.window.open_start_page()
             return self.window.page_name()
 
-        def choose(name):
+        def choose(name, value):
             self.window.show_app_settings()
-            self.click(getattr(self.window.settings_dialog, name))
+            pick_choice(getattr(self.window.settings_dialog, name), value)
         self.click(self.ui.feedPageButton)
         self.assertEqual(start_again(), "video")  # as before the setting came
-        choose("startFeedButton")
-        self.assertTrue(self.window.settings_dialog.themeDarkButton.isChecked())  # a group of its own
+        choose("startPageCombo", "feed")
         self.assertEqual(start_again(), "feed")
         self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
-        choose("startGalleryButton")
+        choose("startPageCombo", "gallery")
         self.assertEqual(start_again(), "gallery")
-        choose("startLastButton")
+        choose("startPageCombo", "last")
         for page, button in kexvyn_app.PAGE_BUTTONS.items():
             self.click(getattr(self.ui, button))
             self.assertEqual(start_again(), page)
         self.window.show_app_settings()
-        self.assertTrue(self.window.settings_dialog.startLastButton.isChecked())  # remembered
+        self.assertEqual(self.window.settings_dialog.startPageCombo.currentData(), "last")  # remembered
         self.window.shut_down()  # it saves the settings, so they are changed after it
         self.ui.close()
         data = json.loads(self.state_file.read_text("utf-8"))
@@ -2592,6 +2607,10 @@ class AppTest(unittest.TestCase):
         def pick(button, folder):
             with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
                 self.click(button)
+
+        def pick_where(folder):
+            with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
+                pick_choice(dialog.mergeWhereCombo, "custom")
         dialog.settingsSections.setCurrentRow(4)
         self.assertEqual(dialog.notesFolderPath.toolTip(), str(old))
         pick(dialog.notesFolderChange, "")  # cancelled
@@ -2600,24 +2619,24 @@ class AppTest(unittest.TestCase):
         self.assertEqual((window.notes.root(), dialog.notesFolderPath.toolTip()), (new, str(new)))
         self.assertEqual(sorted(old.rglob("*")), kept)  # the old notes are still there
         # merged clips: the first clip's folder at first; My folder asks for one the first time
-        self.assertTrue(dialog.mergeFirstButton.isChecked())
-        self.assertFalse(dialog.mergeGalleryButton.isEnabled())  # no gallery folder yet
-        pick(dialog.mergeFolderButton, "")
-        self.assertTrue(dialog.mergeFirstButton.isChecked())  # cancelled: as it was
+        self.assertEqual(dialog.mergeWhereCombo.currentData(), "original")
+        self.assertFalse(dialog.mergeWhereCombo.model().item(2).isEnabled())  # no gallery folder yet
+        pick_where("")
+        self.assertEqual(dialog.mergeWhereCombo.currentData(), "original")  # cancelled: as it was
         self.assertEqual(window.merge_where, "original")
-        pick(dialog.mergeFolderButton, merged)
-        self.assertTrue(dialog.mergeFolderButton.isChecked())
+        pick_where(merged)
+        self.assertEqual(dialog.mergeWhereCombo.currentData(), "custom")
         self.assertEqual((window.merge_where, window.merge_custom_folder), ("custom", str(merged)))
-        self.click(dialog.mergeFirstButton)
+        pick_choice(dialog.mergeWhereCombo, "original")
         self.assertEqual((window.merge_where, window.merge_custom_folder), ("original", str(merged)))  # kept for later
-        self.click(dialog.mergeFolderButton)  # known now: not asked again
+        pick_choice(dialog.mergeWhereCombo, "custom")  # known now: not asked again
         self.assertEqual(window.merge_where, "custom")
         self.restart()
         window = self.window
         self.assertEqual((window.notes.root(), window.merge_where, window.merge_custom_folder), (new, "custom", str(merged)))
         window.gallery.folders = [str(self.dir)]
         window.show_app_settings()
-        self.click(window.settings_dialog.mergeGalleryButton)
+        pick_choice(window.settings_dialog.mergeWhereCombo, "gallery")
         self.assertEqual(window.merge_where, "gallery")
 
     def test_metadata_start(self):
@@ -2625,23 +2644,23 @@ class AppTest(unittest.TestCase):
         def mode():
             return self.window.metadata().mode
 
-        def choose(name):
+        def choose(name, value):
             self.window.show_app_settings()
-            self.click(getattr(self.window.settings_dialog, name))
+            pick_choice(getattr(self.window.settings_dialog, name), value)
         self.click(self.ui.imagesPageButton)
         self.ui.metadataReplaceButton.click()
         self.click(self.ui.videoPageButton)
         self.ui.metadataReplaceButton.click()
         self.restart()
         self.assertEqual(mode(), "Replace")  # at first: the same as last time
-        choose("metadataAlwaysRemoveButton")
+        choose("metadataStartCombo", "Remove")
         self.assertEqual(mode(), "Replace")  # only at the next start
         self.restart()
         self.assertEqual(mode(), "Remove")
         self.click(self.ui.imagesPageButton)
         self.assertEqual(mode(), "Remove")  # the Image page too
         self.click(self.ui.videoPageButton)
-        choose("metadataAlwaysKeepButton")
+        choose("metadataStartCombo", "Keep")
         self.restart()
         self.assertEqual(mode(), "Keep")
         # a preset with Remove all, still the chosen one at the next start
@@ -2652,7 +2671,7 @@ class AppTest(unittest.TestCase):
         self.ui.metadataKeepButton.click()
         self.restart()
         self.assertEqual(mode(), "Remove")
-        choose("metadataLastButton")
+        choose("metadataStartCombo", "last")
         self.ui.metadataReplaceButton.click()
         self.restart()
         self.assertEqual(mode(), "Replace")
@@ -2664,19 +2683,18 @@ class AppTest(unittest.TestCase):
         self.enterContext(patch.object(kexvyn_app, "show_in_folder", shown.append))
         self.assertTrue(kexvyn_app.DONE_SOUND.is_file())
 
-        def choose(name):
+        def choose(name, value):
             self.window.show_app_settings()
-            self.click(getattr(self.window.settings_dialog, name))
+            pick_choice(getattr(self.window.settings_dialog, name), value)
         self.add(self.clip("a.mp4", seconds=1))
         self.ui.useLogoCheck.setChecked(False)
         self.export()
         self.assertEqual((sounds, shown), ([], []))
-        choose("doneSoundButton")
+        choose("whenDoneCombo", "sound")
         self.assertEqual(len(sounds), 1)  # heard when chosen
-        self.assertTrue(self.window.settings_dialog.feedSaveNewButton.isChecked())  # a group of its own
         self.export()
         self.assertEqual((len(sounds), shown), (2, []))
-        choose("doneFolderButton")
+        choose("whenDoneCombo", "folder")
         self.export()
         self.assertEqual((len(sounds), shown), (2, [self.window.last_saved]))
         self.assertTrue(Path(shown[0]).is_file())

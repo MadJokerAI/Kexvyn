@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however the tests are started
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
-from test_app import ffmpeg, wait_for
+from test_app import ffmpeg, pick_choice, wait_for
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QKeyEvent, QKeySequence, QMouseEvent,
@@ -505,9 +505,10 @@ class FeedTest(unittest.TestCase):
         # Settings: without sound, and a fixed volume
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
-        self.assertTrue(dialog.viewerSoundCheck.isChecked() and dialog.volumeLastButton.isChecked())
+        self.assertTrue(dialog.viewerSoundCheck.isChecked())
+        self.assertEqual(dialog.volumeStartCombo.currentData(), "last")
         self.assertFalse(dialog.volumeFixedSlider.isEnabled())
-        dialog.volumeFixedButton.click()
+        pick_choice(dialog.volumeStartCombo, "fixed")
         self.assertTrue(dialog.volumeFixedSlider.isEnabled())
         dialog.volumeFixedSlider.setValue(30)
         self.assertEqual(dialog.volumeFixedValue.text(), "30%")
@@ -518,7 +519,7 @@ class FeedTest(unittest.TestCase):
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
         self.assertFalse(dialog.viewerSoundCheck.isChecked())
-        self.assertTrue(dialog.volumeFixedButton.isChecked())
+        self.assertEqual(dialog.volumeStartCombo.currentData(), "fixed")
 
     def test_viewer_note_and_quick_clip(self):
         clip = self.output / "fox.mp4"
@@ -1518,11 +1519,8 @@ class FeedTest(unittest.TestCase):
         self.window.show_app_settings()  # Settings shows the choice and can bring the question back
         dialog = self.window.settings_dialog
         self.assertFalse(dialog.feedSaveAskCheck.isChecked())
-        self.assertTrue(dialog.feedSaveNewButton.isChecked())
-        self.click(dialog.feedSaveOriginalButton)
-        self.assertFalse(dialog.feedSaveNewButton.isChecked())  # one or the other
-        self.assertTrue(dialog.themeDarkButton.isChecked() or dialog.themeLightButton.isChecked()
-                        or dialog.themeSystemButton.isChecked())  # a group of its own, not with the theme buttons
+        self.assertEqual(dialog.saveModeCombo.currentData(), viewer_module.SAVE_NEW)
+        pick_choice(dialog.saveModeCombo, viewer_module.SAVE_ORIGINAL)
         dialog.feedSaveAskCheck.setChecked(True)
         self.assertTrue(self.feed.save_ask)
         self.assertEqual(self.feed.save_mode, viewer_module.SAVE_ORIGINAL)
@@ -1757,9 +1755,9 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.watch(self.output)
 
-        def choose(name):
+        def choose(name, value):
             self.window.show_app_settings()
-            self.click(getattr(self.window.settings_dialog, name))
+            pick_choice(getattr(self.window.settings_dialog, name), value)
 
         def view(name):
             self.select(name)
@@ -1774,7 +1772,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.size(), self.ui.size())
         v.resize(1300, 700)
         close()
-        choose("viewerLastButton")
+        choose("viewerSizeCombo", viewer_module.SIZE_LAST)
         v = view("wide.png")
         self.assertEqual((v.width(), v.height()), (1300, 700))
         v.resize(1350, 750)
@@ -1787,10 +1785,10 @@ class FeedTest(unittest.TestCase):
         close()  # full screen isn't what Last used opens with
         self.assertFalse(view("wide.png").isFullScreen())
         close()
-        choose("viewerMaximizedButton")
+        choose("viewerSizeCombo", viewer_module.SIZE_MAXIMIZED)
         self.assertTrue(view("wide.png").isMaximized())
         close()
-        choose("viewerPictureButton")
+        choose("viewerSizeCombo", viewer_module.SIZE_PICTURE)
         v = view("wide.png")
         self.assertEqual((v.canvas.width(), v.canvas.height()), (1500, 900))  # its real size
         close()
@@ -1815,13 +1813,11 @@ class FeedTest(unittest.TestCase):
         self.watch(self.output)
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
-        sides = (dialog.viewerLeftButton, dialog.viewerCenterButton, dialog.viewerRightButton,
-                 dialog.viewerOverButton)
-        self.assertTrue(dialog.viewerCenterButton.isChecked())  # unless something else is chosen
+        self.assertEqual(dialog.viewerSideCombo.currentData(), viewer_module.SIDE_CENTER)  # unless something else is chosen
 
         def opened(name, side):
             """Where the viewer is, frame included: (left, right, the space above it less the space below it)."""
-            self.click(side)
+            pick_choice(dialog.viewerSideCombo, side)
             self.select(name)
             self.feed.open_viewer()
             v = self.feed.viewer
@@ -1835,31 +1831,31 @@ class FeedTest(unittest.TestCase):
             return place
         screen, middles = self.ui.screen().availableGeometry(), []
         self.ui.move(screen.left() + 150, screen.top() + 10)
-        for size in (dialog.viewerPictureButton, dialog.viewerWindowButton):
-            self.click(size)
-            for name in ("small.png", "clip.mp4") if size is dialog.viewerPictureButton else ("small.png",):
-                left, right, uneven = opened(name, dialog.viewerLeftButton)
+        for size in (viewer_module.SIZE_PICTURE, viewer_module.SIZE_WINDOW):
+            pick_choice(dialog.viewerSizeCombo, size)
+            for name in ("small.png", "clip.mp4") if size == viewer_module.SIZE_PICTURE else ("small.png",):
+                left, right, uneven = opened(name, viewer_module.SIDE_LEFT)
                 self.assertEqual(left, screen.left())
                 self.assertAlmostEqual(uneven, 0, delta=3)  # halfway up, wherever Kexvyn is
-                left, right, uneven = opened(name, dialog.viewerRightButton)
+                left, right, uneven = opened(name, viewer_module.SIDE_RIGHT)
                 self.assertEqual(right, screen.right() + 1)
                 self.assertAlmostEqual(uneven, 0, delta=3)
-                left, right, uneven = opened(name, dialog.viewerCenterButton)
+                left, right, uneven = opened(name, viewer_module.SIDE_CENTER)
                 self.assertAlmostEqual(left - screen.left(), screen.right() + 1 - right, delta=1)
                 self.assertAlmostEqual(uneven, 0, delta=3)
-                opened(name, dialog.viewerOverButton)
+                opened(name, viewer_module.SIDE_KEXVYN)
                 self.assertAlmostEqual(middles[-1].x(), self.ui.geometry().center().x(), delta=3)
         # grey when the size decides the place
-        for size, can in ((dialog.viewerMaximizedButton, False), (dialog.viewerLastButton, False),
-                          (dialog.viewerPictureButton, True)):
-            self.click(size)
-            self.assertEqual([side.isEnabled() for side in sides], [can] * 4)
-        self.click(dialog.viewerRightButton)
+        for size, can in ((viewer_module.SIZE_MAXIMIZED, False), (viewer_module.SIZE_LAST, False),
+                          (viewer_module.SIZE_PICTURE, True)):
+            pick_choice(dialog.viewerSizeCombo, size)
+            self.assertEqual(dialog.viewerSideCombo.isEnabled(), can)
+        pick_choice(dialog.viewerSideCombo, viewer_module.SIDE_RIGHT)
         self.window.save_state()
         self.restart()  # remembered
         self.assertEqual(self.feed.viewer_side, viewer_module.SIDE_RIGHT)
         self.window.show_app_settings()
-        self.assertTrue(self.window.settings_dialog.viewerRightButton.isChecked())
+        self.assertEqual(self.window.settings_dialog.viewerSideCombo.currentData(), viewer_module.SIDE_RIGHT)
 
     def test_double_click_choice_in_settings(self):
         self.picture("fox.png")
@@ -1867,8 +1863,8 @@ class FeedTest(unittest.TestCase):
         self.watch(self.output)
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
-        self.assertTrue(dialog.feedOpenViewerButton.isChecked())
-        self.click(dialog.feedOpenWindowsButton)
+        self.assertEqual(dialog.openWithCombo.currentData(), feed_page.VIEWER)
+        pick_choice(dialog.openWithCombo, feed_page.WINDOWS)
         dialog.accept()
         self.select("fox.png")
         opened = []
@@ -1880,7 +1876,7 @@ class FeedTest(unittest.TestCase):
         self.restart()  # remembered
         self.assertEqual(self.feed.open_with, feed_page.WINDOWS)
         self.window.show_app_settings()
-        self.assertTrue(self.window.settings_dialog.feedOpenWindowsButton.isChecked())
+        self.assertEqual(self.window.settings_dialog.openWithCombo.currentData(), feed_page.WINDOWS)
 
     def wheel(self, widget, turned, modifiers=Qt.KeyboardModifier.NoModifier):
         middle = QPointF(widget.width() / 2, widget.height() / 2)

@@ -18,19 +18,19 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
-from . import __version__, comfy, exiftool, images, page_order, presets, state, theme, video
+from . import __version__, comfy, exiftool, images, page_order, presets, settings_choices, state, theme, video
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
                       inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
 from .merge_preview import Preview
-from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
+from .feed_page import FeedPage
 from .notes_page import NotesPage
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
 from .share import ShareCopy
-from .viewer import SAVED, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
+from .viewer import SAVED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
 from .update_window import Updater
@@ -98,21 +98,11 @@ NOT_IN_PROJECTS = ("merge_cuts", "music", "logo_slot", "folder", "timeline_heigh
 SHORTEST_PIECE = 0.2  # seconds
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
-# the pages by the name used in the settings file, and the choices for Start page in Settings
+# the pages by the name used in the settings file
 # the pages are in their default order, the same as in main_window.ui; Settings can change it (page_order.py)
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
                 "feed": "feedPageButton", "projects": "projectsPageButton", "notes": "notesPageButton",
                 "metadata": "metadataPageButton"}
-START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "gallery": "startGalleryButton",
-                 "last": "startLastButton"}
-DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "folder": "doneFolderButton"}
-MERGE_BUTTONS = {"original": "mergeFirstButton", "custom": "mergeFolderButton", "gallery": "mergeGalleryButton"}
-METADATA_START_BUTTONS = {"last": "metadataLastButton", "Keep": "metadataAlwaysKeepButton",
-                          "Remove": "metadataAlwaysRemoveButton"}
-VIEWER_BUTTONS = {SIZE_WINDOW: "viewerWindowButton", SIZE_MAXIMIZED: "viewerMaximizedButton",
-                  SIZE_PICTURE: "viewerPictureButton", SIZE_LAST: "viewerLastButton"}
-SIDE_BUTTONS = {SIDE_LEFT: "viewerLeftButton", SIDE_CENTER: "viewerCenterButton", SIDE_RIGHT: "viewerRightButton",
-                SIDE_KEXVYN: "viewerOverButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -779,16 +769,16 @@ class MainWindow(QObject):
         self.presets = presets.tidy(data.get("presets"))
         self.preset_name = data["preset"] if presets.find(self.presets, data.get("preset")) else ""
         self.fill_presets()
-        if data.get("metadata_start") in METADATA_START_BUTTONS:
+        if data.get("metadata_start") in settings_choices.values("metadataStartCombo"):
             self.metadata_start = data["metadata_start"]
         self.start_metadata()
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
         self.set_page_order(page_order.tidy(data.get("page_order"), list(PAGE_BUTTONS)))
-        if data.get("start_page") in START_BUTTONS:
+        if data.get("start_page") in settings_choices.values("startPageCombo"):
             self.start_page = data["start_page"]
-        if data.get("when_done") in DONE_BUTTONS:
+        if data.get("when_done") in settings_choices.values("whenDoneCombo"):
             self.when_done = data["when_done"]
         if data.get("last_page") in PAGE_BUTTONS:
             self.last_page = data["last_page"]
@@ -895,13 +885,13 @@ class MainWindow(QObject):
             text = os.path.normpath(folder) if folder else empty
             label.setToolTip(text if folder else "")
             label.ensurePolished()  # with its real font, also the first time the window opens
-            label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 300))
+            label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 250))
         show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
-        show_path(dialog.mergeFolderPath, self.merge_custom_folder, "My folder is not chosen yet")
-        getattr(dialog, MERGE_BUTTONS[self.merge_where]).setChecked(True)
+        show_path(dialog.mergeFolderPath, self.merge_custom_folder, "Not chosen yet")
+        settings_choices.show(dialog.mergeWhereCombo, self.merge_where)
         # without a gallery folder, "The Gallery" can't be chosen
-        dialog.mergeGalleryButton.setEnabled(bool(self.gallery.folders) or self.merge_where == "gallery")
+        settings_choices.allow(dialog.mergeWhereCombo, "gallery", bool(self.gallery.folders) or self.merge_where == "gallery")
 
     def change_notes_folder(self):
         self.notes.choose_folder(window=self.settings_dialog)
@@ -926,6 +916,9 @@ class MainWindow(QObject):
             self.save_timer.start()
         self.show_folders()  # cancelled: the earlier choice is shown again
 
+    def pick_volume_start(self, which):
+        self.pick_viewer_volume(self.settings_dialog.volumeFixedSlider.value() if which == "fixed" else None)
+
     def pick_viewer_volume(self, percent):
         self.feed.set_viewer_volume_start(percent)
         self.show_viewer_volume()
@@ -935,14 +928,14 @@ class MainWindow(QObject):
         self.show_viewer_sides()
 
     def show_viewer_sides(self):
-        """Left, Centered, Right and Over Kexvyn are grey when the size decides the place: Maximized and Last used."""
-        for name in ("viewerSideLabel", *SIDE_BUTTONS.values()):
-            getattr(self.settings_dialog, name).setEnabled(self.feed.viewer_size in (SIZE_WINDOW, SIZE_PICTURE))
+        """The place is grey when the size decides it: Maximized and Last used."""
+        for widget in (self.settings_dialog.viewerSideLabel, self.settings_dialog.viewerSideCombo):
+            widget.setEnabled(self.feed.viewer_size in (SIZE_WINDOW, SIZE_PICTURE))
 
     def show_viewer_volume(self):
         """Settings: the volume when Kexvyn starts. The slider counts only when a fixed volume is chosen."""
         dialog, fixed = self.settings_dialog, self.feed.viewer_volume_start
-        (dialog.volumeFixedButton if fixed else dialog.volumeLastButton).setChecked(True)
+        settings_choices.show(dialog.volumeStartCombo, "fixed" if fixed else "last")
         slider = dialog.volumeFixedSlider
         slider.blockSignals(True)
         slider.setValue(fixed or self.feed.viewer_volume)
@@ -956,8 +949,19 @@ class MainWindow(QObject):
             # the list on the left chooses which section shows on the right: both are in the same order
             dialog.settingsSections.currentRowChanged.connect(dialog.settingsPages.setCurrentIndex)
             dialog.settingsSections.setCurrentRow(0)
-            for mode in theme.MODES:
-                getattr(dialog, f"theme{mode}Button").clicked.connect(lambda _=False, m=mode: self.pick_theme(m))
+            settings_choices.fill(dialog)
+            for combo, picked in ((dialog.themeCombo, self.pick_theme),
+                                  (dialog.startPageCombo, self.pick_start_page),
+                                  (dialog.whenDoneCombo, self.pick_when_done),
+                                  (dialog.metadataStartCombo, self.pick_metadata_start),
+                                  (dialog.openWithCombo, self.feed.set_open_with),
+                                  (dialog.viewerSizeCombo, self.pick_viewer_size),
+                                  (dialog.viewerSideCombo, self.feed.set_viewer_side),
+                                  (dialog.volumeStartCombo, self.pick_volume_start),
+                                  (dialog.saveModeCombo, lambda mode: self.feed.set_save_choice(mode=mode)),
+                                  (dialog.mergeWhereCombo, self.pick_merge_where)):
+                # activated: picked by the user, not when it is only shown
+                combo.activated.connect(lambda _row, c=combo, p=picked: p(c.currentData()))
             dialog.showPromptSettingsCheck.toggled.connect(lambda on: self.show_part("show_prompt_settings", on))
             dialog.showGallerySettingsCheck.toggled.connect(lambda on: self.show_part("show_gallery_settings", on))
             dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
@@ -966,61 +970,14 @@ class MainWindow(QObject):
             dialog.badgeMarkButton.clicked.connect(lambda: self.pick_badge_colour("mark"))
             dialog.badgeDefaultButton.clicked.connect(
                 lambda: (self.gallery.set_badge_colours(BADGE_RING, BADGE_MARK), self.show_badge()))
-            # a group of their own: buttons of one window are otherwise one group, with the Dark / Light ones
-            dialog.feedOpenGroup = QButtonGroup(dialog)
-            dialog.feedOpenGroup.addButton(dialog.feedOpenViewerButton)
-            dialog.feedOpenGroup.addButton(dialog.feedOpenWindowsButton)
-            dialog.feedOpenViewerButton.clicked.connect(lambda: self.feed.set_open_with(VIEWER))
-            dialog.feedOpenWindowsButton.clicked.connect(lambda: self.feed.set_open_with(WINDOWS))
-            dialog.startGroup = QButtonGroup(dialog)
-            for page, name in START_BUTTONS.items():
-                button = getattr(dialog, name)
-                dialog.startGroup.addButton(button)
-                button.clicked.connect(lambda _=False, p=page: self.pick_start_page(p))
             texts = {page: getattr(self.ui, button).text().replace("&&", "&") for page, button in PAGE_BUTTONS.items()}
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), texts)
             dialog.order_list.changed.connect(self.set_page_order)
-            dialog.doneGroup = QButtonGroup(dialog)
-            for what, name in DONE_BUTTONS.items():
-                button = getattr(dialog, name)
-                dialog.doneGroup.addButton(button)
-                button.clicked.connect(lambda _=False, w=what: self.pick_when_done(w))
-            dialog.metadataGroup = QButtonGroup(dialog)
-            for mode, name in METADATA_START_BUTTONS.items():
-                button = getattr(dialog, name)
-                dialog.metadataGroup.addButton(button)
-                button.clicked.connect(lambda _=False, m=mode: self.pick_metadata_start(m))
-            dialog.viewerGroup = QButtonGroup(dialog)
-            for size, name in VIEWER_BUTTONS.items():
-                button = getattr(dialog, name)
-                dialog.viewerGroup.addButton(button)
-                button.clicked.connect(lambda _=False, s=size: self.pick_viewer_size(s))
-            dialog.sideGroup = QButtonGroup(dialog)
-            for side, name in SIDE_BUTTONS.items():
-                button = getattr(dialog, name)
-                dialog.sideGroup.addButton(button)
-                button.clicked.connect(lambda _=False, s=side: self.feed.set_viewer_side(s))
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
-            dialog.volumeGroup = QButtonGroup(dialog)
-            dialog.volumeGroup.addButton(dialog.volumeLastButton)
-            dialog.volumeGroup.addButton(dialog.volumeFixedButton)
-            dialog.volumeLastButton.clicked.connect(lambda: self.pick_viewer_volume(None))
-            dialog.volumeFixedButton.clicked.connect(
-                lambda: self.pick_viewer_volume(dialog.volumeFixedSlider.value()))
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
-            dialog.mergeGroup = QButtonGroup(dialog)
-            for where, name in MERGE_BUTTONS.items():
-                button = getattr(dialog, name)
-                dialog.mergeGroup.addButton(button)
-                button.clicked.connect(lambda _=False, w=where: self.pick_merge_where(w))
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
             dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
             dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
-            dialog.feedSaveGroup = QButtonGroup(dialog)
-            dialog.feedSaveGroup.addButton(dialog.feedSaveNewButton)
-            dialog.feedSaveGroup.addButton(dialog.feedSaveOriginalButton)
-            dialog.feedSaveNewButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_NEW))
-            dialog.feedSaveOriginalButton.clicked.connect(lambda: self.feed.set_save_choice(mode=SAVE_ORIGINAL))
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
             dialog.feedDeleteAskCheck.toggled.connect(self.feed.set_delete_ask)
             dialog.closeButton.clicked.connect(dialog.accept)
@@ -1028,25 +985,21 @@ class MainWindow(QObject):
         dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
         self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
-        getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
-        getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
+        for combo, value in ((dialog.themeCombo, self.theme_mode), (dialog.startPageCombo, self.start_page),
+                             (dialog.whenDoneCombo, self.when_done), (dialog.metadataStartCombo, self.metadata_start),
+                             (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
+                             (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode)):
+            settings_choices.show(combo, value)
         dialog.order_list.show(self.page_order)
-        getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
-        getattr(dialog, VIEWER_BUTTONS[self.feed.viewer_size]).setChecked(True)
-        getattr(dialog, SIDE_BUTTONS[self.feed.viewer_side]).setChecked(True)
         self.show_viewer_sides()
-        getattr(dialog, METADATA_START_BUTTONS[self.metadata_start]).setChecked(True)
         dialog.viewerSoundCheck.blockSignals(True)
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)
         dialog.viewerSoundCheck.blockSignals(False)
         self.show_viewer_volume()
         self.show_folders()
-        (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
         dialog.feedSaveAskCheck.blockSignals(False)
-        (dialog.feedSaveOriginalButton if self.feed.save_mode == SAVE_ORIGINAL
-         else dialog.feedSaveNewButton).setChecked(True)
         dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
         dialog.showGallerySettingsCheck.setChecked(not self.ui.gallerySettingsView.isHidden())
         dialog.show()

@@ -1,4 +1,4 @@
-"""The order of the page buttons at the top, and the list in Settings (General) that changes it.
+"""The order of the page buttons at the top, and the list in Settings (Appearance) that changes it.
 
 An order is a list of the pages' names as in app.py's PAGE_BUTTONS, whose own order is the default one.
 """

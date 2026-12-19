@@ -7,9 +7,15 @@
   </property>
   <property name="minimumSize">
    <size>
-    <width>640</width>
-    <height>340</height>
+    <width>780</width>
+    <height>440</height>
    </size>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">QComboBox:hover { background: #363b46; }
+QComboBox::drop-down { width: 32px; border: none; }
+QComboBox::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QLabel:disabled { color: #6b7280; }</string>
   </property>
   <layout class="QVBoxLayout" name="settingsLayout">
    <property name="spacing">
@@ -30,19 +36,31 @@
    <item>
     <layout class="QHBoxLayout" name="sectionsLayout">
      <property name="spacing">
-      <number>18</number>
+      <number>20</number>
+     </property>
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
      </property>
      <item>
       <widget class="QListWidget" name="settingsSections">
        <property name="minimumSize">
         <size>
-         <width>160</width>
+         <width>170</width>
          <height>0</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>160</width>
+         <width>170</width>
          <height>16777215</height>
         </size>
        </property>
@@ -56,27 +74,22 @@
        </item>
        <item>
         <property name="text">
-         <string>Feed &amp; viewer</string>
+         <string>Appearance</string>
         </property>
        </item>
        <item>
         <property name="text">
-         <string>Saving</string>
+         <string>Viewer</string>
         </property>
        </item>
        <item>
         <property name="text">
-         <string>Gallery &amp; prompts</string>
+         <string>Saving &amp; deleting</string>
         </property>
        </item>
        <item>
         <property name="text">
          <string>Folders</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
-         <string>Updates</string>
         </property>
        </item>
       </widget>
@@ -89,13 +102,13 @@
        <widget class="QWidget" name="generalSection">
         <layout class="QVBoxLayout" name="generalSectionLayout">
          <property name="spacing">
-          <number>10</number>
+          <number>16</number>
          </property>
          <property name="leftMargin">
           <number>0</number>
          </property>
          <property name="topMargin">
-          <number>6</number>
+          <number>4</number>
          </property>
          <property name="rightMargin">
           <number>0</number>
@@ -104,323 +117,314 @@
           <number>0</number>
          </property>
          <item>
-          <widget class="QLabel" name="appearanceLabel">
-           <property name="text">
-            <string>Appearance</string>
+          <layout class="QGridLayout" name="generalGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
            </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
+           <property name="verticalSpacing">
+            <number>12</number>
            </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="themeLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <property name="leftMargin">
-            <number>0</number>
-           </property>
-           <property name="topMargin">
-            <number>0</number>
-           </property>
-           <property name="rightMargin">
-            <number>0</number>
-           </property>
-           <property name="bottomMargin">
-            <number>0</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="themeDarkButton">
+           <item row="0" column="0">
+            <widget class="QLabel" name="startPageLabel">
              <property name="text">
-              <string>Dark</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="themeLightButton">
-             <property name="text">
-              <string>Light</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="themeSystemButton">
-             <property name="text">
-              <string>Same as system</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="spacer1">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>10</width>
-               <height>10</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="appearanceHint">
-           <property name="text">
-            <string>“Same as system” follows the light or dark choice in your computer's settings.</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="muted" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="startPageLabel">
-           <property name="text">
-            <string>Start page</string>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="startPageHint">
-           <property name="text">
-            <string>When Kexvyn starts, it opens on</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="startPageLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="startVideoButton">
-             <property name="text">
-              <string>Video</string>
+              <string>Start page</string>
              </property>
              <property name="toolTip">
-              <string>Always start on the Video page</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
+              <string>The page Kexvyn opens on</string>
              </property>
             </widget>
            </item>
-           <item>
-            <widget class="QPushButton" name="startFeedButton">
-             <property name="text">
-              <string>Feed</string>
+           <item row="0" column="1">
+            <layout class="QHBoxLayout" name="settingsLine1">
+             <property name="spacing">
+              <number>8</number>
              </property>
-             <property name="toolTip">
-              <string>Always start on the Feed</string>
+             <property name="leftMargin">
+              <number>0</number>
              </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
+             <property name="topMargin">
+              <number>0</number>
              </property>
-             <property name="checkable">
-              <bool>true</bool>
+             <property name="rightMargin">
+              <number>0</number>
              </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
+             <property name="bottomMargin">
+              <number>0</number>
              </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="startGalleryButton">
-             <property name="text">
-              <string>Gallery</string>
-             </property>
-             <property name="toolTip">
-              <string>Always start on the Gallery</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="startLastButton">
-             <property name="text">
-              <string>Last used</string>
-             </property>
-             <property name="toolTip">
-              <string>Start on the page that was open when Kexvyn was closed</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="startPageSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>10</width>
-               <height>10</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="pageOrderTitle">
-           <property name="text"><string>Order of the pages</string></property>
-           <property name="heading" stdset="0"><bool>true</bool></property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="pageOrderLayout">
-           <property name="spacing"><number>6</number></property>
-           <item>
-            <widget class="QListWidget" name="pageOrderList">
-             <property name="minimumSize"><size><width>206</width><height>212</height></size></property>
-             <property name="maximumSize"><size><width>206</width><height>212</height></size></property>
-             <property name="toolTip"><string>Drag a page to its place. The buttons at the top of Kexvyn follow</string></property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QVBoxLayout" name="pageOrderButtons">
-             <property name="spacing"><number>6</number></property>
              <item>
-              <widget class="QPushButton" name="pageUpButton">
-               <property name="text"><string>Move up</string></property>
-               <property name="toolTip"><string>Move the selected page one place to the left at the top</string></property>
-               <property name="minimumSize"><size><width>120</width><height>32</height></size></property>
+              <widget class="QComboBox" name="startPageCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>The page Kexvyn opens on</string>
+               </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="pageDownButton">
-               <property name="text"><string>Move down</string></property>
-               <property name="toolTip"><string>Move the selected page one place to the right at the top</string></property>
-               <property name="minimumSize"><size><width>120</width><height>32</height></size></property>
-              </widget>
+              <spacer name="settingsGap2">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
              </item>
-             <item>
-              <widget class="QPushButton" name="pageOrderDefaultButton">
-               <property name="text"><string>Default order</string></property>
-               <property name="toolTip"><string>Put the pages back as they were from the start</string></property>
-               <property name="minimumSize"><size><width>120</width><height>32</height></size></property>
-              </widget>
-             </item>
-<item>
- <spacer name="pageOrderButtonsSpacer">
-  <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
-  <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
- </spacer>
-</item>
             </layout>
            </item>
-<item>
- <spacer name="pageOrderSpacer">
-  <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-  <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
- </spacer>
-</item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="jobDoneLabel">
+             <property name="text">
+              <string>When a job is done</string>
+             </property>
+             <property name="toolTip">
+              <string>What Kexvyn does after saving or merging, and after a Quick-Clip</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <layout class="QHBoxLayout" name="settingsLine3">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="whenDoneCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>What Kexvyn does after saving or merging, and after a Quick-Clip</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap4">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="metadataStartLabel">
+             <property name="text">
+              <string>Metadata tab at start</string>
+             </property>
+             <property name="toolTip">
+              <string>The choice on the Metadata tab when Kexvyn starts. You can still change it there. A preset keeps its own choice, also when it is the one chosen at start</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <layout class="QHBoxLayout" name="settingsLine5">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="metadataStartCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>The choice on the Metadata tab when Kexvyn starts. You can still change it there. A preset keeps its own choice, also when it is the one chosen at start</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap6">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="3" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+            <widget class="QLabel" name="updatesLabel">
+             <property name="text">
+              <string>Updates</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <layout class="QVBoxLayout" name="updatesLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <layout class="QHBoxLayout" name="updatesCheckLayout">
+               <property name="spacing">
+                <number>8</number>
+               </property>
+               <property name="leftMargin">
+                <number>0</number>
+               </property>
+               <property name="topMargin">
+                <number>0</number>
+               </property>
+               <property name="rightMargin">
+                <number>0</number>
+               </property>
+               <property name="bottomMargin">
+                <number>0</number>
+               </property>
+               <item>
+                <widget class="QPushButton" name="checkUpdatesButton">
+                 <property name="text">
+                  <string>Check for updates</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>150</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="settingsGap7">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>0</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QCheckBox" name="checkUpdatesAtStartCheck">
+               <property name="text">
+                <string>Check when Kexvyn starts</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="updatesStatusLabel">
+               <property name="text">
+                <string/>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+               <property name="muted" stdset="0">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
           </layout>
          </item>
          <item>
-          <spacer name="generalSectionSpacer">
+          <spacer name="settingsGap8">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
            <property name="sizeHint" stdset="0">
             <size>
-             <width>10</width>
-             <height>10</height>
+             <width>0</width>
+             <height>0</height>
             </size>
            </property>
           </spacer>
          </item>
         </layout>
        </widget>
-       <widget class="QWidget" name="feedSection">
-        <layout class="QVBoxLayout" name="feedSectionLayout">
+       <widget class="QWidget" name="appearanceSection">
+        <layout class="QVBoxLayout" name="appearanceSectionLayout">
          <property name="spacing">
-          <number>10</number>
+          <number>16</number>
          </property>
          <property name="leftMargin">
           <number>0</number>
          </property>
          <property name="topMargin">
-          <number>6</number>
+          <number>4</number>
          </property>
          <property name="rightMargin">
           <number>0</number>
@@ -429,486 +433,737 @@
           <number>0</number>
          </property>
          <item>
-          <widget class="QLabel" name="feedPageLabel">
-           <property name="text">
-            <string>Opening files</string>
+          <layout class="QGridLayout" name="appearanceGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
            </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
+           <property name="verticalSpacing">
+            <number>12</number>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="feedDoubleClickLabel">
-           <property name="text">
-            <string>A double-click on a file opens it in</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="feedOpenLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="feedOpenViewerButton">
+           <item row="0" column="0">
+            <widget class="QLabel" name="appearanceLabel">
              <property name="text">
-              <string>Kexvyn's viewer</string>
-             </property>
-             <property name="toolTip">
-              <string>Large, inside Kexvyn: the mouse wheel and arrow keys go through the Feed's files</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
+              <string>Theme</string>
              </property>
             </widget>
            </item>
-           <item>
-            <widget class="QPushButton" name="feedOpenWindowsButton">
+           <item row="0" column="1">
+            <layout class="QHBoxLayout" name="settingsLine9">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="themeCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap10">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="1" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+            <widget class="QLabel" name="pageOrderTitle">
              <property name="text">
-              <string>The Windows program</string>
-             </property>
-             <property name="toolTip">
-              <string>The program Windows uses for this kind of file</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
+              <string>Order of the pages</string>
              </property>
             </widget>
            </item>
-           <item>
-            <spacer name="feedOpenSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
+           <item row="1" column="1">
+            <layout class="QHBoxLayout" name="pageOrderLayout">
+             <property name="spacing">
+              <number>8</number>
              </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>10</width>
-               <height>10</height>
-              </size>
+             <property name="leftMargin">
+              <number>0</number>
              </property>
-            </spacer>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QListWidget" name="pageOrderList">
+               <property name="minimumSize">
+                <size>
+                 <width>170</width>
+                 <height>202</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>170</width>
+                 <height>202</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>Drag a page to its place. The buttons at the top of Kexvyn follow</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QVBoxLayout" name="pageOrderButtons">
+               <property name="spacing">
+                <number>6</number>
+               </property>
+               <property name="leftMargin">
+                <number>0</number>
+               </property>
+               <property name="topMargin">
+                <number>0</number>
+               </property>
+               <property name="rightMargin">
+                <number>0</number>
+               </property>
+               <property name="bottomMargin">
+                <number>0</number>
+               </property>
+               <item>
+                <widget class="QPushButton" name="pageUpButton">
+                 <property name="text">
+                  <string>Move up</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Move the selected page one place to the left at the top</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>110</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QPushButton" name="pageDownButton">
+                 <property name="text">
+                  <string>Move down</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Move the selected page one place to the right at the top</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>110</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QPushButton" name="pageOrderDefaultButton">
+                 <property name="text">
+                  <string>Default order</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Put the pages back as they were from the start</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>110</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="settingsGap11">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Vertical</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>0</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <spacer name="settingsGap12">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="comfySettingsLabel">
+             <property name="text">
+              <string>Show ComfyUI settings</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <layout class="QHBoxLayout" name="comfySettingsLayout">
+             <property name="spacing">
+              <number>16</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QCheckBox" name="showPromptSettingsCheck">
+               <property name="text">
+                <string>Metadata page</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QCheckBox" name="showGallerySettingsCheck">
+               <property name="text">
+                <string>Gallery page</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap13">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="badgeLabel">
+             <property name="text">
+              <string>Badge on merged clips</string>
+             </property>
+             <property name="toolTip">
+              <string>How merged clips are marked in the Gallery</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <layout class="QHBoxLayout" name="badgeLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QLabel" name="badgePreview">
+               <property name="text">
+                <string/>
+               </property>
+               <property name="toolTip">
+                <string>How merged clips are marked in the Gallery</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="badgeRingButton">
+               <property name="text">
+                <string>Ring…</string>
+               </property>
+               <property name="toolTip">
+                <string>The ring's colour. It fades to dark toward the bottom right, like the Kexvyn logo</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="badgeMarkButton">
+               <property name="text">
+                <string>Symbol…</string>
+               </property>
+               <property name="toolTip">
+                <string>The merge symbol's colour</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="badgeDefaultButton">
+               <property name="text">
+                <string>Default</string>
+               </property>
+               <property name="toolTip">
+                <string>Back to the blue ring and symbol</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap14">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
            </item>
           </layout>
          </item>
          <item>
-          <widget class="QLabel" name="viewerSizeLabel">
-           <property name="text">
-            <string>Kexvyn's viewer opens</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="viewerSizeLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="viewerWindowButton">
-             <property name="text">
-              <string>Kexvyn's size</string>
-             </property>
-             <property name="toolTip">
-              <string>As large as Kexvyn's own window</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="viewerMaximizedButton">
-             <property name="text">
-              <string>Maximized</string>
-             </property>
-             <property name="toolTip">
-              <string>Fills the screen, with the title bar still there</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="viewerPictureButton">
-             <property name="text">
-              <string>Picture's size</string>
-             </property>
-             <property name="toolTip">
-              <string>Fitted around the picture or clip at its real size, or as large as the screen has room for</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="viewerLastButton">
-             <property name="text">
-              <string>Last used</string>
-             </property>
-             <property name="toolTip">
-              <string>The size and place it had when you closed it</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="viewerSizeLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="viewerSideLabel">
-           <property name="text">
-            <string>Where it opens, with Kexvyn's size or Picture's size</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="viewerSideLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="viewerLeftButton">
-             <property name="text">
-              <string>Left</string>
-             </property>
-             <property name="toolTip">
-              <string>At the left edge of the screen Kexvyn is on</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="viewerCenterButton">
-             <property name="text">
-              <string>Centered</string>
-             </property>
-             <property name="toolTip">
-              <string>In the middle of the screen Kexvyn is on</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="viewerRightButton">
-             <property name="text">
-              <string>Right</string>
-             </property>
-             <property name="toolTip">
-              <string>At the right edge of the screen Kexvyn is on</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="viewerOverButton">
-             <property name="text">
-              <string>Over Kexvyn</string>
-             </property>
-             <property name="toolTip">
-              <string>Over the middle of Kexvyn's own window, wherever that is</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="viewerSideLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QCheckBox" name="viewerSoundCheck">
-           <property name="text">
-            <string>Play clips with sound in the viewer</string>
-           </property>
-           <property name="toolTip">
-            <string>M turns the sound on and off in the viewer, until Kexvyn is closed</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="volumeStartLabel">
-           <property name="text">
-            <string>Volume when Kexvyn starts</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="volumeStartLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="volumeLastButton">
-             <property name="text">
-              <string>Last used</string>
-             </property>
-             <property name="toolTip">
-              <string>The volume you last set in the viewer</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="volumeFixedButton">
-             <property name="text">
-              <string>Always the same</string>
-             </property>
-             <property name="toolTip">
-              <string>The volume you pick here, whatever it was the last time</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>80</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QSlider" name="volumeFixedSlider">
-             <property name="minimumSize">
-              <size>
-               <width>120</width>
-               <height>0</height>
-              </size>
-             </property>
-             <property name="minimum">
-              <number>1</number>
-             </property>
-             <property name="maximum">
-              <number>100</number>
-             </property>
-             <property name="value">
-              <number>100</number>
-             </property>
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="volumeFixedValue">
-             <property name="minimumSize">
-              <size>
-               <width>40</width>
-               <height>0</height>
-              </size>
-             </property>
-             <property name="text">
-              <string/>
-             </property>
-             <property name="muted" stdset="0">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <spacer name="feedSectionGap">
+          <spacer name="settingsGap15">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
-           <property name="sizeType">
-            <enum>QSizePolicy::Policy::Fixed</enum>
-           </property>
            <property name="sizeHint" stdset="0">
             <size>
-             <width>10</width>
-             <height>8</height>
+             <width>0</width>
+             <height>0</height>
             </size>
            </property>
           </spacer>
          </item>
+        </layout>
+       </widget>
+       <widget class="QWidget" name="viewerSection">
+        <layout class="QVBoxLayout" name="viewerSectionLayout">
+         <property name="spacing">
+          <number>16</number>
+         </property>
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>4</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
          <item>
-          <widget class="QLabel" name="deletingLabel">
-           <property name="text">
-            <string>Deleting files</string>
+          <layout class="QGridLayout" name="viewerGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
            </property>
-           <property name="wordWrap">
-            <bool>true</bool>
+           <property name="verticalSpacing">
+            <number>12</number>
            </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
+           <item row="0" column="0">
+            <widget class="QLabel" name="openWithLabel">
+             <property name="text">
+              <string>Double-click opens</string>
+             </property>
+             <property name="toolTip">
+              <string>What a double-click on a picture or clip opens it in</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <layout class="QHBoxLayout" name="settingsLine16">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="openWithCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>What a double-click on a picture or clip opens it in</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap17">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="viewerSizeLabel">
+             <property name="text">
+              <string>Size of the viewer</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <layout class="QHBoxLayout" name="settingsLine18">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="viewerSizeCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>How large the viewer opens</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap19">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="viewerSideLabel">
+             <property name="text">
+              <string>Place on the screen</string>
+             </property>
+             <property name="toolTip">
+              <string>With Kexvyn's size or Picture's size. Maximized and Last used have a place of their own</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <layout class="QHBoxLayout" name="settingsLine20">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="viewerSideCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>With Kexvyn's size or Picture's size. Maximized and Last used have a place of their own</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap21">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="viewerSoundLabel">
+             <property name="text">
+              <string>Sound</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <widget class="QCheckBox" name="viewerSoundCheck">
+             <property name="text">
+              <string>Play clips with sound</string>
+             </property>
+             <property name="toolTip">
+              <string>M turns the sound on and off in the viewer, until Kexvyn is closed</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="0">
+            <widget class="QLabel" name="volumeStartLabel">
+             <property name="text">
+              <string>Volume at start</string>
+             </property>
+             <property name="toolTip">
+              <string>The viewer's volume when Kexvyn starts</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1">
+            <layout class="QHBoxLayout" name="settingsLine22">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="volumeStartCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>The viewer's volume when Kexvyn starts</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap23">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="5" column="1">
+            <layout class="QHBoxLayout" name="volumeFixedLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QSlider" name="volumeFixedSlider">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>0</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>16777215</height>
+                </size>
+               </property>
+               <property name="minimum">
+                <number>1</number>
+               </property>
+               <property name="maximum">
+                <number>100</number>
+               </property>
+               <property name="value">
+                <number>100</number>
+               </property>
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="volumeFixedValue">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap24">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+          </layout>
          </item>
          <item>
-          <widget class="QCheckBox" name="feedDeleteAskCheck">
-           <property name="text">
-            <string>Ask before deleting a file</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="deletingHint">
-           <property name="text">
-            <string>Deleted files go to the Recycle Bin (Trash on Mac and Linux), and Undo puts them back. Several files at once always ask.</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="muted" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="feedSectionSpacer">
+          <spacer name="settingsGap25">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
            <property name="sizeHint" stdset="0">
             <size>
-             <width>10</width>
-             <height>10</height>
+             <width>0</width>
+             <height>0</height>
             </size>
            </property>
           </spacer>
@@ -918,13 +1173,13 @@
        <widget class="QWidget" name="savingSection">
         <layout class="QVBoxLayout" name="savingSectionLayout">
          <property name="spacing">
-          <number>10</number>
+          <number>16</number>
          </property>
          <property name="leftMargin">
           <number>0</number>
          </property>
          <property name="topMargin">
-          <number>6</number>
+          <number>4</number>
          </property>
          <property name="rightMargin">
           <number>0</number>
@@ -933,315 +1188,114 @@
           <number>0</number>
          </property>
          <item>
-          <widget class="QLabel" name="editedPicturesLabel">
-           <property name="text">
-            <string>Edited pictures</string>
+          <layout class="QGridLayout" name="savingGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
            </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
+           <property name="verticalSpacing">
+            <number>12</number>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QCheckBox" name="feedSaveAskCheck">
-           <property name="text">
-            <string>Ask where to save an edited picture</string>
-           </property>
-           <property name="toolTip">
-            <string>The viewer's Save asks: over the original, or as a new file (…_edit) beside it</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="feedSaveModeLabel">
-           <property name="text">
-            <string>When it doesn't ask, Save puts the edited picture</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="feedSaveModeLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="feedSaveNewButton">
+           <item row="0" column="0">
+            <widget class="QLabel" name="editedPicturesLabel">
              <property name="text">
-              <string>As a new file (_edit)</string>
-             </property>
-             <property name="toolTip">
-              <string>Beside the original, which is kept as it is</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
+              <string>Saving edited pictures</string>
              </property>
             </widget>
            </item>
-           <item>
-            <widget class="QPushButton" name="feedSaveOriginalButton">
+           <item row="0" column="1">
+            <widget class="QCheckBox" name="feedSaveAskCheck">
              <property name="text">
-              <string>Over the original</string>
+              <string>Ask where to save</string>
              </property>
              <property name="toolTip">
-              <string>The original file is replaced by the edited picture</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
+              <string>The viewer's Save asks: over the original, or as a new file (…_edit) beside it</string>
              </property>
             </widget>
            </item>
-           <item>
-            <spacer name="feedSaveModeSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
+           <item row="1" column="0">
+            <widget class="QLabel" name="saveModeLabel">
+             <property name="text">
+              <string>When it doesn't ask</string>
              </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
+             <property name="toolTip">
+              <string>What Save does when it doesn't ask</string>
              </property>
-            </spacer>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <layout class="QHBoxLayout" name="settingsLine26">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="saveModeCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>What Save does when it doesn't ask</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap27">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="deletingLabel">
+             <property name="text">
+              <string>Deleting files</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QCheckBox" name="feedDeleteAskCheck">
+             <property name="text">
+              <string>Ask before deleting a file</string>
+             </property>
+             <property name="toolTip">
+              <string>Several files at once always ask</string>
+             </property>
+            </widget>
            </item>
           </layout>
          </item>
          <item>
-          <widget class="QLabel" name="jobDoneLabel">
+          <widget class="QLabel" name="deletingHint">
            <property name="text">
-            <string>When a job is done</string>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="jobDoneHint">
-           <property name="text">
-            <string>After saving or merging, and after a Quick-Clip, Kexvyn should</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="jobDoneLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="doneNothingButton">
-             <property name="text">
-              <string>Do nothing</string>
-             </property>
-             <property name="toolTip">
-              <string>Only the Start button and the list show that it is done</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="doneSoundButton">
-             <property name="text">
-              <string>Play a sound</string>
-             </property>
-             <property name="toolTip">
-              <string>A short, soft sound. Click to hear it.</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="doneFolderButton">
-             <property name="text">
-              <string>Open the folder</string>
-             </property>
-             <property name="toolTip">
-              <string>Opens the folder with the saved file selected. For several files, the last one's folder.</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="jobDoneSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="metadataStartTitle">
-           <property name="text">
-            <string>Metadata</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="metadataStartLabel">
-           <property name="text">
-            <string>When Kexvyn starts, the Metadata tab is on</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="metadataStartLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="metadataLastButton">
-             <property name="text">
-              <string>Same as last time</string>
-             </property>
-             <property name="toolTip">
-              <string>As you left it when Kexvyn was closed</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="metadataAlwaysKeepButton">
-             <property name="text">
-              <string>Always Keep</string>
-             </property>
-             <property name="toolTip">
-              <string>Starts on Keep: the original metadata stays in the saved files</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="metadataAlwaysRemoveButton">
-             <property name="text">
-              <string>Always Remove all</string>
-             </property>
-             <property name="toolTip">
-              <string>Starts on Remove all: no prompts, location or other metadata in the saved files</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="metadataStartLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="metadataStartHint">
-           <property name="text">
-            <string>You can still change it on the tab. A preset keeps its own choice, also when it is the one chosen at start.</string>
+            <string>Deleted files go to the Recycle Bin (Trash on Mac and Linux), and Undo puts them back.</string>
            </property>
            <property name="wordWrap">
             <bool>true</bool>
@@ -1252,204 +1306,14 @@
           </widget>
          </item>
          <item>
-          <spacer name="savingSectionSpacer">
+          <spacer name="settingsGap28">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
            <property name="sizeHint" stdset="0">
             <size>
-             <width>10</width>
-             <height>10</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-        </layout>
-       </widget>
-       <widget class="QWidget" name="gallerySection">
-        <layout class="QVBoxLayout" name="gallerySectionLayout">
-         <property name="spacing">
-          <number>10</number>
-         </property>
-         <property name="leftMargin">
-          <number>0</number>
-         </property>
-         <property name="topMargin">
-          <number>6</number>
-         </property>
-         <property name="rightMargin">
-          <number>0</number>
-         </property>
-         <property name="bottomMargin">
-          <number>0</number>
-         </property>
-         <item>
-          <widget class="QLabel" name="galleryPageLabel">
-           <property name="text">
-            <string>Show the ComfyUI settings</string>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="comfySettingsLayout">
-           <property name="spacing">
-            <number>24</number>
-           </property>
-           <item>
-            <widget class="QCheckBox" name="showPromptSettingsCheck">
-             <property name="text">
-              <string>On the Metadata page</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QCheckBox" name="showGallerySettingsCheck">
-             <property name="text">
-              <string>On the Gallery page</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="comfySettingsSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>10</width>
-               <height>10</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <spacer name="gallerySectionGap">
-           <property name="orientation">
-            <enum>Qt::Orientation::Vertical</enum>
-           </property>
-           <property name="sizeType">
-            <enum>QSizePolicy::Policy::Fixed</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>10</width>
-             <height>8</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="QLabel" name="mergedClipsLabel">
-           <property name="text">
-            <string>Merged clips</string>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="badgeLayout">
-           <property name="spacing">
-            <number>8</number>
-           </property>
-           <item>
-            <widget class="QLabel" name="badgeLabel">
-             <property name="text">
-              <string>Badge</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="badgePreview">
-             <property name="minimumSize">
-              <size>
-               <width>44</width>
-               <height>44</height>
-              </size>
-             </property>
-             <property name="toolTip">
-              <string>How merged clips are marked in the Gallery</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="badgeRingButton">
-             <property name="text">
-              <string>Ring colour…</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="toolTip">
-              <string>The ring's colour. It fades to dark toward the bottom right, like the Kexvyn logo</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="badgeMarkButton">
-             <property name="text">
-              <string>Symbol colour…</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="toolTip">
-              <string>The merge symbol's colour</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="badgeDefaultButton">
-             <property name="text">
-              <string>Default</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="toolTip">
-              <string>Back to the blue ring and symbol</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="badgeSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <spacer name="gallerySectionSpacer">
-           <property name="orientation">
-            <enum>Qt::Orientation::Vertical</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>10</width>
-             <height>10</height>
+             <width>0</width>
+             <height>0</height>
             </size>
            </property>
           </spacer>
@@ -1459,13 +1323,13 @@
        <widget class="QWidget" name="foldersSection">
         <layout class="QVBoxLayout" name="foldersSectionLayout">
          <property name="spacing">
-          <number>10</number>
+          <number>16</number>
          </property>
          <property name="leftMargin">
           <number>0</number>
          </property>
          <property name="topMargin">
-          <number>6</number>
+          <number>4</number>
          </property>
          <property name="rightMargin">
           <number>0</number>
@@ -1474,134 +1338,275 @@
           <number>0</number>
          </property>
          <item>
-          <widget class="QLabel" name="notesFolderTitle">
-           <property name="text">
-            <string>Notes &amp; Ideas</string>
+          <layout class="QGridLayout" name="foldersGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
            </property>
-           <property name="wordWrap">
-            <bool>true</bool>
+           <property name="verticalSpacing">
+            <number>12</number>
            </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="notesFolderLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="notesFolderChange">
+           <item row="0" column="0">
+            <widget class="QLabel" name="notesFolderTitle">
              <property name="text">
-              <string>Change…</string>
+              <string>Notes &amp; Ideas</string>
              </property>
              <property name="toolTip">
               <string>Choose where notes are saved</string>
              </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
             </widget>
            </item>
-           <item>
-            <widget class="QLabel" name="notesFolderPath">
-             <property name="text">
-              <string/>
+           <item row="0" column="1">
+            <layout class="QHBoxLayout" name="notesFolderLayout">
+             <property name="spacing">
+              <number>8</number>
              </property>
-            </widget>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="notesFolderChange">
+               <property name="text">
+                <string>Change…</string>
+               </property>
+               <property name="toolTip">
+                <string>Choose where notes are saved</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="notesFolderPath">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap29">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
            </item>
-           <item>
-            <spacer name="notesFolderLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="notesFolderHint">
-           <property name="text">
-            <string>Changing it moves nothing: notes you already have stay in the old folder, and show again if you choose it again.</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="muted" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="projectsFolderTitle">
-           <property name="text">
-            <string>Projects</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="projectsFolderLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="projectsFolderChange">
+           <item row="1" column="0">
+            <widget class="QLabel" name="projectsFolderTitle">
              <property name="text">
-              <string>Change…</string>
+              <string>Projects</string>
              </property>
              <property name="toolTip">
               <string>Choose where projects are saved</string>
              </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
             </widget>
            </item>
-           <item>
-            <widget class="QLabel" name="projectsFolderPath">
+           <item row="1" column="1">
+            <layout class="QHBoxLayout" name="projectsFolderLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="projectsFolderChange">
+               <property name="text">
+                <string>Change…</string>
+               </property>
+               <property name="toolTip">
+                <string>Choose where projects are saved</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="projectsFolderPath">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap30">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="mergeFolderTitle">
              <property name="text">
-              <string/>
+              <string>Merged clips go to</string>
+             </property>
+             <property name="toolTip">
+              <string>Merge still asks each time. This is what is chosen when it asks</string>
              </property>
             </widget>
            </item>
-           <item>
-            <spacer name="projectsFolderLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
+           <item row="2" column="1">
+            <layout class="QHBoxLayout" name="settingsLine31">
+             <property name="spacing">
+              <number>8</number>
              </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
+             <property name="leftMargin">
+              <number>0</number>
              </property>
-            </spacer>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="mergeWhereCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>Merge still asks each time. This is what is chosen when it asks</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap32">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="mergeFolderLabel">
+             <property name="text">
+              <string>My folder</string>
+             </property>
+             <property name="toolTip">
+              <string>Where merged clips go when My folder is chosen</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <layout class="QHBoxLayout" name="mergeFolderLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="mergeFolderChange">
+               <property name="text">
+                <string>Change…</string>
+               </property>
+               <property name="toolTip">
+                <string>Choose My folder</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="mergeFolderPath">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap34">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
            </item>
           </layout>
          </item>
          <item>
-          <widget class="QLabel" name="projectsFolderHint">
+          <widget class="QLabel" name="foldersHint">
            <property name="text">
-            <string>Changing it moves nothing: projects you already have stay in the old folder, and show again if you choose it again.</string>
+            <string>Changing a folder moves nothing. Notes and projects you already have stay in the old folder, and show again if you choose it again.</string>
            </property>
            <property name="wordWrap">
             <bool>true</bool>
@@ -1612,254 +1617,14 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="mergeFolderTitle">
-           <property name="text">
-            <string>Merged clips</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="mergeFolderHint">
-           <property name="text">
-            <string>Merge still asks each time. This is what is chosen when it asks.</string>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="mergeWhereLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="mergeFirstButton">
-             <property name="text">
-              <string>First clip's folder</string>
-             </property>
-             <property name="toolTip">
-              <string>Beside the first of the clips you merge</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="mergeFolderButton">
-             <property name="text">
-              <string>My folder</string>
-             </property>
-             <property name="toolTip">
-              <string>Always the same folder: the one below</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="mergeGalleryButton">
-             <property name="text">
-              <string>The Gallery</string>
-             </property>
-             <property name="toolTip">
-              <string>The merged clip becomes a Gallery item</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="autoExclusive">
-              <bool>false</bool>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="mergeWhereLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="mergeFolderLayout">
-           <property name="spacing">
-            <number>6</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="mergeFolderChange">
-             <property name="text">
-              <string>Change…</string>
-             </property>
-             <property name="toolTip">
-              <string>Choose My folder</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>100</width>
-               <height>32</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="mergeFolderPath">
-             <property name="text">
-              <string/>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="mergeFolderLayoutSpacer">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>0</width>
-               <height>0</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <spacer name="foldersSectionSpacer">
+          <spacer name="settingsGap35">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
            <property name="sizeHint" stdset="0">
             <size>
-             <width>10</width>
-             <height>10</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-        </layout>
-       </widget>
-       <widget class="QWidget" name="updatesSection">
-        <layout class="QVBoxLayout" name="updatesSectionLayout">
-         <property name="spacing">
-          <number>10</number>
-         </property>
-         <property name="leftMargin">
-          <number>0</number>
-         </property>
-         <property name="topMargin">
-          <number>6</number>
-         </property>
-         <property name="rightMargin">
-          <number>0</number>
-         </property>
-         <property name="bottomMargin">
-          <number>0</number>
-         </property>
-         <item>
-          <widget class="QLabel" name="updatesLabel">
-           <property name="text">
-            <string>Updates</string>
-           </property>
-           <property name="heading" stdset="0">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="updatesLayout">
-           <property name="spacing">
-            <number>10</number>
-           </property>
-           <item>
-            <widget class="QPushButton" name="checkUpdatesButton">
-             <property name="text">
-              <string>Check for updates</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>150</width>
-               <height>32</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="updatesStatusLabel">
-             <property name="text">
-              <string/>
-             </property>
-             <property name="wordWrap">
-              <bool>true</bool>
-             </property>
-             <property name="muted" stdset="0">
-              <bool>true</bool>
-             </property>
-             <property name="sizePolicy">
-              <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
-               <horstretch>1</horstretch>
-               <verstretch>0</verstretch>
-              </sizepolicy>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QCheckBox" name="checkUpdatesAtStartCheck">
-           <property name="text">
-            <string>Check for updates when Kexvyn starts</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="updatesSectionSpacer">
-           <property name="orientation">
-            <enum>Qt::Orientation::Vertical</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>10</width>
-             <height>10</height>
+             <width>0</width>
+             <height>0</height>
             </size>
            </property>
           </spacer>
@@ -1888,14 +1653,14 @@
       <number>0</number>
      </property>
      <item>
-      <spacer name="spacer3">
+      <spacer name="settingsGap36">
        <property name="orientation">
         <enum>Qt::Orientation::Horizontal</enum>
        </property>
        <property name="sizeHint" stdset="0">
         <size>
-         <width>10</width>
-         <height>10</height>
+         <width>0</width>
+         <height>0</height>
         </size>
        </property>
       </spacer>
