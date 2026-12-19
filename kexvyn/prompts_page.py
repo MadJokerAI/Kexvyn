@@ -7,15 +7,16 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtCore import QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
+from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox
 
-from . import gallery, notes, prompts, theme
+from . import comfy, gallery, notes, prompts, theme
 from .gallery import TRASH_NAME, is_video, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
 from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
+from .prompt_window import PromptWindow
 from .viewer import Kept
 from .widgets import copy_text, load_ui
 
@@ -35,6 +36,7 @@ class PromptsPage(QObject):
         self.prompts = []  # every prompt in it, the most recently changed first
         self.prompt = None  # the one shown
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
+        self.window = None  # the one that Show its prompts opens, made the first time
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
         self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
@@ -71,6 +73,8 @@ class PromptsPage(QObject):
         ui.removePromptFileButton.clicked.connect(self.remove_file)
         files.itemDoubleClicked.connect(lambda _item: self.open_file())
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
+        files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        files.customContextMenuRequested.connect(self.file_menu)
         page = Qt.ShortcutContext.WidgetWithChildrenShortcut
         QShortcut(QKeySequence.StandardKey.New, ui, self.new, context=page)
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete, context=page)  # a text box keeps its own
@@ -333,6 +337,99 @@ class PromptsPage(QObject):
             lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only pictures and clips can be added."]
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Prompts", "\n".join(lines))
+
+    # ----- right-click on a picture or clip
+    def file_menu(self, place):
+        """The menu of the picture or clip under the mouse."""
+        item = self.ui.promptFilesList.itemAt(place)
+        if item is None:
+            return
+        self.ui.promptFilesList.setCurrentItem(item)
+        menu = QMenu(self.ui)
+        menu.setToolTipsVisible(True)
+        use = menu.addAction("Use its prompts")
+        use.setToolTip("Put the prompts stored in this file in Positive and Negative")
+        use.triggered.connect(self.use_its_prompts)
+        show = menu.addAction("Show its prompts")
+        show.setToolTip("Open them in a window of their own, to copy what you want from them")
+        show.triggered.connect(self.show_its_prompts)
+        menu.addSeparator()
+        menu.addAction("Open").triggered.connect(self.open_file)
+        menu.addAction("Show in folder").triggered.connect(lambda: show_in_folder(self.file_path()))
+        menu.addAction("Remove…").triggered.connect(self.remove_file)
+        self.show_menu(menu)
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menu.exec(QCursor.pos())
+
+    def its_prompts(self):
+        """(positive, negative) stored in the selected file, or None when it has none, and then that is said."""
+        path = self.file_path()
+        positive, negative = "", ""
+        if path is not None and path.is_file():
+            self.ui.setCursor(Qt.CursorShape.WaitCursor)  # a long clip takes a moment
+            try:
+                positive, negative, _settings = comfy.read(path)
+            finally:
+                self.ui.unsetCursor()
+        if not positive.strip() and not negative.strip():
+            QMessageBox.information(self.ui, "Prompts", f"No prompts were found in {path.name if path else 'this file'}.")
+            return None
+        return positive.strip(), negative.strip()
+
+    def use_its_prompts(self):
+        """Fill in Positive and Negative from the selected file. Text that is there already is asked about; a prompt
+        the file doesn't have leaves its box as it is."""
+        found = self.its_prompts()
+        if found is None:
+            return
+        changes = [(box, text) for box, text in zip(self.boxes[1:], found) if text and text != box.toPlainText().strip()]
+        if not changes:
+            self.say("These prompts are here already")
+            return
+        add = False
+        if any(box.toPlainText().strip() for box, _text in changes):
+            answer = self.overwrite_dialog()
+            if answer == "cancel":
+                return
+            add = answer == "add"
+        for box, text in changes:
+            before = box.toPlainText().rstrip()
+            cursor = QTextCursor(box.document())  # as typing does it, so Ctrl+Z in the box takes it back
+            cursor.select(QTextCursor.SelectionType.Document)
+            cursor.insertText(f"{before}\n\n{text}" if add and before else text)
+        self.save_now()
+        self.say(f"Took the prompts from {self.file_path().name[:40]}")
+
+    def overwrite_dialog(self):
+        """There is text already: "overwrite", "add" or "cancel". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Prompts", "This prompt already has text. What should happen to it?",
+                          parent=self.ui)
+        box.setInformativeText("Add below keeps it and puts the new text under it.")
+        add = box.addButton("Add below", QMessageBox.ButtonRole.AcceptRole)
+        overwrite = box.addButton("Overwrite", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(add)  # the one that loses nothing
+        box.exec()
+        clicked = box.clickedButton()
+        return "add" if clicked is add else "overwrite" if clicked is overwrite else "cancel"
+
+    def show_its_prompts(self):
+        found = self.its_prompts()
+        if found is None:
+            return
+        if self.window is None:
+            self.window = PromptWindow(self.ui.window())  # of Kexvyn's window, so it stays when another page is shown
+            self.window.move(self.ui.mapToGlobal(QPoint(60, 90)))  # over the cards, beside the boxes to write in
+        self.window.show_prompts(self.file_path(), *found)
+
+    def shut_down(self):
+        """Kexvyn is closing: keep what was typed in the last moment, and close the window with prompts, which would
+        otherwise keep the program running."""
+        self.save_now()
+        if self.window is not None:
+            self.window.close()
 
     def open_file(self):
         path = self.file_path()

@@ -3657,7 +3657,7 @@ class MainWindow(QObject):
         self.projects_page.save_notes()
         self.projects.shut_down()
         self.notes.shut_down()
-        self.prompts.save_now()
+        self.prompts.shut_down()
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()

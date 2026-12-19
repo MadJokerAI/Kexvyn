@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
@@ -26,6 +26,7 @@ class PromptsTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
         self.messages, self.questions, self.copied = [], [], []
+        self.asked, self.over = [], "cancel"  # text is there already: the times asked, and the answer
         self.answer, self.where, self.places = QMessageBox.StandardButton.Yes, "choose", []
         self.root = self.dir / "Prompts å"
         bin_folder = self.dir / "bin"
@@ -49,6 +50,7 @@ class PromptsTest(unittest.TestCase):
                 (box, "information", lambda *a: self.messages.append(a[2])),
                 (box, "warning", lambda *a: self.messages.append(a[2])),
                 (box, "question", question),
+                (prompts_page.PromptsPage, "overwrite_dialog", lambda _page: self.asked.append(1) or self.over),
                 (gallery, "to_system_trash", to_bin), (gallery, "system_trash_usable", lambda _path: True),
                 (widgets.QGuiApplication, "clipboard", lambda: clipboard),
                 (prompts_page.PromptsPage, "where_dialog", where_dialog),
@@ -192,6 +194,94 @@ class PromptsTest(unittest.TestCase):
         kept.saved(paths[0], edited)
         self.assertEqual(self.page.prompt.files[-1], "b_edit.png")
         self.assertEqual(self.messages, [])
+
+    def with_prompts(self, name, positive, negative):
+        """A picture with prompts in it, as ComfyUI saves them."""
+        graph = {"1": {"class_type": "CLIPTextEncode", "inputs": {"text": positive}},
+                 "2": {"class_type": "CLIPTextEncode", "inputs": {"text": negative}},
+                 "3": {"class_type": "KSampler", "inputs": {"seed": 5, "positive": ["1", 0], "negative": ["2", 0]}}}
+        image = QImage(40, 40, QImage.Format.Format_RGB32)
+        image.fill(QColor("#00ff00"))
+        image.setText("prompt", json.dumps(graph))
+        image.save(str(self.dir / name))
+        return str(self.dir / name)
+
+    def choose(self, row, text):
+        """Right-click a file of the prompt and pick that line of the menu."""
+        view, offered = self.ui.promptFilesList, []
+
+        def pick(menu):
+            offered.extend(action.text() for action in menu.actions() if action.text())
+            next(action for action in menu.actions() if action.text() == text).trigger()
+        with patch.object(self.page, "show_menu", pick):
+            self.page.file_menu(view.visualItemRect(view.item(row)).center())
+        self.assertEqual(offered, ["Use its prompts", "Show its prompts", "Open", "Show in folder", "Remove…"])
+
+    def texts(self):
+        return self.ui.promptPositiveEdit.toPlainText(), self.ui.promptNegativeEdit.toPlainText()
+
+    def test_use_the_prompts_of_a_file(self):
+        self.page.add_files([self.with_prompts("a.png", "a green field, å", "people"),
+                             self.with_prompts("b.png", "a hill", ""), str(self.picture())])
+        self.choose(0, "Use its prompts")  # empty boxes: filled in without a question, and saved
+        self.assertEqual((self.texts(), self.asked), (("a green field, å", "people"), []))
+        self.assertEqual(prompts.load(self.page.prompt.folder).negative, "people")
+        self.choose(0, "Use its prompts")  # the same again: nothing to do
+        self.assertEqual((self.texts(), self.asked), (("a green field, å", "people"), []))
+        self.choose(1, "Use its prompts")  # asked, and cancelled
+        self.assertEqual((self.texts(), len(self.asked)), (("a green field, å", "people"), 1))
+        self.over = "add"  # below; a file without a negative prompt leaves that box as it is
+        self.choose(1, "Use its prompts")
+        self.assertEqual(self.texts(), ("a green field, å\n\na hill", "people"))
+        self.ui.promptPositiveEdit.undo()  # Ctrl+Z
+        self.assertEqual(self.texts(), ("a green field, å", "people"))
+        self.over = "overwrite"
+        self.choose(1, "Use its prompts")
+        self.assertEqual(self.texts(), ("a hill", "people"))
+        self.fill("T", "", "mine")
+        self.over = "add"
+        self.choose(0, "Use its prompts")  # an empty box gets just the text
+        self.assertEqual(self.texts(), ("a green field, å", "mine\n\npeople"))
+        self.assertEqual(self.messages, [])
+        self.choose(2, "Use its prompts")
+        self.assertIn("No prompts were found in idea å.png", self.messages.pop())
+        self.assertEqual(self.texts(), ("a green field, å", "mine\n\npeople"))
+        with patch.object(self.page, "show_menu") as menu:
+            self.page.file_menu(QPoint(5000, 5))  # beside the files: no menu
+        self.assertFalse(menu.called)
+
+    def test_the_window_with_a_files_prompts_stays(self):
+        self.page.add_files([self.with_prompts("a.png", "a green field", "people"),
+                             self.with_prompts("b.png", "a hill", ""), str(self.picture())])
+        self.choose(0, "Show its prompts")
+        window = self.page.window
+        self.assertTrue(window.isVisible() and window.isWindow())
+        self.assertEqual(window.windowModality(), Qt.WindowModality.NonModal)  # the page can be used meanwhile
+        self.assertIs(window.parentWidget(), self.ui.window())  # so it stays above Kexvyn
+        self.assertIn("a.png", window.windowTitle())
+        self.assertEqual(self.texts(), ("", ""))  # only shown
+        self.assertEqual((window.positive.toPlainText(), window.negative.toPlainText()), ("a green field", "people"))
+        self.assertTrue(window.positive.isReadOnly())
+        self.assertTrue(window.positive.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.click(window.copy_negative)
+        self.assertEqual(self.copied, ["people"])
+        # it stays with Escape, another prompt and another page; a file without prompts leaves it as it is
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        self.choose(2, "Show its prompts")
+        self.assertIn("No prompts were found", self.messages.pop())
+        self.click(self.ui.newPromptButton)
+        self.page.shown()
+        self.assertTrue(window.isVisible())
+        self.assertEqual(window.positive.toPlainText(), "a green field")
+        self.ui.promptsList.setCurrentRow(1)
+        self.choose(1, "Show its prompts")  # another file: the same window
+        self.assertIs(self.page.window, window)
+        self.assertEqual((window.positive.toPlainText(), window.copy_negative.isEnabled()), ("a hill", False))
+        window.close()
+        self.choose(0, "Show its prompts")  # and it opens again
+        self.assertTrue(window.isVisible())
+        self.page.shut_down()  # closed with Kexvyn
+        self.assertFalse(window.isVisible())
 
     def test_delete_and_undo(self):
         for title in ("One", "Two"):
