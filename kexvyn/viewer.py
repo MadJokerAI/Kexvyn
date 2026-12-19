@@ -44,6 +44,8 @@ ZOOM_STEP = 1.25
 SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
 # how large the viewer opens (chosen in Settings): as Kexvyn's window, maximized, as the picture, or as last time
 SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "picture", "last"
+# where it opens with Kexvyn's or the picture's size: at an edge of the screen, or over the middle of Kexvyn's window
+SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT = "left", "center", "right"
 CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
@@ -461,6 +463,10 @@ class Viewer(QDialog):
         self.size_label.setProperty("muted", True)
         self.size_label.setToolTip("The picture's size and the zoom. 1 shows it at its real size (100%), "
                                    "0 fits it to the window, Ctrl + mouse wheel zooms.")
+        # always room for its longest text, so the window doesn't get wider when the zoom changes
+        self.size_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.size_label.ensurePolished()
+        self.size_label.setMinimumWidth(self.size_label.fontMetrics().horizontalAdvance("8888 × 8888  ·  1600%") + 4)
         self.canvas.viewChanged.connect(self.show_size)
         self.count = QLabel(self)
         self.count.setProperty("muted", True)
@@ -611,8 +617,11 @@ class Viewer(QDialog):
         self.prompt_button.setChecked(feed.viewer_prompt)  # open when it was open the last time
 
     # ----- how large the window is
-    def show_sized(self, size, place):
-        """Show the window. size: one of the SIZE_ choices; place: what place() gave the last time, or ""."""
+    def show_sized(self, size, place, side=SIDE_CENTER):
+        """Show the window. size: one of the SIZE_ choices; place: what place() gave the last time, or "";
+        side: one of the SIDE_ choices."""
+        self.side = side
+        self.ensurePolished()
         if size == SIZE_LAST and place:
             self.restoreGeometry(QByteArray.fromBase64(place.encode("utf-8")))  # kept on a screen by Qt
         elif size == SIZE_PICTURE:
@@ -624,6 +633,8 @@ class Viewer(QDialog):
             self.showMaximized()
         else:
             self.show()
+        if size in (SIZE_WINDOW, SIZE_PICTURE):
+            self.move_to_side()
 
     def place(self):
         """The window's size and place as text, for the settings file. None in full screen: that isn't kept."""
@@ -647,6 +658,15 @@ class Viewer(QDialog):
         corner = main.geometry().center() - QPoint(size.width() // 2, size.height() // 2)
         self.move(max(screen.left() + 8, min(screen.right() - size.width() - 8, corner.x())),
                   max(screen.top() + 8, min(screen.bottom() - size.height() - 40, corner.y())))
+        self.move_to_side()
+
+    def move_to_side(self):
+        """To the left or right edge of the screen, at the same height. Centered: it stays where it is."""
+        screen = self.feed.ui.window().screen().availableGeometry()
+        if self.side == SIDE_LEFT:
+            self.move(screen.left(), self.y())
+        elif self.side == SIDE_RIGHT:  # 16: the window's frame
+            self.move(max(screen.left(), screen.right() + 1 - self.width() - 16), self.y())
 
     def button(self, text, tip, action):
         button = QPushButton(text, self)

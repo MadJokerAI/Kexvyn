@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, shapes, theme, video, win_thumbs
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
+from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED,
+                     SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -260,6 +261,7 @@ class FeedPage(QObject):
         self.viewer_prompt = False  # the viewer's Prompt panel is open
         self.viewer_settings = False  # and its Settings part
         self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
+        self.viewer_side = SIDE_CENTER  # where it opens: one of the SIDE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
@@ -362,7 +364,7 @@ class FeedPage(QObject):
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
-                "viewer_size": self.viewer_size, "viewer_place": self.viewer_place,
+                "viewer_size": self.viewer_size, "viewer_side": self.viewer_side, "viewer_place": self.viewer_place,
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
                 "viewer_settings": self.viewer_settings,
                 "viewer_volume": self.viewer_volume, "viewer_volume_start": self.viewer_volume_start,
@@ -401,6 +403,8 @@ class FeedPage(QObject):
             self.open_with = data["feed_double_click"]
         if data.get("viewer_size") in (SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST):
             self.viewer_size = data["viewer_size"]
+        if data.get("viewer_side") in (SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT):
+            self.viewer_side = data["viewer_side"]
         if isinstance(data.get("viewer_place"), str):
             self.viewer_place = data["viewer_place"]
         if isinstance(data.get("viewer_prompt"), bool):
@@ -1017,6 +1021,10 @@ class FeedPage(QObject):
         self.viewer_size = size
         self.changed.emit()
 
+    def set_viewer_side(self, side):
+        self.viewer_side = side
+        self.changed.emit()
+
     def set_viewer_sound(self, on):
         """From Settings: clips play with sound, or not. Now, and each time Kexvyn starts."""
         self.viewer_sound = self.viewer_sound_start = on
@@ -1089,7 +1097,7 @@ class FeedPage(QObject):
             if self.viewer is viewer:  # not when a newer one has taken its place
                 self.viewer = None
         viewer.destroyed.connect(gone)
-        viewer.show_sized(self.viewer_size, self.viewer_place)
+        viewer.show_sized(self.viewer_size, self.viewer_place, self.viewer_side)
 
     def select_only(self, path):
         """Select this file alone (the viewer shows it), so the details and buttons are about it."""

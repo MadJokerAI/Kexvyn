@@ -1767,6 +1767,53 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((v.canvas.width(), v.canvas.height()), (1400, 800))
         close()
 
+    def test_viewer_opens_left_centered_or_right(self):
+        image = QImage(600, 400, QImage.Format.Format_RGB32)
+        image.fill(QColor("#336699"))
+        self.output.mkdir(exist_ok=True)
+        image.save(str(self.output / "small.png"))
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=600x400:d=1", "-pix_fmt", "yuv420p", self.output / "clip.mp4")
+        self.open_feed()
+        self.watch(self.output)
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        sides = (dialog.viewerLeftButton, dialog.viewerCenterButton, dialog.viewerRightButton)
+        self.assertTrue(dialog.viewerCenterButton.isChecked())  # as it always was
+
+        def opened(name, side):
+            """Where the viewer is: (left edge, right edge, middle from left to right)."""
+            self.click(side)
+            self.select(name)
+            self.feed.open_viewer()
+            v = self.feed.viewer
+            if name == "clip.mp4":
+                wait_for(lambda: not v.fit_wanted, 15)  # placed when its first frame has told its size
+            QApplication.processEvents()
+            place = v.x(), v.x() + v.width() + 16, v.geometry().center().x()
+            v.close()
+            wait_for(lambda: self.feed.viewer is None, 5)
+            return place
+        screen = self.ui.screen().availableGeometry()
+        self.click(dialog.viewerPictureButton)
+        for name in ("small.png", "clip.mp4"):
+            self.assertEqual(opened(name, dialog.viewerLeftButton)[0], screen.left())
+            self.assertEqual(opened(name, dialog.viewerRightButton)[1], screen.right() + 1)
+            self.assertAlmostEqual(opened(name, dialog.viewerCenterButton)[2], self.ui.geometry().center().x(), delta=1)
+        self.click(dialog.viewerWindowButton)
+        self.assertEqual(opened("small.png", dialog.viewerLeftButton)[0], screen.left())
+        self.assertEqual(opened("small.png", dialog.viewerCenterButton)[0], self.ui.x())
+        # grey when the size decides the place
+        for size, can in ((dialog.viewerMaximizedButton, False), (dialog.viewerLastButton, False),
+                          (dialog.viewerPictureButton, True)):
+            self.click(size)
+            self.assertEqual([side.isEnabled() for side in sides], [can] * 3)
+        self.click(dialog.viewerRightButton)
+        self.window.save_state()
+        self.restart()  # remembered
+        self.assertEqual(self.feed.viewer_side, viewer_module.SIDE_RIGHT)
+        self.window.show_app_settings()
+        self.assertTrue(self.window.settings_dialog.viewerRightButton.isChecked())
+
     def test_double_click_choice_in_settings(self):
         self.picture("fox.png")
         self.open_feed()
