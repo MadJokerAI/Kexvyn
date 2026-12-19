@@ -21,7 +21,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import feed_page, gallery, gallery_page, shapes, widgets, win_thumbs
+from kexvyn import feed_page, gallery, gallery_page, notes_page, shapes, widgets, win_thumbs
 from kexvyn import viewer as viewer_module
 from kexvyn.gallery import Gallery
 
@@ -655,6 +655,64 @@ class FeedTest(unittest.TestCase):
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile()).name)):
             view.itemActivated.emit(view.currentItem())
         self.assertEqual(opened, ["new name.mp4"])
+
+    def test_notes_open_files_in_the_viewer(self):
+        page = self.window.notes
+        page.set_root(self.dir / "Notes")
+        page.new_note()
+        clip = self.output / "b.mp4"
+        self.output.mkdir(exist_ok=True)
+        ffmpeg("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", clip)
+        page.add_files([str(self.picture("a.png", prompt=json.dumps(GRAPH))), str(clip), str(self.picture("c.png"))])
+        folder, files = page.note.folder, page.ui.noteFilesList
+        self.click(self.ui.notesPageButton)
+        files.setCurrentRow(0)
+        files.itemDoubleClicked.emit(files.currentItem())
+        v = self.feed.viewer
+        self.assertEqual([Path(path) for path in v.paths], [folder / name for name in ("a.png", "b.mp4", "c.png")])
+        for button in (v.remove_button, v.edit_button, v.delete_button, v.undo_button):
+            self.assertTrue(button.isHidden())
+        with patch.object(self.feed, "add_to_gallery") as add:
+            self.click(v.add_button)
+        add.assert_called_once_with([str(folder / "a.png")])
+        QTest.keyClick(v, Qt.Key.Key_P)
+        self.assertIn("a red fox", v.prompt_panel.positive.toPlainText())
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual(files.currentItem().data(notes_page.FILE_ROLE), "b.mp4")  # the page follows
+        wait_for(lambda: v.player.position() > 0, 15)
+        # removing the clip while it plays: the viewer closes first. Never the real Recycle Bin here
+        moved = []
+
+        def to_bin(path):
+            moved.append(Path(path).name)
+            Path(path).rename(self.dir / "in the bin.mp4")  # fails on Windows if the viewer still plays it
+            return "bin"
+        with patch.object(notes_page, "system_trash_usable", lambda _path: True), \
+                patch.object(notes_page, "to_system_trash", to_bin), \
+                patch.object(notes_page.QMessageBox, "question", lambda *a: notes_page.QMessageBox.StandardButton.Yes):
+            self.click(page.ui.removeNoteFileButton)
+        self.assertEqual(moved, ["b.mp4"])
+        wait_for(lambda: self.feed.viewer is None)
+        self.assertEqual(page.note.files, ["a.png", "c.png"])
+        # a closed viewer no longer hears about files added to the Gallery; an open one shows its tick
+        files.setCurrentRow(0)
+        page.open_file()
+        v, errors = self.feed.viewer, []
+        key = self.feed.key(v.path())
+        with patch.object(sys, "excepthook", lambda *error: errors.append(error)):
+            self.assertTrue(v.tick.isHidden())
+            self.window.gallery.filesAdded.emit("G", [(v.path(), "0001")])
+            self.assertFalse(v.tick.isHidden())
+        self.assertIn(key, self.feed.known)
+        self.assertEqual(errors, [])
+        # the Windows program, when Settings says so
+        self.feed.set_open_with(feed_page.WINDOWS)
+        files.setCurrentRow(1)
+        opened = []
+        with patch.object(notes_page.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile()).name)):
+            self.click(page.ui.openNoteFileButton)
+        self.assertEqual(opened, ["c.png"])
+        self.assertEqual(self.boxes, [])
 
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt

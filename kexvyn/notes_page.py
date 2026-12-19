@@ -29,6 +29,7 @@ def when(seconds):
 
 class NotesPage(QObject):
     changed = Signal()  # something worth remembering: the notes folder
+    closeViewerWanted = Signal()  # files are about to be removed: the viewer may hold one open
 
     def __init__(self, gallery_page, parent_ui):
         super().__init__(parent_ui)
@@ -37,6 +38,7 @@ class NotesPage(QObject):
         self.chosen = ""  # the folder the user chose for notes; "" means the default
         self.notes = []  # every note in the notes folder, most recently changed first
         self.note = None  # the note being shown
+        self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.save_timer.timeout.connect(self.write_note)
 
@@ -226,6 +228,7 @@ class NotesPage(QObject):
     def throw_away(self, path):
         """To the system's trash where there is one, else deleted (the user was told). False if it failed."""
         import shutil
+        self.closeViewerWanted.emit()
         try:
             if system_trash_usable(path):
                 if to_system_trash(path) is None:
@@ -399,8 +402,25 @@ class NotesPage(QObject):
 
     def open_file(self):
         path = self.file_path()
-        if path is not None and path.is_file():
+        if path is not None and path.is_file() and not self.show_in_viewer(path):  # Settings says the Windows program
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def show_in_viewer(self, chosen):
+        """Kexvyn's viewer with this note's files. False when Settings says the Windows program."""
+        if self.open_in_viewer is None:
+            return False
+        note = self.note.folder
+        paths = [str(path) for path in map(self.note.path, self.note.files) if path.is_file()]
+
+        def follow(path):
+            """Select the file shown, unless another note is open by now."""
+            if self.note is None or self.note.folder != note:
+                return
+            view = self.ui.noteFilesList
+            for row in range(view.count()):
+                if view.item(row).data(FILE_ROLE) == Path(path).name:
+                    view.setCurrentRow(row)
+        return self.open_in_viewer(paths, paths.index(str(chosen)), follow, can_add=True)
 
     def remove_file(self):
         path = self.file_path()

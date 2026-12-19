@@ -275,6 +275,8 @@ class MainWindow(QObject):
         self.gallery.open_in_viewer = self.feed.open_kept
         self.gallery.letGoWanted.connect(lambda _path: self.feed.close_kept_viewer())
         self.gallery.closeViewerWanted.connect(self.feed.close_kept_viewer)
+        self.notes.open_in_viewer = self.feed.open_kept
+        self.notes.closeViewerWanted.connect(self.feed.close_kept_viewer)
         self.feed.quickClipWanted.connect(self.quick_clip_menu)
         self.share = ShareCopy(ui)  # Share copy on the Feed, in the viewer and in the Gallery
         self.share.changed.connect(self.save_timer.start)

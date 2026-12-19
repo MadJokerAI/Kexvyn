@@ -1,6 +1,7 @@
 """The viewer: a file from the Feed, large, in a window of Kexvyn's own (like IrfanView).
 
-- The Gallery opens its files in it too. They are kept copies, so Delete, + Gallery, - Gallery and Edit are hidden.
+- The Gallery and the Notes page open their files in it too. They are kept copies, so Delete, - Gallery and Edit are
+  hidden, and for the Gallery + Gallery too.
 - The mouse wheel and the arrow keys go to the next or previous file, in the Feed's order and filter.
 - Ctrl + wheel (or + and -) zooms; 1 shows the picture at its real size, 0 fits it to the window again.
   Zoomed in, drag to look around. The top bar shows the picture's size and the zoom.
@@ -423,13 +424,14 @@ class Canvas(QWidget):
 
 @dataclass
 class Kept:
-    """The viewer opened from the Gallery: its files are kept copies, so nothing in the viewer removes them."""
+    """The viewer opened from the Gallery or a note: its files are kept copies, so nothing in the viewer removes them."""
     follow: Callable  # called with the file shown, so the page selects it too
     prompt_of: Callable  # a file -> (positive, negative, settings)
+    can_add: bool = False  # + Gallery: for a note's files
 
 
 class Viewer(QDialog):
-    """Files one at a time and large. paths: the files the Feed shows, in its order, or with kept the Gallery's."""
+    """Files one at a time and large. paths: the files the Feed shows, in its order, or with kept the Gallery's or a note's."""
 
     def __init__(self, feed, paths, start, kept=None):
         super().__init__(feed.ui.window())
@@ -487,8 +489,9 @@ class Viewer(QDialog):
                                          self.delete)
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
-        for button in (self.add_button, self.remove_button, self.edit_button, self.delete_button):
-            button.setVisible(kept is None)  # the Gallery has its own Remove
+        for button in (self.remove_button, self.edit_button, self.delete_button):
+            button.setVisible(kept is None)  # the Gallery and the Notes page have their own Remove
+        self.add_button.setVisible(kept is None or kept.can_add)
         self.gone = {}  # deleted file -> its place among the files, for Undo
 
         bar = QHBoxLayout()
@@ -591,7 +594,7 @@ class Viewer(QDialog):
                 Qt.Key.Key_1: lambda: self.canvas.zoom_to(self.canvas.real_zoom()), Qt.Key.Key_F: self.toggle_full_screen,
                 Qt.Key.Key_P: self.prompt_button.toggle,
                 Qt.Key.Key_Delete: self.delete, Qt.Key.Key_Escape: self.escape}
-        self.feed.gallery.filesAdded.connect(lambda *_: self.show_buttons())
+        self.feed.gallery.filesAdded.connect(self.files_added)  # no lambda: Qt lets go of a method when the window closes
 
         main = feed.ui.window()
         self.resize(main.size())
@@ -770,10 +773,13 @@ class Viewer(QDialog):
         self.volume = self.feed.viewer_volume
         self.show_sound()
 
+    def files_added(self, _root, _pairs):
+        self.show_buttons()  # the tick
+
     def show_buttons(self):
         path = self.path()
         known = bool(path) and self.feed.key(path) in self.feed.known
-        self.tick.setVisible(known and not self.kept)
+        self.tick.setVisible(known and (not self.kept or self.kept.can_add))
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
         self.undo_button.setVisible(bool(self.feed.deleted) and not self.kept)

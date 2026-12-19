@@ -1067,15 +1067,16 @@ class FeedPage(QObject):
         paths = [view.item(i).data(PATH_ROLE) for i in range(view.count())]
         self.show_viewer(paths, paths.index(path))
 
-    def open_kept(self, paths, start, follow, prompt_of):
-        """For the Gallery: its files in the viewer. False when Settings says the Windows program instead."""
+    def open_kept(self, paths, start, follow, prompt_of=None, can_add=False):
+        """For the Gallery and the Notes page: their files in the viewer. False when Settings says the Windows
+        program instead. prompt_of: where the prompts are read, when that isn't the file itself."""
         if self.open_with == WINDOWS:
             return False
-        self.show_viewer(paths, start, Kept(follow, prompt_of))
+        self.show_viewer(paths, start, Kept(follow, prompt_of or self.prompt_of, can_add))
         return True
 
     def close_kept_viewer(self):
-        """The Gallery is about to move or rename files: Windows can't do that with one the viewer holds open."""
+        """The Gallery or the Notes page is about to move or rename files: Windows can't do that with one the viewer holds open."""
         if self.viewer is not None and self.viewer.kept:
             self.viewer.close()
 
