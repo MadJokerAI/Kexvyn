@@ -14,6 +14,7 @@ How it keeps up without slowing the window down:
   thumbnail. So the list is laid out once, and doesn't move while the thumbnails come in.
 """
 import os
+import statistics
 import tempfile
 import threading
 import time
@@ -40,6 +41,7 @@ GREEN = "#4ade80"  # the tick of a file already in a gallery
 SELECTED = "#2563eb"  # the frame around a selected file, when names are off
 NARROWEST, WIDEST = 0.4, 3.0  # how wide a file's place can be, compared with its height
 SAME_SHAPE = 0.015  # shapes closer than this are the same: a thumbnail's size is rounded to whole pixels
+SHAPE_BATCH = 0.5  # seconds: in the background they are read this long, then the list is laid out with them
 SHAPE_TIME = 0.1  # seconds: new files' shapes are read at once for this long, the rest in the background
 NAME_ROOM = 100  # pixels: with names, a file's place is at least this wide, so a narrow picture's name can be read
 TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
@@ -237,6 +239,7 @@ class FeedPage(QObject):
         self.shapes_quick, self.shapes_slow = [], []  # (path, time changed) still to read, with shapes.quick or slow
         self.shapeless = set()  # (file_key(path), time changed) of files whose shape couldn't be read
         self.shape_task = None  # reading shapes in the background
+        self.usual_shape = 1.0  # for a file whose shape isn't known yet
         self.failed = {}  # file_key(path) -> (time changed, size) of files whose thumbnail couldn't be made yet
         self.known = {}  # file_key(source) -> (gallery folder, id): files already in a gallery
         self.rows = {}  # file_key(path) -> its row in the list
@@ -525,6 +528,9 @@ class FeedPage(QObject):
         total = len(shown)
         shown = shown[:MOST_SHOWN]
         self.read_shapes(shown)
+        ui.feedEmptyLabel.setVisible(not shown)
+        view.setVisible(bool(shown))
+        ui.feedListCard.layout().activate()  # so the list has its real width before the files are laid out in it
         selected = {row.data(PATH_ROLE) for row in view.selectedItems()}
         current = view.currentItem().data(PATH_ROLE) if view.currentItem() else None
         scroll = view.verticalScrollBar().value()
@@ -551,9 +557,6 @@ class FeedPage(QObject):
         view.verticalScrollBar().setValue(scroll)
         self.maker.want(waiting)
         self.look_soon()
-        empty = not shown
-        view.setVisible(not empty)
-        ui.feedEmptyLabel.setVisible(empty)
         ui.feedEmptyLabel.setText(
             "Add a folder to watch, such as ComfyUI's output folder." if not self.folders else
             "No pictures or clips here yet. New ones show up by themselves." if not self.files else
@@ -567,65 +570,74 @@ class FeedPage(QObject):
 
     # ----- the files' shapes, read before their thumbnails are made
     def read_shapes(self, shown):
-        """The newest at once, as many as there is time for; the rest in the background, then laid out together."""
-        missing = [(path, changed) for path, _root, changed, _size in shown
-                   if self.shapes.get(file_key(path), changed) is None
-                   and (file_key(path), changed) not in self.shapeless]
-        self.shapes_slow = []
-        stop, done = time.perf_counter() + SHAPE_TIME, 0
-        for path, changed in missing:
+        """The newest at once, as many as there is time for; the rest in the background."""
+        files = [(path, changed) for path, _root, changed, _size in shown]
+        self.shapes_quick, self.shapes_slow = [file for file in files if self.shape_unknown(*file)], []
+        stop, found = time.perf_counter() + SHAPE_TIME, []
+        for path, changed in self.shapes_quick:
             if time.perf_counter() > stop:
                 break
-            self.shape_read(path, changed, shapes.quick(path), self.shapes_slow)
-            done += 1
-        self.shapes_quick = missing[done:]
+            found.append((path, changed, shapes.quick(path)))
+        self.keep_shapes(found, quick=True)
+        self.guess_shape(files)
         self.start_shapes()
 
-    def shape_read(self, path, changed, shape, retry=None):
-        """Keep a shape. None: try the slow way later (retry), or else use its thumbnail's, if it has one."""
+    def shape_unknown(self, path, changed):
         key = file_key(path)
-        if shape is None:
-            if retry is not None and is_video(path):
-                retry.append((path, changed))
-                return
-            self.shapeless.add((key, changed))
-            thumb = self.thumbs.get(key)
-            if not thumb or thumb[0] != changed or thumb[1].isNull():
-                return
-            shape = thumb[1].width() / thumb[1].height()
-        self.shapes.put(key, changed, shape)
+        return self.shapes.get(key, changed) is None and (key, changed) not in self.shapeless
+
+    def guess_shape(self, files):
+        """What a file probably looks like until its shape is read: the middle one of those known."""
+        known = [shape for path, changed in files if (shape := self.shapes.get(file_key(path), changed))]
+        self.usual_shape = statistics.median_low(known) if known else 1.0
+
+    def keep_shapes(self, found, quick):
+        """Keep what was read: (path, time changed, shape). A clip quick couldn't read is tried the slow way later."""
+        done = {(path, changed) for path, changed, _shape in found}
+        self.shapes_quick = [file for file in self.shapes_quick if file not in done]
+        self.shapes_slow = [file for file in self.shapes_slow if file not in done]
+        for path, changed, shape in found:
+            if shape is not None:
+                self.shapes.put(file_key(path), changed, shape)
+            elif self.shape_unknown(path, changed):  # its thumbnail may have told it meanwhile
+                if quick and is_video(path):
+                    self.shapes_slow.append((path, changed))
+                else:
+                    self.shapeless.add((file_key(path), changed))
 
     def start_shapes(self):
-        """Read the shapes still missing in the background: the quick ones together, then the slow ones."""
-        if self.shape_task is not None or self.closing or not (self.shapes_quick or self.shapes_slow):
+        """Read the shapes still missing in the background, SHAPE_BATCH seconds at a time: the quick ones, then
+        the slow ones."""
+        # a thumbnail may have told some of them meanwhile
+        self.shapes_quick = [file for file in self.shapes_quick if self.shape_unknown(*file)]
+        self.shapes_slow = [file for file in self.shapes_slow if self.shape_unknown(*file)]
+        quick, wanted = bool(self.shapes_quick), self.shapes_quick or self.shapes_slow
+        if self.shape_task is not None or self.closing or not wanted:
             return
-        if self.shapes_quick:
-            read, wanted, self.shapes_quick = shapes.quick, self.shapes_quick, []
-        else:
-            read, wanted, self.shapes_slow = shapes.slow, self.shapes_slow, []
+        read = shapes.quick if quick else shapes.slow
 
         def work():
-            found = []
+            found, stop = [], time.perf_counter() + SHAPE_BATCH
             for path, changed in wanted:
-                if self.closing:
-                    break
                 found.append((path, changed, read(path)))
+                if self.closing or time.perf_counter() > stop:
+                    break
             return found
         self.tasks = [task for task in self.tasks if not task.isFinished()]
         self.shape_task = Task(work, self)
         self.tasks.append(self.shape_task)
-        retry = self.shapes_slow if read is shapes.quick else None
-        self.shape_task.done.connect(lambda task: self.shapes_read(task, retry))
+        self.shape_task.done.connect(lambda task: self.shapes_read(task, quick))
         self.shape_task.start()
 
-    def shapes_read(self, task, retry):
+    def shapes_read(self, task, quick):
         self.shape_task = None
         if self.closing:
             return
-        for path, changed, shape in task.result or ():
-            self.shape_read(path, changed, shape, retry)
+        self.keep_shapes(task.result or (), quick)
+        self.guess_shape([(row.data(PATH_ROLE), row.data(CHANGED_ROLE)) for row in self.rows.values()])
         self.place_again()
-        self.start_shapes()
+        if task.result:
+            self.start_shapes()
 
     def where(self, path):
         """The gallery a file is in, as "Cats 0003", or ""."""
@@ -638,11 +650,11 @@ class FeedPage(QObject):
 
     def picture_size(self, path, changed):
         """How large a file is drawn: as high as the size chosen, and as wide as the picture then is, so no
-        room is wasted beside it. A square until its shape is known."""
+        room is wasted beside it. Until its shape is known, as wide as most others."""
         side = self.ui.feedSizeSlider.value()
         shape = self.shapes.get(file_key(path), changed)
         if shape is None:
-            return QSize(side, side)
+            shape = self.usual_shape
         width, height = side * drawn_shape(shape), side
         view = self.ui.feedList
         room = max(80, view.width() - 42 - 2 * view.spacing())  # 42: the scroll bar, the list's edges and a name's frame
@@ -743,9 +755,8 @@ class FeedPage(QObject):
         self.thumbs[key] = (changed, image)
         self.failed.pop(key, None)
         known, shape = self.shapes.get(key, changed), image.width() / image.height()
-        if known is None and self.shape_task is None or \
-                known is not None and abs(drawn_shape(shape) / drawn_shape(known) - 1) > SAME_SHAPE:
-            self.shapes.put(key, changed, shape)  # its shape couldn't be read before, or not right
+        if known is None or abs(drawn_shape(shape) / drawn_shape(known) - 1) > SAME_SHAPE:
+            self.shapes.put(key, changed, shape)  # its shape isn't read yet, or not right
         row = self.rows.get(key)
         if row is not None:
             if row.sizeHint() != self.cell(path, changed):

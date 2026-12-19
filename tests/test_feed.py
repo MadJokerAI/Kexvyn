@@ -456,7 +456,7 @@ class FeedTest(unittest.TestCase):
                 make = feed.maker.want
                 feed.maker.want = held.append  # no thumbnails yet
                 self.watch(self.output)
-                wait_for(lambda: feed.shape_task is None and not feed.shapes_slow)
+                wait_for(lambda: feed.shape_task is None and not feed.shapes_quick and not feed.shapes_slow)
             QApplication.processEvents()
             places = [view.visualItemRect(view.item(i)) for i in range(view.count())]
             wide = {view.item(i).text(): round(places[i].width() - 12) for i in range(view.count())}
@@ -484,6 +484,40 @@ class FeedTest(unittest.TestCase):
             self.ui.close()
             self.state_file.with_suffix(".shapes.json").unlink()
             self.open_window()
+
+    def test_rows_are_right_while_shapes_are_still_read(self):
+        """A folder that is slow to read: the files already known are laid out right, before the rest is known."""
+        for number in range(40):
+            image = QImage(200, 300, QImage.Format.Format_RGB32)
+            image.fill(QColor("#336699"))
+            path = self.output / f"{number:02}.png"
+            image.save(str(path))
+            os.utime(path, (time.time() - number,) * 2)
+        quick = shapes.quick
+
+        def slowly(path):
+            time.sleep(0.1)
+            return quick(path)
+        self.open_feed()
+        feed, view = self.feed, self.f.feedList
+        self.f.feedNamesCheck.setChecked(False)
+        feed.set_size(300)
+
+        def widths():
+            return {view.visualItemRect(view.item(i)).width() for i in range(view.count())}
+        with patch.object(shapes, "quick", slowly), patch.object(feed_page, "SHAPE_TIME", -1), \
+                patch.object(feed_page, "SHAPE_BATCH", 0.2):
+            self.watch(self.output)
+            self.assertEqual(view.count(), 40)
+            wait_for(lambda: widths() == {200})  # also the ones not read yet: they are guessed
+            self.assertTrue(feed.shape_task and feed.shapes_quick)  # still reading
+            wait_for(lambda: feed.shape_task is None and not feed.shapes_quick, 15)
+        self.assertEqual(widths(), {200})
+        # the list was hidden while it was empty: its files are the right size at once all the same
+        self.f.feedVideosCheck.setChecked(True)
+        self.assertFalse(view.isVisible())
+        self.f.feedVideosCheck.setChecked(False)
+        self.assertEqual({view.item(i).sizeHint().width() for i in range(view.count())}, {200})
 
     def test_viewer_name_is_in_the_window_title(self):
         self.picture("a.png", age=20)
