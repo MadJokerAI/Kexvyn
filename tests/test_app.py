@@ -448,6 +448,89 @@ class AppTest(unittest.TestCase):
         self.assertFalse(self.window.music_stop_timer.isActive())
         self.assertTrue(self.window.music_player.source().isEmpty())  # the file is let go of again
 
+    def stays(self, milliseconds=300):
+        """The player's place, after making sure it stays there that long."""
+        QTest.qWait(100)  # what was already on its way
+        place = self.window.player.position()
+        QTest.qWait(milliseconds)
+        self.assertEqual(self.window.player.position(), place)
+        return place
+
+    def test_space_pauses_the_clip(self):
+        ui, window, player = self.ui, self.window, self.window.player
+        self.add(self.clip(seconds=4))
+        wait_for(lambda: ui.previewButton.isEnabled())
+        self.add_music(self.music())
+        ui.musicStartSlider.setValue(20)
+
+        def space(widget=ui.fileList):
+            QTest.keyClick(widget, Qt.Key.Key_Space)
+        space()  # nothing plays: play, and the clip in the list stays ticked
+        self.assertTrue(window.playing)
+        self.assertEqual(ui.fileList.item(0).checkState(), Qt.CheckState.Checked)
+        wait_for(lambda: player.position() > 600)
+        space(ui.previewButton)  # also when the Play button was clicked last
+        self.assertTrue(window.playing and window.paused)
+        self.assertEqual(ui.previewButton.toolTip(), "Stop. Space goes on from here")
+        place = self.stays()
+        self.assertGreater(place, 500)
+        self.assertFalse(window.music_start_timer.isActive() or window.music_stop_timer.isActive())  # the music waits too
+        space()
+        self.assertFalse(window.paused)
+        self.assertLess(window.music_start_timer.remainingTime(), 1500)  # only what was left of its 2 seconds
+        self.assertGreater(window.music_start_timer.remainingTime(), 500)
+        wait_for(lambda: player.position() > place + 200)
+        self.assertLess(player.position(), place + 1500)  # it went on, not from the start
+        # with the music playing: that is paused and goes on too
+        wait_for(lambda: player.position() > 2300)
+        self.assertEqual(window.music_start_timer.remainingTime(), -1)
+        space()
+        self.stays()
+        self.assertFalse(window.music_stop_timer.isActive())
+        space()
+        self.assertTrue(window.music_stop_timer.isActive())
+        # Stop while paused: back to the still, and Space plays from the start
+        space()
+        self.click(ui.previewButton)
+        self.assertFalse(window.playing or window.paused)
+        self.assertTrue(window.music_player.source().isEmpty())
+        wait_for(lambda: abs(player.position() - window.still_ms) < 80)
+        space()
+        wait_for(lambda: player.position() < 300)
+        window.stop_playback()
+        # a text box keeps its space, and on the other pages the key is as it was
+        ui.settingsTabs.setCurrentWidget(ui.textTab)
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("")
+        ui.captionEdit.setFocus()
+        space(ui.captionEdit)
+        self.assertEqual((ui.captionEdit.toPlainText(), window.playing), (" ", False))
+        self.click(ui.galleryPageButton)
+        self.assertFalse(window.space_key.isEnabled())
+        self.click(ui.imagesPageButton)
+        self.assertFalse(window.space_key.isEnabled())
+        self.click(ui.videoPageButton)
+        self.assertTrue(window.space_key.isEnabled())
+        self.assertEqual(self.boxes, [])
+
+    def test_space_pauses_play_all(self):
+        ui, window, player = self.ui, self.window, self.window.player
+        a, b, c = self.merge_clips()
+        wait_for(lambda: ui.previewButton.isEnabled())
+        self.click(ui.playAllButton)
+        wait_for(lambda: window.current_key() == b and window.playing and player.position() > 400, 15)
+        QTest.keyClick(window.timeline, Qt.Key.Key_Space)
+        self.stays()
+        self.assertTrue(window.paused and window.playing_all)
+        QTest.keyClick(window.timeline, Qt.Key.Key_Space)  # goes on, and then to the next clip
+        wait_for(lambda: window.current_key() == c and window.playing and player.position() > 400, 15)
+        # an arrow key while paused: one frame on from there
+        QTest.keyClick(window.timeline, Qt.Key.Key_Space)
+        place = self.stays()
+        window.nudge_playhead(1, False)
+        self.assertFalse(window.playing or window.paused or window.playing_all)
+        self.assertAlmostEqual(window.still_ms, place + 40, delta=15)
+
     def test_folder_name_ending_and_quality(self):
         self.ui.useLogoCheck.setChecked(False)
         self.add(self.clip(extra=("-vf", "noise=alls=40:allf=t")))
@@ -2435,15 +2518,15 @@ class AppTest(unittest.TestCase):
         button, player = self.ui.previewButton, self.window.player
         wait_for(lambda: button.isEnabled() and not self.ui.preview.frame.isNull())
         self.click(button)
-        self.assertEqual(button.toolTip(), "Stop")
+        self.assertEqual(button.toolTip(), "Stop. Space pauses")
         wait_for(lambda: player.position() > 600)
         self.assertRegex(self.ui.previewTimeLabel.text(), r"^0:0\d / 0:02$")
         self.click(button)
-        self.assertEqual(button.toolTip(), "Preview")
+        self.assertEqual(button.toolTip(), "Preview (Space)")
         wait_for(lambda: player.position() == self.window.still_ms)
         self.click(button)
         wait_for(lambda: player.position() > 600)
-        wait_for(lambda: button.toolTip() == "Preview", 10)
+        wait_for(lambda: button.toolTip() == "Preview (Space)", 10)
         self.assertFalse(self.ui.preview.frame.isNull())
         self.click(self.ui.clearButton)
         QTest.qWait(200)

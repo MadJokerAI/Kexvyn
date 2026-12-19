@@ -237,6 +237,7 @@ class MainWindow(QObject):
         self.failures = []
         self.current = ""  # the video or picture in the preview
         self.playing_all = False  # Play all: the ticked pieces one after another
+        self.paused = False  # the space key: still playing, but held where it is
         self.next_piece = False  # Play all is moving on to the next piece: selecting it doesn't stop it
         self.marks_with = None  # the settings the marks in the list were saved with
         # "video" (Single / Batch), "merge" (Merge / Edit) or "image": all use the same controls.
@@ -468,6 +469,12 @@ class MainWindow(QObject):
         self.prompt_find.stepped.connect(self.step_prompts)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), ui, self.open_find)
         # on the Video page only; a text box keeps its own S and Ctrl+Z
+        # Space plays and pauses the clip, wherever on the page the last click was. Off on the other pages and for
+        # pictures, so there it still ticks a box or presses a button. A text box always keeps its own space
+        self.space_key = QShortcut(QKeySequence(Qt.Key.Key_Space), ui, self.space_pressed)
+        self.space_key.setAutoRepeat(False)
+        ui.pages.currentChanged.connect(self.set_space_key)
+        self.set_space_key()
         QShortcut(QKeySequence("S"), ui.videoPage, self.split_piece, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), ui.videoPage, self.undo_pieces,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -1361,6 +1368,7 @@ class MainWindow(QObject):
         if page == "video":
             self.video_cuts = self.merge_cuts  # with those between pieces, which page_state() leaves out
         self.mode = mode
+        self.set_space_key()
         if self.page_data.get(page_of(mode)):
             self.apply_page_state(self.page_data[page_of(mode)])
         if mode != "image":
@@ -2041,7 +2049,7 @@ class MainWindow(QObject):
         self.stop_music()
         if not self.next_piece:
             self.playing_all = False
-        self.playing = False
+        self.playing = self.paused = False
         self.style_play_button()
         self.current = item.data(PATH_ROLE) if item else ""
         self.loading = False
@@ -2123,7 +2131,7 @@ class MainWindow(QObject):
 
     def media_error(self, _error, _text):
         self.stop_music()
-        self.playing = False
+        self.playing = self.paused = False
         self.style_play_button()
         self.ui.previewButton.setEnabled(False)
         self.ui.preview.set_video(self.ui.preview.video_size, "This video can't be previewed, but it may still export")
@@ -2135,9 +2143,26 @@ class MainWindow(QObject):
         self.start_playing()
         self.start_music()
 
+    def set_space_key(self, *_):
+        self.space_key.setEnabled(self.ui.pages.currentWidget() is self.ui.videoPage and self.mode != "image")
+
+    def space_pressed(self):
+        """Space on the Video page: play the clip, pause it where it is, or go on from there."""
+        if not self.playing:
+            if self.ui.previewButton.isEnabled():
+                self.toggle_playback()
+            return
+        self.paused = not self.paused
+        if self.paused:
+            self.player.pause()
+        else:
+            self.player.play()
+        self.hold_music(self.paused)
+        self.style_play_button()
+
     def start_playing(self, at=None):
         """Play the selected piece: from its start, or from at (seconds in its file)."""
-        self.playing = True
+        self.playing, self.paused = True, False
         self.style_play_button()
         self.player.setPosition(int((self.preview_span()[0] if at is None else at) * 1000))
         self.player.play()
@@ -2209,7 +2234,7 @@ class MainWindow(QObject):
             self.style_play_button()
         self.stop_music()
         if self.playing:
-            self.playing = False
+            self.playing = self.paused = False
             self.style_play_button()
             self.ui.preview.set_frame(self.ui.preview.frame)  # back to the editing view
             self.show_still()
@@ -2218,7 +2243,8 @@ class MainWindow(QObject):
         """The small button left of the time: play, or stop while playing."""
         button = self.ui.previewButton
         theme.set_icon(button, "stop" if self.playing else "play")
-        button.setToolTip("Stop" if self.playing else "Preview")
+        button.setToolTip(("Stop. Space goes on from here" if self.paused else "Stop. Space pauses") if self.playing else
+                          "Preview (Space)")
         theme.set_icon(self.ui.playAllButton, "stop" if self.playing_all else "playall")
         self.timeline.set_playing(self.playing)  # the play handle shows stop
 
@@ -2355,6 +2381,25 @@ class MainWindow(QObject):
         self.music_player.setSource(QUrl.fromLocalFile(s.music))
         self.music_start_timer.start(round(start * 1000))
         self.music_stop_timer.start(round((start + length) * 1000))
+
+    def hold_music(self, hold):
+        """Pause the added audio together with the clip, or let it go on: its two timers keep the time they had left."""
+        if self.music_player.source().isEmpty():
+            return
+        timers = (self.music_start_timer, self.music_stop_timer)
+        if hold:
+            self.music_left = [timer.remainingTime() for timer in timers]  # -1: it has gone off already
+            for timer in timers:
+                timer.stop()
+            self.music_player.pause()
+            return
+        to_start, to_stop = self.music_left
+        if to_start >= 0:
+            self.music_start_timer.start(to_start)
+        elif to_stop >= 0:
+            self.music_player.play()
+        if to_stop >= 0:
+            self.music_stop_timer.start(to_stop)
 
     def stop_music(self):
         self.music_start_timer.stop()
@@ -2639,6 +2684,9 @@ class MainWindow(QObject):
     def nudge_playhead(self, step, by_second):
         """An arrow key on the timeline: the preview one frame (or, with Shift, one second) on or back."""
         item = self.ui.fileList.currentItem()
+        if self.paused:  # on from where it was paused
+            self.still_ms = self.player.position()
+            self.stop_playback()
         if item is None or self.playing or self.loading or not self.current:
             return
         facts = self.clip_facts.get(item.data(PATH_ROLE)) or {}
