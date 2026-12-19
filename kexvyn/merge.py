@@ -16,7 +16,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import video
+from . import sound_line, video
 
 SEAMLESS = "Seamless cut"
 # the buttons: name -> FFmpeg's xfade transition (None: a plain cut)
@@ -67,6 +67,7 @@ class MergeOptions:
     # a cut's own choice: (the clip before, the clip after, transition, seconds, frames). Keyed by the two clips,
     # so a cut keeps its transition when the clips around it are moved.
     cuts: tuple = ()
+    sounds: tuple = ()  # (a clip's name, its sound line in seconds of its file): see sound_line.py
 
 
 def xfade_of(transition):
@@ -209,8 +210,9 @@ class Merger(video.Exporter):
         for index, ((path, start, _length), info, count) in enumerate(zip(parts, infos, frames)):
             out = temp / f"clip{index}.mkv"
             share = lengths[index] / total * 0.85
+            line = sound_line.moved(dict(options.sounds).get((names or [path] * len(parts))[index], ()), -(start or 0))
             self._make_alike(path, start, count, fps, width, height, fill_of(options, path), info, sound, out,
-                             lambda f, d=done, w=share: on_progress(d + f * w))
+                             lambda f, d=done, w=share: on_progress(d + f * w), line)
             done += share
             alike.append(out)
         cuts = cuts_of(names or [path for path, _start, _length in parts], options)
@@ -243,9 +245,9 @@ class Merger(video.Exporter):
                           lambda f: on_progress(0.95 + f * 0.05))
         return master
 
-    def _make_alike(self, path, start, count, fps, width, height, fill, info, sound, out, on_progress):
+    def _make_alike(self, path, start, count, fps, width, height, fill, info, sound, out, on_progress, line=()):
         """One clip at the merged video's size and frame rate, exactly count frames long, with stereo sound
-        (silence when it has none, so every clip has the same streams)."""
+        (silence when it has none, so every clip has the same streams). line: its sound line."""
         seconds = count / fps
         cmd = [video.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
         if start:
@@ -257,7 +259,8 @@ class Merger(video.Exporter):
         if sound:
             if info["audio_codec"]:
                 graph += (f";[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                          f"apad,atrim=duration={seconds:.6f},asetpts=PTS-STARTPTS[a]")
+                          f"apad,atrim=duration={seconds:.6f},asetpts=PTS-STARTPTS"
+                          f"{',' + sound_line.audio_filter(line) if line else ''}[a]")
             else:
                 graph += f";anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.6f}[a]"
             maps += ["-map", "[a]", "-c:a", "flac"]

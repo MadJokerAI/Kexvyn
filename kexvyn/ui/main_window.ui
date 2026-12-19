@@ -4677,9 +4677,30 @@ QDialog { background: #13151a; }</string>
                 </widget>
                </item>
                <item>
+                <widget class="QPushButton" name="soundButton">
+                 <property name="visible"><bool>false</bool></property>
+                 <property name="checkable"><bool>true</bool></property>
+                 <property name="text">
+                  <string>Sound</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Shows on each clip how loud it is, as a line. Click the line to add a point, drag a point to change the volume there, right-click it to remove it. Click Sound again to move and trim clips</string>
+                 </property>
+                 <property name="iconName" stdset="0">
+                  <string>sound</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
                 <widget class="QPushButton" name="undoPiecesButton">
                  <property name="text">
-                  <string>Undo</string>
+                  <string></string>
                  </property>
                  <property name="minimumSize">
                   <size>
@@ -4691,14 +4712,14 @@ QDialog { background: #13151a; }</string>
                   <bool>false</bool>
                  </property>
                  <property name="toolTip">
-                  <string>Undoes the last Split or Trim (Ctrl+Z)</string>
+                  <string>Undo the last change to the clips: Split, Trim, Paste, Delete or Sound (Ctrl+Z)</string>
                  </property>
                  <property name="iconName" stdset="0">
                   <string>undo</string>
                  </property>
                 </widget>
                </item>
-               <item><widget class="QCheckBox" name="mergeCrossfadeCheck"><property name="visible"><bool>false</bool></property><property name="text"><string>Crossfade sound</string></property><property name="checked"><bool>true</bool></property><property name="toolTip"><string>The sound fades across with the picture in every transition. Off: the sound cuts straight over in the middle of each one</string></property></widget></item>
+               <item><widget class="QCheckBox" name="mergeCrossfadeCheck"><property name="visible"><bool>false</bool></property><property name="text"><string>Crossfade</string></property><property name="checked"><bool>true</bool></property><property name="toolTip"><string>The sound fades across with the picture in every transition. Off: the sound cuts straight over in the middle of each one</string></property></widget></item>
                <item>
                 <spacer name="controlBarSpacer">
                  <property name="orientation">
@@ -4729,7 +4750,7 @@ QDialog { background: #13151a; }</string>
                  </property>
                  <property name="minimumSize">
                   <size>
-                   <width>150</width>
+                   <width>120</width>
                    <height>32</height>
                   </size>
                  </property>

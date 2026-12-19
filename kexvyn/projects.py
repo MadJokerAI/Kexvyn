@@ -15,7 +15,8 @@ In project.json a copy is written as files/name, so the folder can be moved; any
 The user's own files are only read, never moved or changed.
 
 "content" below is what the Video page gives and takes (MainWindow.project_data and use_project):
-    rows      [{"file", "piece", "start", "end", "ticked"}, ...] in the order of the list
+    rows      [{"file", "piece", "start", "end", "ticked"}, ...] in the order of the list; also "sound" when its
+              sound was changed: [[seconds in the file, percent], ...]
     cuts      [[row, row, transition, seconds, frames], ...] the rows by their number, from 0
     fills     [[file, how it is fitted in], ...]
     logo, music   a file, or ""
@@ -33,6 +34,7 @@ from PySide6.QtCore import QCoreApplication, QEventLoop
 
 from .gallery import PROJECT_FILE, free_path
 from .notes import make_thumb, read
+from .sound_line import tidy as tidy_sound
 
 VERSION = 1  # of project.json
 PROJECTS_FOLDER = "Projects"  # their own folder when the user chooses a gallery folder
@@ -91,6 +93,10 @@ def tidy(data):
     rows = [{"file": row["file"], "piece": row["piece"] if type(row.get("piece")) is int else 0,
              "start": number(row.get("start")), "end": number(row.get("end")), "ticked": row.get("ticked") is not False}
             for row in items("rows") if isinstance(row, dict) and isinstance(row.get("file"), str) and row["file"]]
+    for row, saved in zip(rows, (r for r in items("rows") if isinstance(r, dict) and isinstance(r.get("file"), str) and r["file"])):
+        sound = tidy_sound(saved.get("sound"))
+        if sound:
+            row["sound"] = [list(point) for point in sound]
     cuts = [cut for cut in items("cuts") if isinstance(cut, list) and len(cut) == 5
             and all(type(row) is int and 0 <= row < len(rows) for row in cut[:2])]
     if len(rows) != len(items("rows")):

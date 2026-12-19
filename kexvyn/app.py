@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
-from . import __version__, comfy, exiftool, images, page_order, presets, settings_choices, state, theme, video
+from . import __version__, comfy, exiftool, images, page_order, presets, settings_choices, sound_line, state, theme, video
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
@@ -90,6 +90,7 @@ PATH_ROLE = Qt.ItemDataRole.UserRole
 # Its name is what the cuts between pieces know it by: the file itself, or file|piece2 for another piece of it.
 KEY_ROLE = Qt.ItemDataRole.UserRole + 2
 SPAN_ROLE = Qt.ItemDataRole.UserRole + 3  # (start, end) seconds of a part; end None: to the end of the file
+SOUND_ROLE = Qt.ItemDataRole.UserRole + 5  # its sound line: ((seconds in the file, percent), ...), or None
 PIECE = "|piece"
 # what a project doesn't keep: where things are saved and how the window looks belong to this computer, and the
 # cuts, the logo and the music have a place of their own in it
@@ -342,6 +343,7 @@ class MainWindow(QObject):
         # Merge Clips
         self.merge_default = merging.Cut()  # for every cut that has no choice of its own
         self.merge_cuts = {}  # (the clip before, the clip after) -> the Cut chosen for that one
+        self.video_cuts = {}  # the same, kept while the Image page is shown
         self.merge_selected = None  # the pair of the cut being edited; None: the default, for all the cuts
         self.clip_facts = {}  # video -> probe(), or None when it can't be read: for the merged length and sizes
         self.facts_task = None
@@ -377,12 +379,14 @@ class MainWindow(QObject):
         splitter.splitterMoved.connect(self.timeline_dragged)
         self.timeline.playheadNudged.connect(self.nudge_playhead)
         ui.splitButton.toggled.connect(self.timeline.set_cutting)  # on: the handle on the timeline is scissors
+        ui.soundButton.toggled.connect(self.timeline.set_sounding)  # on: the clips show how loud they are
+        self.timeline.soundChanged.connect(self.change_sound)
         ui.playAllButton.clicked.connect(self.play_all)
         ui.previewTransitionsButton.clicked.connect(self.preview_transitions)
         ui.undoPiecesButton.clicked.connect(self.undo_pieces)
         self.piece_count = 1  # for the names of new pieces
-        self.piece_undo = []  # the list as it was before each Split, Trim, Paste or Delete: for Ctrl+Z
-        self.copied_piece = None  # Ctrl+C on a piece: (its file, its (start, end) or None). Kexvyn's own, not the clipboard
+        self.piece_undo = []  # the list as it was before each Split, Trim, Paste, Delete or change of the sound: for Ctrl+Z
+        self.copied_piece = None  # Ctrl+C on a piece: (its file, its (start, end) or None, its sound line). Kexvyn's own, not the clipboard
         self.timeline.cutMenuRequested.connect(self.cut_menu)
         self.timeline.lengthMenuRequested.connect(self.length_menu)
         self.timeline.clipMenuRequested.connect(self.clip_menu)
@@ -1245,7 +1249,8 @@ class MainWindow(QObject):
 
     def fingerprint(self):
         """Everything a saved file depends on, to tell when the marks in the list stop being true."""
-        order = [(self.key_of(item), self.span_of(item), item.checkState() == Qt.CheckState.Checked) for item in self.items()]
+        order = [(self.key_of(item), self.span_of(item), item.data(SOUND_ROLE), item.checkState() == Qt.CheckState.Checked)
+                 for item in self.items()]
         return repr((self.mode, self.page_state(), self.logo_slots, order if self.merging() else None))
 
     def clear_marks(self):
@@ -1284,7 +1289,7 @@ class MainWindow(QObject):
             "Above 100%, a limiter keeps the sound from clipping. The preview can't play louder than 100%; "
             "you'll hear the boost in the finished video."
             if s.volume > 100 and not s.mute else "You can change this while the preview plays.")
-        self.audio.setVolume(0 if s.mute else min(1.0, s.volume / 100))
+        self.set_volume()
         self.show_music(s)
         if self.mode == "image":
             o = s.image
@@ -1350,18 +1355,23 @@ class MainWindow(QObject):
         page = page_of(self.mode)
         self.page_data[page] = self.page_state()
         self.page_files[page] = ([(item.data(PATH_ROLE), item.checkState(), item.data(MARK_ROLE),
-                                   item.toolTip(), self.key_of(item), item.data(SPAN_ROLE)) for item in self.items()],
+                                   item.toolTip(), self.key_of(item), item.data(SPAN_ROLE), item.data(SOUND_ROLE))
+                                  for item in self.items()],
                                  ui.fileList.currentRow(), self.marks_with)
+        if page == "video":
+            self.video_cuts = self.merge_cuts  # with those between pieces, which page_state() leaves out
         self.mode = mode
         if self.page_data.get(page_of(mode)):
             self.apply_page_state(self.page_data[page_of(mode)])
+        if mode != "image":
+            self.merge_cuts = self.video_cuts
         # the first time, the Image page starts from the Video page's settings
         self.show_mode()
         ui.fileList.blockSignals(True)
         ui.fileList.clear()
         files, row, marks_with = self.page_files[page_of(mode)]
-        for path, ticked, mark, tip, key, span in files:
-            item = self.new_row(path, key)
+        for path, ticked, mark, tip, key, span, sound in files:
+            item = self.new_row(path, key, sound)
             ui.fileList.addItem(item)
             if span:
                 self.set_span(item, *span)
@@ -1966,11 +1976,12 @@ class MainWindow(QObject):
             self.probe_clips()
             self.load_frames()
 
-    def new_row(self, path, key=None):
+    def new_row(self, path, key=None, sound=None):
         """A row for the list: the whole file, ticked."""
         item = QListWidgetItem(Path(path).name)
         item.setData(PATH_ROLE, path)
         item.setData(KEY_ROLE, key or path)
+        item.setData(SOUND_ROLE, sound)
         item.setToolTip(path)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked)
@@ -2086,6 +2097,8 @@ class MainWindow(QObject):
 
     # ----- preview
     def show_frame(self, frame):
+        if self.playing:
+            self.set_volume()  # with every frame, so a glide in the sound line is smooth
         if self.current and self.mode != "image" and frame.isValid():
             image = frame.toImage()
             if not image.isNull():
@@ -2217,6 +2230,7 @@ class MainWindow(QObject):
 
     def show_time(self, *_):
         """Where the preview is, beside the play button: 0:03 / 0:12. For a piece, counted from its start."""
+        self.set_volume()
         start, end = self.preview_span()
         position, length = self.player.position() / 1000, self.player.duration() / 1000
         if self.playing and end is not None and position >= end:  # the piece ends here
@@ -2226,6 +2240,14 @@ class MainWindow(QObject):
         self.ui.previewTimeLabel.setText(f"{clock(max(0.0, position - start))} / {clock(length)}"
                                          if self.current and length > 0 else "")
         self.show_playhead()
+
+    def set_volume(self):
+        """The preview's volume: the Audio tab's, and with Merge / Edit the clip's sound line at this moment. The player
+        can't go above 100%."""
+        ui, item = self.ui, self.ui.fileList.currentItem()
+        line = item.data(SOUND_ROLE) if self.merging() and item is not None else None
+        level = sound_line.level_at(line, self.player.position() / 1000) / 100
+        self.audio.setVolume(0 if ui.muteCheck.isChecked() else min(1.0, ui.volumeSlider.value() / 100 * level))
 
     def show_playhead(self):
         if self.merging():
@@ -2472,7 +2494,7 @@ class MainWindow(QObject):
         """What is only there with Merge / Edit."""
         ui, merging_now = self.ui, self.merging()
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
-                       ui.projectRow, ui.splitButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
+                       ui.projectRow, ui.splitButton, ui.soundButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
             widget.setVisible(merging_now)
         if not merging_now:  # shown again by show_merge() when needed
             ui.mergeSizeWarning.hide()
@@ -2564,7 +2586,8 @@ class MainWindow(QObject):
             crossfade=ui.mergeCrossfadeCheck.isChecked(),
             fills=tuple(self.clip_fill.items()),
             name=ui.mergeNameEdit.text().strip(),
-            cuts=tuple((a, b, cut.transition, cut.seconds, cut.frames) for (a, b), cut in self.merge_cuts.items()))
+            cuts=tuple((a, b, cut.transition, cut.seconds, cut.frames) for (a, b), cut in self.merge_cuts.items()),
+            sounds=tuple((self.key_of(item), item.data(SOUND_ROLE)) for item in self.items() if item.data(SOUND_ROLE)))
 
     def ticked(self):
         """The ticked rows, by name (see KEY_ROLE): with Single / Batch, simply their files."""
@@ -2644,7 +2667,7 @@ class MainWindow(QObject):
         self.remember_pieces()
         key = self.key_of(item)
         self.piece_count += 1
-        second = self.new_row(item.data(PATH_ROLE), f"{file_of(key)}{PIECE}{self.piece_count}")
+        second = self.new_row(item.data(PATH_ROLE), f"{file_of(key)}{PIECE}{self.piece_count}", item.data(SOUND_ROLE))
         second.setCheckState(item.checkState())
         files.blockSignals(True)
         files.insertItem(files.row(item) + 1, second)
@@ -2685,12 +2708,26 @@ class MainWindow(QObject):
                 self.show_still()
         self.refresh()
 
+    def change_sound(self, key, points):
+        """A clip's sound line was changed on the timeline. It is kept in seconds of the file, as its part of the file
+        is, so it stays in its place when the clip is split or trimmed."""
+        item = self.item_of(key)
+        if item is None or self.worker is not None:
+            return
+        self.remember_pieces()
+        start = self.span_of(item)[0] or 0.0
+        line = tuple((round(at, 3), level) for at, level in sound_line.moved(points, start))
+        item.setData(SOUND_ROLE, line or None)
+        if not self.playing:
+            self.ui.fileList.setCurrentItem(item)  # so Play lets you hear it
+        self.refresh()
+
     def copy_piece(self, key=None):
         """Ctrl+C: remember the selected piece (or the one named), to paste a copy of it."""
         item = self.item_of(key) if key else self.ui.fileList.currentItem()
         if not self.merging() or item is None:
             return
-        self.copied_piece = (item.data(PATH_ROLE), item.data(SPAN_ROLE))
+        self.copied_piece = (item.data(PATH_ROLE), item.data(SPAN_ROLE), item.data(SOUND_ROLE))
         name = item.text()
         self.ui.statusLabel.setText(f"Copied {name}. Ctrl+V puts it after the selected clip")
 
@@ -2699,11 +2736,11 @@ class MainWindow(QObject):
         Like Split, the cut that came after the selected piece now comes after the copy."""
         if not self.merging() or self.copied_piece is None or self.worker is not None:
             return
-        path, span = self.copied_piece
+        path, span, sound = self.copied_piece
         files, item = self.ui.fileList, self.ui.fileList.currentItem()
         self.remember_pieces()
         self.piece_count += 1
-        copy = self.new_row(path, f"{path}{PIECE}{self.piece_count}")
+        copy = self.new_row(path, f"{path}{PIECE}{self.piece_count}", sound)
         files.blockSignals(True)
         files.insertItem(files.row(item) + 1 if item is not None else files.count(), copy)
         if span:
@@ -2727,20 +2764,21 @@ class MainWindow(QObject):
             self.remove_video(self.ui.fileList.row(item), undoable=True)
 
     def remember_pieces(self):
-        rows = [(item.data(PATH_ROLE), self.key_of(item), item.data(SPAN_ROLE), item.checkState()) for item in self.items()]
+        rows = [(item.data(PATH_ROLE), self.key_of(item), item.data(SPAN_ROLE), item.checkState(), item.data(SOUND_ROLE))
+                for item in self.items()]
         self.piece_undo.append((rows, self.ui.fileList.currentRow(), dict(self.merge_cuts)))
         del self.piece_undo[:-50]
 
     def undo_pieces(self):
-        """Ctrl+Z: the list as it was before the last Split, Trim, Paste or Delete."""
+        """Ctrl+Z: the list as it was before the last Split, Trim, Paste, Delete or change of the sound."""
         if not self.piece_undo or self.worker is not None or not self.merging():
             return
         rows, current, self.merge_cuts = self.piece_undo.pop()
         files = self.ui.fileList
         files.blockSignals(True)
         files.clear()
-        for path, key, span, ticked in rows:
-            item = self.new_row(path, key)
+        for path, key, span, ticked, sound in rows:
+            item = self.new_row(path, key, sound)
             files.addItem(item)
             if span:
                 self.set_span(item, *span)
@@ -2760,6 +2798,8 @@ class MainWindow(QObject):
             numbers[key] = number
             rows.append({"file": item.data(PATH_ROLE), "piece": int(key.partition(PIECE)[2] or 0), "start": start, "end": end,
                          "ticked": item.checkState() == Qt.CheckState.Checked})
+            if item.data(SOUND_ROLE):
+                rows[-1]["sound"] = [list(point) for point in item.data(SOUND_ROLE)]
         files = {row["file"] for row in rows}
         settings = {name: value for name, value in self.page_state().items() if name not in NOT_IN_PROJECTS}
         if not self.music_file:  # these follow the length of the clips then, and mean nothing
@@ -2780,7 +2820,7 @@ class MainWindow(QObject):
         for row in content["rows"]:
             key = f"{row['file']}{PIECE}{row['piece']}" if row["piece"] else row["file"]
             self.piece_count = max(self.piece_count, row["piece"])  # new pieces get names of their own
-            item = self.new_row(row["file"], key)
+            item = self.new_row(row["file"], key, tuple(tuple(point) for point in row.get("sound", ())) or None)
             files.addItem(item)
             if row["start"] is not None or row["end"] is not None:
                 self.set_span(item, row["start"], row["end"])
@@ -3053,7 +3093,8 @@ class MainWindow(QObject):
 
     def show_timeline(self, rows, pairs, cuts):
         clips = [Clip(self.key_of(item), Path(item.data(PATH_ROLE)).name, self.piece_seconds(item), item.data(PATH_ROLE),
-                      span_text(*self.span_of(item)) if item.data(SPAN_ROLE) else "")
+                      span_text(*self.span_of(item)) if item.data(SPAN_ROLE) else "",
+                      sound_line.moved(item.data(SOUND_ROLE) or (), -(self.span_of(item)[0] or 0.0)))
                  for item in rows]
         gaps = []
         for cut in cuts:

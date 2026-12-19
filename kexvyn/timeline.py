@@ -3,6 +3,8 @@
 A block is as wide as its clip is long and shows a few frames of it. The gap shows how the two clips meet.
 Click a clip or a gap to select it, drag a clip to move it, drag a clip's edge to trim it, right-click for the
 menus. The window decides what the clicks do: this widget only draws and reports.
+With Sound on, each block shows its sound line instead (see sound_line.py): click the line for a new point, drag a
+point, right-click it to remove it.
 """
 from dataclasses import dataclass
 
@@ -10,7 +12,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QWidget
 
-from . import icons, theme
+from . import icons, sound_line, theme
 
 BLOCK_HEIGHT = 62  # the smallest: the blocks grow with the timeline (drag the handle above the control bar)
 MAX_BLOCK_HEIGHT = 180  # the frames are about this tall; bigger would only blur them
@@ -24,6 +26,10 @@ EDGE = 60  # while dragging this close to the edge of the view, it scrolls
 GRIP = 7  # this close to a block's side, dragging trims the clip instead of moving it
 HANDLE = 22  # the round handle on top of the playhead: drag it along the clips; click it to play (or, with Split on, to split)
 TOP = 14  # room above the blocks for the handle
+POINT = 4.5  # a point of the sound line: its radius
+NEAR = 9  # this close to a point or the sound line, a click is for it
+SNAP = 6  # a point this close to a block's side goes to the very start or end
+SOUND_COLOUR = "#fbbf24"
 SCROLLBAR = 14  # room below the blocks for the scroll bar
 
 
@@ -34,6 +40,7 @@ class Clip:
     seconds: float | None  # None: not known yet
     file: str = ""  # the file it is part of, for its frames; empty: path is the file
     part: str = ""  # which part of the file, when it isn't all of it: "0.0–2.4 s"
+    sound: tuple = ()  # its sound line: (seconds into the clip, percent)
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,8 @@ class Strip(QWidget):
         self.playhead = None  # (clip, seconds into it): where the preview is
         self.cutting = False  # Split is on: the handle is scissors, and a click on it splits
         self.playing = False  # the preview plays: the play handle shows stop
+        self.sounding = False  # Sound is on: the blocks show their sound line, and the mouse changes it
+        self.bend = None  # [clip index, point number, its line as it is now] while a point is being dragged
         self.per_second = 6.0
         self.block_height = BLOCK_HEIGHT
         self.setMouseTracking(True)
@@ -149,6 +158,81 @@ class Strip(QWidget):
         length = self.clips[index].seconds or 0
         return length - moved if side == "start" else length + moved
 
+    # ----- the sound line
+    def line_of(self, index):
+        """A clip's sound line, also while it is being dragged."""
+        return tuple(self.bend[2]) if self.bend and self.bend[0] == index else self.clips[index].sound
+
+    @staticmethod
+    def sound_y(rect, level):
+        """How high a level is in a block: 100% is two thirds up, so the levels used most have the most room."""
+        part = level / 150 if level <= 100 else 2 / 3 + (level - 100) / 300
+        return rect.bottom() - 8 - part * (rect.height() - 16)
+
+    @staticmethod
+    def level_for(rect, y):
+        part = max(0.0, min(1.0, (rect.bottom() - 8 - y) / (rect.height() - 16)))
+        level = round(part * 150 if part <= 2 / 3 else 100 + (part - 2 / 3) * 300)
+        return 100 if abs(level - 100) <= 3 else level  # 100% is easy to hit
+
+    def seconds_for(self, index, x):
+        rect, seconds = self.block_rects[index], self.clips[index].seconds
+        if x - rect.left() <= SNAP:
+            return 0.0
+        if rect.right() - x <= SNAP:
+            return seconds
+        return (x - rect.left()) / rect.width() * seconds
+
+    def point_place(self, index, point):
+        """Where a point is drawn: at the very start or end just inside the block, so all of it can be seen."""
+        rect = self.block_rects[index]
+        x = rect.left() + point[0] / (self.clips[index].seconds or 1) * rect.width()
+        return QPointF(max(rect.left() + POINT + 1, min(rect.right() - POINT - 1, x)), self.sound_y(rect, point[1]))
+
+    def shown_points(self, index):
+        """The numbers of the points inside the clip. A clip that was split or trimmed can have others outside it."""
+        seconds = self.clips[index].seconds or 0
+        return [n for n, (at, _level) in enumerate(self.line_of(index)) if -0.01 <= at <= seconds + 0.01]
+
+    def point_at(self, index, place):
+        """The number of the point under the mouse, or -1."""
+        def distance(number):
+            away = self.point_place(index, self.line_of(index)[number]) - place
+            return max(abs(away.x()), abs(away.y()))
+        nearest = min(self.shown_points(index), key=distance, default=-1)
+        return nearest if nearest >= 0 and distance(nearest) <= NEAR else -1
+
+    def on_line(self, index, place):
+        rect = self.block_rects[index]
+        level = sound_line.level_at(self.line_of(index), self.seconds_for(index, place.x()))
+        return abs(self.sound_y(rect, level) - place.y()) <= NEAR
+
+    def sound_press(self, index, place):
+        """The left button on a block with Sound on. True when it was for the line."""
+        if self.clips[index].seconds is None:
+            return False
+        points, number = list(self.clips[index].sound), self.point_at(index, place)
+        if number < 0:
+            if not self.on_line(index, place):
+                return False
+            at = self.seconds_for(index, place.x())  # a new point, where the line is now
+            number = sum(point[0] <= at for point in points)
+            points.insert(number, (at, round(sound_line.level_at(points, at))))
+        self.bend = [index, number, points]
+        self.update()
+        return True
+
+    def bend_to(self, place):
+        """Drag the point: it stays between the ones beside it, and inside the clip."""
+        index, number, points = self.bend
+        at = self.seconds_for(index, place.x())
+        if number > 0:
+            at = max(at, points[number - 1][0])
+        if number < len(points) - 1:
+            at = min(at, points[number + 1][0])
+        points[number] = (at, self.level_for(self.block_rects[index], place.y()))
+        self.update()
+
     # ----- what happens
     def gap_parts(self, index):
         """The two dropdowns of a cut: its transition (top) and its length (bottom)."""
@@ -171,6 +255,10 @@ class Strip(QWidget):
             where = event.globalPosition().toPoint()
             if gap >= 0:
                 self.owner.cutMenuRequested.emit(gap, where)
+            elif clip >= 0 and self.sounding and self.bend is None and self.point_at(clip, point) >= 0:
+                number = self.point_at(clip, point)
+                line = self.clips[clip].sound
+                self.owner.soundChanged.emit(self.clips[clip].path, line[:number] + line[number + 1:])
             elif clip >= 0:
                 self.owner.clipMenuRequested.emit(self.clips[clip].path, where)
             return
@@ -179,6 +267,10 @@ class Strip(QWidget):
         if self.handle_rect().contains(point):  # the handle: drag it along the clips; a click plays or splits
             self.scrub = (point, False)
             return
+        if self.sounding and clip >= 0:  # clips aren't moved or trimmed now, only their sound
+            if not self.sound_press(clip, point):
+                self.click_clip(clip, point)
+            return
         side = self.side_at(point)
         if side is not None:
             self.trim = (*side, 0.0)
@@ -186,10 +278,13 @@ class Strip(QWidget):
             return
         if clip >= 0:
             self.press = (clip, point)
-            rect = self.block_rects[clip]
-            self.owner.clipClicked.emit(self.clips[clip].path, (point.x() - rect.left()) / max(1.0, rect.width()))
+            self.click_clip(clip, point)
         else:
             self.owner.emptyClicked.emit()
+
+    def click_clip(self, clip, point):
+        rect = self.block_rects[clip]
+        self.owner.clipClicked.emit(self.clips[clip].path, (point.x() - rect.left()) / max(1.0, rect.width()))
 
     def mouseMoveEvent(self, event):
         point = event.position()
@@ -205,6 +300,10 @@ class Strip(QWidget):
                 self.update()
                 self.owner.ensureVisible(round(point.x()), round(self.height() / 2), EDGE, 0)  # near an edge: scroll
                 self.owner.clipClicked.emit(clip.path, where)
+            return
+        if self.bend is not None:
+            if event.buttons() & Qt.MouseButton.LeftButton:
+                self.bend_to(point)
             return
         if self.trim is not None and event.buttons() & Qt.MouseButton.LeftButton:
             index, side, _moved = self.trim
@@ -224,6 +323,9 @@ class Strip(QWidget):
         clip = self.clip_at(point)
         side = self.side_at(point)
         on_handle = self.handle_rect().contains(point)
+        if self.sounding and clip >= 0 and not on_handle:
+            self.hover_sound(clip, point)
+            return
         self.setCursor(Qt.CursorShape.SizeHorCursor if side or on_handle else Qt.CursorShape.ArrowCursor)
         tip = (("Drag the scissors along the clips, or move them with the arrow keys (Shift: a second at a time). "
                 "Click them to split the clip there. Click Split again for the play handle")
@@ -236,7 +338,28 @@ class Strip(QWidget):
         if tip != self.toolTip():
             self.setToolTip(tip)
 
+    def hover_sound(self, clip, point):
+        """The cursor and the tip over a block with Sound on."""
+        known = self.clips[clip].seconds is not None
+        number = self.point_at(clip, point) if known else -1
+        on_line = known and number < 0 and self.on_line(clip, point)
+        self.setCursor(Qt.CursorShape.SizeAllCursor if number >= 0 else
+                       Qt.CursorShape.PointingHandCursor if on_line else Qt.CursorShape.ArrowCursor)
+        tip = (f"{point_text(self.clips[clip].sound[number])}\nDrag it up or down for the volume, sideways for the time. "
+               "Right-click to remove it" if number >= 0 else
+               "Click to add a point, or drag it straight to its place" if on_line else
+               "The line is how loud the clip is: 100% is the dashed line. Click the line to add a point")
+        if tip != self.toolTip():
+            self.setToolTip(tip)
+
     def mouseReleaseEvent(self, event):
+        if self.bend is not None:
+            index, _number, points = self.bend
+            self.bend = None
+            self.update()
+            if tuple(points) != self.clips[index].sound:
+                self.owner.soundChanged.emit(self.clips[index].path, tuple(points))
+            return
         if self.scrub is not None:
             moved = self.scrub[1]
             self.scrub = None
@@ -297,9 +420,14 @@ class Strip(QWidget):
         dragged = self.drag[0] if self.drag else -1
         for index, clip in enumerate(self.clips):
             self.paint_block(p, clip, self.block_rects[index], clip.path == self.selected_clip, index == dragged)
+            if (self.sounding or clip.sound) and clip.seconds and index != dragged:
+                self.paint_sound(p, index)
         for index, gap in enumerate(self.gaps):
             self.paint_gap(p, gap, self.gap_rects[index], index == self.selected_gap, index == self.hover_gap)
         self.paint_playhead(p)
+        if self.bend:  # the dragged point's level, on top of the play handle
+            index, number, points = self.bend
+            self.paint_pill(p, self.point_place(index, points[number]).x(), point_text(points[number]))
         if self.trim:
             self.paint_trim(p)
         if self.drag:
@@ -335,6 +463,43 @@ class Strip(QWidget):
         icon = "scissors" if self.cutting else "stop" if self.playing else "play"
         p.drawPixmap(handle.adjusted(5, 5, -5, -5).toRect(), icons.pixmap(icon, "#ffffff", 12))
 
+    def paint_sound(self, p, index):
+        """A clip's sound line: with Sound on with its points, and else faintly."""
+        rect, line, seconds = self.block_rects[index], self.line_of(index), self.clips[index].seconds
+
+        def place(at):
+            return QPointF(rect.left() + at / seconds * rect.width(), self.sound_y(rect, sound_line.level_at(line, at)))
+        shown = [line[number] for number in self.shown_points(index)]
+        path = QPainterPath(place(0))
+        for at, level in shown:  # a point's own level, as two at one moment make a jump
+            path.lineTo(QPointF(rect.left() + at / seconds * rect.width(), self.sound_y(rect, level)))
+        path.lineTo(place(seconds))
+        p.save()
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 8, 8)
+        p.setClipPath(clip)
+        if self.sounding:
+            p.fillRect(rect, QColor(0, 0, 0, 110))  # the line stands out from the picture
+            p.setPen(QPen(QColor(255, 255, 255, 110), 1, Qt.PenStyle.DashLine))
+            normal = self.sound_y(rect, sound_line.NORMAL)
+            p.drawLine(QPointF(rect.left(), normal), QPointF(rect.right(), normal))
+        p.setOpacity(1.0 if self.sounding else 0.75)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(0, 0, 0, 170), 4))
+        p.drawPath(path)
+        p.setPen(QPen(QColor(SOUND_COLOUR), 2))
+        p.drawPath(path)
+        if self.sounding:
+            p.setPen(QPen(QColor("#1d2027"), 1.5))
+            p.setBrush(QColor(SOUND_COLOUR))
+            for point in shown:
+                p.drawEllipse(self.point_place(index, point), POINT, POINT)
+        p.restore()
+        if self.sounding and self.clips[index].path == self.selected_clip:  # its frame, darkened above
+            p.setPen(QPen(QColor(BLUE), 2.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 8, 8)
+
     def paint_trim(self, p):
         """While a side is dragged: where it would go, and the clip's new length."""
         index, side, moved = self.trim
@@ -343,13 +508,16 @@ class Strip(QWidget):
         x = max(rect.left() - 4000, min(x, rect.right() + 4000))
         p.setPen(QPen(QColor(BLUE), 3))
         p.drawLine(QPointF(x, 2), QPointF(x, self.height() - 2))
-        text = length_text(max(0.0, self.trimmed_seconds()), tenths=True)
+        self.paint_pill(p, x, length_text(max(0.0, self.trimmed_seconds()), tenths=True))
+
+    def paint_pill(self, p, x, text):
+        """A short text at the top while something is dragged."""
         font = QFont(p.font())
         font.setPointSizeF(9)
         font.setBold(True)
         p.setFont(font)
         width = QFontMetrics(font).horizontalAdvance(text) + 14
-        pill = QRectF(x - width / 2, 2, width, 20)
+        pill = QRectF(max(2.0, min(self.width() - width - 2.0, x - width / 2)), 2, width, 20)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(BLUE))
         p.drawRoundedRect(pill, 10, 10)
@@ -382,7 +550,7 @@ class Strip(QWidget):
         p.drawText(QRectF(rect.left() + 6, rect.bottom() - 20, rect.width() - 12, 20),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    metrics.elidedText(clip.name, Qt.TextElideMode.ElideRight, round(rect.width() - 12)))
-        if clip.seconds is not None:  # the length, in the middle of the picture part
+        if clip.seconds is not None and not self.sounding:  # the length, in the middle of the picture part
             font.setPointSizeF(10.5)
             font.setBold(True)
             p.setFont(font)
@@ -433,6 +601,10 @@ def clip_tip(clip):
            "Right-click for more."
 
 
+def point_text(point):
+    return f"{round(point[1])}% at {point[0]:.1f} s"
+
+
 def length_text(seconds, tenths=False):
     if tenths:  # 0:02.4
         return f"{int(seconds) // 60}:{seconds % 60:04.1f}"
@@ -444,6 +616,7 @@ class Timeline(QScrollArea):
     clipClicked = Signal(str, float)  # the clip, and where in it (0 to 1)
     emptyClicked = Signal()
     clipMoved = Signal(str, int)  # the clip, and its new place in the order
+    soundChanged = Signal(str, object)  # the clip, and its new sound line: (seconds into the clip, percent)
     clipTrimmed = Signal(str, str, float)  # the clip, "start" or "end", and the seconds that side moved
     splitRequested = Signal()  # the handle was clicked while Split is on
     playRequested = Signal()  # the handle was clicked: play from there, or stop
@@ -488,6 +661,11 @@ class Timeline(QScrollArea):
     def set_cutting(self, on):
         """Split on: the handle becomes scissors."""
         self.strip.cutting = on
+        self.strip.update()
+
+    def set_sounding(self, on):
+        """Sound on: the blocks show their sound line, to change it."""
+        self.strip.sounding = on
         self.strip.update()
 
     def set_playing(self, on):

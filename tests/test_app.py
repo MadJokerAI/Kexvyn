@@ -47,6 +47,7 @@ from kexvyn import feed_page, merge_preview, page_order, project_bar, projects, 
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
+from kexvyn import sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -3558,7 +3559,7 @@ class AppTest(unittest.TestCase):
         self.assertFalse(ui.timelineCard.isHidden())
         for name in ("mergeTryButton", "mergePreviewAllButton", "mergeSizeCombo"):  # Play all does it now
             self.assertFalse(hasattr(ui, name), name)
-        # Crossfade sound: in the control bar, right of Undo
+        # Crossfade: in the control bar, right of Undo
         self.assertTrue(ui.controlBar.isAncestorOf(ui.mergeCrossfadeCheck))
         self.assertGreater(ui.mergeCrossfadeCheck.x(), ui.undoPiecesButton.x())
         self.click(ui.saveEachButton)
@@ -3681,6 +3682,139 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
         self.assertFalse(ui.undoPiecesButton.isEnabled())
         self.assertEqual([gap.name for gap in strip.gaps], ["Fade", "Fade"])
+
+    def average_level(self, path, start, end):
+        """How loud a file is between two moments: the average of its samples, whatever their sign."""
+        raw = subprocess.run([video.FFMPEG, "-v", "error", "-i", str(path), "-af", f"atrim={start}:{end}", "-ac", "1",
+                              "-f", "s16le", "-"], capture_output=True, check=True).stdout
+        samples = memoryview(raw).cast("h")
+        return sum(map(abs, samples)) / max(1, len(samples))
+
+    def sound_drag(self, start, end):
+        """With the mouse on the timeline: press, move and let go."""
+        strip = self.window.timeline.strip
+        QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=start.toPoint())
+        self.mouse_move(strip, end.x(), end.y(), Qt.MouseButton.LeftButton)
+        strip.grab()  # it can be drawn while dragging
+        QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=end.toPoint())
+
+    def test_sound_line(self):
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()  # 2 s with sound, 2 s without, 3 s with sound
+        strip = window.timeline.strip
+        wait_for(lambda: ui.previewButton.isEnabled() and len(strip.frames) == 3)
+        self.assertFalse(ui.soundButton.isHidden())
+        before, whole = window.project_data(), window.merge_options()
+        self.click(ui.soundButton)
+
+        def place(index, seconds, level):
+            rect = strip.block_rects[index]
+            return QPointF(rect.left() + seconds / strip.clips[index].seconds * rect.width(), strip.sound_y(rect, level))
+        # 10% at the start, 100% at the end of c, as drawn by the mouse
+        self.sound_drag(place(2, 0.02, 100), place(2, 0.02, 10))
+        line = window.item_of(c).data(kexvyn_app.SOUND_ROLE)
+        self.assertEqual([tuple(point) for point in line], [(0.0, 10)])  # one point: the whole clip
+        self.assertEqual(window.current_key(), c)  # selected, to hear it
+        self.sound_drag(place(2, 2.98, 10), place(2, 2.98, 101))  # close to 100% is 100%
+        strip.grab()
+
+        def points():
+            return [(round(at, 1), level) for at, level in strip.clips[2].sound]
+        self.assertEqual(points(), [(0.0, 10), (3.0, 100)])
+        self.assertEqual(strip.clips[0].sound, ())
+        # the mouse doesn't move or trim clips now; beside the line a click shows that moment
+        self.sound_drag(place(0, 1.0, 180), place(2, 1.0, 180))
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual(points(), [(0.0, 10), (3.0, 100)])
+        # a third point, and away with it: right-click. On the line itself the clip's menu opens
+        self.sound_drag(place(2, 1.5, 55), place(2, 1.5, 180))
+        self.assertEqual(len(points()), 3)
+        with patch.object(window, "show_menu") as menu:
+            QTest.mouseClick(strip, Qt.MouseButton.RightButton, pos=place(2, *points()[1]).toPoint())
+            self.assertEqual((points(), menu.called), ([(0.0, 10), (3.0, 100)], False))
+            QTest.mouseClick(strip, Qt.MouseButton.RightButton, pos=place(2, 1.5, 150).toPoint())
+            self.assertTrue(menu.called)
+        self.click(ui.undoPiecesButton)
+        self.assertEqual(len(points()), 3)
+        self.click(ui.undoPiecesButton)
+        self.assertEqual(points(), [(0.0, 10), (3.0, 100)])
+        # heard while playing: the player follows the line
+        ui.fileList.setCurrentItem(window.item_of(c))
+        wait_for(lambda: ui.previewButton.isEnabled() and not window.loading)
+        heard = []
+        self.click(ui.previewButton)
+        wait_for(lambda: heard.append(window.audio.volume()) or (window.playing and window.player.position() > 1500))
+        window.stop_playback()
+        self.assertLess(min(heard), 0.2)
+        self.assertGreater(max(heard), 0.45)
+        self.assertEqual(heard, sorted(heard))
+        # split: both parts keep their place on the line; pages, copies and Image and back too
+        window.still_ms = 1500
+        window.show_still()
+        wait_for(lambda: abs(window.player.position() - 1500) < 80)
+        window.split_piece()
+        at = strip.clips[2].seconds
+        for index, level in ((2, 10 + 90 * at / 3), (3, 100)):
+            clip = strip.clips[index]
+            self.assertAlmostEqual(sound_line.level_at(clip.sound, clip.seconds), level, delta=1.5)
+        self.assertAlmostEqual(sound_line.level_at(strip.clips[3].sound, 0), 10 + 90 * at / 3, delta=1.5)
+        split = window.project_data()
+        self.click(ui.imagesPageButton)
+        self.click(ui.videoPageButton)
+        self.assertEqual(window.project_data(), split)
+        window.copy_piece(c)
+        window.paste_piece()
+        self.assertEqual(window.item_of(window.current_key()).data(kexvyn_app.SOUND_ROLE),
+                         window.item_of(c).data(kexvyn_app.SOUND_ROLE))
+        self.click(ui.undoPiecesButton)
+        self.click(ui.undoPiecesButton)
+        # kept in a project
+        window.projects.set_root(self.dir / "Projects")
+        self.save_project("Glide")
+        saved = window.project_data()
+        self.assertEqual(saved["rows"][2]["sound"], [[0.0, 10], [3.0, 100]])
+        self.assertEqual([row for row in saved["rows"] if "sound" not in row], before["rows"][:2])
+        folder = window.projects.project.folder
+        self.click(ui.clearButton)
+        window.projects.open(folder)
+        self.assertEqual(window.project_data(), saved)
+        wait_for(lambda: window.facts_task is None)
+        self.assertFalse(window.projects.unsaved())
+        # merged, with plain cuts: c starts at 10% and ends at 100%, and the first clip is as it was
+        for key in (a, b):
+            window.merge_cuts[(key, {a: b, b: c}[key])] = merging.Cut("Cut", 1.0, 4)
+        options = window.merge_options()
+        self.assertEqual([name for name, _line in options.sounds], [c])
+        self.assertEqual(whole.sounds, ())
+        merging.Merger().merge([a, b, c], self.dir / "out.mp4", replace(window.settings(), smooth="Off"), options)
+        out = self.dir / "out.mp4"
+        full = self.average_level(out, 0.5, 1.5)  # of the first clip, which has no line
+        self.assertGreater(full, 500)
+        for moment in (0.25, 1.5, 2.75):  # into c, which starts after 4 seconds
+            self.assertAlmostEqual(self.average_level(out, 4 + moment - 0.05, 4 + moment + 0.05) / full,
+                                   0.1 + 0.9 * moment / 3, delta=0.05)
+        # Sound off: the clips can be trimmed again, and only the changed one shows its line
+        self.click(ui.soundButton)
+        strip.grab()
+        self.assertFalse(strip.sounding)
+        self.assertEqual(self.boxes, [])
+
+    def test_sound_line_levels(self):
+        level = sound_line.level_at
+        self.assertEqual(level((), 5), 100)
+        self.assertEqual([level(((1, 40),), at) for at in (0, 1, 9)], [40, 40, 40])
+        jump = ((0, 10), (2, 50), (2, 200), (4, 100))
+        self.assertEqual([level(jump, at) for at in (-1, 1, 1.5, 2, 3, 9)], [10, 30, 40, 200, 150, 100])
+        self.assertEqual(sound_line.tidy([[3, 50], [1, 900], ["x", 1], [1], None, [float("nan"), 5], [2, True]]), ((1, 200), (3, 50)))
+        self.assertEqual(sound_line.tidy("no line"), ())
+        # FFmpeg's filter gives the same levels, also for a piece from the middle of the line, and a jump
+        ffmpeg("-f", "lavfi", "-i", "sine=duration=5", self.dir / "tone.wav")
+        for line in (jump, sound_line.moved(jump, -1), ((-3, 0), (6, 90))):
+            ffmpeg("-i", self.dir / "tone.wav", "-af", "aformat=sample_fmts=fltp," + sound_line.audio_filter(line), self.dir / "line.wav")
+            full = self.average_level(self.dir / "tone.wav", 1, 4)
+            for at in (0.5, 1.5, 2.5, 4.5):
+                self.assertAlmostEqual(self.average_level(self.dir / "line.wav", at - 0.05, at + 0.05) / full,
+                                       level(line, at) / 100, delta=0.05)
 
     def test_play_all_plays_the_pieces_in_order(self):
         ui, window = self.ui, self.window
@@ -3873,7 +4007,7 @@ class AppTest(unittest.TestCase):
         ui.fileList.setCurrentRow(0)
         strip.setFocus()
         QTest.keyClick(strip, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
-        self.assertEqual(window.copied_piece, (a, None))
+        self.assertEqual(window.copied_piece, (a, None, None))
         QTest.keyClick(strip, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
         QTest.keyClick(strip, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
         self.assertEqual(self.names_in_list(), ["a.mp4", "a.mp4", "a.mp4", "b.mp4", "c.mp4"])
