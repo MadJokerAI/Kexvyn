@@ -199,6 +199,9 @@ class ProjectsPage(QObject):
         question = (f"Move the project “{project.name}” to the {TRASH_NAME}?" if bin_there else
                     f"This drive has no {TRASH_NAME}, so the project “{project.name}” will be deleted for good. Delete it?")
         question += ("\n\nIts own copies go with it. " if project.copies else "\n\n") + "Your own clips are not touched."
+        if self.bar.is_open(project.folder):
+            question += ("\n\nIt is open on the Video page: its clips are taken off the list there, with any changes "
+                         "you haven't saved.")
         others = [p.name for p in self.projects if p.folder != project.folder
                   and any(project.folder in Path(path).parents for path in projects.files_of(p.content))]
         if others:

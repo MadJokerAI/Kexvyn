@@ -2031,6 +2031,13 @@ class MainWindow(QObject):
         self.ui.fileList.clear()
         self.select_video(None)
 
+    def clear_video_page(self):
+        """Empty the Video page's list, also while the Images page shows its own."""
+        if self.mode == "image":
+            self.page_files["video"] = ([], -1, None)
+        else:
+            self.clear_videos()
+
     def select_video(self, item, _previous=None):
         self.stop_music()
         if not self.next_piece:

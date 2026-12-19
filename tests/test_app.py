@@ -3186,6 +3186,41 @@ class AppTest(unittest.TestCase):
         self.assertEqual((bar.chosen, dialog.projectsFolderPath.toolTip(), cards()), (str(new), str(new), []))
         self.assertEqual(len(projects.load_all(old)), 2)
 
+    def test_deleting_the_open_project_empties_the_video_page(self):
+        ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
+        clips = self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        asked = []
+
+        def delete(name):
+            self.click(ui.projectsPageButton)
+            page.reload(next(p.folder for p in page.projects if p.name == name))
+            with patch.object(kexvyn_app.QMessageBox, "question",
+                              lambda *a: asked.append(a[2]) or kexvyn_app.QMessageBox.StandardButton.Yes):
+                self.click(page.ui.projectDeleteButton)
+        for name in ("Other", "Open", "Last"):
+            if name == "Open":
+                bar.forget()
+            menus, _ = self.choose_in_menu("Save as a new project…")
+            with menus:
+                self.save_project(name)
+        delete("Open")  # not the open one: the list stays
+        self.assertNotIn("Video page", asked[-1])
+        self.assertEqual(len(self.names_in_list()), 3)
+        delete("Last")
+        self.assertIn("open on the Video page", asked[-1])
+        self.assertEqual((self.names_in_list(), window.current, bar.project), ([], "", None))
+        # the same when the Images page was used last: its own list stays
+        bar.open(next(p.folder for p in page.projects if p.name == "Other"))
+        self.assertEqual(len(self.names_in_list()), 3)
+        self.click(ui.imagesPageButton)
+        window.add_paths([self.logo.as_posix()])
+        delete("Other")
+        self.assertEqual(self.names_in_list(), ["logo å.png"])
+        self.click(ui.videoPageButton)
+        self.assertEqual(self.names_in_list(), [])
+        self.assertTrue(all(Path(clip).is_file() for clip in clips))
+
     def test_new_project_window(self):
         window = project_bar.NewProjectWindow(self.ui, "Trip", 3e9, 2e9, False)
         self.addCleanup(window.deleteLater)

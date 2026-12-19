@@ -201,9 +201,12 @@ class ProjectBar(QObject):
         self.project, self.saved, self.missing, self.cleared = None, None, [], True
         self.show_name()
 
+    def is_open(self, folder):
+        return self.project is not None and self.project.folder == folder
+
     def reread(self, folder):
         """The Projects page changed this project: when it is the open one, know its new name or copies."""
-        if self.project is not None and self.project.folder == folder:
+        if self.is_open(folder):
             self.project = projects.load(folder)
             self.show_name()
 
@@ -213,15 +216,16 @@ class ProjectBar(QObject):
         if self.window.worker is not None or self.window.sample is not None:
             self.say("Wait until saving has finished")
             return False
-        self.window.let_go(folder)  # its clips go off the list
+        if self.is_open(folder):  # also when its clips are the user's own files
+            self.window.clear_video_page()
+            self.forget()
+        self.window.let_go(folder)  # and off the list of anything else that uses its copies
         if self.window.music_file and folder in Path(self.window.music_file).parents:
             self.window.set_music("")
         for slot, logo in enumerate(self.window.logo_slots):
             if logo and folder in Path(logo).parents:
                 self.window.logo_slots[slot] = ""
         self.window.show_logo()
-        if self.project is not None and self.project.folder == folder:
-            self.forget()
         return True
 
     def say(self, text):
