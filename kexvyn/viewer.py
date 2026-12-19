@@ -15,6 +15,7 @@
 - Prompt (or P) opens a panel with the file's prompts and settings, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
   The work is done by photo_edit.PhotoEdit; Save makes a new file beside the original (…_edit.png).
+- ? (or F1) lists all the keys (viewer_keys.py).
 
 The picture is drawn by Canvas, a plain widget: it keeps the picture (or the clip's newest frame), works
 out how big to draw it, and paints it. Clips are played by Qt's QMediaPlayer into a QVideoSink, which
@@ -37,6 +38,7 @@ from .edit_panel import EditPanel
 from .gallery import free_path, is_image, is_video, kept_in
 from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
 from .prompt_panel import PromptPanel
+from .viewer_keys import KeysWindow
 
 BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
@@ -499,6 +501,7 @@ class Viewer(QDialog):
                                          self.delete)
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
+        self.keys_button = self.button("?", "Show all the keys (? or F1)", self.show_keys)
         for button in (self.remove_button, self.delete_button):
             button.setVisible(kept is None)  # the Gallery and the Notes page have their own Remove
         self.add_button.setVisible(kept is None or kept.can_add)
@@ -515,7 +518,8 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button, self.prompt_button,
-                       self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button):
+                       self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
+                       self.keys_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -606,7 +610,7 @@ class Viewer(QDialog):
                 Qt.Key.Key_Minus: lambda: self.canvas.zoom_by(1 / ZOOM_STEP),
                 Qt.Key.Key_0: self.canvas.fit,
                 Qt.Key.Key_1: lambda: self.canvas.zoom_to(self.canvas.real_zoom()), Qt.Key.Key_F: self.toggle_full_screen,
-                Qt.Key.Key_P: self.prompt_button.toggle,
+                Qt.Key.Key_P: self.prompt_button.toggle, Qt.Key.Key_Question: self.show_keys, Qt.Key.Key_F1: self.show_keys,
                 Qt.Key.Key_Delete: self.delete, Qt.Key.Key_Escape: self.escape}
         self.feed.gallery.filesAdded.connect(self.files_added)  # no lambda: Qt lets go of a method when the window closes
 
@@ -1184,6 +1188,9 @@ class Viewer(QDialog):
             super().keyPressEvent(event)
         else:
             action()
+
+    def show_keys(self):
+        KeysWindow(self, kept=self.kept is not None).open()
 
     def toggle_full_screen(self):
         if self.isFullScreen():

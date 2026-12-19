@@ -14,15 +14,15 @@ import test_app  # noqa: E402  draws windows off-screen, as all the tests do; al
 from test_app import ffmpeg, wait_for
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QKeyEvent, QMouseEvent, QPainter,
-                           QWheelEvent)
+from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QKeyEvent, QKeySequence, QMouseEvent,
+                           QPainter, QWheelEvent)
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from kexvyn import app as kexvyn_app
 from kexvyn import feed_page, gallery, gallery_page, notes_page, shapes, widgets, win_thumbs
-from kexvyn import viewer as viewer_module
+from kexvyn import viewer as viewer_module, viewer_keys
 from kexvyn.gallery import Gallery
 
 GRAPH = test_app.AppTest.GRAPH  # a ComfyUI prompt: "a red fox, {snow}", negative "blurry"
@@ -836,6 +836,44 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((first.files, first.text), (["a.png", "c.png", "a_edit.png", "a_edit_2.png"], "typed just before"))
         v.close()
         self.assertEqual(self.boxes, [])
+
+    def test_viewer_keys_window(self):
+        self.picture("fox.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.select("fox.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+
+        def shown():
+            """The texts in the open window, or None when it is closed."""
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            found = v.findChild(viewer_keys.KeysWindow)
+            return found and [label.text() for label in found.findChildren(QLabel)]
+        self.click(v.keys_button)
+        texts = shown()
+        # every key the viewer knows is in the list, whatever is added later
+        names = {Qt.Key.Key_Right: "→", Qt.Key.Key_Left: "←", Qt.Key.Key_PageDown: "Page Down", Qt.Key.Key_PageUp: "Page Up",
+                 Qt.Key.Key_Plus: "+", Qt.Key.Key_Equal: "+", Qt.Key.Key_Minus: "−", Qt.Key.Key_Delete: "Delete"}
+        listed = [key for text in texts for key in text.split("  ")]
+        for key in v.keys:
+            self.assertIn(names.get(key) or QKeySequence(key).toString(), listed)
+        for close in (Qt.Key.Key_Escape, Qt.Key.Key_Question, Qt.Key.Key_F1):
+            QTest.keyClick(v.findChild(viewer_keys.KeysWindow), close)
+            self.assertIsNone(shown())
+            self.assertTrue(v.isVisible())  # only the list closes
+            QTest.keyClick(v, Qt.Key.Key_F1)
+            self.assertTrue(shown())
+        for label in v.findChild(viewer_keys.KeysWindow).findChildren(QLabel):
+            if label.wordWrap():  # no text is cut off
+                self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.text())
+        self.assertTrue(any("deleted file" in text for text in texts))
+        v.close()
+        # files of the Gallery and the notes: nothing is deleted there, so those keys aren't listed
+        window = viewer_keys.KeysWindow(self.ui, kept=True)
+        texts = [label.text() for label in window.findChildren(QLabel)]
+        self.assertFalse(any("deleted file" in text for text in texts) or "Delete" in texts)
+        window.close()
 
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt
