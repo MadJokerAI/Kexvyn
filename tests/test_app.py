@@ -2500,6 +2500,39 @@ class AppTest(unittest.TestCase):
             QTest.mouseClick(sections.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
             self.assertEqual([w.isVisible() for w in first_in.values()], [w is shown for w in first_in.values()])
 
+    def test_start_page(self):
+        """Settings chooses the page Kexvyn opens on: Video at first, or the page used last."""
+        def start_again():
+            self.window.save_state()
+            self.restart()
+            self.window.open_start_page()
+            return self.window.page_name()
+
+        def choose(name):
+            self.window.show_app_settings()
+            self.click(getattr(self.window.settings_dialog, name))
+        self.click(self.ui.feedPageButton)
+        self.assertEqual(start_again(), "video")  # as before the setting came
+        choose("startFeedButton")
+        self.assertTrue(self.window.settings_dialog.themeDarkButton.isChecked())  # a group of its own
+        self.assertEqual(start_again(), "feed")
+        self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
+        choose("startGalleryButton")
+        self.assertEqual(start_again(), "gallery")
+        choose("startLastButton")
+        for page, button in kexvyn_app.PAGE_BUTTONS.items():
+            self.click(getattr(self.ui, button))
+            self.assertEqual(start_again(), page)
+        self.window.show_app_settings()
+        self.assertTrue(self.window.settings_dialog.startLastButton.isChecked())  # remembered
+        self.window.shut_down()  # it saves the settings, so they are changed after it
+        self.ui.close()
+        data = json.loads(self.state_file.read_text("utf-8"))
+        self.state_file.write_text(json.dumps(data | {"start_page": "?", "last_page": 5}), "utf-8")
+        self.open_window()  # unusable values: the Video page
+        self.window.open_start_page()
+        self.assertEqual(self.window.page_name(), "video")
+
     def test_about(self):
         self.click(self.ui.aboutButton)
         about = self.window.about_dialog

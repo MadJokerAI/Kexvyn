@@ -90,6 +90,11 @@ PIECE = "|piece"
 SHORTEST_PIECE = 0.2  # seconds
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
+# the pages by the name used in the settings file, and the choices for Start page in Settings
+PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "metadata": "metadataPageButton",
+                "gallery": "galleryPageButton", "feed": "feedPageButton", "notes": "notesPageButton"}
+START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "gallery": "startGalleryButton",
+                 "last": "startLastButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -401,6 +406,7 @@ class MainWindow(QObject):
         ui.setAcceptDrops(True)
         ui.installEventFilter(self)
         self.theme_mode = "Dark"
+        self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
         self.settings_dialog = self.about_dialog = None
         self.updater = Updater(ui, lambda: self.worker is not None, self)
         self.updater.status.connect(self.update_status)
@@ -599,6 +605,7 @@ class MainWindow(QObject):
         data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
+                 "start_page": self.start_page, "last_page": self.page_name(),
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
@@ -725,6 +732,10 @@ class MainWindow(QObject):
         if data.get("theme") in theme.MODES:
             self.theme_mode = data["theme"]
         self.apply_theme()
+        if data.get("start_page") in START_BUTTONS:
+            self.start_page = data["start_page"]
+        if data.get("last_page") in PAGE_BUTTONS:
+            self.last_page = data["last_page"]
         if isinstance(data.get("check_updates_at_start"), bool):
             self.check_updates_at_start = data["check_updates_at_start"]
         if isinstance(data.get("window"), str) and data["window"]:
@@ -766,6 +777,20 @@ class MainWindow(QObject):
             self.apply_theme()
             self.save_timer.start()
 
+    def page_name(self):
+        """The page shown now, by its name in PAGE_BUTTONS."""
+        return next((name for name, button in PAGE_BUTTONS.items() if getattr(self.ui, button).isChecked()), "video")
+
+    def open_start_page(self):
+        """Called once, when the window has been shown: opens the page chosen in Settings."""
+        page = self.last_page if self.start_page == "last" else self.start_page
+        if page != self.page_name():
+            getattr(self.ui, PAGE_BUTTONS[page]).click()
+
+    def pick_start_page(self, page):
+        self.start_page = page
+        self.save_timer.start()
+
     def show_app_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
@@ -788,6 +813,11 @@ class MainWindow(QObject):
             dialog.feedOpenGroup.addButton(dialog.feedOpenWindowsButton)
             dialog.feedOpenViewerButton.clicked.connect(lambda: self.feed.set_open_with(VIEWER))
             dialog.feedOpenWindowsButton.clicked.connect(lambda: self.feed.set_open_with(WINDOWS))
+            dialog.startGroup = QButtonGroup(dialog)
+            for page, name in START_BUTTONS.items():
+                button = getattr(dialog, name)
+                dialog.startGroup.addButton(button)
+                button.clicked.connect(lambda _=False, p=page: self.pick_start_page(p))
             dialog.feedSaveGroup = QButtonGroup(dialog)
             dialog.feedSaveGroup.addButton(dialog.feedSaveNewButton)
             dialog.feedSaveGroup.addButton(dialog.feedSaveOriginalButton)
@@ -801,6 +831,7 @@ class MainWindow(QObject):
         self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
+        getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
@@ -3222,4 +3253,5 @@ def main():
     window = MainWindow()
     app.aboutToQuit.connect(window.shut_down)
     window.ui.show()
+    window.open_start_page()
     return app.exec()
