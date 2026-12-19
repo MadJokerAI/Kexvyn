@@ -258,7 +258,8 @@ class FeedPage(QObject):
         self.viewer_volume = 100  # percent, as it was last set in the viewer
         self.viewer_volume_start = None  # the volume when Kexvyn starts, or None: the last used
         self.viewer_prompt = False  # the viewer's Prompt panel is open
-        self.prompt = (None, "", "")  # the last file whose prompt was read: (path, positive, negative)
+        self.viewer_settings = False  # and its Settings part
+        self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
         self.viewer_place = ""  # the size and place it had last, as text
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
@@ -363,6 +364,7 @@ class FeedPage(QObject):
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_place": self.viewer_place,
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
+                "viewer_settings": self.viewer_settings,
                 "viewer_volume": self.viewer_volume, "viewer_volume_start": self.viewer_volume_start,
                 "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode,
                 "feed_delete_ask": self.delete_ask}
@@ -403,6 +405,8 @@ class FeedPage(QObject):
             self.viewer_place = data["viewer_place"]
         if isinstance(data.get("viewer_prompt"), bool):
             self.viewer_prompt = data["viewer_prompt"]
+        if isinstance(data.get("viewer_settings"), bool):
+            self.viewer_settings = data["viewer_settings"]
         if isinstance(data.get("viewer_sound"), bool):
             self.viewer_sound = self.viewer_sound_start = data["viewer_sound"]
         if type(data.get("viewer_volume")) is int and 0 < data["viewer_volume"] <= 100:
@@ -955,7 +959,7 @@ class FeedPage(QObject):
         if where:
             parts.append(f"In the gallery: {where}")
         ui.feedMeta.setText("   ·   ".join(parts))
-        positive, negative = self.read_prompt(path)
+        positive, negative, _settings = self.read_prompt(path)
         ui.feedPositiveView.setPlainText(positive)
         ui.feedNegativeView.setPlainText(negative)
         ui.feedPositiveView.setPlaceholderText("No prompt found in this file")
@@ -964,14 +968,14 @@ class FeedPage(QObject):
 
     def read_prompt(self, path):
         try:
-            positive, negative, _rows = comfy.read(path)
+            positive, negative, settings = comfy.read(path)
         except Exception:  # noqa: BLE001  a file being written, or not one ComfyUI made
-            positive, negative = "", ""
-        self.prompt = (path, positive, negative)
-        return positive, negative
+            positive, negative, settings = "", "", []
+        self.prompt = (path, positive, negative, settings)
+        return positive, negative, settings
 
     def prompt_of(self, path):
-        """The file's positive and negative prompt, for the viewer. Mostly read already, for the Feed's details."""
+        """The file's positive and negative prompt and settings, for the viewer. Mostly read already, for the Feed."""
         return self.prompt[1:] if self.prompt[0] == path else self.read_prompt(path)
 
     def show_preview(self, path):

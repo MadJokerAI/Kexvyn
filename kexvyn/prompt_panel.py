@@ -1,12 +1,19 @@
-"""The viewer's Prompt panel: the positive and the negative prompt of the file shown, each with a Copy button."""
-from PySide6.QtCore import Qt
+"""The viewer's Prompt panel: the positive and the negative prompt of the file shown, each with a Copy button.
+
+At the bottom is Settings (model, LoRA, seed and so on). Its up arrow opens it over the negative prompt, and over the
+positive one too when the list needs the room; the down arrow hides it again.
+"""
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from . import theme
-from .widgets import copy_text
+from .widgets import copy_setting, copy_text, settings_text, show_settings, shown_settings
 
 WIDTH = 320
+EDGE = 12  # pixels between the panel's edge and what is in it, above and below
+HEADER = 42  # the height of the arrow with Settings under it
 GREEN, RED = "#4ade80", "#f87171"  # as on the Feed
 
 
@@ -19,17 +26,108 @@ class PromptText(QPlainTextEdit):
             event.ignore()
 
 
+class SettingsText(QTextBrowser):
+    """The settings, with a copy icon at the model, LoRA and seed. Keys: as PromptText."""
+    keyPressEvent = PromptText.keyPressEvent
+
+
+class SettingsSheet(QWidget):
+    """The arrow with Settings under it, and the list they open. It lies over the bottom of the Prompt panel."""
+    toggled = Signal(bool)
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.setObjectName("settingsSheet")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)  # solid, as it covers the prompts
+        self.setStyleSheet("QWidget#settingsSheet { background: %s; }" % theme.color("#13151a").name())
+        self.opened = False
+        self.header = QPushButton(self)
+        self.header.setStyleSheet("QPushButton { background: transparent; border: none; }")
+        self.header.setFixedHeight(HEADER)
+        self.header.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the arrow keys stay with the viewer
+        self.header.setAutoDefault(False)
+        self.header.clicked.connect(lambda: self.toggled.emit(not self.opened))
+        self.arrow, word = QLabel(self.header), QLabel("Settings", self.header)
+        self.arrow.setProperty("iconSize", 18)
+        inside = QVBoxLayout(self.header)
+        inside.setContentsMargins(0, 2, 0, 4)
+        inside.setSpacing(0)
+        for label in (self.arrow, word):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # a click on them is on the button
+            inside.addWidget(label)
+        self.view = SettingsText(self)
+        self.view.setOpenLinks(False)
+        self.view.setFrameShape(QFrame.Shape.NoFrame)
+        self.view.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.view.setStyleSheet("QTextBrowser { background: %s; border-radius: 8px; padding: 2px 4px; }"
+                                % theme.color("#2a2e37").name())
+        self.view.anchorClicked.connect(lambda url: copy_setting(self.view, url))
+        self.copy = copy_button(self, "Copy all the settings")
+        self.copy.clicked.connect(lambda: copy_text(settings_text(shown_settings(self.view)), self.copy))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 0, 14, EDGE)
+        layout.setSpacing(4)
+        top = QGridLayout()  # the copy button lies over the header's right end
+        top.addWidget(self.header, 0, 0)
+        top.addWidget(self.copy, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(top)
+        layout.addWidget(self.view, 1)
+        self.set_open(False)
+
+    def set_open(self, on):
+        self.opened = on
+        theme.set_icon(self.arrow, "chevron-down" if on else "chevron-up")
+        self.header.setToolTip("Hide the settings" if on else "Show the settings: model, LoRA, seed and so on")
+        self.view.setVisible(on)
+        self.copy.setVisible(on)
+
+    def show_rows(self, rows):
+        show_settings(self.view, rows)
+        if not rows:
+            self.view.setPlainText("No settings found in this file")
+        self.copy.setEnabled(bool(rows))
+
+    def place(self, top):
+        """Over the panel's bottom. top: where the negative prompt starts; a longer list goes higher up."""
+        panel = self.parentWidget()
+        height = HEADER + EDGE
+        if self.opened:
+            text = self.view.document().clone()  # measured at its own width, without moving the one shown
+            text.setTextWidth(panel.width() - 28 - 8 - 12)  # less the margins, the padding and a scroll bar
+            needed = height + 4 + round(text.size().height()) + 8
+            height = min(panel.height(), max(panel.height() - top, needed))
+        self.setGeometry(0, panel.height() - height, panel.width(), height)
+        self.raise_()
+
+
+def copy_button(parent, tip):
+    button = QPushButton(parent)
+    button.setProperty("copyButton", True)  # looks like the ones on the Gallery page
+    button.setMinimumWidth(26)
+    button.setFixedHeight(22)
+    button.setToolTip(tip)
+    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the arrow keys stay with the viewer
+    button.setAutoDefault(False)
+    theme.set_icon(button, "copy", "#8b93a3")
+    return button
+
+
 class PromptPanel(QWidget):
+    settingsToggled = Signal(bool)  # Settings was opened or hidden
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedWidth(WIDTH)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(14, EDGE, 14, EDGE + HEADER)  # room for the hidden Settings
         layout.setSpacing(8)
         self.positive, self.copy_positive = self.part(layout, "Positive", GREEN, 2)
         self.negative, self.copy_negative = self.part(layout, "Negative", RED, 1)
         self.positive.setPlaceholderText("No prompt found in this file")
         self.negative.setPlaceholderText("No negative prompt found in this file")
+        self.settings = SettingsSheet(self)
+        self.settings.toggled.connect(self.open_settings)
 
     def part(self, layout, title, colour, share):
         """A title with its Copy button, and the text under it. share: how much of the height it gets."""
@@ -38,14 +136,7 @@ class PromptPanel(QWidget):
         text = PromptText(self)
         text.setReadOnly(True)
         text.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # no blue frame until it is clicked
-        copy = QPushButton(self)
-        copy.setProperty("copyButton", True)  # looks like the ones on the Gallery page
-        copy.setMinimumWidth(26)
-        copy.setFixedHeight(22)
-        copy.setToolTip(f"Copy the {title.lower()} prompt")
-        copy.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the arrow keys stay with the viewer
-        copy.setAutoDefault(False)
-        theme.set_icon(copy, "copy", "#8b93a3")
+        copy = copy_button(self, f"Copy the {title.lower()} prompt")
         copy.clicked.connect(lambda: copy_text(text.toPlainText(), copy))
         row = QHBoxLayout()
         row.addWidget(label, 1)
@@ -54,7 +145,22 @@ class PromptPanel(QWidget):
         layout.addWidget(text, share)
         return text, copy
 
-    def show_prompt(self, positive, negative):
+    def open_settings(self, on):
+        self.settings.set_open(on)
+        self.place_settings()
+        self.settingsToggled.emit(on)
+
+    def place_settings(self):
+        self.settings.place(self.copy_negative.y() - 4)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.layout().activate()  # so Negative is in its new place
+        self.place_settings()
+
+    def show_prompt(self, positive, negative, rows=()):
+        self.settings.show_rows(rows)
+        self.place_settings()
         for view, button, text in ((self.positive, self.copy_positive, positive),
                                    (self.negative, self.copy_negative, negative)):
             if view.toPlainText() != text:

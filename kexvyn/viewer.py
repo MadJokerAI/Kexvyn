@@ -9,7 +9,7 @@
 - Clips play round and round, with sound unless it is turned off (M, or in Settings). Space or a click on the clip
   pauses; on a picture Space goes to the next file. The bar over the clip (clip_bar.py) does the same, and jumps around in it.
 - + Gallery and - Gallery work on the file shown, through the Feed's own buttons.
-- Prompt (or P) opens a panel with the file's prompts, to read and copy. It stays open from file to file.
+- Prompt (or P) opens a panel with the file's prompts and settings, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
   The work is done by photo_edit.PhotoEdit; Save makes a new file beside the original (…_edit.png).
 
@@ -496,6 +496,8 @@ class Viewer(QDialog):
         body.addWidget(self.canvas, 1)
         self.prompt_panel = PromptPanel(self)
         self.prompt_panel.hide()
+        self.prompt_panel.open_settings(feed.viewer_settings)  # open when it was open the last time
+        self.prompt_panel.settingsToggled.connect(self.remember_settings)
         body.addWidget(self.prompt_panel)
         self.panel = EditPanel(self)
         # the panel scrolls when the window is too short for it
@@ -764,11 +766,14 @@ class Viewer(QDialog):
         self.show_prompt()
         self.prompt_panel.setVisible(on)
 
+    def remember_settings(self, on):
+        self.feed.viewer_settings = on
+
     def show_prompt(self):
         """The prompt of the file shown. Only read while the panel is open."""
         if self.prompt_button.isChecked():
             path = self.path()
-            self.prompt_panel.show_prompt(*(self.feed.prompt_of(path) if path else ("", "")))
+            self.prompt_panel.show_prompt(*(self.feed.prompt_of(path) if path else ("", "", [])))
 
     # ----- correcting the picture
     def set_editing(self, on):

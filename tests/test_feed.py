@@ -549,6 +549,36 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((panel.positive.toPlainText(), panel.copy_positive.isEnabled()), ("", False))
         QTest.keyClick(panel.positive, Qt.Key.Key_Left)
         self.assertEqual((panel.positive.toPlainText(), panel.copy_positive.isEnabled()), (positive, True))
+        # Settings: hidden at first; the arrow opens them over the negative prompt
+        sheet = panel.settings
+        self.assertFalse(sheet.view.isVisible() or sheet.copy.isVisible())
+        self.assertLessEqual(panel.negative.geometry().bottom(), sheet.y())  # nothing is covered
+        self.click(sheet.header)
+        self.assertTrue(sheet.view.isVisible())
+        self.assertLessEqual(sheet.y(), panel.copy_negative.y())
+        self.assertEqual(sheet.geometry().bottom(), panel.rect().bottom())
+        self.assertIn("Model", sheet.view.toPlainText())
+        picture = panel.grab().toImage()  # solid: the positive prompt doesn't show through beside the arrow
+        ratio = picture.devicePixelRatio()
+        self.assertEqual(picture.pixelColor(round(40 * ratio), round((sheet.y() + 20) * ratio)),
+                         picture.pixelColor(round(4 * ratio), round(60 * ratio)))
+        with patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard):
+            self.click(sheet.copy)
+        self.assertIn("Model: ", self.copied[-1])
+        # a long list goes over the positive prompt too, but never outside the panel
+        rows = [(f"Setting {number}", "value") for number in range(200)]
+        panel.show_prompt(positive, negative, rows[:3])
+        low = sheet.y()
+        panel.show_prompt(positive, negative, rows)
+        self.assertLess(sheet.y(), low)
+        self.assertEqual(sheet.y(), 0)
+        QTest.keyClick(sheet.view, Qt.Key.Key_Right)  # the next file; open there too
+        self.assertEqual(sheet.view.toPlainText(), "No settings found in this file")
+        self.assertFalse(sheet.copy.isEnabled())
+        QTest.keyClick(v, Qt.Key.Key_Left)
+        self.click(sheet.header)  # hidden again
+        self.assertFalse(sheet.view.isVisible())
+        self.click(sheet.header)
         # beside the Edit panel, and remembered
         self.click(v.edit_button)
         self.assertTrue(panel.isVisible() and v.panel_area.isVisible())
@@ -559,7 +589,7 @@ class FeedTest(unittest.TestCase):
         self.select("b.png")
         self.feed.open_viewer()
         v = self.feed.viewer
-        self.assertTrue(v.prompt_panel.isVisible())
+        self.assertTrue(v.prompt_panel.isVisible() and v.prompt_panel.settings.view.isVisible())
         self.assertEqual(v.prompt_panel.positive.toPlainText(), positive)
         self.assertIsNot(v.focusWidget(), v.prompt_panel.positive)  # not as if it was clicked
         QTest.keyClick(v, Qt.Key.Key_P)
