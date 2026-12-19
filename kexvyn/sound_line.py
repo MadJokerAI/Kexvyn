@@ -5,6 +5,7 @@ to the other; before the first and after the last it stays as it is there. No po
 The drawing (timeline.py), the playing (app.py) and the merging (merge.py) all use this, so what you see is what you hear.
 """
 NORMAL, LOUDEST = 100, 200  # percent
+SAME = 0.01  # seconds: a point this close to a clip's start or end is the one there
 
 
 def level_at(points, seconds):
@@ -17,6 +18,18 @@ def level_at(points, seconds):
         if seconds < end:
             return low + (high - low) * (seconds - start) / (end - start)
     return points[-1][1]
+
+
+def part(points, seconds):
+    """The line of a clip that long, as (the points before it, its own, those after it). Its own always start with a
+    point at 0 and end with one at its end. The others are from before the clip was split or trimmed: they are kept,
+    so the line is still there when the clip is made longer again."""
+    start = next((level for at, level in reversed(points) if abs(at) <= SAME), None)
+    end = next((level for at, level in points if abs(at - seconds) <= SAME), None)
+    own = ((0.0, round(level_at(points, 0)) if start is None else start),
+           *(point for point in points if SAME < point[0] < seconds - SAME),
+           (seconds, round(level_at(points, seconds)) if end is None else end))
+    return tuple(p for p in points if p[0] < -SAME), own, tuple(p for p in points if p[0] > seconds + SAME)
 
 
 def moved(points, seconds):

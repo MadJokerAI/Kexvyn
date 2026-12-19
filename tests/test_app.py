@@ -3713,9 +3713,11 @@ class AppTest(unittest.TestCase):
         # 10% at the start, 100% at the end of c, as drawn by the mouse
         self.sound_drag(place(2, 0.02, 100), place(2, 0.02, 10))
         line = window.item_of(c).data(kexvyn_app.SOUND_ROLE)
-        self.assertEqual([tuple(point) for point in line], [(0.0, 10)])  # one point: the whole clip
+        self.assertEqual([(round(at, 1), level) for at, level in line], [(0.0, 10), (3.0, 100)])  # the end stays
         self.assertEqual(window.current_key(), c)  # selected, to hear it
-        self.sound_drag(place(2, 2.98, 10), place(2, 2.98, 101))  # close to 100% is 100%
+        self.sound_drag(place(2, 2.98, 100), place(2, 1.0, 40))  # the first and the last only go up and down
+        self.assertEqual([(round(at, 1), level) for at, level in strip.clips[2].sound], [(0.0, 10), (3.0, 40)])
+        self.sound_drag(place(2, 2.98, 40), place(2, 2.98, 101))  # close to 100% is 100%
         strip.grab()
 
         def points():
@@ -3732,12 +3734,21 @@ class AppTest(unittest.TestCase):
         with patch.object(window, "show_menu") as menu:
             QTest.mouseClick(strip, Qt.MouseButton.RightButton, pos=place(2, *points()[1]).toPoint())
             self.assertEqual((points(), menu.called), ([(0.0, 10), (3.0, 100)], False))
+            QTest.mouseClick(strip, Qt.MouseButton.RightButton, pos=place(2, 2.98, 100).toPoint())
+            self.assertEqual((points(), menu.call_count), ([(0.0, 10), (3.0, 100)], 1))  # an end point always stays
             QTest.mouseClick(strip, Qt.MouseButton.RightButton, pos=place(2, 1.5, 150).toPoint())
-            self.assertTrue(menu.called)
+            self.assertEqual(menu.call_count, 2)
         self.click(ui.undoPiecesButton)
         self.assertEqual(len(points()), 3)
         self.click(ui.undoPiecesButton)
         self.assertEqual(points(), [(0.0, 10), (3.0, 100)])
+        # a clip dragged back to 100% at both ends is as it was before
+        self.sound_drag(place(0, 0.02, 100), place(0, 0.02, 60))
+        self.assertTrue(strip.clips[0].sound)
+        self.sound_drag(place(0, 0.02, 60), place(0, 0.02, 100))
+        self.assertEqual(strip.clips[0].sound, ())
+        for _ in range(2):
+            self.click(ui.undoPiecesButton)
         # heard while playing: the player follows the line
         ui.fileList.setCurrentItem(window.item_of(c))
         wait_for(lambda: ui.previewButton.isEnabled() and not window.loading)
@@ -3807,6 +3818,9 @@ class AppTest(unittest.TestCase):
         self.assertEqual([level(jump, at) for at in (-1, 1, 1.5, 2, 3, 9)], [10, 30, 40, 200, 150, 100])
         self.assertEqual(sound_line.tidy([[3, 50], [1, 900], ["x", 1], [1], None, [float("nan"), 5], [2, True]]), ((1, 200), (3, 50)))
         self.assertEqual(sound_line.tidy("no line"), ())
+        # the part of a line inside a clip has a point at each end, and keeps the points outside it
+        self.assertEqual(sound_line.part((), 3), ((), ((0.0, 100), (3, 100)), ()))
+        self.assertEqual(sound_line.part(((-2, 0), (2, 80), (6, 0)), 4), (((-2, 0),), ((0.0, 40), (2, 80), (4, 40)), ((6, 0),)))
         # FFmpeg's filter gives the same levels, also for a piece from the middle of the line, and a jump
         ffmpeg("-f", "lavfi", "-i", "sine=duration=5", self.dir / "tone.wav")
         for line in (jump, sound_line.moved(jump, -1), ((-3, 0), (6, 90))):

@@ -4,7 +4,7 @@ A block is as wide as its clip is long and shows a few frames of it. The gap sho
 Click a clip or a gap to select it, drag a clip to move it, drag a clip's edge to trim it, right-click for the
 menus. The window decides what the clicks do: this widget only draws and reports.
 With Sound on, each block shows its sound line instead (see sound_line.py): click the line for a new point, drag a
-point, right-click it to remove it.
+point, right-click it to remove it. The points at a clip's start and end are always there, and only go up and down.
 """
 from dataclasses import dataclass
 
@@ -28,7 +28,7 @@ HANDLE = 22  # the round handle on top of the playhead: drag it along the clips;
 TOP = 14  # room above the blocks for the handle
 POINT = 4.5  # a point of the sound line: its radius
 NEAR = 9  # this close to a point or the sound line, a click is for it
-SNAP = 6  # a point this close to a block's side goes to the very start or end
+INSIDE = 0.02  # seconds: a point between the first and the last stays this far from them
 SOUND_COLOUR = "#fbbf24"
 SCROLLBAR = 14  # room below the blocks for the scroll bar
 
@@ -160,8 +160,15 @@ class Strip(QWidget):
 
     # ----- the sound line
     def line_of(self, index):
-        """A clip's sound line, also while it is being dragged."""
-        return tuple(self.bend[2]) if self.bend and self.bend[0] == index else self.clips[index].sound
+        """A clip's sound line, from its start to its end, also while it is being dragged."""
+        if self.bend and self.bend[0] == index:
+            return tuple(self.bend[2])
+        return sound_line.part(self.clips[index].sound, self.clips[index].seconds)[1]
+
+    def changed_line(self, index, points):
+        """Report a clip's new line, with the points outside the clip as they were."""
+        before, _own, after = sound_line.part(self.clips[index].sound, self.clips[index].seconds)
+        self.owner.soundChanged.emit(self.clips[index].path, (*before, *points, *after))
 
     @staticmethod
     def sound_y(rect, level):
@@ -176,12 +183,8 @@ class Strip(QWidget):
         return 100 if abs(level - 100) <= 3 else level  # 100% is easy to hit
 
     def seconds_for(self, index, x):
-        rect, seconds = self.block_rects[index], self.clips[index].seconds
-        if x - rect.left() <= SNAP:
-            return 0.0
-        if rect.right() - x <= SNAP:
-            return seconds
-        return (x - rect.left()) / rect.width() * seconds
+        rect = self.block_rects[index]
+        return max(0.0, min(1.0, (x - rect.left()) / rect.width())) * self.clips[index].seconds
 
     def point_place(self, index, point):
         """Where a point is drawn: at the very start or end just inside the block, so all of it can be seen."""
@@ -189,18 +192,18 @@ class Strip(QWidget):
         x = rect.left() + point[0] / (self.clips[index].seconds or 1) * rect.width()
         return QPointF(max(rect.left() + POINT + 1, min(rect.right() - POINT - 1, x)), self.sound_y(rect, point[1]))
 
-    def shown_points(self, index):
-        """The numbers of the points inside the clip. A clip that was split or trimmed can have others outside it."""
-        seconds = self.clips[index].seconds or 0
-        return [n for n, (at, _level) in enumerate(self.line_of(index)) if -0.01 <= at <= seconds + 0.01]
-
     def point_at(self, index, place):
         """The number of the point under the mouse, or -1."""
         def distance(number):
             away = self.point_place(index, self.line_of(index)[number]) - place
             return max(abs(away.x()), abs(away.y()))
-        nearest = min(self.shown_points(index), key=distance, default=-1)
-        return nearest if nearest >= 0 and distance(nearest) <= NEAR else -1
+        if self.clips[index].seconds is None:
+            return -1
+        nearest = min(range(len(self.line_of(index))), key=distance)
+        return nearest if distance(nearest) <= NEAR else -1
+
+    def is_end(self, index, number):
+        return number in (0, len(self.line_of(index)) - 1)
 
     def on_line(self, index, place):
         rect = self.block_rects[index]
@@ -211,25 +214,24 @@ class Strip(QWidget):
         """The left button on a block with Sound on. True when it was for the line."""
         if self.clips[index].seconds is None:
             return False
-        points, number = list(self.clips[index].sound), self.point_at(index, place)
+        points, number = list(self.line_of(index)), self.point_at(index, place)
         if number < 0:
             if not self.on_line(index, place):
                 return False
             at = self.seconds_for(index, place.x())  # a new point, where the line is now
-            number = sum(point[0] <= at for point in points)
+            number = max(1, min(len(points) - 1, sum(point[0] <= at for point in points)))
             points.insert(number, (at, round(sound_line.level_at(points, at))))
         self.bend = [index, number, points]
         self.update()
         return True
 
     def bend_to(self, place):
-        """Drag the point: it stays between the ones beside it, and inside the clip."""
+        """Drag the point: it stays between the ones beside it. The first and the last only go up and down."""
         index, number, points = self.bend
-        at = self.seconds_for(index, place.x())
-        if number > 0:
-            at = max(at, points[number - 1][0])
-        if number < len(points) - 1:
-            at = min(at, points[number + 1][0])
+        at = points[number][0]
+        if 0 < number < len(points) - 1:
+            at = min(max(self.seconds_for(index, place.x()), points[number - 1][0], INSIDE),
+                     points[number + 1][0], self.clips[index].seconds - INSIDE)
         points[number] = (at, self.level_for(self.block_rects[index], place.y()))
         self.update()
 
@@ -255,10 +257,10 @@ class Strip(QWidget):
             where = event.globalPosition().toPoint()
             if gap >= 0:
                 self.owner.cutMenuRequested.emit(gap, where)
-            elif clip >= 0 and self.sounding and self.bend is None and self.point_at(clip, point) >= 0:
-                number = self.point_at(clip, point)
-                line = self.clips[clip].sound
-                self.owner.soundChanged.emit(self.clips[clip].path, line[:number] + line[number + 1:])
+            elif (clip >= 0 and self.sounding and self.bend is None and (number := self.point_at(clip, point)) >= 0
+                  and not self.is_end(clip, number)):
+                line = self.line_of(clip)
+                self.changed_line(clip, line[:number] + line[number + 1:])
             elif clip >= 0:
                 self.owner.clipMenuRequested.emit(self.clips[clip].path, where)
             return
@@ -345,10 +347,10 @@ class Strip(QWidget):
         on_line = known and number < 0 and self.on_line(clip, point)
         self.setCursor(Qt.CursorShape.SizeAllCursor if number >= 0 else
                        Qt.CursorShape.PointingHandCursor if on_line else Qt.CursorShape.ArrowCursor)
-        tip = (f"{point_text(self.clips[clip].sound[number])}\nDrag it up or down for the volume, sideways for the time. "
-               "Right-click to remove it" if number >= 0 else
+        tip = (f"{point_text(self.line_of(clip)[number])}\nDrag it up or down for the volume" +
+               ("" if self.is_end(clip, number) else ", sideways for the time. Right-click to remove it") if number >= 0 else
                "Click to add a point, or drag it straight to its place" if on_line else
-               "The line is how loud the clip is: 100% is the dashed line. Click the line to add a point")
+               "The line is how loud the clip is: 100% is the dashed line. Drag its points, or click the line to add one")
         if tip != self.toolTip():
             self.setToolTip(tip)
 
@@ -357,8 +359,8 @@ class Strip(QWidget):
             index, _number, points = self.bend
             self.bend = None
             self.update()
-            if tuple(points) != self.clips[index].sound:
-                self.owner.soundChanged.emit(self.clips[index].path, tuple(points))
+            if tuple(points) != self.line_of(index):
+                self.changed_line(index, points)
             return
         if self.scrub is not None:
             moved = self.scrub[1]
@@ -469,9 +471,8 @@ class Strip(QWidget):
 
         def place(at):
             return QPointF(rect.left() + at / seconds * rect.width(), self.sound_y(rect, sound_line.level_at(line, at)))
-        shown = [line[number] for number in self.shown_points(index)]
         path = QPainterPath(place(0))
-        for at, level in shown:  # a point's own level, as two at one moment make a jump
+        for at, level in line:  # a point's own level, as two at one moment make a jump
             path.lineTo(QPointF(rect.left() + at / seconds * rect.width(), self.sound_y(rect, level)))
         path.lineTo(place(seconds))
         p.save()
@@ -492,7 +493,7 @@ class Strip(QWidget):
         if self.sounding:
             p.setPen(QPen(QColor("#1d2027"), 1.5))
             p.setBrush(QColor(SOUND_COLOUR))
-            for point in shown:
+            for point in line:
                 p.drawEllipse(self.point_place(index, point), POINT, POINT)
         p.restore()
         if self.sounding and self.clips[index].path == self.selected_clip:  # its frame, darkened above

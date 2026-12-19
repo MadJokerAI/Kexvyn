@@ -2717,7 +2717,8 @@ class MainWindow(QObject):
         self.remember_pieces()
         start = self.span_of(item)[0] or 0.0
         line = tuple((round(at, 3), level) for at, level in sound_line.moved(points, start))
-        item.setData(SOUND_ROLE, line or None)
+        untouched = len(line) <= 2 and all(level == sound_line.NORMAL for _at, level in line)
+        item.setData(SOUND_ROLE, None if untouched else line)
         if not self.playing:
             self.ui.fileList.setCurrentItem(item)  # so Play lets you hear it
         self.refresh()
