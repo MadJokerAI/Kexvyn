@@ -17,15 +17,11 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSlider
 
 from . import merge as merging
 from . import theme, video
+from .clip_bar import clock
 from .gallery_page import Task
 from .viewer import Canvas
 
 LONGEST_SIDE = 854  # pixels: the preview's size (854 x 480 for a widescreen clip)
-
-
-def clock(ms):
-    seconds = max(0, ms) // 1000
-    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 class PreviewWindow(QDialog):

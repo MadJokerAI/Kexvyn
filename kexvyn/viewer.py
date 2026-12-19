@@ -6,7 +6,8 @@
 - Not zoomed in, dragging the picture drags the file out: onto ComfyUI in the browser (which opens the
   workflow saved in it), or into a folder. The grip button in the top bar does that at any zoom.
   The file is copied there, never moved.
-- Clips play with the sound off, round and round.
+- Clips play round and round, with the sound off until it is turned on (M). Space pauses; on a picture it goes
+  to the next file. The bar over the clip (clip_bar.py) does the same, and jumps around in it.
 - + Gallery and - Gallery work on the file shown, through the Feed's own buttons.
 - Prompt (or P) opens a panel with the file's prompts, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
@@ -21,11 +22,12 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
-from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
 
 from . import theme
+from .clip_bar import ClipBar
 from .edit_panel import EditPanel
 from .gallery import free_path, is_image, is_video
 from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
@@ -529,16 +531,27 @@ class Viewer(QDialog):
         self.fit_wanted = False  # a clip opened at the picture's size: known when its first frame arrives
         self.last_saved = None
 
-        # clips: played without sound (no audio output), round and round
+        # clips: played round and round, without sound (no audio output) until it is turned on
         self.sink = QVideoSink(self)
         self.player = QMediaPlayer(self)
         self.player.setVideoSink(self.sink)
         self.player.setLoops(QMediaPlayer.Loops.Infinite)
         self.sink.videoFrameChanged.connect(self.show_frame)
+        self.audio = None  # made when the sound is first turned on
+        self.clip_bar = bar = ClipBar(self.canvas)
+        self.canvas.installEventFilter(self)  # the mouse moving over a clip shows the bar
+        bar.pauseWanted.connect(self.toggle_pause)
+        bar.soundWanted.connect(self.toggle_sound)
+        bar.jumpWanted.connect(self.player.setPosition)
+        self.player.durationChanged.connect(bar.show_length)
+        self.player.positionChanged.connect(bar.show_time)
+        self.player.hasAudioChanged.connect(lambda _has: self.show_sound())
+        self.set_sound(feed.viewer_sound)
 
         self.keys = {Qt.Key.Key_Right: lambda: self.step(1), Qt.Key.Key_Left: lambda: self.step(-1),
                 Qt.Key.Key_PageDown: lambda: self.step(1), Qt.Key.Key_PageUp: lambda: self.step(-1),
-                Qt.Key.Key_Space: lambda: self.step(1),
+                Qt.Key.Key_Space: lambda: self.toggle_pause() if self.clip_shown() else self.step(1),
+                Qt.Key.Key_M: self.toggle_sound,
                 Qt.Key.Key_Home: lambda: self.go(0), Qt.Key.Key_End: lambda: self.go(len(self.paths) - 1),
                 Qt.Key.Key_Plus: lambda: self.canvas.zoom_by(ZOOM_STEP),
                 Qt.Key.Key_Equal: lambda: self.canvas.zoom_by(ZOOM_STEP),  # + without Shift
@@ -621,6 +634,7 @@ class Viewer(QDialog):
             for button in (self.prev_button, self.next_button, self.edit_button):
                 button.setEnabled(False)
             self.edit_button.setChecked(False)
+            self.clip_bar.put_away()
             self.show_prompt()
             self.show_buttons()
             return
@@ -633,6 +647,7 @@ class Viewer(QDialog):
         self.edit_button.setChecked(False)  # another file: the Edit panel closes (see set_editing)
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
+        self.clip_bar.put_away()
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
         self.setWindowTitle(f"{Path(path).name} – Kexvyn")
         self.name.setText(Path(path).name)
@@ -648,6 +663,9 @@ class Viewer(QDialog):
             self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…", real=QSize())
             self.player.setSource(QUrl.fromLocalFile(path))
             self.player.play()
+            self.clip_bar.show_paused(False)
+            self.show_sound()
+            self.clip_bar.wake()
         else:
             reader = QImageReader(path)
             reader.setAutoTransform(True)  # turned the way the camera meant
@@ -677,6 +695,33 @@ class Viewer(QDialog):
                 if not self.isMaximized() and not self.isFullScreen():
                     self.fit_window(image.size())
             self.canvas.set_image(image, keep_view=True)
+
+    # ----- clips: pause and sound
+    def clip_shown(self):
+        return bool(self.shown) and is_video(self.shown)
+
+    def toggle_pause(self):
+        if not self.clip_shown():
+            return
+        paused = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        self.player.pause() if paused else self.player.play()
+        self.clip_bar.show_paused(paused)
+        self.clip_bar.wake()
+
+    def toggle_sound(self):
+        if self.clip_shown() and self.player.hasAudio():
+            self.feed.viewer_sound = not self.feed.viewer_sound  # also for the next clips
+            self.set_sound(self.feed.viewer_sound)
+            self.clip_bar.wake()
+
+    def set_sound(self, on):
+        if on and self.audio is None:
+            self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio if on else None)
+        self.show_sound()
+
+    def show_sound(self):
+        self.clip_bar.show_sound(self.feed.viewer_sound, self.player.hasAudio())
 
     def show_buttons(self):
         path = self.path()
@@ -976,7 +1021,13 @@ class Viewer(QDialog):
             file_drag(self, path, QPixmap.fromImage(picture) if picture is not None else None)
 
     def eventFilter(self, watched, event):
-        """The grip button: pressing and moving it drags the file out."""
+        """The grip button: pressing and moving it drags the file out. The mouse over a clip: its bar shows."""
+        if watched is self.canvas:
+            if event.type() == QEvent.Type.MouseMove and self.clip_shown():
+                self.clip_bar.wake()
+            elif event.type() == QEvent.Type.Resize:
+                self.clip_bar.place()
+            return False
         if watched is self.drag_button and event.type() == QEvent.Type.MouseMove \
                 and event.buttons() & Qt.MouseButton.LeftButton:
             self.drag_out()
@@ -1002,6 +1053,8 @@ class Viewer(QDialog):
             if self.canvas.cropping():
                 self.apply_crop()
             return
+        if key == Qt.Key.Key_Space and event.isAutoRepeat() and self.clip_shown():
+            return  # held down: pause once, not on and off
         if self.canvas.cropping() and key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_PageUp,
                                               Qt.Key.Key_PageDown, Qt.Key.Key_Space, Qt.Key.Key_Home, Qt.Key.Key_End):
             return  # no other file while cropping

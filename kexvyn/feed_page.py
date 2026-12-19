@@ -253,6 +253,7 @@ class FeedPage(QObject):
         self.closing = False
         self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         self.viewer_size = SIZE_WINDOW  # how large the viewer opens: one of the SIZE_ choices
+        self.viewer_sound = False  # the viewer plays clips with sound; off again each time Kexvyn starts
         self.viewer_prompt = False  # the viewer's Prompt panel is open
         self.prompt = (None, "", "")  # the last file whose prompt was read: (path, positive, negative)
         self.viewer_place = ""  # the size and place it had last, as text

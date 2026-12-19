@@ -13,7 +13,7 @@ import test_app  # noqa: E402  draws windows off-screen, as all the tests do; al
 from test_app import ffmpeg, wait_for
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QMouseEvent, QPainter,
+from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QKeyEvent, QMouseEvent, QPainter,
                            QWheelEvent)
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
@@ -365,6 +365,81 @@ class FeedTest(unittest.TestCase):
             self.assertFalse(canvas.zoomed_in())
             self.drag(v.drag_button)  # the grip drags it out at any zoom
             self.assertEqual(len(dragged), 2)
+        v.close()
+
+    def test_viewer_clip_controls(self):
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:d=4", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p",
+               self.output / "sound.mp4")
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:d=2", "-pix_fmt", "yuv420p", self.output / "silent.mp4")
+        for age, name in enumerate(("sound.mp4", "silent.mp4")):
+            os.utime(self.output / name, (time.time() - age,) * 2)
+        self.picture("still.png", age=30)
+        self.open_feed()
+        self.watch(self.output)
+        self.select("sound.mp4")
+
+        class Silent(viewer_module.QAudioOutput):  # the tests never make a sound
+            def __init__(self, parent=None):
+                super().__init__(parent)
+                self.setMuted(True)
+        patcher = patch.object(viewer_module, "QAudioOutput", Silent)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        bar, player = v.clip_bar, v.player
+        playing = QMediaPlayer.PlaybackState.PlayingState
+        wait_for(lambda: player.position() > 200 and player.hasAudio(), 15)
+        self.assertTrue(bar.isVisible())
+        self.assertTrue(bar.time.text().endswith("/ 0:04"))
+        # Space and the button pause and play; held down, Space pauses once
+        QTest.keyClick(v, Qt.Key.Key_Space)
+        self.assertNotEqual(player.playbackState(), playing)
+        self.assertEqual(v.name.text(), "sound.mp4")  # still this file
+        again = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier, " ", True)
+        QApplication.sendEvent(v, again)
+        self.assertNotEqual(player.playbackState(), playing)
+        bar.hide_if_idle()
+        self.assertTrue(bar.isVisible())  # stays while paused
+        # a click on the slider jumps, also while paused
+        slider = bar.slider
+        QTest.mouseClick(slider, Qt.MouseButton.LeftButton, pos=QPoint(slider.width() * 3 // 4, slider.height() // 2))
+        wait_for(lambda: abs(player.position() - 3000) < 250)
+        self.assertTrue(bar.time.text().startswith("0:0"))
+        self.click(bar.pause_button)
+        self.assertEqual(player.playbackState(), playing)
+        # the sound: off at first, then on, also for the next clip with sound
+        self.assertIsNone(player.audioOutput())
+        QTest.keyClick(v, Qt.Key.Key_M)
+        self.assertIs(player.audioOutput(), v.audio)
+        self.assertEqual(bar.sound_button.toolTip(), "Sound off (M)")
+        position = player.position()
+        wait_for(lambda: player.position() != position)  # plays on
+        # the bar hides, and the mouse over the clip shows it
+        with patch.object(bar, "underMouse", lambda: False):
+            bar.hide_if_idle()
+        self.assertFalse(bar.isVisible())
+        size = v.canvas.size()
+        move = QMouseEvent(QEvent.Type.MouseMove, QPointF(60, 60), QPointF(v.canvas.mapToGlobal(QPoint(60, 60))),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(v.canvas, move)
+        self.assertTrue(bar.isVisible())
+        over = QPointF(slider.mapTo(v, slider.rect().center()))
+        QTest.wheelEvent(v.windowHandle(), over, QPoint(0, -120))  # over the bar too: the next file
+        QApplication.processEvents()
+        self.assertEqual(v.name.text(), "silent.mp4")
+        wait_for(lambda: player.position() > 0, 15)
+        self.assertFalse(bar.sound_button.isEnabled())  # no sound in this one
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual((v.name.text(), bar.isVisible()), ("still.png", False))
+        self.assertEqual(v.canvas.size(), size)  # nothing moved
+        QApplication.sendEvent(v.canvas, move)
+        self.assertFalse(bar.isVisible())  # not over a picture
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        self.assertIs(player.audioOutput(), v.audio)  # the sound is still on
+        wait_for(player.hasAudio, 15)
+        self.click(bar.sound_button)
+        self.assertIsNone(player.audioOutput())
         v.close()
 
     def test_viewer_prompt_panel(self):
