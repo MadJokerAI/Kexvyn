@@ -29,6 +29,7 @@ from . import comfy, video
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 THUMBS = ("thumb.jpg", "thumb_mid.jpg", "thumb_end.jpg")
 PROJECT_FILE = "project.json"  # what makes a folder a project of Merge / Edit (projects.py)
+PROMPT_FILE = "prompt.json"  # what makes a folder a saved prompt (prompts.py)
 VERSIONS = "versions"  # inside an item's folder: the edited versions saved there
 DAMAGED_INFO = "info-damaged.json"  # an unreadable info.json, kept as it was when Rebuild writes a new one
 _FROM_FILE = {}  # prompts read again from an item's own file, by its path and time: see Gallery.details
@@ -135,10 +136,12 @@ def from_system_trash(where, target):
 
 
 def kept_in(path):
-    """"a gallery", "a note" or "a project" when the file is one of theirs, so nothing else may delete it; otherwise ""."""
+    """"a gallery", "a note", "a prompt" or "a project" when the file is one of theirs, so nothing else may delete it; otherwise ""."""
     for folder in list(Path(path).parents)[:2]:  # the file's folder, and the one above: versions/ and .thumbs/
         if (folder / "note.json").is_file() or (folder / "note.json.bak").is_file():
             return "a note"
+        if (folder / PROMPT_FILE).is_file() or (folder / (PROMPT_FILE + ".bak")).is_file():
+            return "a prompt"
         if (folder / PROJECT_FILE).is_file():
             return "a project"
         if (folder.parent / LIST).is_file() and (folder.name.isdigit() or (folder / "info.json").is_file()):

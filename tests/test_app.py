@@ -47,6 +47,7 @@ from kexvyn import feed_page, merge_preview, page_order, project_bar, projects, 
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
+from kexvyn import prompts as kexvyn_prompts
 from kexvyn import sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
@@ -2644,24 +2645,24 @@ class AppTest(unittest.TestCase):
         def shown():
             names = {getattr(self.ui, button): name for name, button in kexvyn_app.PAGE_BUTTONS.items()}
             return [names[button] for button in sorted(names, key=lambda button: button.x())]
-        default = ["video", "images", "gallery", "feed", "projects", "notes", "metadata"]
+        default = ["video", "images", "gallery", "feed", "projects", "prompts", "notes", "metadata"]
         self.assertEqual(shown(), default)
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
         pages = dialog.pageOrderList
-        self.assertEqual([pages.item(row).text() for row in range(7)],
-                         ["Video", "Image", "Gallery", "Feed", "Projects", "Notes & Ideas", "Metadata"])
+        self.assertEqual([pages.item(row).text() for row in range(8)],
+                         ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Notes & Ideas", "Metadata"])
         self.assertFalse(dialog.pageUpButton.isEnabled() or dialog.pageOrderDefaultButton.isEnabled())
-        pages.setCurrentRow(6)
+        pages.setCurrentRow(7)
         self.assertFalse(dialog.pageDownButton.isEnabled())
         self.click(dialog.pageUpButton)
         self.click(dialog.pageUpButton)
         QApplication.processEvents()
-        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "metadata", "projects", "notes"])
+        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "projects", "metadata", "prompts", "notes"])
         self.assertEqual(pages.currentItem().text(), "Metadata")  # still selected, to move it further
         pages.model().moveRow(QModelIndex(), 3, QModelIndex(), 0)  # as a drag does: the Feed first
         QApplication.processEvents()
-        mine = ["feed", "video", "images", "gallery", "metadata", "projects", "notes"]
+        mine = ["feed", "video", "images", "gallery", "projects", "metadata", "prompts", "notes"]
         self.assertEqual(shown(), mine)
         self.click(self.ui.feedPageButton)  # they still open their own pages
         self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
@@ -2674,8 +2675,36 @@ class AppTest(unittest.TestCase):
         self.assertEqual(shown(), default)
         # a page that came later goes to its usual place; nonsense is left out
         self.assertEqual(page_order.tidy(["feed", "video", "gallery", 5, "feed", "gone", []], default),
-                         ["feed", "projects", "notes", "metadata", "video", "images", "gallery"])
+                         ["feed", "projects", "prompts", "notes", "metadata", "video", "images", "gallery"])
         self.assertEqual(page_order.tidy("x", default), default)
+
+    def test_prompts_page_in_the_window(self):
+        """The Prompts page is reached and saved as the others: dropped files, Settings, leaving it and a restart."""
+        ui, window, page = self.ui, self.window, self.window.prompts
+        root, new = self.dir / "prompts", self.dir / "new prompts"
+        self.click(ui.promptsPageButton)
+        self.assertIs(ui.pages.currentWidget(), page.ui)
+        page.set_root(root)
+        window.drop([str(self.logo)])
+        wait_for(lambda: page.prompt is not None and page.prompt.files == [self.logo.name])
+        page.ui.promptPositiveEdit.setPlainText("typed just before leaving")
+        self.click(ui.videoPageButton)
+        self.assertEqual(kexvyn_prompts.load(page.prompt.folder).text, "typed just before leaving")
+        self.click(ui.promptsPageButton)
+        page.ui.promptNegativeEdit.setPlainText("typed just before closing")
+        self.restart()
+        page = self.window.prompts
+        self.click(self.ui.promptsPageButton)
+        self.assertEqual((page.chosen, page.prompt.negative), (str(root), "typed just before closing"))
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertEqual(dialog.promptsFolderPath.toolTip(), str(root))
+        new.mkdir()
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(new)):
+            self.click(dialog.promptsFolderChange)
+        self.assertEqual((page.chosen, dialog.promptsFolderPath.toolTip(), page.prompt), (str(new), str(new), None))
+        self.assertEqual(len(kexvyn_prompts.load_all(root)), 1)  # nothing was moved
+        self.assertEqual(self.boxes, [])
 
     def test_folders_in_settings(self):
         """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""

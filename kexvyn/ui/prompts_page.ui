@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>PromptsPage</class>
+ <widget class="QWidget" name="promptsPage">
+  <property name="styleSheet"><string notr="true">QFrame#promptsCard, QFrame#promptEditCard { background: #1d2027; border-radius: 14px; }
+ QListWidget#promptsList, QListWidget#promptFilesList { outline: none; }
+ QListWidget#promptsList::item { padding: 8px; border-radius: 10px; }
+ QListWidget#promptFilesList::item { padding: 4px; border-radius: 8px; }
+ QListWidget#promptsList::item:selected, QListWidget#promptFilesList::item:selected { background: #2563eb; color: #ffffff; }
+ QLineEdit#promptTitleEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
+ QPlainTextEdit { padding: 6px 8px; }
+ QLabel#promptPositiveLabel { color: #4ade80; font-weight: bold; }
+ QLabel#promptNegativeLabel { color: #f87171; font-weight: bold; }</string></property>
+  <layout class="QHBoxLayout" name="promptsPageLayout">
+   <property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+   <item>
+    <widget class="QFrame" name="promptsCard">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>3</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <layout class="QVBoxLayout" name="promptsLayout">
+      <property name="spacing"><number>10</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+      <item>
+       <layout class="QHBoxLayout" name="promptsTopRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="promptsTitle">
+          <property name="text"><string>Prompts</string></property>
+          <property name="heading" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptsTopSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="promptsStatusLabel">
+          <property name="text"><string></string></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptsButtonRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="newPromptButton">
+          <property name="text"><string>New prompt</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Start a new, empty prompt (Ctrl+N)</string></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptsButtonSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptUndoButton">
+          <property name="text"><string>Undo</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Put the prompt deleted last back from the Recycle Bin (Ctrl+Z)</string></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+          <property name="visible"><bool>false</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptDeleteButton">
+          <property name="text"><string>Delete</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Move the prompt, with its copies of pictures and clips, to the Recycle Bin</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QListWidget" name="promptsList">
+        <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="promptsEmptyLabel">
+        <property name="text"><string>No prompts yet. Click New prompt, or drop a picture here</string></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptsFolderRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="promptsFolderLabel">
+          <property name="text"><string></string></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptsFolderSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptsFolderButton">
+          <property name="text"><string>Change folder…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Choose where prompts are saved. The ones you already have stay in the old folder</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="promptEditCard">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>2</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <property name="minimumSize"><size><width>420</width><height>0</height></size></property>
+     <layout class="QVBoxLayout" name="promptEditLayout">
+      <property name="spacing"><number>8</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+      <item>
+       <widget class="QLineEdit" name="promptTitleEdit">
+        <property name="placeholderText"><string>Title</string></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptPositiveRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="promptPositiveLabel">
+          <property name="text"><string>Positive</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptPositiveSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptPositiveCopy">
+          <property name="text"><string></string></property>
+          <property name="minimumSize"><size><width>26</width><height>22</height></size></property>
+          <property name="maximumSize"><size><width>16777215</width><height>22</height></size></property>
+          <property name="toolTip"><string>Copy the positive prompt</string></property>
+          <property name="copyButton" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QPlainTextEdit" name="promptPositiveEdit">
+        <property name="placeholderText"><string>What the picture should show</string></property>
+        <property name="tabChangesFocus"><bool>true</bool></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>3</verstretch></sizepolicy></property>
+        <property name="minimumSize"><size><width>0</width><height>60</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptNegativeRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="promptNegativeLabel">
+          <property name="text"><string>Negative</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptNegativeSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptNegativeCopy">
+          <property name="text"><string></string></property>
+          <property name="minimumSize"><size><width>26</width><height>22</height></size></property>
+          <property name="maximumSize"><size><width>16777215</width><height>22</height></size></property>
+          <property name="toolTip"><string>Copy the negative prompt</string></property>
+          <property name="copyButton" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QPlainTextEdit" name="promptNegativeEdit">
+        <property name="placeholderText"><string>What to keep out of it</string></property>
+        <property name="tabChangesFocus"><bool>true</bool></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>2</verstretch></sizepolicy></property>
+        <property name="minimumSize"><size><width>0</width><height>60</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QListWidget" name="promptFilesList">
+        <property name="minimumSize"><size><width>0</width><height>144</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>144</height></size></property>
+        <property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptFilesRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="addPromptFileButton">
+          <property name="text"><string>Add files…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Copy pictures or clips into the prompt. You can also drop them on the page</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="openPromptFileButton">
+          <property name="text"><string>Open</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Open the selected picture or clip (or double-click it)</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="showPromptFileButton">
+          <property name="text"><string>Show in folder</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Show the prompt's copy on the disk</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptFilesSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removePromptFileButton">
+          <property name="text"><string>Remove</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Take the copy out of the prompt. Your original file is not touched</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

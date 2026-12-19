@@ -1,0 +1,242 @@
+"""The Prompts page. Drawn off-screen, so the tests don't take focus. Message boxes are answered by the test, and the
+real clipboard and Recycle Bin are never used."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+
+from kexvyn import gallery, notes, prompts, prompts_page, widgets
+
+APP = QApplication.instance() or QApplication([])
+
+
+class PromptsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.messages, self.questions, self.copied = [], [], []
+        self.answer, self.where, self.places = QMessageBox.StandardButton.Yes, "choose", []
+        self.root = self.dir / "Prompts å"
+        bin_folder = self.dir / "bin"
+        bin_folder.mkdir()
+
+        def to_bin(path):
+            target = bin_folder / f"$R{len(list(bin_folder.iterdir()))}"
+            shutil.move(str(path), str(target))
+            return str(target)
+
+        def question(*args):
+            self.questions.append(args[2])
+            return self.answer
+
+        def where_dialog(_page, place):
+            self.places.append(place)
+            return self.where
+        clipboard = type("Clipboard", (), {"setText": lambda _self, text: self.copied.append(text)})()
+        box = prompts_page.QMessageBox
+        for target, name, fake in (
+                (box, "information", lambda *a: self.messages.append(a[2])),
+                (box, "warning", lambda *a: self.messages.append(a[2])),
+                (box, "question", question),
+                (gallery, "to_system_trash", to_bin), (gallery, "system_trash_usable", lambda _path: True),
+                (widgets.QGuiApplication, "clipboard", lambda: clipboard),
+                (prompts_page.PromptsPage, "where_dialog", where_dialog),
+                (prompts_page.QFileDialog, "getExistingDirectory", lambda *a: str(self.root))):
+            self.enterContext(patch.object(target, name, fake))
+        self.parent = QWidget()
+        self.addCleanup(self.parent.deleteLater)
+        self.page = prompts_page.PromptsPage(self.parent)
+        self.ui = self.page.ui
+
+    def picture(self, name="idea å.png", color="#ff0000"):
+        image = QImage(200, 320, QImage.Format.Format_RGB32)
+        image.fill(QColor(color))
+        image.save(str(self.dir / name))
+        return self.dir / name
+
+    def cards(self):
+        view = self.ui.promptsList
+        return [view.item(row).text() for row in range(view.count())]
+
+    def fill(self, title="", positive="", negative=""):
+        self.ui.promptTitleEdit.setText(title)
+        self.ui.promptTitleEdit.textEdited.emit(title)  # setText isn't typing, so say it was
+        self.ui.promptPositiveEdit.setPlainText(positive)
+        self.ui.promptNegativeEdit.setPlainText(negative)
+
+    def click(self, button):
+        self.assertTrue(button.isEnabled(), button.objectName())
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    def test_the_folder_is_asked_for_with_the_first_prompt(self):
+        self.page.shown()
+        self.assertEqual(self.places, [])  # looking at the page asks nothing
+        self.assertFalse(self.ui.promptsEmptyLabel.isHidden())
+        self.assertFalse(self.ui.promptPositiveEdit.isEnabled() or self.ui.promptDeleteButton.isEnabled())
+        self.where = "cancel"
+        self.click(self.ui.newPromptButton)
+        self.assertEqual((self.places[0].name, self.page.chosen, self.page.prompt), ("Kexvyn Prompts", "", None))
+        self.where = "choose"
+        self.click(self.ui.newPromptButton)
+        self.assertEqual((self.page.chosen, self.cards()), (str(self.root), ["Untitled"]))
+        self.click(self.ui.newPromptButton)
+        self.assertEqual((len(self.places), len(self.cards())), (2, 2))  # not asked again
+        # remembered, and a changed folder moves nothing
+        self.assertEqual(self.page.save(), {"prompts_folder": str(self.root)})
+        again = prompts_page.PromptsPage(self.parent)
+        again.restore(self.page.save())
+        again.shown()
+        self.assertEqual(again.ui.promptsList.count(), 2)
+        old, self.root = self.root, self.dir / "other"
+        self.root.mkdir()
+        self.click(self.ui.promptsFolderButton)
+        self.assertEqual((self.page.chosen, self.cards(), len(prompts.load_all(old))), (str(self.root), [], 2))
+
+    def test_prompts_never_mix_with_other_folders(self):
+        root = self.dir / "gallery"
+        root.mkdir()
+        (root / "gallery.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(prompts.place_for(root), root / "Prompts")
+        note_root, prompt_root = self.dir / "notes", self.dir / "prompts"
+        note, prompt = notes.new_note(note_root), prompts.new_prompt(prompt_root)
+        self.assertEqual(prompts.place_for(note_root), note_root / "Prompts")
+        self.assertEqual(prompts.place_for(prompt_root), prompt_root)
+        # should they be read as each other all the same, nothing is "recovered" and written into them
+        note.add_file(self.picture())
+        prompt.add_file(self.picture())
+        self.assertEqual((prompts.load_all(note_root), notes.load_all(prompt_root)), ([], []))
+        self.assertEqual(gallery.kept_in(prompt.path("idea å.png")), "a prompt")  # the Feed can't delete it
+        self.assertEqual(gallery.kept_in(note.path("idea å.png")), "a note")
+
+    def test_a_prompt_is_saved_as_you_type(self):
+        self.click(self.ui.newPromptButton)
+        self.assertFalse(self.ui.promptPositiveCopy.isEnabled() or self.ui.promptNegativeCopy.isEnabled())
+        self.fill("Harbour", "a harbour at dusk, å", "blurry")
+        self.assertEqual(self.cards(), ["Harbour"])
+        saved = self.page.prompt.folder / "prompt.json"
+        self.assertEqual(json.loads(saved.read_text("utf-8"))["positive"], "")  # after the pause
+        self.assertTrue(self.page.save_timer.isActive())
+        self.click(self.ui.newPromptButton)  # leaving it saves at once
+        data = json.loads(saved.read_text("utf-8"))
+        self.assertEqual((data["title"], data["positive"], data["negative"]), ("Harbour", "a harbour at dusk, å", "blurry"))
+        self.assertEqual(saved.read_text("utf-8"), (saved.parent / "prompt.json.bak").read_text("utf-8"))
+        self.fill("", "a cat\n on a wall")
+        self.assertEqual(self.ui.promptsList.currentItem().toolTip().split("\n")[0], "a cat on a wall")  # no title yet
+        self.page.save_timer.setInterval(10)
+        self.page.typed()
+        QTest.qWait(100)
+        self.assertEqual(prompts.load(self.page.prompt.folder).text, "a cat\n on a wall")
+        # each is shown with its own texts, and Copy takes the whole text
+        self.ui.promptsList.setCurrentRow(1)
+        self.assertEqual((self.ui.promptTitleEdit.text(), self.ui.promptNegativeEdit.toPlainText()), ("Harbour", "blurry"))
+        self.click(self.ui.promptPositiveCopy)
+        self.click(self.ui.promptNegativeCopy)
+        self.assertEqual(self.copied, ["a harbour at dusk, å", "blurry"])
+        self.assertFalse(self.page.save_timer.isActive())  # looking at it isn't typing
+        # a category, which comes with a later step, is kept through a change
+        prompt = self.page.prompt
+        prompt.category = "Places"
+        self.fill("Harbour 2", "b", "c")
+        self.page.save_now()
+        self.assertEqual(prompts.load(prompt.folder).category, "Places")
+
+    def test_files_are_copied_into_the_prompt(self):
+        first, second, text = self.picture(), self.picture("b.png", "#00ff00"), self.dir / "words.txt"
+        text.write_text("x", encoding="utf-8")
+        self.page.add_files([str(text)])  # nothing that can be used: no prompt is made, and it is said
+        self.assertEqual((self.page.prompt, self.places), (None, []))
+        self.assertIn("1 file skipped", self.messages.pop())
+        self.page.add_files([str(first), str(second)])  # dropped with no prompt: a new one
+        prompt = self.page.prompt
+        self.assertEqual(prompt.files, ["idea å.png", "b.png"])
+        first.unlink()  # the prompt has its own copy
+        self.assertTrue(prompt.path("idea å.png").is_file() and prompt.thumb("idea å.png").is_file())
+        self.assertFalse(self.ui.promptsList.item(0).icon().isNull())
+        self.assertEqual(self.ui.promptFilesList.currentRow(), 1)
+        # typing that isn't saved yet survives adding a file
+        self.fill("T", "typed")
+        with patch.object(prompts_page.QFileDialog, "getOpenFileNames", lambda *a: ([str(second)], "")):
+            self.click(self.ui.addPromptFileButton)
+        self.assertEqual((self.page.prompt.text, self.page.prompt.files), ("typed", ["idea å.png", "b.png", "b_2.png"]))
+        # Remove: asks, and only the copy goes
+        self.answer = QMessageBox.StandardButton.No
+        self.click(self.ui.removePromptFileButton)
+        self.assertEqual(len(self.page.prompt.files), 3)
+        self.answer = QMessageBox.StandardButton.Yes
+        self.click(self.ui.removePromptFileButton)
+        self.assertEqual(prompts.load(prompt.folder).files, ["idea å.png", "b.png"])
+        self.assertFalse((prompt.folder / "b_2.png").exists())
+        self.assertTrue(second.is_file())
+        # the viewer gets the prompt's files; an edited copy is added to the prompt
+        opened = []
+        self.page.open_in_viewer = lambda *a: opened.append(a) or True
+        self.ui.promptFilesList.setCurrentRow(1)
+        self.click(self.ui.openPromptFileButton)
+        paths, start, kept = opened[0]
+        self.assertEqual(([Path(path).name for path in paths], start), (["idea å.png", "b.png"], 1))
+        kept.follow(paths[0])
+        self.assertEqual(self.ui.promptFilesList.currentRow(), 0)
+        edited = kept.folder_for(paths[0]) / "b_edit.png"
+        shutil.copy(second, edited)
+        kept.saved(paths[0], edited)
+        self.assertEqual(self.page.prompt.files[-1], "b_edit.png")
+        self.assertEqual(self.messages, [])
+
+    def test_delete_and_undo(self):
+        for title in ("One", "Two"):
+            self.click(self.ui.newPromptButton)
+            self.fill(title, f"text of {title}")
+        self.page.add_files([str(self.picture())])
+        self.answer = QMessageBox.StandardButton.No
+        self.click(self.ui.promptDeleteButton)
+        self.assertEqual(len(self.cards()), 2)
+        self.assertTrue(self.ui.promptUndoButton.isHidden())
+        self.assertIn("with its 1 file,", self.questions[-1])
+        self.answer = QMessageBox.StandardButton.Yes
+        self.fill("Two", "typed just before")
+        folder = self.page.prompt.folder
+        self.click(self.ui.promptDeleteButton)
+        self.assertEqual((self.cards(), folder.exists()), (["One"], False))
+        self.click(self.ui.promptDeleteButton)
+        self.assertEqual((self.cards(), self.ui.promptPositiveEdit.toPlainText()), ([], ""))
+        self.click(self.ui.promptUndoButton)
+        self.click(self.ui.promptUndoButton)
+        self.assertEqual(sorted(self.cards()), ["One", "Two"])
+        self.assertEqual((self.page.prompt.text, self.page.prompt.files), ("typed just before", ["idea å.png"]))
+        self.assertTrue(self.ui.promptUndoButton.isHidden())
+        # no Recycle Bin on the drive: said before, and then it is gone for good
+        with patch.object(gallery, "system_trash_usable", lambda _path: False):
+            self.click(self.ui.promptDeleteButton)
+        self.assertIn("for good", self.questions[-1])
+        self.assertEqual((len(self.cards()), self.page.deleted, self.messages), (1, [], []))
+
+    def test_a_damaged_prompt_file_loses_nothing(self):
+        self.click(self.ui.newPromptButton)
+        self.fill("Keep me", "words", "no words")
+        self.page.add_files([str(self.picture())])
+        folder = self.page.prompt.folder
+        (folder / "prompt.json").write_text("{broken", encoding="utf-8")
+        self.page.shown()
+        self.assertIn("Recovered 1", self.ui.promptsStatusLabel.text())
+        prompt = self.page.prompt
+        self.assertEqual((prompt.title, prompt.text, prompt.negative, prompt.files), ("Keep me", "words", "no words", ["idea å.png"]))
+        self.assertEqual((folder / "prompt-damaged.json").read_text("utf-8"), "{broken")  # kept
+        for name in ("prompt.json", "prompt.json.bak"):
+            (folder / name).unlink()
+        self.page.shown()
+        self.assertEqual((self.page.prompt.title, self.page.prompt.files), ("Recovered prompt", ["idea å.png"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

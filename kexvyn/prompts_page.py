@@ -1,0 +1,397 @@
+"""The Prompts page: saved prompts as cards, and the selected one beside them with its positive and negative prompt
+and its pictures and clips.
+
+How prompts are kept is in prompts.py. As on the Notes page, typing is saved after a short pause.
+"""
+import shutil
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox
+
+from . import gallery, notes, prompts, theme
+from .gallery import TRASH_NAME, is_video, trash_file, untrash_file
+from .gallery_page import FILTER, show_in_folder
+from .notes_page import SAVE_PAUSE, when
+from .projects_page import card_picture
+from .viewer import Kept
+from .widgets import copy_text, load_ui
+
+FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
+FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
+PICTURE = QSize(160, 160)  # square, as prompts have tall pictures as often as wide ones
+FILE_PICTURE = QSize(140, 84)
+
+
+class PromptsPage(QObject):
+    changed = Signal()  # something worth remembering: the prompts folder
+
+    def __init__(self, parent_ui):
+        super().__init__(parent_ui)
+        self.ui = ui = load_ui("prompts_page.ui", parent_ui)
+        self.chosen = ""  # the prompts folder; "" until the user has chosen one
+        self.prompts = []  # every prompt in it, the most recently changed first
+        self.prompt = None  # the one shown
+        self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
+        self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
+        self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
+        self.save_timer.timeout.connect(self.write)
+
+        cards, files = ui.promptsList, ui.promptFilesList
+        for view, size in ((cards, PICTURE), (files, FILE_PICTURE)):
+            view.setViewMode(QListView.ViewMode.IconMode)
+            view.setMovement(QListView.Movement.Static)
+            view.setIconSize(size)
+            view.setWordWrap(False)
+        cards.setResizeMode(QListView.ResizeMode.Adjust)
+        cards.setSpacing(6)
+        files.setWrapping(False)  # one row that scrolls sideways
+        files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+
+        self.boxes = (ui.promptTitleEdit, ui.promptPositiveEdit, ui.promptNegativeEdit)
+        ui.promptTitleEdit.textEdited.connect(self.typed)
+        for box in (ui.promptPositiveEdit, ui.promptNegativeEdit):
+            box.textChanged.connect(self.typed)
+        for box in self.boxes:
+            box.setAcceptDrops(False)  # files dropped on the page go into the prompt (app.py), not as text into a box
+        for button, box in ((ui.promptPositiveCopy, ui.promptPositiveEdit), (ui.promptNegativeCopy, ui.promptNegativeEdit)):
+            theme.set_icon(button, "copy", "#8b93a3")
+            button.clicked.connect(lambda _=False, box=box, button=button: copy_text(box.toPlainText(), button))
+        cards.currentItemChanged.connect(lambda *_: self.show_prompt())
+        ui.newPromptButton.clicked.connect(self.new)
+        ui.promptDeleteButton.clicked.connect(self.delete)
+        ui.promptUndoButton.clicked.connect(self.undo_delete)
+        ui.promptsFolderButton.clicked.connect(lambda: self.choose_folder())
+        ui.addPromptFileButton.clicked.connect(self.pick_files)
+        ui.openPromptFileButton.clicked.connect(self.open_file)
+        ui.showPromptFileButton.clicked.connect(lambda: self.file_path() and show_in_folder(self.file_path()))
+        ui.removePromptFileButton.clicked.connect(self.remove_file)
+        files.itemDoubleClicked.connect(lambda _item: self.open_file())
+        files.currentItemChanged.connect(lambda *_: self.show_buttons())
+        page = Qt.ShortcutContext.WidgetWithChildrenShortcut
+        QShortcut(QKeySequence.StandardKey.New, ui, self.new, context=page)
+        QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete, context=page)  # a text box keeps its own
+        QShortcut(QKeySequence(Qt.Key.Key_Delete), cards, self.delete, context=Qt.ShortcutContext.WidgetShortcut)
+        self.reload()
+
+    # ----- where prompts are kept
+    def set_root(self, folder):
+        self.save_now()
+        self.chosen = str(folder)
+        self.changed.emit()
+        self.reload()
+
+    def choose_folder(self, window=None):
+        """Pick any folder. Returns True when one was picked. window: the one asking, when it isn't this page."""
+        folder = QFileDialog.getExistingDirectory(window or self.ui, "Choose where prompts are saved", self.chosen)
+        if not folder:
+            return False
+        self.set_root(prompts.place_for(folder))
+        return True
+
+    def ask_where(self):
+        """The first time: ask where prompts are saved. True when there is a folder afterwards."""
+        if self.chosen:
+            return True
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        place = Path(documents) / prompts.DOCUMENTS_FOLDER
+        answer = self.where_dialog(place)
+        if answer == "documents":
+            self.set_root(place)
+            return True
+        return answer == "choose" and self.choose_folder()
+
+    def where_dialog(self, place):
+        """The question itself: "documents", "choose" or "cancel". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Prompts", "Where should your prompts be saved?", parent=self.ui)
+        box.setInformativeText(
+            f"In Documents, they get a folder of their own:\n{place}\n\n"
+            "You can change it later on the Prompts page or in Settings, under Folders.")
+        documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
+        choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(documents)
+        box.exec()
+        clicked = box.clickedButton()
+        return "documents" if clicked is documents else "choose" if clicked is choose else "cancel"
+
+    def save(self):
+        return {"prompts_folder": self.chosen}
+
+    def restore(self, data):
+        if isinstance(data.get("prompts_folder"), str):
+            self.chosen = data["prompts_folder"]
+
+    # ----- the cards
+    def say(self, text):
+        self.ui.promptsStatusLabel.setText(text)
+
+    def shown(self):
+        self.say("")
+        self.reload()
+
+    def reload(self, keep=None):
+        """Read the prompts again. keep: the folder of the one to select, or else the one selected now."""
+        self.save_now()  # first, or the prompt would be read back without the last typing
+        ui, cards = self.ui, self.ui.promptsList
+        keep = str(keep or (self.prompt.folder if self.prompt else ""))
+        self.prompts = prompts.load_all(self.chosen) if self.chosen else []
+        recovered = [prompt for prompt in self.prompts if prompt.recovered]
+        for prompt in recovered:
+            try:
+                prompt.save()  # written again, so it is told only once
+            except OSError:
+                pass  # still shown; tried again next time
+        if recovered:
+            self.say(f"Recovered {len(recovered)} with a missing or damaged prompt file. Nothing was deleted.")
+        cards.blockSignals(True)  # the shown prompt changes once, below, not for every card
+        cards.clear()
+        for prompt in self.prompts:
+            item = QListWidgetItem(card_picture(prompt.thumb(prompt.files[0]) if prompt.files else "", PICTURE), "")
+            item.setData(FOLDER_ROLE, str(prompt.folder))
+            self.name_card(item, prompt)
+            cards.addItem(item)
+            if str(prompt.folder) == keep:
+                cards.setCurrentItem(item)
+        if cards.currentItem() is None and cards.count():
+            cards.setCurrentRow(0)
+        cards.blockSignals(False)
+        cards.setVisible(bool(self.prompts))
+        ui.promptsEmptyLabel.setVisible(not self.prompts)
+        where = ui.promptsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
+        where.setText("Saved in " + where.fontMetrics().elidedText(self.chosen, Qt.TextElideMode.ElideMiddle, 300)
+                      if self.chosen else "You choose the folder with your first prompt.")
+        where.setToolTip(self.chosen)
+        self.show_prompt()
+
+    def name_card(self, item, prompt):
+        text = self.ui.promptsList.fontMetrics().elidedText(prompt.name(), Qt.TextElideMode.ElideRight, PICTURE.width() - 6)
+        item.setText(text)
+        item.setToolTip(f"{prompt.name()}\nMade {when(prompt.made)}, changed {when(prompt.changed)}")
+
+    def find(self, folder):
+        return next((prompt for prompt in self.prompts if str(prompt.folder) == str(folder)), None)
+
+    def new(self):
+        """A new, empty prompt, shown to write in. Returns it, or None when there is no folder for it."""
+        if not self.ask_where():
+            return None
+        try:
+            prompt = prompts.new_prompt(self.chosen)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "New prompt", f"The prompt could not be made in\n{self.chosen}\n\n{exc}")
+            return None
+        self.reload(prompt.folder)
+        self.ui.promptTitleEdit.setFocus()
+        return self.prompt
+
+    def delete(self):
+        prompt = self.prompt
+        if prompt is None:
+            return
+        name, count = prompt.name(), len(prompt.files)
+        extra = f", with its {count} {'file' if count == 1 else 'files'}," if count else ""
+        bin_there = gallery.system_trash_usable(prompt.folder)
+        question = (f"Move the prompt “{name}”{extra} to the {TRASH_NAME}?" if bin_there else
+                    f"This drive has no {TRASH_NAME}, so the prompt “{name}”{extra} will be deleted for good. Delete it?")
+        if count:
+            question += "\n\nYour original files are not touched."
+        if QMessageBox.question(self.ui, "Delete prompt", question) != QMessageBox.StandardButton.Yes:
+            return
+        if not self.close_viewer():
+            return
+        self.save_now()  # so it is whole when it is put back
+        try:
+            if bin_there:
+                self.deleted.append((trash_file(prompt.folder), str(prompt.folder), name))
+            else:
+                shutil.rmtree(prompt.folder)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Delete prompt", f"{name}: {exc}")
+        else:
+            self.prompt = None
+            self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”")
+        self.reload()
+
+    def undo_delete(self):
+        """Put the prompt deleted last back; again for the one before it."""
+        if not self.deleted:
+            return
+        where, folder, name = self.deleted.pop()
+        try:
+            back = Path(untrash_file(where, folder))  # beside a newer prompt when that has its number by now
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self.ui, "Prompts", f"“{name}” was not put back.\n\n{exc}")
+            self.show_buttons()
+            return
+        self.say(f"Put “{name[:40]}” back" + ("" if back.parent == Path(self.chosen) else " in its old folder"))
+        self.reload(back)
+
+    # ----- the prompt shown
+    def show_prompt(self):
+        ui, item = self.ui, self.ui.promptsList.currentItem()
+        prompt = self.find(item.data(FOLDER_ROLE)) if item else None
+        if prompt is not self.prompt:
+            self.save_now()  # the one being left
+        self.prompt = prompt
+        title, positive, negative = self.boxes
+        for box in self.boxes:
+            box.blockSignals(True)  # filling it in isn't typing
+            box.setEnabled(prompt is not None)
+        title.setText(prompt.title if prompt else "")
+        for box, text in ((positive, prompt.text if prompt else ""), (negative, prompt.negative if prompt else "")):
+            if box.toPlainText() != text:  # or the cursor would jump
+                box.setPlainText(text)
+        for box in self.boxes:
+            box.blockSignals(False)
+        self.fill_files()
+
+    def typed(self):
+        if self.prompt is None:
+            return
+        ui, prompt = self.ui, self.prompt
+        prompt.title, prompt.text = ui.promptTitleEdit.text(), ui.promptPositiveEdit.toPlainText()
+        prompt.negative, prompt.changed = ui.promptNegativeEdit.toPlainText(), time.time()
+        if ui.promptsList.currentItem():
+            self.name_card(ui.promptsList.currentItem(), prompt)
+        self.show_buttons()
+        self.save_timer.start()
+
+    def save_now(self):
+        """Write the shown prompt, if there is typing that isn't saved yet."""
+        if self.save_timer.isActive():
+            self.save_timer.stop()
+            self.write()
+
+    def write(self):
+        if self.prompt is None:
+            return
+        try:
+            self.prompt.save()
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Prompts", f"The prompt could not be saved:\n{self.prompt.folder}\n\n{exc}")
+
+    # ----- its pictures and clips
+    def fill_files(self):
+        view, prompt = self.ui.promptFilesList, self.prompt
+        view.clear()
+        for name in prompt.files if prompt else ():
+            item = QListWidgetItem(name)
+            item.setData(FILE_ROLE, name)
+            thumb = QPixmap(str(prompt.thumb(name)))
+            if not thumb.isNull():
+                item.setIcon(QIcon(thumb))
+            item.setSizeHint(QSize(FILE_PICTURE.width() + 12, FILE_PICTURE.height() + 30))
+            item.setToolTip(f"{'Clip' if is_video(name) else 'Picture'}: {name}"
+                            f"{'' if prompt.path(name).is_file() else '  (not found)'}")
+            view.addItem(item)
+        self.show_buttons()
+
+    def show_buttons(self):
+        ui, chosen = self.ui, self.file_path() is not None
+        for button in (ui.openPromptFileButton, ui.showPromptFileButton, ui.removePromptFileButton):
+            button.setEnabled(chosen)
+        ui.promptDeleteButton.setEnabled(self.prompt is not None)
+        ui.addPromptFileButton.setEnabled(self.prompt is not None)
+        ui.promptPositiveCopy.setEnabled(bool(ui.promptPositiveEdit.toPlainText()))
+        ui.promptNegativeCopy.setEnabled(bool(ui.promptNegativeEdit.toPlainText()))
+        ui.promptUndoButton.setVisible(bool(self.deleted))
+
+    def file_path(self):
+        item = self.ui.promptFilesList.currentItem()
+        return self.prompt.path(item.data(FILE_ROLE)) if self.prompt and item else None
+
+    def pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add pictures or clips to the prompt", "", FILTER)
+        if paths:
+            self.add_files(paths)
+
+    def add_files(self, paths):
+        """Copy pictures and clips into the shown prompt (dropped or picked). Other files are skipped."""
+        usable = [path for path in paths if notes.usable(path)]
+        if usable and self.prompt is None and self.new() is None:  # dropped with no prompt open: they start one
+            return
+        self.save_now()
+        failed = []
+        self.ui.setCursor(Qt.CursorShape.WaitCursor)  # copying a long clip takes a moment
+        try:
+            for path in usable:
+                try:
+                    self.prompt.add_file(path)
+                except OSError as exc:
+                    failed.append(f"{Path(path).name}: {exc}")
+        finally:
+            self.ui.unsetCursor()
+        if usable:
+            self.reload()
+            self.ui.promptFilesList.setCurrentRow(self.ui.promptFilesList.count() - 1)
+        skipped = len(paths) - len(usable)
+        if skipped or failed:
+            lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only pictures and clips can be added."]
+                     if skipped else []) + failed
+            QMessageBox.information(self.ui, "Prompts", "\n".join(lines))
+
+    def open_file(self):
+        path = self.file_path()
+        if path is not None and path.is_file() and not self.show_in_viewer(path):  # Settings says the Windows program
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def show_in_viewer(self, chosen):
+        """Kexvyn's viewer with this prompt's files. False when Settings says the Windows program."""
+        if self.open_in_viewer is None:
+            return False
+        folder = self.prompt.folder
+        paths = [str(path) for path in map(self.prompt.path, self.prompt.files) if path.is_file()]
+
+        def follow(path):
+            """Select the file shown, unless another prompt is open by now."""
+            if self.prompt is None or self.prompt.folder != folder:
+                return
+            view = self.ui.promptFilesList
+            for row in range(view.count()):
+                if view.item(row).data(FILE_ROLE) == Path(path).name:
+                    view.setCurrentRow(row)
+
+        def saved(path, edited):
+            """An edited copy was saved in the prompt's folder: add it to the prompt."""
+            self.save_now()
+            changed = self.prompt if self.prompt and self.prompt.folder == folder else prompts.load(folder)
+            try:
+                if changed is None:
+                    raise OSError("Its prompt is no longer there.")
+                changed.list_file(edited.name)
+            except OSError as exc:
+                QMessageBox.warning(self.ui, "Prompts", f"The picture was saved, but not added to its prompt:\n{edited}\n\n{exc}")
+            self.reload()
+            follow(path)
+        return self.open_in_viewer(paths, paths.index(str(chosen)), Kept(
+            follow, lambda _path: folder, saved, "a new file in this prompt", can_add=True))
+
+    def remove_file(self):
+        path = self.file_path()
+        if path is None:
+            return
+        bin_there = gallery.system_trash_usable(path)
+        question = (f"Move the prompt's copy of “{path.name}” to the {TRASH_NAME}?" if bin_there else
+                    f"This drive has no {TRASH_NAME}, so the prompt's copy of “{path.name}” will be deleted for good. Delete it?")
+        question += "\n\nYour original file is not touched."
+        if QMessageBox.question(self.ui, "Remove from prompt", question) != QMessageBox.StandardButton.Yes:
+            return
+        if not self.close_viewer():
+            return
+        self.save_now()
+        try:
+            if path.exists() and bin_there:
+                trash_file(path)
+            elif path.exists():
+                path.unlink()
+            self.prompt.thumb(path.name).unlink(missing_ok=True)
+            self.prompt.files.remove(path.name)
+            self.prompt.changed = time.time()
+            self.prompt.save()
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Remove from prompt", f"{path.name}: {exc}")
+        self.reload()

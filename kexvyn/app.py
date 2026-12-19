@@ -29,6 +29,7 @@ from .feed_page import FeedPage
 from .notes_page import NotesPage
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
+from .prompts_page import PromptsPage
 from .share import ShareCopy
 from .viewer import SAVED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
@@ -102,8 +103,8 @@ SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamle
 # the pages by the name used in the settings file
 # the pages are in their default order, the same as in main_window.ui; Settings can change it (page_order.py)
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
-                "feed": "feedPageButton", "projects": "projectsPageButton", "notes": "notesPageButton",
-                "metadata": "metadataPageButton"}
+                "feed": "feedPageButton", "projects": "projectsPageButton", "prompts": "promptsPageButton",
+                "notes": "notesPageButton", "metadata": "metadataPageButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -288,6 +289,11 @@ class MainWindow(QObject):
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
         ui.pages.addWidget(self.projects_page.ui)
+        self.prompts = PromptsPage(ui)  # saved prompts (prompts_page.py and .ui)
+        ui.pages.addWidget(self.prompts.ui)
+        self.prompts.changed.connect(self.save_timer.start)
+        self.prompts.open_in_viewer = self.feed.open_kept
+        self.prompts.close_viewer = self.feed.close_kept_viewer
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
@@ -423,7 +429,8 @@ class MainWindow(QObject):
                              (ui.galleryPageButton, ui.galleryPage),
                              (ui.feedPageButton, self.feed.ui),
                              (ui.notesPageButton, self.notes.ui),
-                             (ui.projectsPageButton, self.projects_page.ui)):
+                             (ui.projectsPageButton, self.projects_page.ui),
+                             (ui.promptsPageButton, self.prompts.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
             # hold a dragged file over a page button and that page opens, so it can be dropped there
             button.setAcceptDrops(True)
@@ -662,7 +669,7 @@ class MainWindow(QObject):
                  "presets": self.presets, "preset": self.preset_name,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
         state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save()
-                   | self.projects.save())
+                   | self.projects.save() | self.prompts.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -764,6 +771,7 @@ class MainWindow(QObject):
             self.share.folder = data["share_last_folder"]
         self.notes.restore(data)
         self.projects.restore(data)
+        self.prompts.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
@@ -829,7 +837,8 @@ class MainWindow(QObject):
         self.save_timer.start()
 
     def apply_theme(self):
-        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, *filter(None, (self.settings_dialog, self.about_dialog)))
+        theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
+                       *filter(None, (self.settings_dialog, self.about_dialog)))
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -902,6 +911,7 @@ class MainWindow(QObject):
             label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 250))
         show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
+        show_path(dialog.promptsFolderPath, self.prompts.chosen, "Not chosen yet")
         show_path(dialog.mergeFolderPath, self.merge_custom_folder, "Not chosen yet")
         settings_choices.show(dialog.mergeWhereCombo, self.merge_where)
         for widget in (dialog.mergeFolderLabel, dialog.mergeFolderChange, dialog.mergeFolderPath):
@@ -915,6 +925,10 @@ class MainWindow(QObject):
 
     def change_projects_folder(self):
         self.projects.choose_folder(window=self.settings_dialog)
+        self.show_folders()
+
+    def change_prompts_folder(self):
+        self.prompts.choose_folder(window=self.settings_dialog)
         self.show_folders()
 
     def pick_merge_where(self, where):
@@ -993,6 +1007,7 @@ class MainWindow(QObject):
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
             dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
+            dialog.promptsFolderChange.clicked.connect(self.change_prompts_folder)
             dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
             dialog.feedDeleteAskCheck.toggled.connect(self.feed.set_delete_ask)
@@ -1331,6 +1346,10 @@ class MainWindow(QObject):
             self.projects_page.shown()
         else:
             self.projects_page.save_notes()
+        if page is self.prompts.ui:
+            self.prompts.shown()
+        else:
+            self.prompts.save_now()
         if page is self.notes.ui:
             self.notes.shown()
         else:
@@ -1744,6 +1763,8 @@ class MainWindow(QObject):
         elif ui.pages.currentWidget() is self.notes.ui:
             # not inside the drop itself: copying could freeze the program the files came from
             QTimer.singleShot(0, lambda: self.notes.add_files(paths))
+        elif ui.pages.currentWidget() is self.prompts.ui:
+            QTimer.singleShot(0, lambda: self.prompts.add_files(paths))  # as above
         elif ui.pages.currentWidget() is ui.galleryPage:
             # not inside the drop itself: the dialog would freeze the program the files came from
             QTimer.singleShot(0, lambda: self.gallery.add(paths))
@@ -3636,6 +3657,7 @@ class MainWindow(QObject):
         self.projects_page.save_notes()
         self.projects.shut_down()
         self.notes.shut_down()
+        self.prompts.save_now()
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()

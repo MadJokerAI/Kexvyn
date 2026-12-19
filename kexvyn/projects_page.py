@@ -21,15 +21,15 @@ SAVE_PAUSE = 600  # milliseconds after the last key before the notes are saved
 TIP_NOTES = 300  # letters of the notes shown when the mouse is over a card
 
 
-def card_picture(path):
-    """The project's picture in the middle of a dark field, so every card is the same size."""
-    field = QPixmap(PICTURE)
+def card_picture(path, size=PICTURE):
+    """A project's (or a prompt's) picture in the middle of a dark field, so every card is the same size."""
+    field = QPixmap(size)
     field.fill(QColor("#0e0f12"))
     picture = QPixmap(str(path))
     if not picture.isNull():
-        picture = picture.scaled(PICTURE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        picture = picture.scaled(size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         painter = QPainter(field)
-        painter.drawPixmap((PICTURE.width() - picture.width()) // 2, (PICTURE.height() - picture.height()) // 2, picture)
+        painter.drawPixmap((size.width() - picture.width()) // 2, (size.height() - picture.height()) // 2, picture)
         painter.end()
     icon = QIcon(field)
     icon.addPixmap(field, QIcon.Mode.Selected)  # not tinted when it is selected

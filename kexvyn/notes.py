@@ -16,6 +16,9 @@ Files are copied, so a note keeps working when the original is moved or deleted.
 A note whose note.json is gone or damaged is read from note.json.bak. With neither, a numbered note folder
 that still holds clips or pictures comes back as a "Recovered note" with them. load() never writes; the page
 saves a recovered note again, and a damaged note.json is then kept as note-damaged.json. Nothing is deleted.
+
+The Prompts page keeps its prompts in the same way: prompts.py has a Prompt, which is a Note with other names for its
+files. load(), load_all() and new_note() take it as "kind".
 """
 import json
 import re
@@ -23,16 +26,14 @@ import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImageReader
 
-from .gallery import THUMB_WIDTH, free_path, grab_frame, is_image, is_video, seconds_of
+from .gallery import PROMPT_FILE, THUMB_WIDTH, free_path, grab_frame, is_image, is_video, seconds_of
 
 NOTE_FILE = "note.json"
-BACKUP_FILE = "note.json.bak"
-DAMAGED_FILE = "note-damaged.json"
-RECOVERED_TITLE = "Recovered note"
 NOTES_FOLDER = "Notes"  # the name of the notes' own folder inside a gallery folder
 THUMBS = ".thumbs"
 
@@ -47,6 +48,19 @@ class Note:
     files: list = field(default_factory=list)  # names of the copies in the folder, in the order shown
     recovered: bool = False  # read from the backup or from its files, as its note.json was gone or damaged
 
+    FILE: ClassVar = NOTE_FILE
+    DAMAGED: ClassVar = "note-damaged.json"
+    RECOVERED: ClassVar = "Recovered note"  # its title when nothing but its files was left
+    TEXT: ClassVar = "text"  # what the text is called in the file
+
+    def data(self):
+        """What is written in the file."""
+        return {"title": self.title, self.TEXT: self.text, "made": self.made, "changed": self.changed,
+                "files": self.files}
+
+    def take(self, data):
+        """Read what only this kind has. A note has nothing more."""
+
     def path(self, name):
         return self.folder / name
 
@@ -55,16 +69,14 @@ class Note:
 
     def save(self):
         """Write note.json. Written to a new file first and then swapped in, so a crash can't leave half a file."""
-        data = {"title": self.title, "text": self.text, "made": self.made, "changed": self.changed,
-                "files": self.files}
-        temporary = self.folder / (NOTE_FILE + ".new")
-        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        target = self.folder / NOTE_FILE
+        temporary = self.folder / (self.FILE + ".new")
+        temporary.write_text(json.dumps(self.data(), ensure_ascii=False, indent=1), encoding="utf-8")
+        target = self.folder / self.FILE
         if target.exists() and read(target) is None:  # damaged: kept, never written over
-            target.replace(free_path(self.folder, DAMAGED_FILE))
+            target.replace(free_path(self.folder, self.DAMAGED))
         temporary.replace(target)
         try:  # a second copy, so a deleted or damaged note.json loses nothing
-            shutil.copyfile(target, self.folder / BACKUP_FILE)
+            shutil.copyfile(target, self.folder / (self.FILE + ".bak"))
         except OSError:
             pass  # the backup is a help, never a reason not to save
         self.recovered = False
@@ -136,21 +148,24 @@ def media_in(folder):
     return sorted(found, key=lambda path: (path.stat().st_mtime, path.name))
 
 
-def load(folder):
+def load(folder, kind=Note):
     """The note in this folder, or None when it isn't one. Never writes."""
     folder = Path(folder)
-    data, recovered = read(folder / NOTE_FILE), False
+    data, recovered = read(folder / kind.FILE), False
     if data is None:
-        data, recovered = read(folder / BACKUP_FILE), True
+        data, recovered = read(folder / (kind.FILE + ".bak")), True
     if data is None:
+        other = PROMPT_FILE if kind.FILE == NOTE_FILE else NOTE_FILE
+        if any((folder / name).exists() for name in (other, other + ".bak")):
+            return None  # a prompt among the notes, or a note among the prompts: left alone
         # nothing to read: a numbered folder that was made as a note still shows, with its files
         made_by_us = re.fullmatch(r"\d{4,}", folder.name) and any(
-            (folder / name).exists() for name in (NOTE_FILE, THUMBS, DAMAGED_FILE))
+            (folder / name).exists() for name in (kind.FILE, THUMBS, kind.DAMAGED))
         found = media_in(folder) if made_by_us else []
         if not found:
             return None
         newest = max(path.stat().st_mtime for path in found)
-        return Note(folder, RECOVERED_TITLE, "", found[0].stat().st_mtime, newest, [path.name for path in found], True)
+        return kind(folder, kind.RECOVERED, "", found[0].stat().st_mtime, newest, [path.name for path in found], True)
 
     def number(name):
         value = data.get(name)
@@ -160,20 +175,22 @@ def load(folder):
     files = [name for name in files if isinstance(name, str) and name] if isinstance(files, list) else []
     if recovered:  # the backup may be from before the last file was added
         files += [path.name for path in media_in(folder) if path.name not in files]
-    return Note(folder, str(data.get("title") or ""), str(data.get("text") or ""), number("made"), number("changed"),
+    note = kind(folder, str(data.get("title") or ""), str(data.get(kind.TEXT) or ""), number("made"), number("changed"),
                 files, recovered)
+    note.take(data)
+    return note
 
 
-def load_all(root):
+def load_all(root, kind=Note):
     """Every note in the notes folder, the most recently changed first."""
     root = Path(root)
     if not root.is_dir():
         return []
-    notes = [note for note in (load(folder) for folder in root.iterdir() if folder.is_dir()) if note]
+    notes = [note for note in (load(folder, kind) for folder in root.iterdir() if folder.is_dir()) if note]
     return sorted(notes, key=lambda note: note.changed, reverse=True)
 
 
-def new_note(root):
+def new_note(root, kind=Note):
     """A new, empty note in the next free numbered folder (0001, 0002...)."""
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
@@ -184,6 +201,6 @@ def new_note(root):
     folder = root / f"{number:04d}"
     folder.mkdir()
     now = time.time()
-    note = Note(folder, made=now, changed=now)
+    note = kind(folder, made=now, changed=now)
     note.save()
     return note

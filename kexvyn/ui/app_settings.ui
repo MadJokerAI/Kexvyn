@@ -1476,6 +1476,71 @@ QLabel:disabled { color: #6b7280; }</string>
             </layout>
            </item>
            <item row="2" column="0">
+            <widget class="QLabel" name="promptsFolderTitle">
+             <property name="text">
+              <string>Prompts</string>
+             </property>
+             <property name="toolTip">
+              <string>Choose where prompts are saved</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <layout class="QHBoxLayout" name="promptsFolderLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="promptsFolderChange">
+               <property name="text">
+                <string>Change…</string>
+               </property>
+               <property name="toolTip">
+                <string>Choose where prompts are saved</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="promptsFolderPath">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="promptsFolderGap">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="3" column="0">
             <widget class="QLabel" name="mergeFolderTitle">
              <property name="text">
               <string>Merged clips go to</string>
@@ -1485,7 +1550,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="2" column="1">
+           <item row="3" column="1">
             <layout class="QHBoxLayout" name="settingsLine31">
              <property name="spacing">
               <number>8</number>
@@ -1536,7 +1601,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="3" column="0">
+           <item row="4" column="0">
             <widget class="QLabel" name="mergeFolderLabel">
              <property name="text">
               <string>Folder for merged clips</string>
@@ -1546,7 +1611,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="3" column="1">
+           <item row="4" column="1">
             <layout class="QHBoxLayout" name="mergeFolderLayout">
              <property name="spacing">
               <number>8</number>
