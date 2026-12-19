@@ -2533,6 +2533,44 @@ class AppTest(unittest.TestCase):
         self.window.open_start_page()
         self.assertEqual(self.window.page_name(), "video")
 
+    def test_when_a_job_is_done(self):
+        """Settings chooses what happens after saving: nothing at first, a sound, or the folder opens."""
+        sounds, shown = [], []
+        self.enterContext(patch.object(kexvyn_app.QSoundEffect, "play", lambda _sound: sounds.append(1)))
+        self.enterContext(patch.object(kexvyn_app, "show_in_folder", shown.append))
+        self.assertTrue(kexvyn_app.DONE_SOUND.is_file())
+
+        def choose(name):
+            self.window.show_app_settings()
+            self.click(getattr(self.window.settings_dialog, name))
+        self.add(self.clip("a.mp4", seconds=1))
+        self.ui.useLogoCheck.setChecked(False)
+        self.export()
+        self.assertEqual((sounds, shown), ([], []))
+        choose("doneSoundButton")
+        self.assertEqual(len(sounds), 1)  # heard when chosen
+        self.assertTrue(self.window.settings_dialog.feedSaveNewButton.isChecked())  # a group of its own
+        self.export()
+        self.assertEqual((len(sounds), shown), (2, []))
+        choose("doneFolderButton")
+        self.export()
+        self.assertEqual((len(sounds), shown), (2, [self.window.last_saved]))
+        self.assertTrue(Path(shown[0]).is_file())
+        self.window.job_done("")  # nothing was saved: no folder to open
+        self.assertEqual(len(shown), 1)
+        self.restart()
+        self.assertEqual(self.window.when_done, "folder")  # remembered
+
+    def test_cancelled_job_is_not_done(self):
+        self.window.when_done = "folder"
+        with patch.object(kexvyn_app, "show_in_folder") as shown:
+            self.add(self.clip("a.mp4", seconds=2))
+            self.ui.useLogoCheck.setChecked(False)
+            self.ui.startButton.click()
+            self.ui.cancelButton.click()
+            wait_for(lambda: self.window.worker is None)
+        shown.assert_not_called()
+
     def test_about(self):
         self.click(self.ui.aboutButton)
         about = self.window.about_dialog

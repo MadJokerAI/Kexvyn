@@ -1003,8 +1003,11 @@ class FeedTest(unittest.TestCase):
         self.assertFalse(f.feedQuickClipButton.isEnabled())  # pictures alone: Quick-Clip is for clips
         self.select("fox.mp4", "still.png")
         self.assertTrue(f.feedQuickClipButton.isEnabled())
-        self.window.quick_clip([str(path) for path in self.feed.chosen()], self.window.presets[0])
-        wait_for(lambda: self.window.quick is None, 120)
+        self.window.when_done = "folder"  # as chosen in Settings: the folder opens when it is done
+        with patch.object(kexvyn_app, "show_in_folder") as shown:
+            self.window.quick_clip([str(path) for path in self.feed.chosen()], self.window.presets[0])
+            wait_for(lambda: self.window.quick is None, 120)
+        self.assertEqual(Path(shown.call_args.args[0]).name, "fox_quick.mp4")
         self.assertEqual([path.name for path in out.iterdir()], ["fox_quick.mp4"])
         self.assertIn("1 clip saved with “Quick”. 1 picture was left out", f.feedStatus.text())
         self.assertEqual((ui.suffixEdit.text(), ui.outputFolderEdit.text(), ui.marginSlider.value(),

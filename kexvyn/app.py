@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRectF, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
@@ -40,6 +40,7 @@ from .widgets import MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, 
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
+DONE_SOUND = HERE / "assets" / "done.wav"
 VIDEO_TYPES, IMAGE_TYPES = (" ".join("*" + ext for ext in exts) for exts in (video.VIDEO_EXTS, IMAGE_EXTS))
 VIDEO_FILTER = f"Videos ({VIDEO_TYPES})"
 IMAGE_FILTER = f"Images ({IMAGE_TYPES})"
@@ -95,6 +96,7 @@ PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "metad
                 "gallery": "galleryPageButton", "feed": "feedPageButton", "notes": "notesPageButton"}
 START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "gallery": "startGalleryButton",
                  "last": "startLastButton"}
+DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "folder": "doneFolderButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -407,6 +409,9 @@ class MainWindow(QObject):
         ui.installEventFilter(self)
         self.theme_mode = "Dark"
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
+        self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
+        self.sound = None  # made the first time it is played
+        self.last_saved = ""  # the newest file of the job running
         self.settings_dialog = self.about_dialog = None
         self.updater = Updater(ui, lambda: self.worker is not None, self)
         self.updater.status.connect(self.update_status)
@@ -606,6 +611,7 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "start_page": self.start_page, "last_page": self.page_name(),
+                 "when_done": self.when_done,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
@@ -734,6 +740,8 @@ class MainWindow(QObject):
         self.apply_theme()
         if data.get("start_page") in START_BUTTONS:
             self.start_page = data["start_page"]
+        if data.get("when_done") in DONE_BUTTONS:
+            self.when_done = data["when_done"]
         if data.get("last_page") in PAGE_BUTTONS:
             self.last_page = data["last_page"]
         if isinstance(data.get("check_updates_at_start"), bool):
@@ -791,6 +799,25 @@ class MainWindow(QObject):
         self.start_page = page
         self.save_timer.start()
 
+    def pick_when_done(self, what):
+        self.when_done = what
+        self.save_timer.start()
+        if what == "sound":
+            self.play_done_sound()  # so you hear what it is
+
+    def play_done_sound(self):
+        if self.sound is None:
+            self.sound = QSoundEffect(self)
+            self.sound.setSource(QUrl.fromLocalFile(str(DONE_SOUND)))
+        self.sound.play()
+
+    def job_done(self, saved):
+        """After a job that wasn't cancelled: what Settings says. saved: the newest saved file, "" for none."""
+        if self.when_done == "sound":
+            self.play_done_sound()
+        elif self.when_done == "folder" and saved and Path(saved).is_file():
+            show_in_folder(saved)
+
     def show_app_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
@@ -818,6 +845,11 @@ class MainWindow(QObject):
                 button = getattr(dialog, name)
                 dialog.startGroup.addButton(button)
                 button.clicked.connect(lambda _=False, p=page: self.pick_start_page(p))
+            dialog.doneGroup = QButtonGroup(dialog)
+            for what, name in DONE_BUTTONS.items():
+                button = getattr(dialog, name)
+                dialog.doneGroup.addButton(button)
+                button.clicked.connect(lambda _=False, w=what: self.pick_when_done(w))
             dialog.feedSaveGroup = QButtonGroup(dialog)
             dialog.feedSaveGroup.addButton(dialog.feedSaveNewButton)
             dialog.feedSaveGroup.addButton(dialog.feedSaveOriginalButton)
@@ -832,6 +864,7 @@ class MainWindow(QObject):
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
+        getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
@@ -1428,6 +1461,8 @@ class MainWindow(QObject):
         if skipped:
             words += f". {skipped} {'picture was' if skipped == 1 else 'pictures were'} left out: Quick-Clip is for clips"
         self.feed.say(words)
+        if not worker.cancelled:
+            self.job_done(saved[-1] if saved else "")
         if any(self.gallery_item_of(path) for path in worker.files):
             self.gallery.refresh()  # the new versions' badges
         if failed:
@@ -3056,6 +3091,7 @@ class MainWindow(QObject):
         self.stop_playback()
         self.transitions.cancel()  # saving gets the computer to itself
         self.failures = []
+        self.last_saved = ""
         self.clear_marks()
         self.marks_with = self.fingerprint()
         if self.merging():
@@ -3151,6 +3187,7 @@ class MainWindow(QObject):
                     self.edits_saved = True
             except (OSError, ValueError):
                 pass  # the saved file is fine; only the note in the gallery is missing
+        self.last_saved = dst
         if isinstance(self.worker, MergeThread):
             self.merged = dst
         item = self.item_of(src)
@@ -3182,6 +3219,10 @@ class MainWindow(QObject):
         loaded = self.player.mediaStatus() not in (QMediaPlayer.MediaStatus.NoMedia,
                                                    QMediaPlayer.MediaStatus.InvalidMedia)
         self.ui.previewButton.setEnabled(loaded)
+        if not cancelled:  # before any message, which waits for a click
+            # merged only into the Gallery: the file is in a temporary folder, not one to open
+            only_gallery = isinstance(worker, MergeThread) and self.merge_where == "gallery"
+            self.job_done("" if only_gallery else self.last_saved)
         if cancelled:
             self.progress.end("Cancelled")
         elif self.failures:
