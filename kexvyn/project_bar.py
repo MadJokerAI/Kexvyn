@@ -117,7 +117,6 @@ class ProjectBar(QObject):
         self.progress_timer.timeout.connect(self.show_progress)
         self.ui.saveProjectButton.clicked.connect(self.save_clicked)
         self.ui.openProjectButton.clicked.connect(self.open_clicked)
-        self.ui.clearButton.clicked.connect(self.forget)
 
     def save(self):
         return {"projects_folder": self.chosen, "project_copies": self.copies}
@@ -238,6 +237,45 @@ class ProjectBar(QObject):
         now = self.window.project_data()
         return bool(now["rows"]) and now != self.saved
 
+    def ask_unsaved(self, why, then):
+        """Before the changes to the open project would be lost: ask to save them. why: what is about to happen.
+        True: go on now. False: cancelled, or the project is being saved first, and then() is called after that."""
+        if self.project is None or self.busy or not self.unsaved():
+            return True
+        answer = self.unsaved_dialog(why)
+        if answer == "save":
+            self.save_again(then)
+        return answer == "discard"
+
+    def unsaved_dialog(self, why):
+        """The question itself: "save", "discard" or "cancel". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Project", f"Save the changes to “{self.project.name}”?", parent=self.ui)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(f"{why} Changes you don't save are lost.")
+        save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton("Don't save", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(save)
+        box.exec()
+        clicked = box.clickedButton()
+        return "save" if clicked is save else "discard" if clicked is discard else "cancel"
+
+    def may_close(self):
+        """Whether Kexvyn can close now. When the changes are saved first, it closes by itself after that. Closing
+        it again during the saving stops that; the project then stays as it was saved before."""
+        if self.project is None or self.busy or self.stopping:
+            return True
+        page = self.window.page_name()
+        away = self.window.mode == "image"  # its list is shown in place of the project's
+        if away:
+            self.ui.videoPageButton.click()
+            if self.window.mode == "image":  # pictures are being saved, and the pages can't change then
+                return True
+        close = self.ask_unsaved("Kexvyn is about to close.", self.ui.close)
+        if away and (close or self.busy):  # back, so it is remembered as the page used last
+            self.window.go_to_page(page)
+        return close
+
     def show_menu(self, menu, button):
         self.window.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
 
@@ -249,7 +287,7 @@ class ProjectBar(QObject):
             self.save_new()
         else:
             menu = QMenu(self.ui.saveProjectButton)
-            menu.addAction(f"Save “{self.project.name}”".replace("&", "&&"), self.save_again)
+            menu.addAction(f"Save “{self.project.name}”".replace("&", "&&"), lambda: self.save_again())
             menu.addAction("Save as a new project…", self.save_new)
             self.show_menu(menu, self.ui.saveProjectButton)
 
@@ -266,7 +304,8 @@ class ProjectBar(QObject):
             self.window.save_timer.start()
             self.start(name, content, self.copies)
 
-    def save_again(self):
+    def save_again(self, then=None):
+        """Save the open project. then: called when it is saved, and not when that fails or is cancelled."""
         if self.missing:
             names = "\n".join(Path(path).name for path in self.missing[:10])
             answer = QMessageBox.question(
@@ -274,9 +313,9 @@ class ProjectBar(QObject):
                 f"Saving “{self.project.name}” now leaves them out of it for good. Save anyway?")
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        self.start(self.project.name, self.window.project_data(), self.project.copies, self.project)
+        self.start(self.project.name, self.window.project_data(), self.project.copies, self.project, then)
 
-    def start(self, name, content, copies, old=None):
+    def start(self, name, content, copies, old=None, then=None):
         self.cleared = False
 
         def done(folder):
@@ -285,6 +324,8 @@ class ProjectBar(QObject):
                 self.show_name()
             self.say("Project saved")
             self.window.projects_page.reload(folder)  # with this one selected
+            if then:
+                then()
         self.run("The project was not saved.",
                  lambda progress, stopped: projects.save(self.chosen, name, content, copies, old, progress, stopped), done)
 
@@ -345,15 +386,16 @@ class ProjectBar(QObject):
         project = projects.load(folder)
         if project and self.with_its_files(project, "Save to Gallery") is None:
             return  # never a video with clips left out
-        if not self.open(folder):
+        if not self.open(folder, lambda: self.save_to_gallery(folder)):
             return
         if not self.ui.mergeNameEdit.text().strip():  # the video gets the project's name
             self.ui.mergeNameEdit.setText("".join(char for char in self.project.name if char not in NOT_IN_NAMES))
             self.saved = self.window.project_data()  # not a change of the user's
         self.window.merge_project()
 
-    def open(self, folder):
-        """From the menu here or from the Projects page: it opens in Merge / Edit on the Video page. True when it did."""
+    def open(self, folder, then=None):
+        """From the menu here or from the Projects page: it opens in Merge / Edit on the Video page. True when it did.
+        then: what to do, instead of only opening it, when the changes to the project open now are saved first."""
         if self.window.worker is not None or self.window.sample is not None:
             self.say("Wait until saving has finished")  # the list must not change then
             return False
@@ -363,7 +405,9 @@ class ProjectBar(QObject):
             return False
         self.ui.videoPageButton.click()
         self.ui.mergeIntoOneButton.click()
-        if self.unsaved() and QMessageBox.question(
+        if not self.ask_unsaved(f"“{project.name}” opens in its place.", then or (lambda: self.open(folder))):
+            return False
+        if self.project is None and self.unsaved() and QMessageBox.question(
                 self.ui, "Open project", f"Open “{project.name}”?\n\nThe clips on the list now, with their cuts and "
                 "settings, are not saved in a project. They are replaced.") != QMessageBox.StandardButton.Yes:
             return False

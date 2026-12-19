@@ -87,6 +87,8 @@ class AppTest(unittest.TestCase):
         image.fill(QColor("#ff0000"))
         image.save(str(self.logo))
         self.boxes = []
+        self.enterContext(patch.object(project_bar.ProjectBar, "unsaved_dialog",  # a test that expects it answers it
+                                       lambda _bar, why: self.boxes.append(why) or "cancel"))
         for kind in ("information", "warning", "critical"):
             p = patch.object(kexvyn_app.QMessageBox, kind, lambda *a: self.boxes.append(a[2]))
             p.start()
@@ -3095,15 +3097,15 @@ class AppTest(unittest.TestCase):
         # a missing clip is named, the rest opens, and the saved project keeps it
         window.let_go(b)
         Path(b).unlink()
-        with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.No):
-            bar.open(second)  # the list was changed: No keeps it
+        with self.unsaved("cancel"):
+            bar.open(second)  # the list was changed: Cancel keeps it
             self.assertEqual(self.boxes, [])
         listed, told = self.names_in_list(), []
 
         def answer(reply):
             return patch.object(project_bar.ProjectBar, "moved_dialog",
                                 lambda _bar, _title, missing, _note, _can: told.append(missing) or reply)
-        with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.Yes):
+        with self.unsaved("discard"):
             with answer("cancel"):
                 self.assertFalse(bar.open(second))
             self.assertEqual(self.names_in_list(), listed)
@@ -3135,6 +3137,95 @@ class AppTest(unittest.TestCase):
         bar.open(second)
         self.assertIn("no longer there", self.boxes.pop())
 
+    def unsaved(self, answer, asked=None):
+        """Answer the question about a project's unsaved changes: "save", "discard" or "cancel"."""
+        def reply(_bar, why):
+            if asked is not None:
+                asked.append(why)
+            return answer
+        return patch.object(project_bar.ProjectBar, "unsaved_dialog", reply)
+
+    def test_unsaved_changes_to_a_project(self):
+        ui, window, bar = self.ui, self.window, self.window.projects
+        a, b, c = self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        asked = []
+
+        def transition(folder):
+            return next((cut[2] for cut in projects.load(folder).content["cuts"]), "")
+
+        def saved():
+            wait_for(lambda: not bar.busy and not bar.unsaved())
+        with self.unsaved("cancel", asked):
+            self.assertTrue(bar.may_close())  # never saved as a project: not asked
+            self.save_project("One")
+            first = bar.project.folder
+            for button in (ui.imagesPageButton, ui.galleryPageButton, ui.videoPageButton, ui.saveEachButton,
+                           ui.mergeIntoOneButton):
+                self.click(button)
+                self.assertTrue(bar.may_close())  # only looking around is no change
+            self.assertEqual(asked, [])
+            window.set_cut(0, transition="Wipe")
+            changed = window.project_data()
+            # Cancel: the window stays, and so do the clips
+            self.assertFalse(ui.close())
+            self.assertTrue(ui.isVisible())
+            self.click(ui.clearButton)
+            self.assertEqual((len(asked), bar.project.folder, window.project_data()), (2, first, changed))
+            # from the Image page too; its own Clear doesn't touch the project
+            self.click(ui.imagesPageButton)
+            self.click(ui.clearButton)
+            self.assertEqual((len(asked), bar.project.folder), (2, first))
+            self.assertFalse(ui.close())
+            self.assertEqual((len(asked), window.page_name(), window.project_data()), (3, "video", changed))
+        self.click(ui.imagesPageButton)
+        with self.unsaved("discard"):
+            self.assertTrue(bar.may_close())
+        self.assertEqual(window.page_name(), "images")  # remembered as the page used last
+        window.worker = object()  # pictures are being saved: the project's list can't be looked at
+        with self.unsaved("save"):
+            self.assertTrue(bar.may_close())
+        window.worker = None
+        self.assertFalse(bar.busy)
+        self.click(ui.videoPageButton)
+        self.assertEqual(window.project_data(), changed)
+        # Clear: Don't save, then Save
+        with self.unsaved("discard"):
+            self.click(ui.clearButton)
+        self.assertEqual((self.names_in_list(), bar.project), ([], None))
+        self.assertNotEqual(transition(first), "Wipe")
+        bar.open(first)
+        window.set_cut(0, transition="Wipe")
+        with self.unsaved("save"):
+            self.click(ui.clearButton)
+            wait_for(lambda: bar.project is None)
+        self.assertEqual((self.names_in_list(), transition(first)), ([], "Wipe"))
+        # opening another project: the open one is saved first
+        bar.open(first)
+        menus, _ = self.choose_in_menu("Save as a new project…")
+        with menus:
+            self.save_project("Two")
+        second = bar.project.folder
+        window.set_cut(0, transition="Fade to black")
+        with self.unsaved("save"):
+            self.assertFalse(bar.open(first))
+            wait_for(lambda: bar.is_open(first))
+        self.assertEqual((transition(second), window.project_data()["cuts"][0][2]), ("Fade to black", "Wipe"))
+        saved()
+        # a save that fails: it is said, and nothing is closed
+        window.set_cut(0, transition="Fade to white")
+        with self.unsaved("save"), patch.object(projects, "save", side_effect=OSError("the drive is full")):
+            self.assertFalse(ui.close())
+            wait_for(lambda: not bar.busy)
+        self.assertIn("the drive is full", self.boxes.pop())
+        self.assertTrue(ui.isVisible() and bar.unsaved())
+        # closing with Save: it closes by itself afterwards
+        with self.unsaved("save"):
+            self.assertFalse(ui.close())
+            wait_for(lambda: not ui.isVisible())
+        self.assertEqual(transition(first), "Fade to white")
+        self.assertEqual(self.boxes, [])
+
     def test_project_finds_moved_clips(self):
         ui, window, bar = self.ui, self.window, self.window.projects
         a, b, c = self.merge_clips()
@@ -3148,9 +3239,15 @@ class AppTest(unittest.TestCase):
             window.let_go(path)
         new = self.dir / "moved"
         (new / "sub").mkdir(parents=True)
-        shutil.move(a, new / "a.mp4")
-        shutil.move(b, new / "sub" / "b.mp4")
-        shutil.move(c, self.dir / "Projects" / "c.mp4")  # somewhere else
+
+        def move(path, to):
+            try:
+                os.rename(path, to)
+            except PermissionError:  # a clip just shown is held a moment longer
+                return False
+            return True
+        for path, to in ((a, new / "a.mp4"), (b, new / "sub/b.mp4"), (c, self.dir / "Projects/c.mp4")):
+            wait_for(lambda: move(path, to))
         asked, picks = [], ["", str(new), str(self.dir / "Projects")]
 
         def ask(_bar, _title, missing, note, can_leave_out):
@@ -3427,7 +3524,8 @@ class AppTest(unittest.TestCase):
         self.assertFalse(bar.unsaved())
         # a missing file: said, and nothing is opened or made
         window.let_go(b)
-        self.click(ui.clearButton)
+        with self.unsaved("discard"):  # a clip less on the list is a change
+            self.click(ui.clearButton)
         Path(b).unlink()
         self.click(ui.projectsPageButton)
         page.reload(folder)

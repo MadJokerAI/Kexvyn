@@ -484,7 +484,7 @@ class MainWindow(QObject):
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.metaExtraHelpButton.setToolTip(EXTRA_TAGS_HELP)
         ui.metaExtraHelpButton.clicked.connect(self.explain_extra_tags)
-        ui.clearButton.clicked.connect(self.clear_videos)
+        ui.clearButton.clicked.connect(self.clear_clicked)
         self.remove_buttons = RemoveButtonDelegate(ui.fileList, VIDEO_HINT)
         ui.fileList.setItemDelegate(self.remove_buttons)
         self.show_merge_mode()
@@ -842,11 +842,14 @@ class MainWindow(QObject):
         """The page shown now, by its name in PAGE_BUTTONS."""
         return next((name for name, button in PAGE_BUTTONS.items() if getattr(self.ui, button).isChecked()), "video")
 
+    def go_to_page(self, name):
+        getattr(self.ui, PAGE_BUTTONS[name]).click()
+
     def open_start_page(self):
         """Called once, when the window has been shown: opens the page chosen in Settings."""
         page = self.last_page if self.start_page == "last" else self.start_page
         if page != self.page_name():
-            getattr(self.ui, PAGE_BUTTONS[page]).click()
+            self.go_to_page(page)
 
     def set_page_order(self, order):
         self.page_order = order
@@ -1658,6 +1661,9 @@ class MainWindow(QObject):
     def eventFilter(self, watched, event):
         if watched is self.ui and event.type() == QEvent.Type.Show:
             QTimer.singleShot(0, self.fit_timeline)  # the sizes are known once it is shown
+        if watched is self.ui and event.type() == QEvent.Type.Close and not self.projects.may_close():
+            event.ignore()
+            return True
         if watched in (self.split_handle, self.notes_handle):
             if event.type() == QEvent.Type.Paint:
                 self.paint_grip(watched)
@@ -2000,6 +2006,13 @@ class MainWindow(QObject):
         for mode, (files, row, marks_with) in self.page_files.items():  # the lists of the other pages
             kept = [entry for entry in files if not inside(entry[0])]
             self.page_files[mode] = (kept, min(row, len(kept) - 1), marks_with)
+
+    def clear_clicked(self):
+        if self.mode != "image":  # the Image page's list has nothing to do with the open project
+            if not self.projects.ask_unsaved("Clear takes its clips off the list.", self.clear_clicked):
+                return
+            self.projects.forget()
+        self.clear_videos()
 
     def clear_videos(self):
         self.piece_undo.clear()
