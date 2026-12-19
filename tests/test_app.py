@@ -43,7 +43,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QK
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
-from kexvyn import merge_preview
+from kexvyn import merge_preview, project_bar, projects
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -2930,6 +2930,150 @@ class AppTest(unittest.TestCase):
                 next(a for a in actions if a.text() == name).trigger()
         return patch.object(kexvyn_app.MainWindow, "show_menu", lambda _window, menu, _where=None: fake(menu)), offered
 
+    # ----- projects
+    def save_project(self, name, copies=False):
+        """Click Save project and fill in its window."""
+        def ask(window):
+            window.name.setText(name)
+            self.click(window.copy_button if copies else window.link_button)
+            self.assertTrue(window.save_button.isEnabled())
+            return name, copies
+        with patch.object(project_bar.NewProjectWindow, "ask", ask):
+            self.click(self.ui.saveProjectButton)
+        bar = self.window.projects
+        wait_for(lambda: self.ui.saveProjectButton.isEnabled() and bar.project is not None and bar.project.name == name)
+
+    def test_save_and_open_a_project(self):
+        ui, window, bar = self.ui, self.window, self.window.projects
+        self.assertTrue(ui.projectRow.isHidden())  # only with Merge / Edit
+        self.click(ui.mergeIntoOneButton)
+        self.click(ui.saveProjectButton)
+        self.assertIn("Add some clips first", self.boxes.pop())
+        a, b, c = self.merge_clips()
+        song = self.clip("song.mp4")
+        with patch.object(project_bar.ProjectBar, "where_dialog", lambda *_: "cancel"):
+            self.click(ui.saveProjectButton)
+        self.assertIsNone(bar.task)
+        self.assertEqual(bar.chosen, "")
+        # a split clip, a cut beside a piece, an unticked clip, a fitting, a logo, music, text and colour
+        ui.fileList.setCurrentRow(0)
+        key = window.new_row(a, a + "|piece7")
+        ui.fileList.insertItem(1, key)
+        window.set_span(ui.fileList.item(0), None, 1.0)
+        window.set_span(key, 1.0, None)
+        window.merge_cuts[(a, a + "|piece7")] = merging.Cut("Cut", 1.0, 12)
+        window.merge_cuts[(a + "|piece7", b)] = merging.Cut("Wipe", 0.5, 12)
+        ui.fileList.item(3).setCheckState(Qt.CheckState.Unchecked)
+        window.clip_fill[b] = "Black"
+        self.assertTrue(window.set_logo(self.logo.as_posix()))
+        ui.useLogoCheck.setChecked(True)
+        ui.captionEdit.setPlainText("Demo textbox")
+        window.set_music(song.as_posix(), quiet=True)
+        wait_for(lambda: window.facts_task is None)
+        before = window.project_data()
+        self.assertEqual(len(before["cuts"]), 2)
+        with patch.object(project_bar.ProjectBar, "where_dialog", lambda *_: "choose"), \
+                patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *_: str(self.dir / "Projects")):
+            self.save_project("Trip & more")
+        self.assertIn("Trip & more · 3 clips", ui.mergeSummaryLabel.text())
+        self.assertTrue((self.dir / "Projects/0001/picture.jpg").is_file())
+        self.assertFalse(bar.unsaved())
+        # Clear, other settings, and open it again: after a restart everything is as it was
+        self.click(ui.clearButton)
+        self.assertNotIn("Trip", ui.mergeSummaryLabel.text())
+        ui.captionEdit.setPlainText("Something else")
+        ui.useLogoCheck.setChecked(False)
+        window.set_music("")
+        self.restart()
+        ui, window, bar = self.ui, self.window, self.window.projects
+        self.assertEqual(bar.chosen, str(self.dir / "Projects"))
+        self.click(ui.mergeIntoOneButton)
+        slots = list(window.logo_slots)
+
+        def pick(menu, *_):
+            action = menu.actions()[0]
+            self.assertIn("Trip && more", action.text())
+            action.trigger()
+        with patch.object(window, "show_menu", pick):
+            self.click(ui.openProjectButton)
+        self.assertEqual(window.project_data(), before)
+        self.assertEqual(window.logo_slots, slots)  # the logo was found in its slot
+        self.assertEqual(ui.captionEdit.toPlainText(), "Demo textbox")
+        wait_for(lambda: window.facts_task is None and len(window.clip_facts) >= 2)  # the ticked ones
+        self.assertFalse(bar.unsaved())  # reading the clips is no change
+        self.assertEqual([gap.name for gap in window.timeline.strip.gaps], ["Cut", "Wipe"])
+        self.assertEqual(self.boxes, [])
+        # a new split gets a name no piece has
+        self.assertGreaterEqual(window.piece_count, 7)
+
+    def test_project_saved_again_missing_files_and_copies(self):
+        ui, window, bar = self.ui, self.window, self.window.projects
+        a, b, c = self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        self.save_project("Copies", copies=True)
+        self.assertTrue(bar.copies)  # suggested the next time
+        first = bar.project.folder
+        self.assertEqual(sorted(p.name for p in (first / "files").iterdir()), ["a.mp4", "b.mp4", "c.mp4"])
+        # Save again keeps its choice and its folder; Save as new makes another one
+        window.set_cut(0, transition="Wipe")
+        self.assertTrue(bar.unsaved())
+        menus, offered = self.choose_in_menu("Save “Copies”")
+        with menus:
+            self.click(ui.saveProjectButton)
+        wait_for(lambda: ui.saveProjectButton.isEnabled() and not bar.unsaved())
+        self.assertEqual(offered, [["Save “Copies”", "Save as a new project…"]])
+        self.assertEqual(len(list((first / "files").iterdir())), 3)
+        self.assertEqual(projects.load(first).content["cuts"][0][2], "Wipe")
+        menus, _ = self.choose_in_menu("Save as a new project…")
+        with menus:
+            self.save_project("Links")
+        second = bar.project.folder
+        self.assertNotEqual(first, second)
+        # a missing clip is named, the rest opens, and the saved project keeps it
+        window.let_go(b)
+        Path(b).unlink()
+        with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.No):
+            bar.open(second)  # the list was changed: No keeps it
+            self.assertEqual(self.boxes, [])
+        with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: kexvyn_app.QMessageBox.StandardButton.Yes):
+            bar.open(second)
+        self.assertEqual(self.names_in_list(), ["a.mp4", "c.mp4"])
+        self.assertIn("b.mp4", self.boxes.pop())
+        self.assertEqual(len(projects.load(second).content["rows"]), 3)
+        asked = []
+
+        def no(*args):
+            asked.append(args[2])
+            return kexvyn_app.QMessageBox.StandardButton.No
+        with patch.object(kexvyn_app.QMessageBox, "question", no):
+            bar.save_again()
+        self.assertIn("b.mp4", asked[0])
+        self.assertEqual(len(projects.load(second).content["rows"]), 3)
+        # the one with copies has everything, and the originals can even be gone
+        bar.open(first)
+        self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual(self.boxes, [])
+        self.assertEqual(Path(ui.fileList.item(1).data(kexvyn_app.PATH_ROLE)).parent, first / "files")
+        # it doesn't change the list while something is being saved
+        window.worker = object()
+        bar.open(second)
+        window.worker = None
+        self.assertEqual(len(self.names_in_list()), 3)
+        shutil.rmtree(second)
+        bar.open(second)
+        self.assertIn("no longer there", self.boxes.pop())
+
+    def test_new_project_window(self):
+        window = project_bar.NewProjectWindow(self.ui, "Trip", 3e9, 2e9, False)
+        self.addCleanup(window.deleteLater)
+        self.assertTrue(window.save_button.isEnabled())
+        self.click(window.copy_button)  # no room for copies
+        self.assertFalse(window.save_button.isEnabled())
+        self.assertIn("3.0 GB", window.about.text())
+        self.click(window.link_button)
+        window.name.setText("  ")
+        self.assertFalse(window.save_button.isEnabled())
+
     def test_video_page_has_no_merging(self):
         ui = self.ui
         self.assertNotIn("Merge", self.visible_tabs())
@@ -3739,6 +3883,8 @@ class AppTest(unittest.TestCase):
         with patch.object(updates, "latest", lambda: self.release(__version__)):
             self.click(dialog.checkUpdatesButton)
             wait_for(lambda: "newest" in dialog.updatesStatusLabel.text())
+            # the answer comes a moment before its thread has ended, and until then another click does nothing
+            wait_for(lambda: not any(task.isRunning() for task in window.updater.tasks))
         with patch.object(updates, "latest", lambda: self.release()), patch.object(updates, "can_install", lambda: True), \
                 patch.object(updates, "run_installer", ran.append), \
                 patch("kexvyn.update_window.QApplication.quit", lambda: quits.append(1)):

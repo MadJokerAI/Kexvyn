@@ -107,12 +107,12 @@ def make_thumb(media, dest):
     return image.save(str(dest), "JPG", 88)
 
 
-def place_for(chosen):
+def place_for(chosen, name=NOTES_FOLDER):
     """Where notes go when the user chooses this folder: the folder itself, or, for a gallery folder
-    (or any folder inside one), a separate Notes folder in that gallery."""
+    (or any folder inside one), a separate Notes folder in that gallery. Projects use it too, with their own name."""
     chosen = Path(chosen)
     gallery = next((place for place in (chosen, *chosen.parents) if (place / "gallery.json").is_file()), None)
-    return gallery / NOTES_FOLDER if gallery else chosen
+    return gallery / name if gallery else chosen
 
 
 def usable(path):

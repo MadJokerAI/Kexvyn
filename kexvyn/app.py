@@ -27,6 +27,7 @@ from .find import FindBar, TextFinder
 from .merge_preview import Preview
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
+from .project_bar import ProjectBar
 from .share import ShareCopy
 from .viewer import SAVED, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
@@ -89,6 +90,10 @@ PATH_ROLE = Qt.ItemDataRole.UserRole
 KEY_ROLE = Qt.ItemDataRole.UserRole + 2
 SPAN_ROLE = Qt.ItemDataRole.UserRole + 3  # (start, end) seconds of a part; end None: to the end of the file
 PIECE = "|piece"
+# what a project doesn't keep: where things are saved and how the window looks belong to this computer, and the
+# cuts, the logo and the music have a place of their own in it
+NOT_IN_PROJECTS = ("merge_cuts", "music", "logo_slot", "folder", "timeline_height", "gpu",
+                   "image_size", "image_canvas", "image_format")
 SHORTEST_PIECE = 0.2  # seconds
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
@@ -285,6 +290,7 @@ class MainWindow(QObject):
         self.share.changed.connect(self.save_timer.start)
         self.gallery.shareWanted.connect(self.share.start)
         self.feed.shareWanted.connect(self.share.start)
+        self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
@@ -641,7 +647,8 @@ class MainWindow(QObject):
                  "video_merge": self.video_kind == "merge",
                  "presets": self.presets, "preset": self.preset_name,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
-        state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save())
+        state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save()
+                   | self.projects.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -742,6 +749,7 @@ class MainWindow(QObject):
         if isinstance(data.get("share_last_folder"), str):
             self.share.folder = data["share_last_folder"]
         self.notes.restore(data)
+        self.projects.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
@@ -2456,7 +2464,7 @@ class MainWindow(QObject):
         """What is only there with Merge / Edit."""
         ui, merging_now = self.ui, self.merging()
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
-                       ui.splitButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
+                       ui.projectRow, ui.splitButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
             widget.setVisible(merging_now)
         if not merging_now:  # shown again by show_merge() when needed
             ui.mergeSizeWarning.hide()
@@ -2735,6 +2743,60 @@ class MainWindow(QObject):
         self.select_video(files.currentItem())
         self.refresh()
 
+    # ----- projects (project_bar.py has the buttons; projects.py has the files, and tells what "content" holds)
+    def project_data(self):
+        """The work in Merge / Edit: the list, the cuts and the settings."""
+        rows, numbers = [], {}
+        for number, item in enumerate(self.items()):
+            key, (start, end) = self.key_of(item), self.span_of(item)
+            numbers[key] = number
+            rows.append({"file": item.data(PATH_ROLE), "piece": int(key.partition(PIECE)[2] or 0), "start": start, "end": end,
+                         "ticked": item.checkState() == Qt.CheckState.Checked})
+        files = {row["file"] for row in rows}
+        settings = {name: value for name, value in self.page_state().items() if name not in NOT_IN_PROJECTS}
+        if not self.music_file:  # these follow the length of the clips then, and mean nothing
+            settings = {name: value for name, value in settings.items() if name not in ("music_start", "music_length")}
+        return {"rows": rows,
+                "cuts": [[numbers[a], numbers[b], cut.transition, cut.seconds, cut.frames]
+                         for (a, b), cut in self.merge_cuts.items() if a in numbers and b in numbers],
+                "fills": [[path, fill] for path, fill in self.clip_fill.items() if path in files],
+                "logo": self.logo_slots[self.logo_slot], "music": self.music_file, "settings": settings}
+
+    def use_project(self, content):
+        """Put a project on the page: its list in place of the one there, and its settings in the tabs."""
+        files, keys = self.ui.fileList, []
+        self.stop_playback()
+        self.piece_undo.clear()
+        files.blockSignals(True)
+        files.clear()
+        for row in content["rows"]:
+            key = f"{row['file']}{PIECE}{row['piece']}" if row["piece"] else row["file"]
+            self.piece_count = max(self.piece_count, row["piece"])  # new pieces get names of their own
+            item = self.new_row(row["file"], key)
+            files.addItem(item)
+            if row["start"] is not None or row["end"] is not None:
+                self.set_span(item, row["start"], row["end"])
+            item.setCheckState(Qt.CheckState.Checked if row["ticked"] else Qt.CheckState.Unchecked)
+            keys.append(key)
+        files.setCurrentRow(0)
+        files.blockSignals(False)
+        for row in content["rows"]:
+            self.clip_fill.pop(row["file"], None)
+        self.clip_fill |= {path: fill for path, fill in content["fills"] if fill in merging.FILLS}
+        cuts = [[keys[a], keys[b], *cut] for a, b, *cut in content["cuts"]]
+        # the logo is found as a preset's is: in its slot, or else put in an empty one
+        self.set_from_preset({"settings": content["settings"] | {
+            "merge_cuts": cuts, "music": content["music"], "logo_path": content["logo"]}})
+        if not content["logo"]:
+            self.ui.useLogoCheck.setChecked(False)  # it had none, or it is gone: never another logo in its place
+        self.ui.captionEdit.setPlainText(str(content["settings"].get("caption") or ""))  # an empty one too
+        self.preset_name = ""
+        self.fill_presets()
+        self.select_video(files.currentItem())
+        self.probe_clips()
+        self.load_frames()
+        self.refresh()
+
     LENGTHS = (0.3, 0.5, 1.0, 1.5, 2.0, 3.0)  # seconds of a transition
     FRAME_COUNTS = (2, 4, 6, 8, 12)  # frames made anew for a Seamless cut
 
@@ -2947,14 +3009,16 @@ class MainWindow(QObject):
         known = [fact for fact in facts if fact]
         lengths = [self.piece_seconds(item) for item in rows]
         cuts = [merging.cut_for(options, *pair) for pair in pairs]
+        name = self.projects.short_name()  # of the open project
+        name, hint = (f"{name} · ", "") if name else ("", " · drag them into order")
         ui.mergeSummaryLabel.setVisible(bool(self.items()))  # an empty list says what to do itself
         if len(chosen) < 2:
-            ui.mergeSummaryLabel.setText("Tick at least two clips to merge them. Drag them into order.")
+            ui.mergeSummaryLabel.setText("Tick at least two clips to merge them")
         elif None not in lengths:
             total = merging.total_length(lengths, cuts)
-            ui.mergeSummaryLabel.setText(f"{len(chosen)} clips · {clock(total)} in all · drag them into order")
+            ui.mergeSummaryLabel.setText(f"{name}{len(chosen)} clips · {clock(total)} in all{hint}")
         else:
-            ui.mergeSummaryLabel.setText(f"{len(chosen)} clips · drag them into order")
+            ui.mergeSummaryLabel.setText(f"{name}{len(chosen)} clips{hint}")
         odd = self.check_sizes(rows, facts)
         ui.mergeSizeWarning.setVisible(bool(odd))
         if odd:
@@ -3440,6 +3504,7 @@ class MainWindow(QObject):
         self.gallery.shut_down()
         self.feed.shut_down()
         self.share.shut_down()
+        self.projects.shut_down()
         self.notes.shut_down()
         self.updater.shut_down()
         if self.gpu_task is not None:

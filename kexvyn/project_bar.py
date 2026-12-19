@@ -1,0 +1,310 @@
+"""Open project and Save project on the Video page (Merge / Edit), and the window for a new project.
+
+How projects are kept on disk is in projects.py. What is in one comes from, and goes back to, the Video page
+through MainWindow.project_data() and use_project().
+"""
+import shutil
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
+                               QPushButton, QVBoxLayout)
+
+from . import notes, projects
+from .gallery_page import Task
+
+MENU_PROJECTS = 20  # shown by Open project, the most recently saved first
+SAVE = "Save project…"
+
+
+def size_text(size):
+    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{max(1, round(size / 1e6))} MB"
+
+
+class NewProjectWindow(QDialog):
+    """Asks for the project's name, and whether it keeps copies of its files."""
+
+    def __init__(self, parent, name, size, free, copies):
+        super().__init__(parent)
+        self.setWindowTitle("Save project")
+        self.setMinimumWidth(460)
+        self.bytes, self.free = size, free
+        self.name = QLineEdit(name, self)
+        self.name.setPlaceholderText("Name of the project")
+        self.name.setMinimumHeight(34)
+        self.name.setMaxLength(100)
+        self.name.selectAll()
+        self.link_button = QPushButton("Remember where they are", self)
+        self.copy_button = QPushButton("Copy them into the project", self)
+        group = QButtonGroup(self)
+        choices = QHBoxLayout()
+        choices.setSpacing(6)
+        for button in (self.link_button, self.copy_button):
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.setMinimumHeight(32)
+            group.addButton(button)
+            choices.addWidget(button)
+        choices.addStretch(1)
+        (self.copy_button if copies else self.link_button).setChecked(True)
+        self.about = QLabel(self)
+        self.about.setWordWrap(True)
+        self.about.setProperty("muted", True)
+        self.about.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.about.setMinimumHeight(self.about.fontMetrics().height() * 3)  # the window stays as high for both
+        self.cancel_button = QPushButton("Cancel", self)
+        self.cancel_button.clicked.connect(self.reject)
+        self.cancel_button.setAutoDefault(False)
+        self.save_button = QPushButton("Save", self)
+        self.save_button.setProperty("primary", True)
+        self.save_button.setDefault(True)
+        self.save_button.clicked.connect(self.accept)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        for button in (self.cancel_button, self.save_button):
+            button.setMinimumSize(100, 34)
+            bottom.addWidget(button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+        layout.addWidget(QLabel("Name", self))
+        layout.addWidget(self.name)
+        layout.addWidget(QLabel("The clips, the music and the logo", self))
+        layout.addLayout(choices)
+        layout.addWidget(self.about)
+        layout.addStretch(1)
+        layout.addLayout(bottom)
+        self.name.textChanged.connect(self.show_choice)
+        group.buttonClicked.connect(self.show_choice)
+        self.show_choice()
+
+    def show_choice(self, *_):
+        copies, room = self.copy_button.isChecked(), self.bytes < self.free
+        if not copies:
+            about = "Saves at once and takes almost no space. The files must stay where they are."
+        elif room:
+            about = (f"Takes {size_text(self.bytes)} of the {size_text(self.free)} that is free. "
+                     "The project works even when your own files are moved or deleted.")
+        else:
+            about = f"There isn't enough room: this takes {size_text(self.bytes)}, and {size_text(self.free)} is free."
+        self.about.setText(about)
+        self.save_button.setEnabled(bool(self.name.text().strip()) and (room or not copies))
+
+    def ask(self):
+        """(name, copies), or None when it was cancelled."""
+        answer = self.exec()
+        self.deleteLater()
+        return (self.name.text().strip(), self.copy_button.isChecked()) if answer else None
+
+
+class ProjectBar(QObject):
+    def __init__(self, window):
+        super().__init__(window)
+        self.window, self.ui = window, window.ui
+        self.chosen = ""  # the projects folder the user chose; "" before that
+        self.copies = False  # the choice made last, suggested the next time
+        self.project = None  # the open project
+        self.saved = None  # what was on the page when it was saved or opened, to notice changes
+        self.missing = []  # its files that were gone when it was opened
+        self.task = None  # the saving, in the background
+        self.progress = 0.0
+        self.stopping = False  # Kexvyn is closing
+        self.cleared = False  # Clear was clicked during the saving
+        self.progress_timer = QTimer(self, interval=200)
+        self.progress_timer.timeout.connect(self.show_progress)
+        self.ui.saveProjectButton.clicked.connect(self.save_clicked)
+        self.ui.openProjectButton.clicked.connect(self.open_clicked)
+        self.ui.clearButton.clicked.connect(self.forget)
+
+    def save(self):
+        return {"projects_folder": self.chosen, "project_copies": self.copies}
+
+    def restore(self, data):
+        if isinstance(data.get("projects_folder"), str):
+            self.chosen = data["projects_folder"]
+        self.copies = data.get("project_copies") is True
+
+    def shut_down(self):
+        self.stopping = True  # a copy being made stops, and what was copied so far is taken away
+        self.progress_timer.stop()
+        if self.task is not None:
+            self.task.wait()
+
+    # ----- where projects are kept
+    def ask_where(self):
+        """The first time: ask where projects are saved. True when there is a folder afterwards."""
+        if self.chosen:
+            return True
+        folders = self.window.gallery.folders
+        place = Path(folders[0]) / projects.PROJECTS_FOLDER if folders else None
+        answer = self.where_dialog(place)
+        if answer == "gallery":
+            self.set_root(place)
+            return True
+        return answer == "choose" and self.choose_folder()
+
+    def where_dialog(self, place):
+        """The question itself: "gallery", "choose" or "cancel". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Projects", "Where should your projects be saved?", parent=self.ui)
+        box.setInformativeText(
+            (f"In the Gallery, they get their own Projects folder:\n{place}\n\n" if place else "") +
+            "You can change it later at the bottom of the Open project menu.")
+        gallery = box.addButton("In the Gallery", QMessageBox.ButtonRole.AcceptRole) if place else None
+        choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(gallery or choose)
+        box.exec()
+        clicked = box.clickedButton()
+        return "gallery" if gallery is not None and clicked is gallery else "choose" if clicked is choose else "cancel"
+
+    def choose_folder(self):
+        folder = QFileDialog.getExistingDirectory(self.ui, "Choose where projects are saved", self.chosen)
+        if not folder:
+            return False
+        self.set_root(notes.place_for(folder, projects.PROJECTS_FOLDER))  # in a gallery: a folder of their own
+        return True
+
+    def set_root(self, folder):
+        self.chosen = str(folder)
+        self.window.save_timer.start()
+
+    # ----- the open project
+    def short_name(self):
+        """The open project's name for the line with the number of clips, or "". A long one ends in …"""
+        name = self.project.name if self.project else ""
+        return self.ui.mergeSummaryLabel.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 150)
+
+    def show_name(self):
+        tip = f"The open project: {self.project.name}\n{self.project.folder}" if self.project else ""
+        self.ui.mergeSummaryLabel.setToolTip(tip)
+        self.window.refresh()
+
+    def forget(self):
+        """Clear: the next clips are something new, so Save must not suggest the project that was open."""
+        self.project, self.saved, self.missing, self.cleared = None, None, [], True
+        self.show_name()
+
+    def unsaved(self):
+        """Whether there are clips on the list that would be lost, as they are, by opening another project."""
+        now = self.window.project_data()
+        return bool(now["rows"]) and now != self.saved
+
+    def show_menu(self, menu, button):
+        self.window.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
+
+    # ----- saving
+    def save_clicked(self):
+        if not self.ui.fileList.count():
+            QMessageBox.information(self.ui, "Save project", "Add some clips first.")
+        elif self.project is None:
+            self.save_new()
+        else:
+            menu = QMenu(self.ui.saveProjectButton)
+            menu.addAction(f"Save “{self.project.name}”".replace("&", "&&"), self.save_again)
+            menu.addAction("Save as a new project…", self.save_new)
+            self.show_menu(menu, self.ui.saveProjectButton)
+
+    def save_new(self):
+        if not self.ask_where():
+            return
+        content = self.window.project_data()
+        place = Path(self.chosen)
+        while not place.is_dir() and place != place.parent:
+            place = place.parent  # not made yet: the room on its drive is the same
+        try:
+            free = shutil.disk_usage(place).free
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Save project", f"Projects can't be saved in\n{self.chosen}\n\n{exc}")
+            return
+        name = self.ui.mergeNameEdit.text().strip() or Path(content["rows"][0]["file"]).stem
+        answer = NewProjectWindow(self.ui, name, projects.size_of(content), free, self.copies).ask()
+        if answer:
+            name, self.copies = answer
+            self.window.save_timer.start()
+            self.start(name, content, self.copies)
+
+    def save_again(self):
+        if self.missing:
+            names = "\n".join(Path(path).name for path in self.missing[:10])
+            answer = QMessageBox.question(
+                self.ui, "Save project", f"These files were missing when the project was opened:\n\n{names}\n\n"
+                f"Saving “{self.project.name}” now leaves them out of it for good. Save anyway?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.start(self.project.name, self.window.project_data(), self.project.copies, self.project)
+
+    def start(self, name, content, copies, old=None):
+        """In the background, as copying long clips takes a while."""
+        self.progress, self.cleared, self.content = 0.0, False, content
+        for button in (self.ui.saveProjectButton, self.ui.openProjectButton):
+            button.setEnabled(False)
+
+        def progress(fraction):
+            self.progress = fraction  # only kept here, in the background; the timer shows it
+        self.task = Task(lambda: projects.save(self.chosen, name, content, copies, old, progress, lambda: self.stopping),
+                         self)
+        self.task.done.connect(self.finished)
+        self.progress_timer.start()
+        self.task.start()
+
+    def show_progress(self):
+        self.ui.saveProjectButton.setText(f"Saving… {self.progress:.0%}" if self.progress else "Saving…")
+
+    def finished(self, task):
+        if self.stopping:
+            return
+        self.progress_timer.stop()
+        self.ui.saveProjectButton.setText(SAVE)
+        for button in (self.ui.saveProjectButton, self.ui.openProjectButton):
+            button.setEnabled(True)
+        if task.error:
+            QMessageBox.warning(self.ui, "Save project", f"The project was not saved.\n\n{task.error}")
+            return
+        project = projects.load(task.result)
+        if not self.cleared:
+            self.project, self.saved, self.missing = project, self.content, []
+            self.show_name()
+        self.ui.statusLabel.setText("Project saved")
+
+    # ----- opening
+    def open_clicked(self):
+        menu = QMenu(self.ui.openProjectButton)
+        menu.setToolTipsVisible(True)
+        found = projects.load_all(self.chosen) if self.chosen else []
+        for project in found[:MENU_PROJECTS]:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(project.changed))
+            action = menu.addAction(f"{project.name}   ·   {when}".replace("&", "&&"),
+                                    lambda folder=project.folder: self.open(folder))
+            action.setToolTip("It has copies of its files" if project.copies else "Its files stay where they are")
+        if not found:
+            menu.addAction("No projects saved yet").setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("Choose where projects are saved…", self.choose_folder)
+        self.show_menu(menu, self.ui.openProjectButton)
+
+    def open(self, folder):
+        if self.window.worker is not None or self.window.sample is not None:
+            self.ui.statusLabel.setText("Wait until saving has finished")  # the list must not change then
+            return
+        project = projects.load(folder)
+        if project is None:
+            QMessageBox.warning(self.ui, "Open project", "That project is no longer there.")
+            return
+        if self.unsaved() and QMessageBox.question(
+                self.ui, "Open project", f"Open “{project.name}”?\n\nThe clips on the list now, with their cuts and "
+                "settings, are not saved in a project. They are replaced.") != QMessageBox.StandardButton.Yes:
+            return
+        content, missing = projects.for_opening(project)
+        own = next((own for own, copy in project.copied.items() if content["logo"] == str(project.folder / copy)), "")
+        if own in self.window.logo_slots and Path(own).is_file():
+            content = content | {"logo": own}  # already in a slot: its copy doesn't need another one
+        self.window.use_project(content)
+        self.project, self.saved, self.missing = project, self.window.project_data(), missing
+        self.show_name()
+        self.ui.statusLabel.setText("Project opened")
+        if missing:
+            more = f"\nand {len(missing) - 10} more" if len(missing) > 10 else ""
+            QMessageBox.warning(self.ui, "Open project", "These files are no longer there:\n\n" + "\n".join(missing[:10]) + more +
+                                "\n\nThe rest of the project is open, and the saved project is not changed. Put the files "
+                                "back and open it again to have them in it.")
