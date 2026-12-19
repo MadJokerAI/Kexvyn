@@ -129,7 +129,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         <item>
          <widget class="QCheckBox" name="feedNamesCheck">
           <property name="text"><string>Filenames</string></property>
-          <property name="toolTip"><string>Show the file names. Without them, each file is only as wide as its picture, so more fit on a row; hold the mouse over a file to see its name.</string></property>
+          <property name="toolTip"><string>Show the file names. Without them, the pictures sit closer together; hold the mouse over a file to see its name.</string></property>
           <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
           <property name="checked"><bool>true</bool></property>
          </widget>

@@ -1095,14 +1095,13 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.watch(self.output)
         self.thumbs_made()
-        icon = self.icon(0).pixmap(self.f.feedList.iconSize()).toImage()
+        icon = self.icon(0).pixmap(QSize(210, 140)).toImage()
         ratio = icon.devicePixelRatio()
-        # the picture is 3:2, so it sits in the middle of the square; the badge is in its top right corner
-        side = icon.width()
-        top = side // 2 - round(side / 3)
-        corner = icon.pixelColor(side - round(8 * ratio), top + round(16 * ratio))  # inside the badge, beside its mark
+        # the picture is 3:2 and fills its place; the badge is in its top right corner
+        self.assertAlmostEqual(icon.width() / icon.height(), 1.5, delta=0.02)
+        corner = icon.pixelColor(icon.width() - round(8 * ratio), round(16 * ratio))  # inside the badge, beside its mark
         self.assertLess(corner.lightness(), 140)  # dark badge on the white picture
-        self.assertEqual(icon.pixelColor(side // 2, side // 2).name(), "#ffffff")  # the middle is the picture
+        self.assertEqual(icon.pixelColor(icon.width() // 2, icon.height() // 2).name(), "#ffffff")  # the middle is the picture
 
     def test_add_to_another_gallery_folder(self):
         cats = self.make_gallery("Cats")
@@ -1217,7 +1216,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedList.iconSize().width(), 250)
 
     def test_filenames_on_and_off(self):
-        """Without filenames each file is only as wide as its picture, so more fit on a row."""
+        """Each file is only as wide as its picture; without filenames they sit closer together."""
         for number in range(12):
             path = self.picture(f"a rather long file name {number}.png")
             image = QImage(200, 300, QImage.Format.Format_RGB32)  # portrait, as many ComfyUI pictures are
@@ -1237,15 +1236,21 @@ class FeedTest(unittest.TestCase):
         def gap():
             return place(1).left() - place(0).right() - 1
 
-        def on_first_row():
-            return sum(place(row).top() == place(0).top() for row in range(view.count()))
+        def step():  # from one file to the next
+            return place(1).left() - place(0).left()
         self.assertTrue(self.f.feedNamesCheck.isChecked())
-        before, name = on_first_row(), view.item(0).text()
-        self.assertEqual(place(0).size(), view.iconSize() + QSize(12, 34))
+        name = view.item(0).text()
+        self.f.feedSizeSlider.setValue(200)
+        self.feed.resize_thumbs(200)
+        self.assertEqual(place(0).size(), QSize(133 + 12, 200 + 34))  # 2:3, no empty space beside it
+        self.f.feedSizeSlider.setValue(140)
+        self.feed.resize_thumbs(140)
+        self.assertEqual(place(0).size(), QSize(100 + 12, 140 + 34))  # small: still room to read a name
+        before = step()
         view.item(0).setSelected(True)
         self.click(self.f.feedNamesCheck)
         self.assertEqual((place(0).width(), place(0).height()), (93, 140))  # 2:3, at the Medium size
-        self.assertGreater(on_first_row(), before)
+        self.assertLess(step(), before)
         self.assertTrue(view.item(0).isSelected())
         self.assertIn(name, view.item(0).toolTip())  # the name shows when the mouse is held over it
         # the space between the files
@@ -1267,7 +1272,7 @@ class FeedTest(unittest.TestCase):
         wait_for(lambda: not self.feed.place_timer.isActive())
         self.assertEqual((place(11).width(), gap()), (93, 40))
         self.f.feedNamesCheck.setChecked(True)
-        self.assertEqual((place(0).size(), gap()), (view.iconSize() + QSize(12, 34), 40))
+        self.assertEqual((place(0).size(), gap()), (QSize(100 + 12, 140 + 34), 40))
 
     def test_large_files_in_view_are_sharp(self):
         """Larger than its thumbnail, a file in view is read again at that size; the others aren't."""
@@ -1313,11 +1318,40 @@ class FeedTest(unittest.TestCase):
         view.scrollToBottom()
         wait_for(lambda: sharp(view.count() - 1), 20)
         # never more memory than allowed: the files not seen for longest are dropped
-        with patch.object(feed_page, "ICON_ROOM", 5_000_000):
+        room = 14_000_000  # more than the files in view take (about 8 MB), less than all seen so far
+        self.assertGreater(feed.icons_size, room)
+        with patch.object(feed_page, "ICON_ROOM", room):
             view.scrollToTop()
             view.item(2).setSelected(True)
-            wait_for(lambda: feed.icons_size <= 5_000_000 and sharp(1), 20)
+            self.f.feedSizeSlider.setValue(500)  # memory is freed when files are drawn: a new size draws them again
+            wait_for(lambda: view.iconSize().height() == 500)
+            wait_for(lambda: feed.icons_size <= room and sharp(0) and sharp(1), 20)
         self.assertEqual(feed.icons_size, sum(size for _icon, size in feed.icons.values()))
+
+    def test_custom_keeps_its_size(self):
+        self.picture("fox.png")
+        self.open_feed()
+        self.watch(self.output)
+
+        def size():
+            self.assertEqual(self.f.feedSizeSlider.value(), self.f.feedList.iconSize().height())
+            self.assertEqual(self.f.feedSizeLabel.text(), f"{self.f.feedSizeSlider.value()} px")
+            return self.f.feedSizeSlider.value()
+        self.click(self.f.feedCustomButton)
+        self.f.feedSizeSlider.setValue(457)
+        wait_for(lambda: self.f.feedList.iconSize().height() == 457)
+        self.click(self.f.feedSmallButton)
+        self.assertEqual(size(), 100)
+        self.click(self.f.feedCustomButton)
+        self.assertEqual(size(), 457)
+        self.click(self.f.feedMediumButton)
+        self.restart()  # closed on Medium: Custom's own size is still remembered
+        self.open_feed()
+        self.assertEqual(size(), 140)
+        self.click(self.f.feedCustomButton)
+        self.assertEqual(size(), 457)
+        self.restart()  # closed on Custom
+        self.assertEqual(size(), 457)
 
     def test_size_buttons(self):
         self.picture("fox.png")

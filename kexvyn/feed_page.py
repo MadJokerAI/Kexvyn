@@ -35,7 +35,8 @@ ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a 
 CHANGED_ROLE = Qt.ItemDataRole.UserRole + 2  # when the file was changed
 GREEN = "#4ade80"  # the tick of a file already in a gallery
 SELECTED = "#2563eb"  # the frame around a selected file, when names are off
-NARROWEST, WIDEST = 0.4, 3.0  # without names: how wide a file's place can be, compared with its height
+NARROWEST, WIDEST = 0.4, 3.0  # how wide a file's place can be, compared with its height
+NAME_ROOM = 100  # pixels: with names, a file's place is at least this wide, so a narrow picture's name can be read
 TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
 THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
 ICON_ROOM = 200_000_000  # bytes: the memory drawn files may take; the ones not seen for longest are dropped first
@@ -169,7 +170,7 @@ class TickDelegate(QStyledItemDelegate):
         super().initStyleOption(opt, index)
         opt.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
         opt.icon = self.page.icon_for(index.data(PATH_ROLE), index.data(CHANGED_ROLE))
-        opt.decorationSize = self.page.ui.feedList.iconSize()
+        opt.decorationSize = self.page.picture_size(index.data(PATH_ROLE), index.data(CHANGED_ROLE))
 
     def paint(self, painter, option, index):
         if not self.names:
@@ -234,6 +235,7 @@ class FeedPage(QObject):
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
         self.closing = False
+        self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         self.viewer_size = SIZE_WINDOW  # how large the viewer opens: one of the SIZE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
@@ -285,7 +287,7 @@ class FeedPage(QObject):
         ui.feedSizeSlider.valueChanged.connect(self.size_moved)
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
-        ui.feedCustomButton.clicked.connect(lambda: self.show_size_slider(True))
+        ui.feedCustomButton.clicked.connect(self.pick_custom)
         self.show_size_slider(False)
         self.size_timer = QTimer(self, singleShot=True, interval=150)  # redraw once the slider stops moving
         self.size_timer.timeout.connect(lambda: self.resize_thumbs(self.ui.feedSizeSlider.value()))
@@ -323,7 +325,7 @@ class FeedPage(QObject):
             return True
         if watched is self.list_area and not self.closing and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.look_soon()
-            if not self.ui.feedNamesCheck.isChecked() and not self.place_timer.isActive():
+            if not self.place_timer.isActive():
                 self.place_timer.start()  # wide pictures may have more or less room now
         return False
 
@@ -333,6 +335,7 @@ class FeedPage(QObject):
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
                 "feed_names": ui.feedNamesCheck.isChecked(), "feed_spacing": ui.feedSpacingSlider.value(),
+                "feed_custom_size": self.custom_size,
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
@@ -357,6 +360,11 @@ class FeedPage(QObject):
             custom = data.get("feed_size_custom") is True or preset is None
             getattr(ui, "feedCustomButton" if custom else preset).setChecked(True)
             self.show_size_slider(custom)
+            kept = data.get("feed_custom_size")
+            if custom:
+                self.custom_size = ui.feedSizeSlider.value()
+            elif type(kept) is int and kept > 0:
+                self.custom_size = max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), kept))
         for name, check in (("feed_images", ui.feedImagesCheck), ("feed_videos", ui.feedVideosCheck),
                             ("feed_hide_added", ui.feedHideAddedCheck)):
             if isinstance(data.get(name), bool):
@@ -547,18 +555,20 @@ class FeedPage(QObject):
         return path + (f"\nAlready in the gallery: {where}" if where else "")
 
     def picture_size(self, path, changed):
-        """How large a file is drawn. With names: a square, so the names line up. Without: as high as the
-        size chosen, and as wide as the picture then is, so more files fit on a row."""
+        """How large a file is drawn: as high as the size chosen, and as wide as the picture then is, so no
+        room is wasted beside it. A square until its thumbnail is there."""
         side = self.ui.feedSizeSlider.value()
         thumb = self.thumbs.get(file_key(path))
-        if self.ui.feedNamesCheck.isChecked() or not thumb or thumb[0] != changed or thumb[1].isNull():
+        if not thumb or thumb[0] != changed or thumb[1].isNull():
             return QSize(side, side)
         shape = thumb[1].width() / thumb[1].height()
         width, height = side * max(NARROWEST, min(WIDEST, shape)), side
         view = self.ui.feedList
-        room = max(80, view.width() - 30 - 2 * view.spacing())  # 30: the scroll bar and the list's edges
+        room = max(80, view.width() - 42 - 2 * view.spacing())  # 42: the scroll bar, the list's edges and a name's frame
         if width > room:  # wider than the list: smaller, so all of it shows
             width, height = room, height * room / width
+        if self.ui.feedNamesCheck.isChecked():
+            width = max(width, min(side, NAME_ROOM))
         return QSize(round(width), round(height))
 
     def cell(self, path, changed):
@@ -590,9 +600,10 @@ class FeedPage(QObject):
 
     def keep_icon(self, key, icon):
         """Keep a drawn file, and drop those not seen for the longest time when they take too much memory."""
-        if key in self.icons:
-            self.icons_size -= self.icons.pop(key)[1]
-        _path, _changed, width, height, ratio, _sharp = key
+        _path, _changed, width, height, ratio, sharp = key
+        for old in (key, (*key[:-1], False)) if sharp else (key,):  # the soft one isn't needed beside a sharp one
+            if old in self.icons:
+                self.icons_size -= self.icons.pop(old)[1]
         self.icons[key] = icon, round(width * height * ratio * ratio) * 4  # 4 bytes for each pixel
         self.icons_size += self.icons[key][1]
         while self.icons_size > ICON_ROOM and len(self.icons) > 1:
@@ -680,8 +691,12 @@ class FeedPage(QObject):
         for row in self.rows.values():
             path, changed = row.data(PATH_ROLE), row.data(CHANGED_ROLE)
             side = self.sharp_side(path, changed) if view.visualItemRect(row).intersects(seen) else 0
-            if side and (file_key(path), changed) not in self.unreadable and \
-                    self.icon_key(path, changed, self.picture_size(path, changed), True) not in self.icons:
+            if not side:
+                continue
+            key = self.icon_key(path, changed, self.picture_size(path, changed), True)
+            if key in self.icons:
+                self.icons.move_to_end(key)  # in view: the last to be dropped
+            elif (file_key(path), changed) not in self.unreadable:
                 wanted.append((path, changed, side))
         self.sharpener.want(wanted)
 
@@ -701,12 +716,21 @@ class FeedPage(QObject):
     def pick_size(self, name):
         """Small, Medium or Large: that size at once, without the slider."""
         self.show_size_slider(False)
+        self.set_size(SIZES[name])
+
+    def pick_custom(self):
+        """Custom: the slider, at the size it had last. The first time, at the size shown now."""
+        if self.custom_size:
+            self.set_size(self.custom_size)
+        self.show_size_slider(True)
+
+    def set_size(self, size):
         slider = self.ui.feedSizeSlider
         slider.blockSignals(True)  # no redraw for each step: one, right away
-        slider.setValue(SIZES[name])
+        slider.setValue(size)
         slider.blockSignals(False)
         self.size_timer.stop()
-        self.resize_thumbs(SIZES[name])
+        self.resize_thumbs(size)
 
     def show_size_slider(self, shown):
         """The slider and its number are only shown for Custom."""
@@ -717,20 +741,21 @@ class FeedPage(QObject):
 
     def size_moved(self, value):
         self.ui.feedSizeLabel.setText(f"{value} px")
+        if self.ui.feedCustomButton.isChecked():
+            self.custom_size = value
         self.size_timer.start()  # starts again with every step, so the grid is redrawn only when it stops
 
     def resize_thumbs(self, value, remember=True):
         ui = self.ui
         ui.feedSizeLabel.setText(f"{value} px")
         ui.feedList.setIconSize(QSize(value, value))
-        ui.feedList.setUniformItemSizes(ui.feedNamesCheck.isChecked())  # all the same: quicker to lay out
         if self.rows:
             self.fill_list()
         if remember:
             self.changed.emit()
 
     def show_names(self, on):
-        """Filenames on or off: without them each file is only as wide as its picture."""
+        """Filenames on or off: without them there is no line for the name, and no frame around each file."""
         self.ui.feedList.itemDelegate().names = on
         self.resize_thumbs(self.ui.feedSizeSlider.value())
 
