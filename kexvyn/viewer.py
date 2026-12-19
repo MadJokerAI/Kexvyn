@@ -416,11 +416,12 @@ class Viewer(QDialog):
         self.canvas.dragOutWanted.connect(self.drag_out)
         self.canvas.fullScreenWanted.connect(self.toggle_full_screen)
 
-        # the top bar: name and count, then the buttons
+        # the top bar: size, zoom and count, then the buttons. The name is in the window's title
         self.tick = QLabel(self)
         self.tick.setProperty("iconSize", 16)
         theme.set_icon(self.tick, "check", "#4ade80")  # the file is in a gallery
-        self.name = QLabel(self)
+        self.name = QLabel(self)  # only in full screen, where the window has no title
+        self.name.hide()
         self.size_label = QLabel(self)
         self.size_label.setProperty("muted", True)
         self.size_label.setToolTip("The picture's size and the zoom. 1 shows it at its real size (100%), "
@@ -460,7 +461,8 @@ class Viewer(QDialog):
         bar.setContentsMargins(12, 8, 12, 8)
         bar.setSpacing(6)
         bar.addWidget(self.tick)
-        bar.addWidget(self.name, 1)
+        bar.addWidget(self.name)
+        bar.addStretch(1)
         bar.addWidget(self.size_label)
         bar.addSpacing(12)
         bar.addWidget(self.count)
@@ -602,6 +604,7 @@ class Viewer(QDialog):
         if not self.paths:
             self.shown, self.picture = None, QImage()
             self.canvas.set_image(QImage(), "No files to show")
+            self.setWindowTitle("Kexvyn viewer")
             self.name.setText("")
             self.count.setText("")
             for button in (self.prev_button, self.next_button, self.edit_button):
@@ -619,8 +622,10 @@ class Viewer(QDialog):
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
+        self.setWindowTitle(f"{Path(path).name} – Kexvyn")
         self.name.setText(Path(path).name)
         self.name.setToolTip(path)
+        self.count.setToolTip(path)
         self.edit_button.setEnabled(True)
         self.show_place()
         self.edit_button.setVisible(not is_video(path))  # pictures only
@@ -990,6 +995,12 @@ class Viewer(QDialog):
             self.showNormal()
         else:
             self.showFullScreen()
+
+    def changeEvent(self, event):
+        """Into or out of full screen, also when Windows does it."""
+        if event.type() == QEvent.Type.WindowStateChange:
+            self.name.setVisible(self.isFullScreen())
+        super().changeEvent(event)
 
     def escape(self):
         if self.canvas.cropping():

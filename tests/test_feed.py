@@ -366,6 +366,24 @@ class FeedTest(unittest.TestCase):
             self.assertEqual(len(dragged), 2)
         v.close()
 
+    def test_viewer_name_is_in_the_window_title(self):
+        self.picture("a.png", age=20)
+        self.picture("b.png", age=10)
+        self.open_feed()
+        self.watch(self.output)
+        self.select("b.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.assertEqual((v.windowTitle(), v.name.isVisible()), ("b.png – Kexvyn", False))
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual(v.windowTitle(), "a.png – Kexvyn")
+        QTest.keyClick(v, Qt.Key.Key_F)  # full screen has no title: the name is in the top bar
+        wait_for(v.name.isVisible)
+        self.assertEqual(v.name.text(), "a.png")
+        QTest.keyClick(v, Qt.Key.Key_Escape)
+        wait_for(lambda: not v.name.isVisible())
+        v.close()
+
     def test_viewer_shows_size_and_zoom(self):
         def save(name, width, height, age):
             image = QImage(width, height, QImage.Format.Format_RGB32)
