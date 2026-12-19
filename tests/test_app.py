@@ -3150,6 +3150,27 @@ class AppTest(unittest.TestCase):
         self.assertEqual(window.logo_slots[4], "")
         self.assertTrue(all(Path(clip).is_file() for clip in (a, b, c)))  # the user's own
         self.assertEqual(self.boxes, [])
+        # Undo puts it back, whole; the next one is the delete before it
+        self.assertFalse(page.ui.projectUndoButton.isHidden())
+        page.reload(next(p.folder for p in page.projects if p.name == "User"))
+        with answer(yes):
+            self.click(page.ui.projectDeleteButton)
+        copy.mkdir()  # a newer project has taken its number: nothing is overwritten
+        self.click(page.ui.projectUndoButton)
+        self.assertEqual((sorted(cards()), page.current().name), (["Journey", "User"], "User"))
+        QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual((sorted(cards()), page.current().name), (["Journey", "Journey copy", "User"], "Journey copy"))
+        self.assertNotEqual(page.current().folder, copy)
+        self.assertEqual(projects.for_opening(page.current())[1], [])
+        self.assertEqual(list(copy.iterdir()), [])
+        self.assertTrue(page.ui.projectUndoButton.isHidden())
+        page.undo_delete()  # nothing left
+        # gone from the Recycle Bin: said, and nothing else happens
+        with answer(yes):
+            self.click(page.ui.projectDeleteButton)
+        shutil.rmtree(page.deleted[-1][0])
+        self.click(page.ui.projectUndoButton)
+        self.assertIn("no longer in the", self.boxes.pop())
         # a drive without a Recycle Bin: said before
         page.ui.projectsList.setCurrentRow(0)
         with answer(no), patch.object(gallery, "system_trash_usable", lambda _path: False):

@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShort
 from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
 
 from . import gallery, projects
-from .gallery import TRASH_NAME, trash_file
+from .gallery import TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .widgets import load_ui
 
@@ -40,6 +40,7 @@ class ProjectsPage(QObject):
         self.bar = bar
         self.ui = ui = load_ui("projects_page.ui", parent_ui)
         self.projects = []
+        self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         cards = ui.projectsList
         cards.setViewMode(QListView.ViewMode.IconMode)
         cards.setResizeMode(QListView.ResizeMode.Adjust)
@@ -55,6 +56,9 @@ class ProjectsPage(QObject):
         ui.projectCopiesButton.clicked.connect(self.make_copies)
         ui.projectFolderButton.clicked.connect(self.show_folder)
         ui.projectDeleteButton.clicked.connect(self.delete)
+        ui.projectUndoButton.clicked.connect(self.undo_delete)
+        QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         ui.projectsFolderButton.clicked.connect(lambda: self.bar.choose_folder())
         for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
             QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
@@ -111,6 +115,8 @@ class ProjectsPage(QObject):
         ui.projectFolderButton.setEnabled(project is not None)
         ui.projectCopiesButton.setEnabled(project is not None and free and not project.copies)
         ui.projectsFolderButton.setEnabled(free)
+        ui.projectUndoButton.setVisible(bool(self.deleted))
+        ui.projectUndoButton.setEnabled(free)
 
     def chosen(self):
         """The selected project when something can be done with it now, or None. The keys come here too."""
@@ -203,7 +209,7 @@ class ProjectsPage(QObject):
             return
         try:
             if bin_there:
-                trash_file(project.folder)
+                self.deleted.append((trash_file(project.folder), str(project.folder), project.name))
             else:
                 projects.delete_for_good(project)
         except OSError as exc:
@@ -211,3 +217,18 @@ class ProjectsPage(QObject):
         else:
             self.bar.say(f"Moved “{project.name}” to the {TRASH_NAME}" if bin_there else f"Deleted “{project.name}”")
         self.reload()
+
+    def undo_delete(self):
+        """Put the project deleted last back; again for the one before it."""
+        if not self.deleted or self.bar.busy:
+            return
+        where, folder, name = self.deleted.pop()
+        try:
+            back = Path(untrash_file(where, folder))  # beside a newer project when that has its number by now
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self.ui, "Projects", f"“{name}” was not put back.\n\n{exc}")
+        else:
+            here = back.parent == Path(self.bar.chosen)
+            self.bar.say(f"Put “{name}” back" if here else f"Put “{name}” back in {back.parent}")
+            self.reload(back)
+        self.show_buttons()

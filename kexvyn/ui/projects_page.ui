@@ -84,6 +84,15 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
          </spacer>
         </item>
         <item>
+         <widget class="QPushButton" name="projectUndoButton">
+          <property name="text"><string>Undo</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Put the project deleted last back from the Recycle Bin (Ctrl+Z)</string></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+          <property name="visible"><bool>false</bool></property>
+         </widget>
+        </item>
+        <item>
          <widget class="QPushButton" name="projectDeleteButton">
           <property name="text"><string>Delete</string></property>
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
