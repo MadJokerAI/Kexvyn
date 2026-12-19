@@ -366,6 +366,94 @@ class FeedTest(unittest.TestCase):
             self.assertEqual(len(dragged), 2)
         v.close()
 
+    def test_viewer_shows_size_and_zoom(self):
+        def save(name, width, height, age):
+            image = QImage(width, height, QImage.Format.Format_RGB32)
+            image.fill(QColor("#336699"))
+            image.save(str(self.output / name))
+            os.utime(self.output / name, (time.time() - age,) * 2)
+        save("small.png", 200, 100, 10)
+        save("large.png", 4000, 2000, 20)
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x360:d=1", "-pix_fmt", "yuv420p", self.output / "clip.mp4")
+        self.open_feed()
+        self.watch(self.output)
+        self.select("large.png")
+        self.feed.open_viewer()
+        v, canvas = self.feed.viewer, self.feed.viewer.canvas
+
+        def shown():
+            QApplication.processEvents()
+            return v.size_label.text()
+
+        def percent():
+            return int(shown().split("·")[1].strip(" %"))
+
+        def key(which):
+            QTest.keyClick(v, which)
+        self.assertTrue(shown().startswith("4000 × 2000"))
+        fitted = percent()
+        self.assertAlmostEqual(fitted, min(canvas.width() / 40, canvas.height() / 20), delta=1)
+        v.resize(v.width() - 300, v.height() - 200)
+        self.assertLess(percent(), fitted)  # fitted to a smaller window
+        key(Qt.Key.Key_1)
+        self.assertEqual(shown(), "4000 × 2000  ·  100%")
+        self.assertEqual(canvas.picture_rect().size().toSize(), QSize(4000, 2000))
+        self.wheel(canvas, 120, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(percent(), 125)
+        # editing works on a smaller copy, but the size and the zoom are still the real picture's
+        key(Qt.Key.Key_0)
+        self.click(v.edit_button)
+        self.assertEqual(canvas.image.width(), 2048)
+        self.assertTrue(shown().startswith("4000 × 2000"))
+        key(Qt.Key.Key_1)
+        self.assertEqual(percent(), 100)
+        self.assertAlmostEqual(canvas.picture_rect().width(), 4000, delta=0.5)
+        v.panel.set_brush("heal")
+        canvas.strokeStarted.emit(QPointF(1000, 500))
+        canvas.strokeMoved.emit(QPointF(1020, 500))
+        self.assertEqual(shown(), "4000 × 2000  ·  100%")  # also while painting
+        canvas.strokeEnded.emit()
+        self.assertEqual(shown(), "4000 × 2000  ·  100%")
+        v.panel.set_brush(None)
+        v.edit = None  # nothing to save
+        v.edit_button.click()  # done editing: the real picture again, looking just as large
+        self.assertEqual((canvas.image.width(), percent()), (4000, 100))
+        v.edit_button.click()
+        v.panel.turnWanted.emit(1)
+        self.assertTrue(shown().startswith("2000 × 4000"))
+        v.edit.crop((0.1, 0.1, 0.333, 0.5))
+        v.show_edit()
+        self.assertTrue(shown().startswith("666 × 2000"))
+        full = v.edit.full()
+        self.assertEqual(v.edit.full_size(), full.size())  # what is shown is what Save makes
+        v.edit = None
+        v.edit_button.click()
+        # a picture smaller than the window: 1 makes it smaller, and dragging still drags the file out
+        v.go(v.paths.index(str(self.output / "small.png")))
+        fitted = percent()
+        self.assertGreater(fitted, 100)
+        key(Qt.Key.Key_1)
+        self.assertEqual(shown(), "200 × 100  ·  100%")
+        self.assertFalse(canvas.zoomed_in())
+        key(Qt.Key.Key_Minus)
+        self.assertEqual(percent(), 100)  # not smaller than its real size
+        for _ in range(12):
+            key(Qt.Key.Key_Plus)
+            if percent() == fitted:
+                break
+        self.assertIsNone(canvas.zoom)  # stops at fitted on the way up
+        key(Qt.Key.Key_Plus)
+        self.assertTrue(canvas.zoomed_in())
+        key(Qt.Key.Key_Minus)
+        self.assertEqual(percent(), fitted)
+        # a clip: its own size, not its thumbnail's
+        v.go(v.paths.index(str(self.output / "clip.mp4")))
+        self.assertEqual(v.size_label.text(), "")
+        wait_for(lambda: v.size_label.text().startswith("640 × 360"), 15)
+        key(Qt.Key.Key_1)
+        wait_for(lambda: percent() == 100)
+        v.close()
+
     def test_viewer_gallery_buttons(self):
         root = self.make_gallery("Pets")
         self.picture("cat.png")

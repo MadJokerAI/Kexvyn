@@ -51,11 +51,16 @@ def flipped(image, way):
     return image.flipped(Qt.Orientation.Horizontal if way == "h" else Qt.Orientation.Vertical)
 
 
-def cropped(image, box):
+def crop_rect(size, box):
+    """The box (fractions) in the pixels of a picture of this size."""
     x, y, w, h = box
-    rect = QRect(round(x * image.width()), round(y * image.height()),
-                 max(1, round(w * image.width())), max(1, round(h * image.height())))
-    return image.copy(rect.intersected(image.rect()))
+    rect = QRect(round(x * size.width()), round(y * size.height()),
+                 max(1, round(w * size.width())), max(1, round(h * size.height())))
+    return rect.intersected(QRect(0, 0, size.width(), size.height()))
+
+
+def cropped(image, box):
+    return image.copy(crop_rect(image.size(), box))
 
 
 def pixels(image):
@@ -175,6 +180,16 @@ class PhotoEdit:
         self.cache[steps] = image
         while len(self.cache) > CACHE_SIZE:
             del self.cache[next(key for key in self.cache if key)]  # the oldest, but never the start
+
+    def full_size(self):
+        """How large the saved picture will be, without drawing it."""
+        size = self.original.size()
+        for kind, value in self.state.steps:
+            if kind == "turn" and value % 2:
+                size = size.transposed()
+            elif kind == "crop":
+                size = crop_rect(size, value).size()
+        return size
 
     def full(self):
         return draw(self.original, self.state)

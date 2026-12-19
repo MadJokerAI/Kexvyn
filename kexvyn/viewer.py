@@ -1,7 +1,8 @@
 """The viewer: a file from the Feed, large, in a window of Kexvyn's own (like IrfanView).
 
 - The mouse wheel and the arrow keys go to the next or previous file, in the Feed's order and filter.
-- Ctrl + wheel (or + and -) zooms; 0 fits the picture to the window again. Zoomed in, drag to look around.
+- Ctrl + wheel (or + and -) zooms; 1 shows the picture at its real size, 0 fits it to the window again.
+  Zoomed in, drag to look around. The top bar shows the picture's size and the zoom.
 - Not zoomed in, dragging the picture drags the file out: onto ComfyUI in the browser (which opens the
   workflow saved in it), or into a folder. The grip button in the top bar does that at any zoom.
   The file is copied there, never moved.
@@ -56,11 +57,13 @@ class Canvas(QWidget):
     strokeStarted = Signal(QPointF)  # painting with a brush, in the picture's own pixels
     strokeMoved = Signal(QPointF)
     strokeEnded = Signal()
+    viewChanged = Signal()  # another picture, or another zoom
     sourcePicked = Signal(QPointF)  # Alt-click with a brush: where Clone copies from
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.image = QImage()
+        self.real = QSize()  # the picture's real size: image can be a smaller copy of it. Empty: not known yet
         self.message = ""
         self.zoom = None  # None: fitted to the window; otherwise how many screen pixels per picture pixel
         self.offset = QPointF(0, 0)  # how far the picture's middle is moved from the window's middle
@@ -78,11 +81,17 @@ class Canvas(QWidget):
         self.setMouseTracking(True)  # the brush's outline follows the mouse
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-    def set_image(self, image, message="", keep_view=False):
+    def set_image(self, image, message="", keep_view=False, real=None):
+        """real: the picture's real size, when image is a smaller copy of it."""
+        before = self.real_zoom()
         self.image, self.message = image, message
+        self.real = image.size() if real is None else real
         if not keep_view:  # a new file: fitted again
             self.zoom, self.offset = None, QPointF(0, 0)
+        elif self.zoom is not None:
+            self.zoom *= self.real_zoom() / before  # a smaller copy is drawn larger, so it looks the same
         self.update()
+        self.viewChanged.emit()
 
     # ----- sizes
     def fit_scale(self):
@@ -93,16 +102,30 @@ class Canvas(QWidget):
     def scale(self):
         return self.fit_scale() if self.zoom is None else self.zoom
 
+    def real_zoom(self):
+        """The zoom at which one pixel of the real picture is one pixel of the screen (100%)."""
+        shrunk = self.real.width() / self.image.width() if not self.real.isEmpty() and not self.image.isNull() else 1
+        return shrunk / self.devicePixelRatioF()
+
     def zoomed_in(self):
-        return self.zoom is not None
+        """Larger than fitted. (A small picture at its real size is smaller than that.)"""
+        return self.zoom is not None and self.zoom > self.fit_scale()
 
     def zoom_by(self, factor, at=None):
         """Zoom in (factor > 1) or out, keeping the point under the mouse (at) where it is."""
+        old, fit = self.scale(), self.fit_scale()
+        new = min(old * factor, max(MOST_ZOOM, fit))
+        if self.zoom is not None and min(old, new) <= fit <= max(old, new):  # stop at the whole picture on the way
+            self.fit()
+        else:
+            self.zoom_to(max(new, min(fit, self.real_zoom())), at)
+
+    def zoom_to(self, new, at=None):
+        """Zoom to this many screen pixels per picture pixel, keeping the point under the mouse (at) where it is."""
         if self.image.isNull():
             return
         old, fit = self.scale(), self.fit_scale()
-        new = min(old * factor, MOST_ZOOM)
-        if new <= fit * 1.001:  # back to the whole picture
+        if abs(new - fit) <= fit * 0.001:  # the whole picture
             self.fit()
             return
         middle = QPointF(self.width() / 2, self.height() / 2)
@@ -112,10 +135,12 @@ class Canvas(QWidget):
         self.zoom = new
         self.keep_in_view()
         self.update()
+        self.viewChanged.emit()
 
     def fit(self):
         self.zoom, self.offset = None, QPointF(0, 0)
         self.update()
+        self.viewChanged.emit()
 
     def keep_in_view(self):
         """No moving the picture so far that empty space shows where picture could be."""
@@ -128,7 +153,8 @@ class Canvas(QWidget):
         s = self.scale()
         w, h = self.image.width() * s, self.image.height() * s
         middle = QPointF(self.width() / 2, self.height() / 2) + self.offset
-        return QRectF(middle.x() - w / 2, middle.y() - h / 2, w, h)
+        ratio = self.devicePixelRatioF()  # starts on a whole screen pixel: at 100% that keeps it sharp
+        return QRectF(round((middle.x() - w / 2) * ratio) / ratio, round((middle.y() - h / 2) * ratio) / ratio, w, h)
 
     # ----- drawing
     def paintEvent(self, _event):
@@ -302,6 +328,7 @@ class Canvas(QWidget):
     def resizeEvent(self, event):
         self.keep_in_view()
         super().resizeEvent(event)
+        self.viewChanged.emit()
 
     # ----- the mouse
     def wheelEvent(self, event):
@@ -394,6 +421,11 @@ class Viewer(QDialog):
         self.tick.setProperty("iconSize", 16)
         theme.set_icon(self.tick, "check", "#4ade80")  # the file is in a gallery
         self.name = QLabel(self)
+        self.size_label = QLabel(self)
+        self.size_label.setProperty("muted", True)
+        self.size_label.setToolTip("The picture's size and the zoom. 1 shows it at its real size (100%), "
+                                   "0 fits it to the window, Ctrl + mouse wheel zooms.")
+        self.canvas.viewChanged.connect(self.show_size)
         self.count = QLabel(self)
         self.count.setProperty("muted", True)
         self.prev_button = self.button("‹", "Previous file (←, or the mouse wheel)", lambda: self.step(-1))
@@ -429,6 +461,8 @@ class Viewer(QDialog):
         bar.setSpacing(6)
         bar.addWidget(self.tick)
         bar.addWidget(self.name, 1)
+        bar.addWidget(self.size_label)
+        bar.addSpacing(12)
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.prev_button, self.next_button, self.drag_button, self.add_button, self.remove_button,
@@ -497,7 +531,8 @@ class Viewer(QDialog):
                 Qt.Key.Key_Plus: lambda: self.canvas.zoom_by(ZOOM_STEP),
                 Qt.Key.Key_Equal: lambda: self.canvas.zoom_by(ZOOM_STEP),  # + without Shift
                 Qt.Key.Key_Minus: lambda: self.canvas.zoom_by(1 / ZOOM_STEP),
-                Qt.Key.Key_0: self.canvas.fit, Qt.Key.Key_F: self.toggle_full_screen,
+                Qt.Key.Key_0: self.canvas.fit,
+                Qt.Key.Key_1: lambda: self.canvas.zoom_to(self.canvas.real_zoom()), Qt.Key.Key_F: self.toggle_full_screen,
                 Qt.Key.Key_Delete: self.delete, Qt.Key.Key_Escape: self.escape}
         self.feed.gallery.filesAdded.connect(lambda *_: self.show_buttons())
 
@@ -593,7 +628,7 @@ class Viewer(QDialog):
         self.picture = QImage()
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
-            self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…")
+            self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…", real=QSize())
             self.player.setSource(QUrl.fromLocalFile(path))
             self.player.play()
         else:
@@ -605,6 +640,15 @@ class Viewer(QDialog):
                 self.start_edit()
         self.brush_changed()  # no brush on a clip, or while the picture can't be shown
         self.show_buttons()
+
+    def show_size(self):
+        """The picture's size and the zoom, in the top bar."""
+        real, canvas = self.canvas.real, self.canvas
+        if real.isEmpty():
+            self.size_label.setText("")  # a clip whose first frame isn't there yet, or no picture
+        else:
+            self.size_label.setText(f"{real.width()} × {real.height()}  ·  "
+                                    f"{canvas.scale() / canvas.real_zoom():.0%}")
 
     def show_place(self):
         self.count.setText(f"{self.index + 1} / {len(self.paths)}")
@@ -663,7 +707,7 @@ class Viewer(QDialog):
         edit = self.edit
         if edit is None:
             return
-        self.canvas.set_image(edit.preview(), keep_view=keep_view)
+        self.canvas.set_image(edit.preview(), keep_view=keep_view, real=edit.full_size())
         self.panel.show_state(edit.state, edit.can_undo(), edit.can_redo(), edit.unsaved(), self.canvas.cropping())
 
     def changed(self, action, *values, keep_view=False):
@@ -675,7 +719,7 @@ class Viewer(QDialog):
 
     def start_crop(self, ratio):
         if self.edit is not None:
-            self.canvas.set_image(self.edit.preview())
+            self.canvas.set_image(self.edit.preview(), real=self.edit.full_size())
             self.canvas.start_crop(ratio)
             self.show_edit(keep_view=True)
 
@@ -739,7 +783,7 @@ class Viewer(QDialog):
                 canvas.clone_offset = canvas.clone_source - point  # kept for the next strokes too
             offset = (canvas.clone_offset.x(), canvas.clone_offset.y())
         self.edit.begin_stroke(self.panel.brush(), radius, self.panel.strength_slider.value() / 100, offset)
-        self.canvas.set_image(self.edit.stroke_to(point.x(), point.y()), keep_view=True)
+        self.canvas.set_image(self.edit.stroke_to(point.x(), point.y()), keep_view=True, real=self.canvas.real)
         self.canvas.marked = self.edit.marked
 
     def stroke_moved(self, point):
