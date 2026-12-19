@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 from time import localtime, strftime
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
@@ -150,9 +150,14 @@ class ThumbMaker(QThread):
 
 
 class TickDelegate(QStyledItemDelegate):
-    """Draws a file in the grid as usual, with a green tick in front of its name when it is in a gallery."""
+    """Draws a file in the grid as usual, with a green tick in front of its name when it is in a gallery.
+    Without names, only the thumbnail is drawn, with the tick in its top left corner."""
+    names = True
 
     def paint(self, painter, option, index):
+        if not self.names:
+            self.paint_without_name(painter, option, index)
+            return
         if not index.data(ADDED_ROLE):
             super().paint(painter, option, index)
             return
@@ -167,6 +172,23 @@ class TickDelegate(QStyledItemDelegate):
         left = box.left() + max(0, (box.width() - opt.fontMetrics.horizontalAdvance(shown)) // 2)
         size = opt.fontMetrics.height() - 2
         painter.drawPixmap(left + 1, box.center().y() - size // 2 + 1, icons.pixmap("check", theme.color(GREEN).name(), size))
+
+    def paint_without_name(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDisplay  # no room kept for a name either
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        if index.data(ADDED_ROLE):  # on a dark square, readable on light and dark pictures
+            box = QRect(opt.rect.left() + 9, opt.rect.top() + 9, 22, 22)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 150))
+            painter.drawRoundedRect(box, 6, 6)
+            painter.drawPixmap(box.left() + 4, box.top() + 4, icons.pixmap("check", GREEN, 14))
+            painter.restore()
 
 
 class FeedPage(QObject):
@@ -229,6 +251,7 @@ class FeedPage(QObject):
         for check in (ui.feedImagesCheck, ui.feedVideosCheck, ui.feedHideAddedCheck):
             check.toggled.connect(lambda _on: self.fill_list())
             check.toggled.connect(lambda _on: self.changed.emit())
+        ui.feedNamesCheck.toggled.connect(self.show_names)
         ui.feedSizeSlider.valueChanged.connect(self.size_moved)
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
@@ -274,6 +297,7 @@ class FeedPage(QObject):
         ui = self.ui
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
+                "feed_names": ui.feedNamesCheck.isChecked(),
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
@@ -285,6 +309,8 @@ class FeedPage(QObject):
         ui = self.ui
         if isinstance(data.get("feed_folders"), list):
             self.folders = [folder for folder in data["feed_folders"] if isinstance(folder, str) and folder]
+        if isinstance(data.get("feed_names"), bool):
+            ui.feedNamesCheck.setChecked(data["feed_names"])
         if type(data.get("feed_size")) is int:
             ui.feedSizeSlider.setValue(max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), data["feed_size"])))
             self.size_timer.stop()
@@ -481,7 +507,7 @@ class FeedPage(QObject):
 
     def cell(self):
         side = self.ui.feedSizeSlider.value()
-        return QSize(side + 12, side + 34)
+        return QSize(side + 12, side + 34) if self.ui.feedNamesCheck.isChecked() else QSize(side + 8, side + 8)
 
     def icon_for(self, path, changed):
         """The thumbnail, centred in a square, so the grid stays even whatever the picture's shape.
@@ -567,13 +593,18 @@ class FeedPage(QObject):
         ui = self.ui
         ui.feedSizeLabel.setText(f"{value} px")
         ui.feedList.setIconSize(QSize(value, value))
-        ui.feedList.setGridSize(QSize(value + 16, value + 38))
+        ui.feedList.setGridSize(self.cell() + QSize(4, 4))  # a little room between the files
         for row in self.rows.values():
             row.setSizeHint(self.cell())
         if self.rows:
             self.fill_list()
         if remember:
             self.changed.emit()
+
+    def show_names(self, on):
+        """Names on or off: without them the thumbnails sit closer together."""
+        self.ui.feedList.itemDelegate().names = on
+        self.resize_thumbs(self.ui.feedSizeSlider.value())
 
     # ----- the chosen file
     def chosen(self):

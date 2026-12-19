@@ -1211,6 +1211,39 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(len(drawn), 1)  # once, when it stopped
         self.assertEqual(self.f.feedList.iconSize().width(), 250)
 
+    def test_names_on_and_off(self):
+        """Without names the thumbnails sit closer together; the choice is remembered."""
+        for number in range(12):
+            self.picture(f"a rather long file name {number}.png", age=number)
+        self.open_feed()
+        self.watch(self.output)
+        self.thumbs_made()
+        view = self.f.feedList
+
+        def place(row):
+            return view.visualItemRect(view.item(row))
+        self.assertTrue(self.f.feedNamesCheck.isChecked())
+        grid, name = view.gridSize(), view.item(0).text()
+        view.item(0).setSelected(True)
+        self.click(self.f.feedNamesCheck)
+        smaller = view.gridSize()
+        self.assertTrue(smaller.width() < grid.width() and smaller.height() < grid.height() - 20)
+        QApplication.processEvents()
+        self.assertEqual(place(1).left() - place(0).left(), smaller.width())
+        self.assertGreaterEqual(place(0).height(), view.iconSize().height())  # the whole thumbnail fits
+        self.assertTrue(view.item(0).isSelected())
+        self.assertIn(name, view.item(0).toolTip())  # the name shows when the mouse is held over it
+        # the tick of a file in a gallery is on the thumbnail instead of in front of the name
+        corner = place(0).topLeft() + QPoint(11, 20)
+        before = view.viewport().grab().toImage()
+        view.item(0).setData(feed_page.ADDED_ROLE, True)
+        self.assertNotEqual(view.viewport().grab().toImage().pixelColor(corner), before.pixelColor(corner))
+        self.restart()
+        self.assertFalse(self.f.feedNamesCheck.isChecked())
+        self.assertEqual(self.f.feedList.gridSize(), smaller)
+        self.f.feedNamesCheck.setChecked(True)
+        self.assertEqual(self.f.feedList.gridSize(), grid)
+
     def test_size_buttons(self):
         self.picture("fox.png")
         self.open_feed()
