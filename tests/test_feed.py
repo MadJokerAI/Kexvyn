@@ -321,8 +321,8 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.name.text(), "b.png")
         QTest.keyClick(v, Qt.Key.Key_Home)
         self.assertEqual(v.name.text(), "c.png")
-        self.assertFalse(v.prev_button.isEnabled())
-        self.click(v.next_button)
+        self.assertTrue(v.count.text().startswith("1 / "))
+        QTest.keyClick(v, Qt.Key.Key_Right)
         self.assertEqual(v.name.text(), "b.png")
         QTest.keyClick(v, Qt.Key.Key_Escape)  # Esc closes it
         QApplication.processEvents()
@@ -1268,7 +1268,7 @@ class FeedTest(unittest.TestCase):
         self.assertFalse(clip.exists())
         self.assertEqual((v.name.text(), v.count.text()), ("b.png", "2 / 3"))  # on to the next file
         self.assertEqual(self.feed.chosen(), [str(b)])
-        self.click(v.next_button)
+        QTest.keyClick(v, Qt.Key.Key_Right)
         self.click(v.delete_button)  # the last one: back to the one before
         self.assertEqual((v.name.text(), v.count.text()), ("b.png", "2 / 2"))
         QTest.keyClick(v, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
@@ -1278,7 +1278,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual([Path(path).name for path in v.paths], self.names())
         self.assertTrue(v.undo_button.isHidden())
         # with unsaved changes it asks first, and Cancel keeps the file
-        self.click(v.next_button)
+        QTest.keyClick(v, Qt.Key.Key_Right)
         self.click(v.edit_button)
         self.click(v.panel.flip_h_button)
         with patch.object(viewer_module.QMessageBox, "question", lambda *a: viewer_module.QMessageBox.StandardButton.Cancel):

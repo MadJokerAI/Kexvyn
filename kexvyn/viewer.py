@@ -20,7 +20,7 @@ hands over each frame as a picture, the same way the Video page's preview does.
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
 from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
@@ -39,7 +39,7 @@ ZOOM_STEP = 1.25
 SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
 # how large the viewer opens (chosen in Settings): as Kexvyn's window, maximized, as the picture, or as last time
 SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "picture", "last"
-CAN_EDIT = ("Correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
+CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
 CORNER = 14  # pixels: how close to a corner of the crop box a press resizes it
@@ -443,8 +443,7 @@ class Viewer(QDialog):
         self.canvas.viewChanged.connect(self.show_size)
         self.count = QLabel(self)
         self.count.setProperty("muted", True)
-        self.prev_button = self.button("‹", "Previous file (←, or the mouse wheel)", lambda: self.step(-1))
-        self.next_button = self.button("›", "Next file (→, or the mouse wheel)", lambda: self.step(1))
+        self.count.setToolTip("← and →, or the mouse wheel, go to the previous and the next file")
         self.drag_button = self.button("", "Drag this file to ComfyUI, a folder or another program. "
                                        "It is copied, never moved.", None)
         theme.set_icon(self.drag_button, "grip")
@@ -454,11 +453,12 @@ class Viewer(QDialog):
                                       self.add_to_gallery)
         self.remove_button = self.button("− Gallery", "Remove this file from its gallery. "
                                          "Your own file is not touched.", self.remove_from_gallery)
-        self.share_button = self.button("Share copy…", "Save a copy without the prompt, workflow or other hidden data, "
+        self.share_button = self.button("Share", "Save a copy without the prompt, workflow or other hidden data, "
                                         "ready to share. The original is not changed.", self.share_copy)
-        self.open_button = self.button("Open", "Open it in the Windows program for this kind of file",
-                                       self.open_outside)
-        self.edit_button = self.button("Edit", CAN_EDIT, None)
+        # as wide as its longest text, so the bar doesn't move while a copy is saved
+        texts = self.share_button.fontMetrics()
+        self.share_button.setMinimumWidth(max(texts.horizontalAdvance(text) for text in ("Saving…", "Saved ✓")) + 28)
+        self.edit_button = self.button("", CAN_EDIT, None)
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
         self.edit_button.toggled.connect(self.set_editing)
@@ -470,8 +470,6 @@ class Viewer(QDialog):
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
         self.gone = {}  # deleted file -> its place among the files, for Undo
-        self.close_button = self.button("", "Close (Esc)", self.close)
-        theme.set_icon(self.close_button, "x")
 
         bar = QHBoxLayout()
         bar.setContentsMargins(12, 8, 12, 8)
@@ -483,9 +481,8 @@ class Viewer(QDialog):
         bar.addSpacing(12)
         bar.addWidget(self.count)
         bar.addSpacing(12)
-        for widget in (self.prev_button, self.next_button, self.drag_button, self.add_button, self.remove_button,
-                       self.prompt_button, self.edit_button, self.share_button, self.open_button, self.delete_button,
-                       self.undo_button, self.close_button):
+        for widget in (self.drag_button, self.add_button, self.remove_button, self.prompt_button, self.edit_button,
+                       self.share_button, self.delete_button, self.undo_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -643,8 +640,7 @@ class Viewer(QDialog):
             self.setWindowTitle("Kexvyn viewer")
             self.name.setText("")
             self.count.setText("")
-            for button in (self.prev_button, self.next_button, self.edit_button):
-                button.setEnabled(False)
+            self.edit_button.setEnabled(False)
             self.edit_button.setChecked(False)
             self.clip_bar.put_away()
             self.show_prompt()
@@ -696,8 +692,6 @@ class Viewer(QDialog):
 
     def show_place(self):
         self.count.setText(f"{self.index + 1} / {len(self.paths)}")
-        self.prev_button.setEnabled(self.index > 0)
-        self.next_button.setEnabled(self.index < len(self.paths) - 1)
 
     def show_frame(self, frame):
         image = frame.toImage()
@@ -761,7 +755,7 @@ class Viewer(QDialog):
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
         self.undo_button.setVisible(bool(self.feed.deleted))
-        for button in (self.drag_button, self.share_button, self.open_button, self.delete_button):
+        for button in (self.drag_button, self.share_button, self.delete_button):
             button.setEnabled(bool(path))
 
     # ----- the prompt
@@ -994,10 +988,10 @@ class Viewer(QDialog):
 
     def share_said(self, text, state):
         """How it goes, on the button itself: the Feed's own message is behind this window."""
-        self.share_button.setText({"busy": "Saving…", "done": "Saved ✓"}.get(state, "Share copy…"))
+        self.share_button.setText({"busy": "Saving…", "done": "Saved ✓"}.get(state, "Share"))
         self.share_button.setToolTip(text)
         if state == "done":
-            QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share copy…"))
+            QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share"))
 
     # Delete and Undo: the Feed does the work, and tells the viewer through the three functions after this one
     def delete(self):
@@ -1038,10 +1032,6 @@ class Viewer(QDialog):
         self.go(self.paths.index(back[0][1]))
         self.show_place()
         self.show_buttons()
-
-    def open_outside(self):
-        if self.path():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(self.path()))
 
     def drag_out(self):
         path = self.path()
