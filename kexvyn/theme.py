@@ -37,6 +37,7 @@ LIGHT = {
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
 _ICON = re.compile(r"url\(icon:([a-z-]+):(#[0-9a-fA-F]{6})\)")
 TEXT = "#e8eaf0"  # icons without their own colour
+OFF = "#6b7280"  # icons on a button that is switched off: the same grey as its text
 _mode = "Dark"
 
 
@@ -104,7 +105,7 @@ def draw_icon(widget):
     size = widget.property("iconSize")  # a button's own icon size, or a number on a label
     size = size.width() if isinstance(size, QSize) else int(size or 16)
     if isinstance(widget, QAbstractButton):
-        widget.setIcon(icons.icon(name, ink, size))
+        widget.setIcon(icons.icon(name, ink, size, color(OFF).name()))
     elif isinstance(widget, QLabel):
         widget.setPixmap(icons.pixmap(name, ink, size))
 

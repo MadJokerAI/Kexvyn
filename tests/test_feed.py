@@ -331,7 +331,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.count.text(), "1 / 1")  # the picture is filtered out, as on the Feed
         self.assertEqual(Path(v.player.source().toLocalFile()), self.output / "clip.mp4")
         self.assertIsNone(v.player.audioOutput())  # no sound
-        self.assertTrue(v.edit_button.isHidden())  # clips can't be edited here
+        self.assertEqual((v.edit_button.isVisible(), v.edit_button.isEnabled()), (True, False))  # no editing clips
         self.assertEqual(v.player.loops(), QMediaPlayer.Loops.Infinite)  # round and round
         wait_for(lambda: not v.canvas.image.isNull(), 15)  # a frame of the clip
         player = v.player

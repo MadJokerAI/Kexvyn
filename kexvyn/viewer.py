@@ -35,6 +35,9 @@ ZOOM_STEP = 1.25
 SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
 # how large the viewer opens (chosen in Settings): as Kexvyn's window, maximized, as the picture, or as last time
 SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "picture", "last"
+CAN_EDIT = ("Correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
+            "Nothing is saved until you choose Save.")
+CANT_EDIT = "Only pictures can be edited here"
 CORNER = 14  # pixels: how close to a corner of the crop box a press resizes it
 
 
@@ -444,8 +447,7 @@ class Viewer(QDialog):
                                         "ready to share. The original is not changed.", self.share_copy)
         self.open_button = self.button("Open", "Open it in the Windows program for this kind of file",
                                        self.open_outside)
-        self.edit_button = self.button("Edit", "Correct the picture: colour, auto fix, turn, flip, crop and "
-                                       "touch-up brushes. Nothing is saved until you choose Save.", None)
+        self.edit_button = self.button("Edit", CAN_EDIT, None)
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
         self.edit_button.toggled.connect(self.set_editing)
@@ -626,9 +628,9 @@ class Viewer(QDialog):
         self.name.setText(Path(path).name)
         self.name.setToolTip(path)
         self.count.setToolTip(path)
-        self.edit_button.setEnabled(True)
+        self.edit_button.setEnabled(not is_video(path))  # pictures only; grey on a clip, so the buttons don't move
+        self.edit_button.setToolTip(CANT_EDIT if is_video(path) else CAN_EDIT)
         self.show_place()
-        self.edit_button.setVisible(not is_video(path))  # pictures only
         self.panel_area.setVisible(self.editing() and not is_video(path))
         self.picture = QImage()
         if is_video(path):

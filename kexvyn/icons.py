@@ -69,8 +69,12 @@ def pixmap(name, color, size=16, ratio=2.0):
     return picture
 
 
-def icon(name, color, size=16):
-    return QIcon(pixmap(name, color, size))
+def icon(name, color, size=16, off_color=None):
+    """off_color: its colour while the button is switched off."""
+    made = QIcon(pixmap(name, color, size))
+    if off_color:
+        made.addPixmap(pixmap(name, off_color, size), QIcon.Mode.Disabled)
+    return made
 
 
 def file(name, color):
