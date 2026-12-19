@@ -14,6 +14,7 @@ from . import notes
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, show_in_folder
 from .new_note import NewNoteWindow
+from .viewer import Kept
 from .widgets import load_ui
 
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
@@ -29,7 +30,6 @@ def when(seconds):
 
 class NotesPage(QObject):
     changed = Signal()  # something worth remembering: the notes folder
-    closeViewerWanted = Signal()  # files are about to be removed: the viewer may hold one open
 
     def __init__(self, gallery_page, parent_ui):
         super().__init__(parent_ui)
@@ -39,6 +39,7 @@ class NotesPage(QObject):
         self.notes = []  # every note in the notes folder, most recently changed first
         self.note = None  # the note being shown
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
         self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.save_timer.timeout.connect(self.write_note)
 
@@ -219,6 +220,8 @@ class NotesPage(QObject):
                         "for good. Delete it?")
         if QMessageBox.question(self.ui, "Delete note", question) != QMessageBox.StandardButton.Yes:
             return
+        if not self.close_viewer():
+            return
         self.save_note()  # all of it goes to the Recycle Bin, so it is whole if it is put back
         self.note = None
         if not self.throw_away(note.folder):
@@ -228,7 +231,6 @@ class NotesPage(QObject):
     def throw_away(self, path):
         """To the system's trash where there is one, else deleted (the user was told). False if it failed."""
         import shutil
-        self.closeViewerWanted.emit()
         try:
             if system_trash_usable(path):
                 if to_system_trash(path) is None:
@@ -420,7 +422,22 @@ class NotesPage(QObject):
             for row in range(view.count()):
                 if view.item(row).data(FILE_ROLE) == Path(path).name:
                     view.setCurrentRow(row)
-        return self.open_in_viewer(paths, paths.index(str(chosen)), follow, can_add=True)
+
+        def saved(path, edited):
+            """An edited copy was saved in the note's folder: add it to the note."""
+            self.save_note()
+            shown = self.note is not None and self.note.folder == note
+            changed = self.note if shown else notes.load(note)
+            try:
+                if changed is None:
+                    raise OSError("Its note is no longer there.")
+                changed.list_file(edited.name)
+            except OSError as exc:
+                QMessageBox.warning(self.ui, "Notes", f"The picture was saved, but not added to its note:\n{edited}\n\n{exc}")
+            self.reload()
+            follow(path)
+        return self.open_in_viewer(paths, paths.index(str(chosen)), Kept(
+            follow, lambda _path: note, saved, "a new file in this note", can_add=True))
 
     def remove_file(self):
         path = self.file_path()
@@ -432,7 +449,7 @@ class NotesPage(QObject):
                     "The original file is not touched. Delete it?")
         if QMessageBox.question(self.ui, "Remove from note", question) != QMessageBox.StandardButton.Yes:
             return
-        if path.exists() and not self.throw_away(path):
+        if not self.close_viewer() or path.exists() and not self.throw_away(path):
             return
         self.note.thumb(path.name).unlink(missing_ok=True)
         self.note.files.remove(path.name)

@@ -303,16 +303,17 @@ class PhotoEdit:
         return self.at < len(self.history) - 1
 
     # ----- saving
-    def save(self, target=None):
+    def save(self, target=None, folder=None):
         """Saves the corrected picture and returns its path. With no target: a new file beside the original
-        (name_edit.png, or _edit_2 ...), so the original is never touched. Save as gives a target of its own.
+        (name_edit.png, or _edit_2 ...) or in another folder, so the original is never touched. Save as gives a
+        target of its own.
         PNGs keep their ComfyUI prompt and workflow."""
         source = Path(self.path)
         if target is None:
             suffix = source.suffix.lower()
             if suffix not in KINDS:
                 suffix = ".png"  # a kind Qt can't write: saved as PNG
-            target = free_path(source.parent, f"{source.stem}{ENDING}{suffix}")
+            target = free_path(folder or source.parent, f"{source.stem}{ENDING}{suffix}")
         target = Path(target)
         if target.suffix.lower() not in KINDS:
             target = target.with_name(target.name + ".png")

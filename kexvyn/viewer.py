@@ -1,7 +1,8 @@
 """The viewer: a file from the Feed, large, in a window of Kexvyn's own (like IrfanView).
 
-- The Gallery and the Notes page open their files in it too. They are kept copies, so Delete, - Gallery and Edit are
-  hidden, and for the Gallery + Gallery too.
+- The Gallery and the Notes page open their files in it too. They are kept copies, so Delete and - Gallery are
+  hidden (for the Gallery + Gallery too), and an edit is never saved over them: Save makes a new version of the
+  Gallery item, or a new file in the note.
 - The mouse wheel and the arrow keys go to the next or previous file, in the Feed's order and filter.
 - Ctrl + wheel (or + and -) zooms; 1 shows the picture at its real size, 0 fits it to the window again.
   Zoomed in, drag to look around. The top bar shows the picture's size and the zoom.
@@ -23,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
 from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer, QVideoSink
@@ -33,7 +34,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QF
 from . import theme
 from .clip_bar import ClipBar
 from .edit_panel import EditPanel
-from .gallery import free_path, is_image, is_video
+from .gallery import free_path, is_image, is_video, kept_in
 from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
 from .prompt_panel import PromptPanel
 
@@ -426,7 +427,10 @@ class Canvas(QWidget):
 class Kept:
     """The viewer opened from the Gallery or a note: its files are kept copies, so nothing in the viewer removes them."""
     follow: Callable  # called with the file shown, so the page selects it too
-    prompt_of: Callable  # a file -> (positive, negative, settings)
+    folder_for: Callable  # a file -> the folder its edited copy is saved in
+    saved: Callable  # called with the file and its edited copy, so the page adds that copy
+    saved_as: str  # what the copy is, in words: "a new version of this Gallery item"
+    prompt_of: Callable | None = None  # a file -> (positive, negative, settings), when not read from the file itself
     can_add: bool = False  # + Gallery: for a note's files
 
 
@@ -489,7 +493,7 @@ class Viewer(QDialog):
                                          self.delete)
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
-        for button in (self.remove_button, self.edit_button, self.delete_button):
+        for button in (self.remove_button, self.delete_button):
             button.setVisible(kept is None)  # the Gallery and the Notes page have their own Remove
         self.add_button.setVisible(kept is None or kept.can_add)
         self.gone = {}  # deleted file -> its place among the files, for Undo
@@ -547,6 +551,10 @@ class Viewer(QDialog):
         panel.redoWanted.connect(lambda: self.changed(self.edit.redo))
         panel.resetWanted.connect(lambda: self.changed(self.edit.reset))
         panel.saveWanted.connect(self.save_pressed)
+        if self.kept:
+            panel.save_button.setToolTip(f"Save the edited picture as {self.kept.saved_as} (Ctrl+S)")
+            panel.gallery_button.setToolTip(f"Save it as {self.kept.saved_as}, then add it to the gallery folder too")
+            panel.gallery_button.setVisible(self.kept.can_add)
         panel.saveAsWanted.connect(self.save_edit_as)
         panel.saveToGalleryWanted.connect(self.save_to_gallery)
         panel.brushChanged.connect(self.brush_changed)
@@ -801,7 +809,7 @@ class Viewer(QDialog):
         """The prompt of the file shown. Only read while the panel is open."""
         if self.prompt_button.isChecked():
             path = self.path()
-            read = self.kept.prompt_of if self.kept else self.feed.prompt_of
+            read = self.kept and self.kept.prompt_of or self.feed.prompt_of
             self.prompt_panel.show_prompt(*(read(path) if path else ("", "", [])))
 
     # ----- correcting the picture
@@ -865,19 +873,23 @@ class Viewer(QDialog):
         self.show_edit(keep_view=True)
 
     def save_edit(self, target=None):
-        """A new file beside the original, or the target Save as chose. True when it was saved."""
+        """A new file beside the original (see Kept for one of the Gallery's or a note's), or the target Save as
+        chose. True when it was saved."""
         if self.edit is None or self.canvas.cropping():
             return False
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            target = self.edit.save(target)
+            into = self.kept.folder_for(self.edit.path) if self.kept and target is None else None
+            target = self.edit.save(target, into)
         except OSError as error:
             self.panel.status.setText(str(error))
             return False
         finally:
             QApplication.restoreOverrideCursor()
         self.last_saved = target
-        self.panel.status.setText(f"Saved as {target.name}")
+        self.panel.status.setText(f"Saved as {target.name}" + (f", {self.kept.saved_as}" if into else ""))
+        if into:
+            self.kept.saved(self.edit.path, target)
         self.show_edit(keep_view=True)
         return True
 
@@ -941,6 +953,8 @@ class Viewer(QDialog):
         True when it was saved."""
         if self.edit is None or self.canvas.cropping():
             return False
+        if self.kept:
+            return self.save_edit()  # never over a kept copy, so there is nothing to ask
         mode = self.feed.save_mode
         if self.feed.save_ask:
             answer = self.ask_where()
@@ -974,13 +988,20 @@ class Viewer(QDialog):
             return False
         source = Path(self.edit.path)
         suffix = source.suffix.lower() if source.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
-        suggested = free_path(source.parent, f"{source.stem}{EDIT_ENDING}{suffix}")
+        # a copy of a kept file goes outside the Gallery and the notes: Save is the way to keep it there
+        folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) if self.kept \
+            else source.parent
+        suggested = free_path(folder, f"{source.stem}{EDIT_ENDING}{suffix}")
         kinds = {".png": "PNG picture (*.png)", ".jpg": "JPG picture (*.jpg *.jpeg)",
                  ".jpeg": "JPG picture (*.jpg *.jpeg)", ".webp": "WebP picture (*.webp)"}
         target, _kind = QFileDialog.getSaveFileName(self, "Save the picture as", str(suggested),
                                                     ";;".join(dict.fromkeys(kinds.values())), kinds[suffix])
         if not target:
             return False  # Cancel
+        if self.kept and kept_in(target):
+            self.panel.status.setText(f"Not saved: that folder belongs to {kept_in(target)}. Choose another one, or "
+                                      f"use Save to keep it as {self.kept.saved_as}.")
+            return False
         return self.save_edit(target)
 
     def leave_ok(self):
@@ -989,7 +1010,8 @@ class Viewer(QDialog):
             return True
         answer = QMessageBox.question(
             self, "Kexvyn", f"Save the changes to {Path(self.edit.path).name}?\n\n"
-            "They are saved as a new file beside it; the original is not changed.",
+            f"They are saved as {self.kept.saved_as if self.kept else 'a new file beside it'}; "
+            "the original is not changed.",
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:

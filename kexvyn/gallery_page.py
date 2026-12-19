@@ -16,9 +16,10 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDi
 
 from . import comfy, icons, theme
 from .find import FindBar, TextFinder
-from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, Gallery, default_times, export_file, export_name,
+from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
+from .viewer import Kept
 from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -180,7 +181,6 @@ class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
-    closeViewerWanted = Signal()  # a file is about to be renamed or moved: the viewer may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
     shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
@@ -191,6 +191,7 @@ class GalleryPage(QObject):
         self.ui = ui
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
         self.data = {"categories": [], "subcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
         self.view = "", ""  # category, subcategory
@@ -1240,17 +1241,21 @@ class GalleryPage(QObject):
         item's file, or its picked version). False when Settings says the Windows program."""
         if self.open_in_viewer is None:
             return False
-        view, items, start = self.ui.galleryList, {}, 0  # items: file -> its item
+        view, items, start = self.ui.galleryList, {}, 0  # items: file -> (its gallery, its item)
+        home = self.gallery.root  # another gallery folder may be shown before the viewer closes
         for number in range(view.count()):
             item = view.item(number).data(ROLE)
-            path = self.gallery_of(item).media(item)
+            gallery = self.gallery_of(item)
+            path = gallery.media(item)
             if view.item(number) is view.currentItem():
                 path, start = chosen, number
-            items[str(path)] = item
+            items[str(path)] = gallery, item
 
         def follow(path):
             """Select the item of the file shown. The list may have been filled again since."""
-            key = self.key(items[path])
+            if self.gallery is None or not same_folder(self.gallery.root, home):
+                return
+            key = self.key(items[path][1])
             current = self.current()
             if current and self.key(current) == key:
                 return  # already, perhaps with a version picked
@@ -1260,11 +1265,27 @@ class GalleryPage(QObject):
                     return
 
         def prompt_of(path):
-            info = self.gallery_of(items[path]).details(items[path])
+            gallery, item = items[path]
+            info = gallery.details(item)
             rows = info.get("settings")
             return (str(info.get("positive") or ""), str(info.get("negative") or ""),
                     [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [])
-        return self.open_in_viewer(list(items), start, follow, prompt_of)
+
+        def versions_folder(path):
+            gallery, item = items[path]
+            folder = gallery.root / item["id"] / VERSIONS
+            folder.mkdir(exist_ok=True)  # an OSError when the item itself is gone
+            return folder
+
+        def saved(path, edited):
+            gallery, item = items[path]
+
+            def note():
+                if not gallery.add_edit(item["id"], edited):
+                    raise ValueError(f"The picture was saved, but its item {item['id']} is no longer in the gallery:\n{edited}")
+            self.change(note)
+        return self.open_in_viewer(list(items), start, Kept(
+            follow, versions_folder, saved, "a new version of this Gallery item", prompt_of))
 
     def open_source(self):
         """The gallery's own copy (or the picked version), not the file it was added from."""
@@ -1295,7 +1316,8 @@ class GalleryPage(QObject):
             return
         self.selected = self.key(item)
         renamed = []
-        self.closeViewerWanted.emit()
+        if not self.close_viewer():
+            return
         if self.change(lambda: renamed.append(gallery.rename_file(item["id"], name))):
             self.say(f"Renamed {item['id']} to {renamed[0]}")
 
@@ -1306,7 +1328,8 @@ class GalleryPage(QObject):
             return
         self.selected = self.key(item)
         renamed = []
-        self.closeViewerWanted.emit()
+        if not self.close_viewer():
+            return
         if self.change(lambda: renamed.append(gallery.rename_edit(item["id"], path, name))):
             self.picked = (self.key(item), str(path.with_name(renamed[0])))
             self.fill_versions(self.current())  # read again: the list now has the new name
@@ -1572,7 +1595,7 @@ class GalleryPage(QObject):
         versions = (f"\n\nIts {inside} edited version{'s' if inside > 1 else ''} in the gallery item "
                     f"{'go' if inside > 1 else 'goes'} with it.") if inside else ""
         if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery{folder}?{versions}\n\n{where}",
-                        "Remove"):
+                        "Remove") and self.close_viewer():
             self.selected = None
             self.letGoWanted.emit(str(gallery.root / item["id"]))
             if self.change(lambda: self.removed.append((gallery, gallery.remove(item["id"])))):
@@ -1590,7 +1613,8 @@ class GalleryPage(QObject):
                      f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder.")
         else:
             where = f"It is only taken off the list. The file stays where it is:\n{path.parent}"
-        if not self.confirm(f"Remove the version {path.name} from {item['id']}?\n\n{where} Undo puts it back.", "Remove"):
+        if not self.confirm(f"Remove the version {path.name} from {item['id']}?\n\n{where} Undo puts it back.", "Remove") \
+                or not self.close_viewer():
             return
         self.selected = self.key(item)
         self.picked = (None, "")
@@ -1610,9 +1634,10 @@ class GalleryPage(QObject):
                 if item_id in there:
                     self.removed.append((gallery, gallery.remove(item_id)))
                     done.append(item_id)
+        if not self.close_viewer():
+            return done
         if self.selected in ids:
             self.selected = None
-        self.closeViewerWanted.emit()
         self.change(remove)
         return done
 

@@ -611,7 +611,7 @@ class FeedTest(unittest.TestCase):
                          [page.gallery.media(view.item(row).data(gallery_page.ROLE)) for row in range(view.count())])
         self.assertEqual(Path(v.path()), root / "0001" / "a.png")
         # kept copies: nothing in the viewer removes or changes them
-        for button in (v.add_button, v.remove_button, v.edit_button, v.delete_button, v.undo_button, v.tick):
+        for button in (v.add_button, v.remove_button, v.delete_button, v.undo_button, v.tick):
             self.assertTrue(button.isHidden())
         for button in (v.note_button, v.prompt_button, v.share_button, v.quick_button):
             self.assertFalse(button.isHidden())
@@ -670,7 +670,7 @@ class FeedTest(unittest.TestCase):
         files.itemDoubleClicked.emit(files.currentItem())
         v = self.feed.viewer
         self.assertEqual([Path(path) for path in v.paths], [folder / name for name in ("a.png", "b.mp4", "c.png")])
-        for button in (v.remove_button, v.edit_button, v.delete_button, v.undo_button):
+        for button in (v.remove_button, v.delete_button, v.undo_button):
             self.assertTrue(button.isHidden())
         with patch.object(self.feed, "add_to_gallery") as add:
             self.click(v.add_button)
@@ -712,6 +712,92 @@ class FeedTest(unittest.TestCase):
         with patch.object(notes_page.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile()).name)):
             self.click(page.ui.openNoteFileButton)
         self.assertEqual(opened, ["c.png"])
+        self.assertEqual(self.boxes, [])
+
+    def edit_shown(self):
+        """Turn the picture the viewer shows. Returns the viewer."""
+        v = self.feed.viewer
+        v.edit_button.setChecked(True)
+        self.click(v.panel.right_button)
+        return v
+
+    def test_edit_from_the_gallery_makes_a_version(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.make_gallery()
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            page.add([str(self.picture("a.png", prompt=json.dumps(GRAPH)))])
+            self.gallery_idle()
+        self.click(ui.galleryPageButton)
+        ui.galleryList.setCurrentRow(0)
+        media, versions = root / "0001" / "a.png", root / "0001" / "versions"
+        original = media.read_bytes()
+        self.feed.set_save_choice(ask=True, mode=viewer_module.SAVE_ORIGINAL)  # never over a kept copy, whatever is chosen
+        page.open_item()
+        v = self.edit_shown()
+        self.assertTrue(v.panel.gallery_button.isHidden())
+        with patch.object(v, "ask_where", side_effect=AssertionError("asked")):
+            QTest.keyClick(v, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+        made = versions / "a_edit.png"
+        self.assertIn("a new version", v.panel.status.text())
+        self.assertEqual(QImage(str(made)).text("prompt"), json.dumps(GRAPH))  # ComfyUI's text comes along
+        self.assertEqual(media.read_bytes(), original)
+        self.assertEqual([edit["path"] for edit in page.gallery.load()["items"][0]["edits"]], ["versions/a_edit.png"])
+        self.assertEqual(ui.galleryVersionsList.count(), 2)  # shown at once
+        # Save as: anywhere but in a gallery or a note
+        for target, works in ((media, False), (versions / "b.png", False), (self.dir / "copy.png", True)):
+            with patch.object(viewer_module.QFileDialog, "getSaveFileName", lambda *a: (str(target), "")):
+                self.click(v.panel.save_as_button)
+            self.assertEqual("Not saved" in v.panel.status.text(), not works)
+            self.assertEqual(target.is_file(), works or target == media)
+        self.assertEqual(media.read_bytes(), original)
+        # unsaved changes: Cancel also stops Rename and Remove in the Gallery
+        self.click(v.panel.right_button)
+        stay = viewer_module.QMessageBox.StandardButton
+        with patch.object(viewer_module.QMessageBox, "question", lambda *a: stay.Cancel), \
+                patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: ("new", True)), \
+                patch.object(page, "confirm", lambda *a: True):
+            self.click(ui.galleryRenameFileButton)
+            self.click(ui.galleryRemoveButton)
+        self.assertTrue(media.is_file())
+        self.assertIs(self.feed.viewer, v)
+        # another gallery folder is shown meanwhile: the version still goes to its own item
+        self.make_gallery("Other")
+        self.click(v.panel.save_button)
+        self.assertTrue((versions / "a_edit_2.png").is_file())
+        self.assertEqual(len(Gallery(root).load()["items"][0]["edits"]), 2)
+        self.assertFalse((self.dir / "Other" / "0001").exists())
+        v.close()
+        self.assertEqual(self.boxes, [])
+
+    def test_edit_from_a_note_adds_a_file(self):
+        page = self.window.notes
+        page.set_root(self.dir / "Notes")
+        page.new_note()
+        page.add_files([str(self.picture("a.png")), str(self.picture("c.png"))])
+        note = page.note.folder
+        self.click(self.ui.notesPageButton)
+        page.ui.noteFilesList.setCurrentRow(0)
+        original = (note / "a.png").read_bytes()
+        self.feed.set_save_choice(ask=True, mode=viewer_module.SAVE_ORIGINAL)
+        page.open_file()
+        v = self.edit_shown()
+        self.assertFalse(v.panel.gallery_button.isHidden())
+        page.ui.noteTextEdit.setPlainText("typed just before")  # not written yet: it must not be lost
+        self.click(v.panel.save_button)
+        self.assertIn("a new file in this note", v.panel.status.text())
+        self.assertEqual(page.note.files, ["a.png", "c.png", "a_edit.png"])
+        self.assertTrue(page.note.thumb("a_edit.png").is_file())
+        self.assertEqual((note / "a.png").read_bytes(), original)
+        self.assertEqual(page.ui.noteTextEdit.toPlainText(), "typed just before")
+        # another note is shown meanwhile: the file still goes to its own note, and the other one stays shown
+        page.new_note()
+        other = page.note.folder
+        self.click(v.panel.right_button)
+        self.click(v.panel.save_button)
+        self.assertEqual((page.note.folder, page.note.files), (other, []))
+        first = notes_page.notes.load(note)
+        self.assertEqual((first.files, first.text), (["a.png", "c.png", "a_edit.png", "a_edit_2.png"], "typed just before"))
+        v.close()
         self.assertEqual(self.boxes, [])
 
     def test_viewer_prompt_panel(self):

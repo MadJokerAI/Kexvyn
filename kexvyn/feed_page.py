@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, shapes, theme, video, win_thumbs
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import Kept, SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
+from .viewer import SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -1067,18 +1067,18 @@ class FeedPage(QObject):
         paths = [view.item(i).data(PATH_ROLE) for i in range(view.count())]
         self.show_viewer(paths, paths.index(path))
 
-    def open_kept(self, paths, start, follow, prompt_of=None, can_add=False):
+    def open_kept(self, paths, start, kept):
         """For the Gallery and the Notes page: their files in the viewer. False when Settings says the Windows
-        program instead. prompt_of: where the prompts are read, when that isn't the file itself."""
+        program instead."""
         if self.open_with == WINDOWS:
             return False
-        self.show_viewer(paths, start, Kept(follow, prompt_of or self.prompt_of, can_add))
+        self.show_viewer(paths, start, kept)
         return True
 
     def close_kept_viewer(self):
-        """The Gallery or the Notes page is about to move or rename files: Windows can't do that with one the viewer holds open."""
-        if self.viewer is not None and self.viewer.kept:
-            self.viewer.close()
+        """The Gallery or the Notes page is about to move or rename files: Windows can't do that with one the viewer holds open.
+        False when the viewer has unsaved changes and Cancel was picked: then they must leave the files alone."""
+        return self.viewer is None or not self.viewer.kept or self.viewer.close()
 
     def show_viewer(self, paths, start, kept=None):
         if self.viewer is not None and not self.viewer.close():

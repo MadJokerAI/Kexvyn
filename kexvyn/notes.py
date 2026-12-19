@@ -79,11 +79,15 @@ class Note:
         source = Path(source)
         copy = free_path(self.folder, source.name)  # never overwrites: a second "a.png" becomes "a_2.png"
         shutil.copy2(source, copy)
-        make_thumb(copy, self.thumb(copy.name))
-        self.files.append(copy.name)
+        self.list_file(copy.name)
+        return copy.name
+
+    def list_file(self, name):
+        """Put a file that is in the note's folder on its list, and make its small picture."""
+        make_thumb(self.path(name), self.thumb(name))
+        self.files.append(name)
         self.changed = time.time()
         self.save()
-        return copy.name
 
 
 def make_thumb(media, dest):
