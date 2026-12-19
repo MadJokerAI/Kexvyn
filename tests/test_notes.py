@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from kexvyn import notes, notes_page, video
@@ -221,11 +223,30 @@ class NotesTest(unittest.TestCase):
         menu.actions()[-1].trigger()  # into "Dragon clip"
         self.assertEqual(self.page.note.title, "Dragon clip")
         self.assertEqual(self.page.note.files, ["idea å.png"])
-        # New note: a new note with the file in it
+        # New note: a small window asks for its title and text; Cancel makes nothing
         menu = self.page.note_menu([str(self.picture("other.png", "#00ff00"))])
-        menu.actions()[0].trigger()
-        saved = notes.load_all(self.gallery / "Notes")
-        self.assertEqual(sorted(n.files for n in saved), [["idea å.png"], ["other.png"]])
+        with patch.object(notes_page.NewNoteWindow, "exec", lambda window: 0):
+            menu.actions()[0].trigger()
+        self.assertEqual(len(notes.load_all(self.gallery / "Notes")), 1)
+
+        def fill_in(window):
+            window.task.wait()
+            APP.processEvents()
+            self.assertFalse(window.picture.pixmap().isNull())  # the file is shown
+            window.show()
+            QTest.keyClicks(window.title, "Green")
+            QTest.keyClick(window.title, Qt.Key.Key_Return)  # on to the text, not Save
+            self.assertTrue(window.isVisible())
+            window.text.setPlainText("try it å\nagain")
+            window.save_button.click()
+            return window.result()
+        with patch.object(notes_page.NewNoteWindow, "exec", fill_in):
+            menu.actions()[0].trigger()
+        saved = {n.title: n for n in notes.load_all(self.gallery / "Notes")}
+        self.assertEqual({title: n.files for title, n in saved.items()},
+                         {"Dragon clip": ["idea å.png"], "Green": ["other.png"]})
+        self.assertEqual(saved["Green"].text, "try it å\nagain")
+        self.assertEqual(self.ui.noteTextEdit.toPlainText(), "try it å\nagain")  # on the page too
         # "Later" when no folder is chosen yet: no menu
         page = notes_page.NotesPage(FakeGallery([]), self.parent)
         self.where = "later"

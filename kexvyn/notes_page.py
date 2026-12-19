@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMenu, QM
 from . import notes
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, show_in_folder
+from .new_note import NewNoteWindow
 from .widgets import load_ui
 
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
@@ -359,7 +360,8 @@ class NotesPage(QObject):
         self.reload()
         menu = QMenu(parent)
         new = menu.addAction("New note")
-        new.triggered.connect(lambda: self.add_to(paths, None))
+        window = parent.window() if parent is not None else self.ui  # the new note's window opens over it
+        new.triggered.connect(lambda: self.add_to_new(paths, window))
         if self.notes:
             menu.addSeparator()
         for note in self.notes[:MENU_NOTES]:
@@ -373,14 +375,24 @@ class NotesPage(QObject):
         if menu is not None:
             menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
 
+    def add_to_new(self, paths, window):
+        """Ask for a title and a text, then make a note with them and the files. Cancel makes nothing."""
+        answer = NewNoteWindow(paths, window).ask()
+        if answer is None:
+            return
+        before = self.note
+        self.new_note()
+        if self.note is None or self.note is before:
+            return  # it could not be made, and that was said
+        self.note.title, self.note.text = answer
+        self.write_note()
+        self.add_to(paths, self.note.folder)
+
     def add_to(self, paths, folder):
-        """Add the files to that note, or to a new one when folder is None, and say so where the mouse is."""
-        if folder is None:
-            self.new_note()
-        else:
-            self.ui.notesSearchEdit.clear()
-            self.reload(keep=folder)
-        if self.note is None or (folder is not None and str(self.note.folder) != str(folder)):
+        """Add the files to that note, and say so where the mouse is."""
+        self.ui.notesSearchEdit.clear()
+        self.reload(keep=folder)
+        if self.note is None or str(self.note.folder) != str(folder):
             return
         self.add_files(paths)
         QToolTip.showText(QCursor.pos(), f"Added to “{self.note.title or 'Untitled'}” on the Notes & Ideas page")

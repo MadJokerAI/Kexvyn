@@ -1,6 +1,7 @@
 """The Feed page, with real folders and files:  py -m unittest tests.test_feed"""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -538,11 +539,29 @@ class FeedTest(unittest.TestCase):
         with patch.object(kexvyn_app.MainWindow, "show_menu", lambda _window, menu, *a: menus.append(menu)):
             self.click(v.quick_button)
         self.assertEqual([action.text() for action in menus[0].actions()], ["Quick"])
+        asked = []
+
+        def save_as(window, _title, suggested, _kinds):
+            asked.append((window, Path(suggested)))
+            return answer, ""
+        patcher = patch.object(kexvyn_app.QFileDialog, "getSaveFileName", save_as)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        answer = ""  # cancelled: nothing is saved, and no empty folder is left
+        menus[0].actions()[0].trigger()
+        self.assertIsNone(self.window.quick)
+        self.assertFalse(out.exists())
+        self.assertEqual(asked, [(v, out / "fox_quick.mp4")])  # over the viewer, with the preset's folder and name
+        answer = str(clip)  # the original is never written over
+        menus[0].actions()[0].trigger()
+        self.assertIsNone(self.window.quick)
+        self.assertIn("the clip itself", self.boxes.pop())
+        answer = str(self.dir / "mine")  # another name and folder; the ending is added
         menus[0].actions()[0].trigger()
         self.assertTrue(v.quick_button.text().endswith("%"))  # how far it is, on the button
         wait_for(lambda: self.window.quick is None, 60)
         self.assertEqual(v.quick_button.text(), viewer_module.SAVED)
-        self.assertEqual([path.name for path in out.iterdir()], ["fox_quick.mp4"])
+        self.assertTrue((self.dir / "mine.mp4").is_file())
         wait_for(lambda: v.quick_button.text() == viewer_module.QUICK)
         # + Note: the same menu as on the Feed, for the file shown
         asked = []
@@ -1559,7 +1578,8 @@ class FeedTest(unittest.TestCase):
         self.select("fox.mp4", "still.png")
         self.assertTrue(f.feedQuickClipButton.isEnabled())
         self.window.when_done = "folder"  # as chosen in Settings: the folder opens when it is done
-        with patch.object(kexvyn_app, "show_in_folder") as shown:
+        with patch.object(kexvyn_app, "show_in_folder") as shown, \
+                patch.object(kexvyn_app.QFileDialog, "getSaveFileName", lambda _w, _t, suggested, _k: (suggested, "")):
             self.window.quick_clip([str(path) for path in self.feed.chosen()], self.window.presets[0])
             wait_for(lambda: self.window.quick is None, 120)
         self.assertEqual(Path(shown.call_args.args[0]).name, "fox_quick.mp4")
@@ -1568,6 +1588,15 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((ui.suffixEdit.text(), ui.outputFolderEdit.text(), ui.marginSlider.value(),
                           ui.useTextCheck.isChecked(), ui.captionEdit.toPlainText()), ("_page", "", 20, True, ""))
         self.assertEqual(self.boxes, [])
+        # several clips: one question, for the folder; a name already there is never written over
+        second = self.output / "owl.mp4"
+        shutil.copyfile(clip, second)
+        with patch.object(kexvyn_app, "show_in_folder"), \
+                patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: a[2]):
+            self.window.quick_clip([str(clip), str(second)], self.window.presets[0])
+            wait_for(lambda: self.window.quick is None, 120)
+        self.assertEqual(sorted(path.name for path in out.iterdir()),
+                         ["fox_quick.mp4", "fox_quick_2.mp4", "owl_quick.mp4"])
         # a preset that can't be used says why, and saves nothing
         broken = {"name": "Broken", "settings": {"use_logo": True, "logo_path": str(self.dir / "gone.png")},
                   "gallery": False}

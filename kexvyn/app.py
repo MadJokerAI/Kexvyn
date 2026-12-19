@@ -138,15 +138,20 @@ def warmth_text(value):
     return "Neutral" if value == 0 else f"{'Warm' if value > 0 else 'Cool'} {abs(value)}"
 
 
+def same_file(one, other):
+    return os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other))
+
+
 class ExportThread(QThread):
     progress = Signal(float)  # whole batch, 0..1
     saved = Signal(str, str)  # file, what it was saved as
     failed = Signal(str, str)  # file, reason
 
-    def __init__(self, files, sources, settings, parent=None, pictures=False, folders=None):
+    def __init__(self, files, sources, settings, parent=None, pictures=False, folders=None, targets=None):
         super().__init__(parent)
         self.files, self.sources, self.settings = files, sources, settings
         self.folders = folders or {}  # file -> a folder of its own: a gallery item's versions folder
+        self.targets = targets or {}  # file -> what to save it as, when that was asked
         self.exporter = images.Exporter() if pictures else video.Exporter()
         self.output_path = images.output_path if pictures else video.output_path
         self.cancelled = False
@@ -160,7 +165,9 @@ class ExportThread(QThread):
         for i, src in enumerate(self.files):
             try:
                 folder = self.folders.get(src)
-                if folder:  # a new version never replaces an older one: the names there are taken too
+                if src in self.targets:
+                    dst = self.targets[src]
+                elif folder:  # a new version never replaces an older one: the names there are taken too
                     Path(folder).mkdir(parents=True, exist_ok=True)
                     dst = self.output_path(src, replace(self.settings, outdir=folder), taken + list(Path(folder).iterdir()))
                 else:
@@ -1487,7 +1494,7 @@ class MainWindow(QObject):
     def quick_clip_menu(self, paths, button):
         menu = QMenu(button)
         for preset in self.presets:
-            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset))
+            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset, button.window()))
         if not self.presets:
             menu.addAction("Make a preset on the Video page first").setEnabled(False)
             menu.addAction("Go to the Video page", self.go_to_video_page)
@@ -1521,31 +1528,60 @@ class MainWindow(QObject):
             self.logo_slots, self.logo_slot, self.logo_undo, self.preset_name = slots, slot, undo, name
             self.show_logo()
 
-    def quick_clip(self, paths, preset):
-        feed = self.feed
+    def ask_quick_clip_target(self, clips, settings, window):
+        """Where Quick-Clip saves: {clip: file} for one clip, whose name can be changed, {clip: folder} for several,
+        and {} when it was cancelled. It starts in the preset's folder, or else beside the clip."""
+        first = Path(clips[0])
+        item = self.gallery_item_of(clips[0])
+        start = first.parent
+        if settings.outdir and Path(settings.outdir).is_absolute():
+            start = Path(settings.outdir)
+        elif item and len(clips) == 1:
+            start = Path(*item, VERSIONS)  # shown with the item in the Gallery
+        new = not start.is_dir()
+        try:
+            start.mkdir(parents=True, exist_ok=True)
+        except OSError:  # a drive that isn't there, for example
+            start, new = first.parent, False
+        found = {}
+        if len(clips) > 1:
+            folder = QFileDialog.getExistingDirectory(window, f"Save {len(clips)} clips in", str(start))
+            found = dict.fromkeys(clips, folder) if folder else {}
+        else:
+            name = free_path(start, video.output_path(first, settings).name)
+            typed, _kind = QFileDialog.getSaveFileName(window, "Save the clip as", str(name), "MP4 video (*.mp4)")
+            if typed:
+                target = Path(typed)
+                if target.suffix.lower() != ".mp4":
+                    target = free_path(target.parent, target.name + ".mp4")
+                found = {clips[0]: target}
+        if new and not any(start.iterdir()) and not found:
+            start.rmdir()  # made for the window only
+        return found
+
+    def quick_clip(self, paths, preset, window=None):
+        feed, window = self.feed, window or self.feed.ui
         clips = [path for path in paths if is_video(path)]
         if self.quick is not None:
-            QMessageBox.information(feed.ui, "Quick-Clip", "A Quick-Clip is still being saved. Try again when it's done.")
+            QMessageBox.information(window, "Quick-Clip", "A Quick-Clip is still being saved. Try again when it's done.")
             return
         if not video.FFMPEG:
-            QMessageBox.critical(feed.ui, "Quick-Clip", "FFmpeg was not found. Install it, then restart Kexvyn.")
+            QMessageBox.critical(window, "Quick-Clip", "FFmpeg was not found. Install it, then restart Kexvyn.")
             return
         settings, problem = self.preset_export_settings(preset)
         if problem:
-            QMessageBox.information(feed.ui, "Quick-Clip", problem)
+            QMessageBox.information(window, "Quick-Clip", problem)
             return
-        if settings.outdir:
-            try:
-                if not Path(settings.outdir).is_absolute():
-                    raise OSError(f"Pick “{preset['name']}” on the Video page and choose the folder with Browse.")
-                Path(settings.outdir).mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                QMessageBox.warning(feed.ui, "Quick-Clip", f"Can't save to this folder:\n{settings.outdir}\n\n{exc}")
-                return
-        # a Gallery file saved "next to the file" goes in its item's versions folder, shown with the item
-        folders = {path: str(Path(*self.gallery_item_of(path), VERSIONS)) for path in clips
-                   if not settings.outdir and self.gallery_item_of(path)}
-        worker = ExportThread(clips, clips, settings, self, folders=folders)
+        where = self.ask_quick_clip_target(clips, settings, window) if clips else {}
+        if not where:
+            return
+        target = where[clips[0]]
+        if len(clips) == 1 and same_file(target, clips[0]):
+            QMessageBox.information(window, "Quick-Clip", "That is the clip itself. Choose another name, so the "
+                                                          "original is kept.")
+            return
+        worker = ExportThread(clips, clips, settings, self, **({"targets": where} if len(clips) == 1 else
+                                                              {"folders": where}))
         saved, failed = [], []
         self.quick = (worker, preset["name"], saved, failed, len(paths) - len(clips), preset["gallery"])
         worker.progress.connect(lambda fraction: self.quick_clip_progress(preset["name"], round(fraction * 100)))
