@@ -51,6 +51,13 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="projectGalleryButton">
+          <property name="text"><string>Save to Gallery</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Merge the project and add the finished video to the Gallery. The project stays here. Needs a gallery folder, added on the Gallery page</string></property>
+         </widget>
+        </item>
+        <item>
          <widget class="QPushButton" name="projectRenameButton">
           <property name="text"><string>Rename…</string></property>
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>

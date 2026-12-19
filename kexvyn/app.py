@@ -116,7 +116,7 @@ MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge"
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
                   "merge_crossfade", "merge_fill")
-NOT_IN_NAMES = '\\/:*?"<>|'
+NOT_IN_NAMES = merging.NOT_IN_NAMES
 
 
 def file_of(key):
@@ -358,6 +358,8 @@ class MainWindow(QObject):
         self.frames_task = None
         self.merge_where = "original"  # where Merge saves: the "gallery", the "custom" folder, or the first ("original") clip's
         self.merge_also_gallery = False  # with the custom folder: a copy goes into the Gallery too
+        self.merging_to = "original"  # the same, for the merge being made
+        self.saving_project = False  # Merge was started by Save to Gallery on the Projects page
         self.merge_to_gallery = ""  # the gallery folder the merge being made goes into afterwards, "" for none
         self.merged = ""  # the merged video just made
         self.merge_custom_folder = ""
@@ -2819,6 +2821,14 @@ class MainWindow(QObject):
         self.load_frames()
         self.refresh()
 
+    def merge_project(self):
+        """Merge what is open now, with the Gallery chosen in Merge's window: Save to Gallery on the Projects page."""
+        self.saving_project = True
+        try:
+            self.start()  # its window is closed again when this returns; the merging goes on in the background
+        finally:
+            self.saving_project = False
+
     LENGTHS = (0.3, 0.5, 1.0, 1.5, 2.0, 3.0)  # seconds of a transition
     FRAME_COUNTS = (2, 4, 6, 8, 12)  # frames made anew for a Seamless cut
 
@@ -3169,7 +3179,7 @@ class MainWindow(QObject):
         dialog.nameEdit.setText(suggested)
         dialog.nameEdit.setPlaceholderText(automatic)
         dialog.nameEdit.selectAll()
-        if from_gallery and "gallery" in offered:
+        if (from_gallery or self.saving_project) and "gallery" in offered:
             start = "gallery"  # clips from the Gallery: the merged one goes back into it
         elif self.merge_where in offered and not (self.merge_where == "custom" and not self.merge_custom_folder):
             start = self.merge_where
@@ -3223,8 +3233,10 @@ class MainWindow(QObject):
         dialog.deleteLater()
         if not merge:
             return None
-        self.merge_where = choice[0]
-        self.merge_also_gallery = also
+        self.merging_to = choice[0]
+        if not self.saving_project:  # that is about this video: the usual place stays
+            self.merge_where = choice[0]
+            self.merge_also_gallery = also
         if choice[0] == "gallery":
             # made in a folder of its own first, then copied into the gallery, then that folder goes
             self.merge_to_gallery = gallery_folder
@@ -3408,7 +3420,7 @@ class MainWindow(QObject):
         """After a merge with "Add to the Gallery" (or "Also add to the Gallery"): the usual Add to Gallery
         window, then the merged video becomes a Gallery item. Made in a folder of its own, that folder then goes."""
         path, root = self.merged, self.merge_to_gallery
-        made_here = self.merge_where == "gallery"  # in the temporary folder, not one the user chose
+        made_here = self.merging_to == "gallery"  # in the temporary folder, not one the user chose
         self.merge_to_gallery = ""
 
         def added(ids):
@@ -3487,7 +3499,7 @@ class MainWindow(QObject):
         self.ui.previewButton.setEnabled(loaded)
         if not cancelled:  # before any message, which waits for a click
             # merged only into the Gallery: the file is in a temporary folder, not one to open
-            only_gallery = isinstance(worker, MergeThread) and self.merge_where == "gallery"
+            only_gallery = isinstance(worker, MergeThread) and self.merging_to == "gallery"
             self.job_done("" if only_gallery else self.last_saved)
         if cancelled:
             self.progress.end("Cancelled")
@@ -3501,7 +3513,7 @@ class MainWindow(QObject):
         if isinstance(worker, MergeThread):
             if self.merge_to_gallery and self.merged and not cancelled and not self.failures:
                 self.add_merged_to_gallery()
-            elif self.merge_where == "gallery" and self.merged:  # stopped or failed: its folder goes
+            elif self.merging_to == "gallery" and self.merged:  # stopped or failed: its folder goes
                 shutil.rmtree(Path(self.merged).parent, ignore_errors=True)
             self.merge_to_gallery = ""
 

@@ -3276,6 +3276,62 @@ class AppTest(unittest.TestCase):
         self.assertIn("q", kept(folder))
         self.assertEqual(self.boxes, [])
 
+    def test_save_a_project_to_the_gallery(self):
+        ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
+        a, b = (self.clip(name, seconds=1).as_posix() for name in ("a.mp4", "b.mp4"))
+        self.click(ui.mergeIntoOneButton)
+        self.add(Path(a), Path(b))
+        ui.useLogoCheck.setChecked(False)
+        bar.set_root(self.dir / "Projects")
+        self.save_project("Trip: part 2?")
+        folder = bar.project.folder
+        self.click(ui.projectsPageButton)
+        self.assertFalse(page.ui.projectGalleryButton.isEnabled())  # no gallery folder yet
+        root = self.open_gallery()
+        self.click(ui.clearButton)
+        seen = []
+
+        def answer(button):
+            def run(dialog):
+                seen.append((dialog.findChild(QPushButton, "galleryButton").isChecked(), dialog.nameEdit.text()))
+                dialog.findChild(QPushButton, button).click()
+                return 0
+            return patch.object(QDialog, "exec", run)
+        self.click(ui.projectsPageButton)
+        with answer("cancelButton"):
+            self.click(page.ui.projectGalleryButton)
+        self.assertEqual(seen, [(True, "Trip part 2")])  # the Gallery is chosen, and the project's name filled in
+        self.assertIsNone(window.worker)
+        self.assertFalse(bar.unsaved())
+        # right after opening, before its clips are read
+        self.click(ui.clearButton)
+        window.clip_facts.clear()
+        self.click(ui.projectsPageButton)
+        with answer("mergeButton"), patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Trips", "", None)):
+            self.click(page.ui.projectGalleryButton)
+            self.assertIs(ui.pages.currentWidget(), ui.videoPage)  # where the progress is
+            self.assertIsNotNone(window.worker)
+            wait_for(lambda: window.worker is None)
+            self.gallery_idle()
+        items = window.gallery.data["items"]
+        self.assertEqual([(item["file"], item["category"]) for item in items], [("Trip part 2.mp4", "Trips")])
+        self.assertTrue((root / items[0]["id"] / "Trip part 2.mp4").is_file())
+        self.assertFalse(list(Path(window.temp.name).glob("merged-*")))
+        self.assertEqual(window.merge_where, "original")  # the usual place is not changed
+        self.assertEqual(len(projects.load_all(bar.chosen)), 1)
+        self.assertFalse(bar.unsaved())
+        # a missing file: said, and nothing is opened or made
+        window.let_go(b)
+        self.click(ui.clearButton)
+        Path(b).unlink()
+        self.click(ui.projectsPageButton)
+        page.reload(folder)
+        self.click(page.ui.projectGalleryButton)
+        self.assertIn("b.mp4", self.boxes.pop())
+        self.assertIsNone(window.worker)
+        self.assertEqual(self.names_in_list(), [])
+        self.assertEqual(self.boxes, [])
+
     def test_new_project_window(self):
         window = project_bar.NewProjectWindow(self.ui, "Trip", 3e9, 2e9, False)
         self.addCleanup(window.deleteLater)

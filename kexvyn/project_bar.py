@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QHBoxLayout, 
 
 from . import notes, projects
 from .gallery_page import Task
+from .merge import NOT_IN_NAMES
 from .projects import size_text
 
 MENU_PROJECTS = 20  # shown by Open project, the most recently saved first
@@ -339,21 +340,36 @@ class ProjectBar(QObject):
         menu.addAction("Choose where projects are saved…", self.choose_folder)
         self.show_menu(menu, self.ui.openProjectButton)
 
+    def save_to_gallery(self, folder):
+        """Open the project and merge it, with the Gallery suggested as the place to save in."""
+        project = projects.load(folder)
+        missing = projects.for_opening(project)[1] if project else []
+        if missing:  # never a video with clips left out
+            QMessageBox.warning(self.ui, "Save to Gallery", "These files are no longer there, so the video can't be made:\n\n"
+                                + "\n".join(missing[:10]))
+            return
+        if not self.open(folder):
+            return
+        if not self.ui.mergeNameEdit.text().strip():  # the video gets the project's name
+            self.ui.mergeNameEdit.setText("".join(char for char in self.project.name if char not in NOT_IN_NAMES))
+            self.saved = self.window.project_data()  # not a change of the user's
+        self.window.merge_project()
+
     def open(self, folder):
-        """From the menu here or from the Projects page: it opens in Merge / Edit on the Video page."""
+        """From the menu here or from the Projects page: it opens in Merge / Edit on the Video page. True when it did."""
         if self.window.worker is not None or self.window.sample is not None:
             self.say("Wait until saving has finished")  # the list must not change then
-            return
+            return False
         project = projects.load(folder)
         if project is None:
             QMessageBox.warning(self.ui, "Open project", "That project is no longer there.")
-            return
+            return False
         self.ui.videoPageButton.click()
         self.ui.mergeIntoOneButton.click()
         if self.unsaved() and QMessageBox.question(
                 self.ui, "Open project", f"Open “{project.name}”?\n\nThe clips on the list now, with their cuts and "
                 "settings, are not saved in a project. They are replaced.") != QMessageBox.StandardButton.Yes:
-            return
+            return False
         content, missing = projects.for_opening(project)
         own = next((own for own, copy in project.copied.items() if content["logo"] == str(project.folder / copy)), "")
         if own in self.window.logo_slots and Path(own).is_file():
@@ -367,3 +383,4 @@ class ProjectBar(QObject):
             QMessageBox.warning(self.ui, "Open project", "These files are no longer there:\n\n" + "\n".join(missing[:10]) + more +
                                 "\n\nThe rest of the project is open, and the saved project is not changed. Put the files "
                                 "back and open it again to have them in it.")
+        return True

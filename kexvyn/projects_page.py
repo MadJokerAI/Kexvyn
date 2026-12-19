@@ -66,6 +66,7 @@ class ProjectsPage(QObject):
         cards.itemDoubleClicked.connect(lambda _item: self.open())
         cards.currentItemChanged.connect(lambda *_: self.show_buttons())
         ui.projectOpenButton.clicked.connect(self.open)
+        ui.projectGalleryButton.clicked.connect(self.save_to_gallery)
         ui.projectRenameButton.clicked.connect(self.rename)
         ui.projectDuplicateButton.clicked.connect(self.duplicate)
         ui.projectCopiesButton.clicked.connect(self.make_copies)
@@ -130,6 +131,7 @@ class ProjectsPage(QObject):
         ui.projectNotesEdit.setReadOnly(not free)  # project.json is being written in the background
         for button in (ui.projectOpenButton, ui.projectRenameButton, ui.projectDuplicateButton, ui.projectDeleteButton):
             button.setEnabled(project is not None and free)
+        ui.projectGalleryButton.setEnabled(project is not None and free and bool(self.bar.window.gallery.folders))
         ui.projectFolderButton.setEnabled(project is not None)
         ui.projectCopiesButton.setEnabled(project is not None and free and not project.copies)
         ui.projectsFolderButton.setEnabled(free)
@@ -178,6 +180,10 @@ class ProjectsPage(QObject):
     def open(self):
         if self.chosen():
             self.bar.open(self.chosen().folder)
+
+    def save_to_gallery(self):
+        if self.chosen():
+            self.bar.save_to_gallery(self.chosen().folder)
 
     def show_folder(self):
         if self.current():

@@ -38,6 +38,7 @@ HINTS = {
 }
 # How a clip that isn't the first clip's size is fitted in: whole with a blurred copy of itself around it,
 # whole with black around it, or enlarged until it fills the picture (its edges are cut off)
+NOT_IN_NAMES = '\\/:*?"<>|'  # what a file's name can't hold
 FILLS = ("Blurred", "Black", "Fill")
 NEARLY_LOSSLESS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_fmt", "yuv420p"]
 
