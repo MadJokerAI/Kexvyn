@@ -180,6 +180,7 @@ class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
+    closeViewerWanted = Signal()  # a file is about to be renamed or moved: the viewer may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
     shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
@@ -189,6 +190,7 @@ class GalleryPage(QObject):
         super().__init__(parent)
         self.ui = ui
         self.gallery = None
+        self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.data = {"categories": [], "subcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
         self.view = "", ""  # category, subcategory
@@ -1230,8 +1232,39 @@ class GalleryPage(QObject):
             path = self.version() or self.gallery_of(item).media(item)
             if not path.is_file():
                 self.complain("That file is no longer there.")
-            else:
+            elif not self.show_in_viewer(path):  # Settings says the Windows program
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def show_in_viewer(self, chosen):
+        """Kexvyn's viewer with the files shown here, in their order, starting at the chosen one (the selected
+        item's file, or its picked version). False when Settings says the Windows program."""
+        if self.open_in_viewer is None:
+            return False
+        view, items, start = self.ui.galleryList, {}, 0  # items: file -> its item
+        for number in range(view.count()):
+            item = view.item(number).data(ROLE)
+            path = self.gallery_of(item).media(item)
+            if view.item(number) is view.currentItem():
+                path, start = chosen, number
+            items[str(path)] = item
+
+        def follow(path):
+            """Select the item of the file shown. The list may have been filled again since."""
+            key = self.key(items[path])
+            current = self.current()
+            if current and self.key(current) == key:
+                return  # already, perhaps with a version picked
+            for number in range(view.count()):
+                if self.key(view.item(number).data(ROLE)) == key:
+                    view.setCurrentRow(number)
+                    return
+
+        def prompt_of(path):
+            info = self.gallery_of(items[path]).details(items[path])
+            rows = info.get("settings")
+            return (str(info.get("positive") or ""), str(info.get("negative") or ""),
+                    [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [])
+        return self.open_in_viewer(list(items), start, follow, prompt_of)
 
     def open_source(self):
         """The gallery's own copy (or the picked version), not the file it was added from."""
@@ -1262,6 +1295,7 @@ class GalleryPage(QObject):
             return
         self.selected = self.key(item)
         renamed = []
+        self.closeViewerWanted.emit()
         if self.change(lambda: renamed.append(gallery.rename_file(item["id"], name))):
             self.say(f"Renamed {item['id']} to {renamed[0]}")
 
@@ -1272,6 +1306,7 @@ class GalleryPage(QObject):
             return
         self.selected = self.key(item)
         renamed = []
+        self.closeViewerWanted.emit()
         if self.change(lambda: renamed.append(gallery.rename_edit(item["id"], path, name))):
             self.picked = (self.key(item), str(path.with_name(renamed[0])))
             self.fill_versions(self.current())  # read again: the list now has the new name
@@ -1577,6 +1612,7 @@ class GalleryPage(QObject):
                     done.append(item_id)
         if self.selected in ids:
             self.selected = None
+        self.closeViewerWanted.emit()
         self.change(remove)
         return done
 

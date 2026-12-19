@@ -1,5 +1,6 @@
 """The viewer: a file from the Feed, large, in a window of Kexvyn's own (like IrfanView).
 
+- The Gallery opens its files in it too. They are kept copies, so Delete, + Gallery, - Gallery and Edit are hidden.
 - The mouse wheel and the arrow keys go to the next or previous file, in the Feed's order and filter.
 - Ctrl + wheel (or + and -) zooms; 1 shows the picture at its real size, 0 fits it to the window again.
   Zoomed in, drag to look around. The top bar shows the picture's size and the zoom.
@@ -17,6 +18,8 @@ The picture is drawn by Canvas, a plain widget: it keeps the picture (or the cli
 out how big to draw it, and paints it. Clips are played by Qt's QMediaPlayer into a QVideoSink, which
 hands over each frame as a picture, the same way the Video page's preview does.
 """
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
@@ -418,11 +421,19 @@ class Canvas(QWidget):
             self.fullScreenWanted.emit()
 
 
-class Viewer(QDialog):
-    """The Feed's files, one at a time and large. paths: the files the Feed shows, in its order."""
+@dataclass
+class Kept:
+    """The viewer opened from the Gallery: its files are kept copies, so nothing in the viewer removes them."""
+    follow: Callable  # called with the file shown, so the page selects it too
+    prompt_of: Callable  # a file -> (positive, negative, settings)
 
-    def __init__(self, feed, paths, start):
+
+class Viewer(QDialog):
+    """Files one at a time and large. paths: the files the Feed shows, in its order, or with kept the Gallery's."""
+
+    def __init__(self, feed, paths, start, kept=None):
         super().__init__(feed.ui.window())
+        self.kept = kept
         self.feed, self.paths, self.index = feed, list(paths), start
         self.setWindowTitle("Kexvyn viewer")
         self.setWindowFlag(Qt.WindowType.Window)  # its own window, with maximise and full screen
@@ -476,6 +487,8 @@ class Viewer(QDialog):
                                          self.delete)
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
+        for button in (self.add_button, self.remove_button, self.edit_button, self.delete_button):
+            button.setVisible(kept is None)  # the Gallery has its own Remove
         self.gone = {}  # deleted file -> its place among the files, for Undo
 
         bar = QHBoxLayout()
@@ -665,7 +678,7 @@ class Viewer(QDialog):
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
         self.clip_bar.put_away()
-        self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
+        (self.kept.follow if self.kept else self.feed.select_only)(path)  # the page's details are about this file too
         self.setWindowTitle(f"{Path(path).name} – Kexvyn")
         self.name.setText(Path(path).name)
         self.name.setToolTip(path)
@@ -760,10 +773,10 @@ class Viewer(QDialog):
     def show_buttons(self):
         path = self.path()
         known = bool(path) and self.feed.key(path) in self.feed.known
-        self.tick.setVisible(known)
+        self.tick.setVisible(known and not self.kept)
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
-        self.undo_button.setVisible(bool(self.feed.deleted))
+        self.undo_button.setVisible(bool(self.feed.deleted) and not self.kept)
         for button in (self.drag_button, self.note_button, self.share_button, self.delete_button):
             button.setEnabled(bool(path))
         self.quick_button.setEnabled(bool(path) and is_video(path))  # grey on a picture, so the buttons don't move
@@ -782,7 +795,8 @@ class Viewer(QDialog):
         """The prompt of the file shown. Only read while the panel is open."""
         if self.prompt_button.isChecked():
             path = self.path()
-            self.prompt_panel.show_prompt(*(self.feed.prompt_of(path) if path else ("", "", [])))
+            read = self.kept.prompt_of if self.kept else self.feed.prompt_of
+            self.prompt_panel.show_prompt(*(read(path) if path else ("", "", [])))
 
     # ----- correcting the picture
     def set_editing(self, on):
@@ -1030,7 +1044,7 @@ class Viewer(QDialog):
 
     # Delete and Undo: the Feed does the work, and tells the viewer through the three functions after this one
     def delete(self):
-        if self.path() and not self.canvas.cropping():
+        if self.path() and not self.canvas.cropping() and not self.kept:
             self.feed.delete_files([self.path()])
 
     def let_go(self, paths):
@@ -1100,7 +1114,8 @@ class Viewer(QDialog):
                 action()
                 return
         if event.matches(QKeySequence.StandardKey.Undo) and self.edit is None:
-            self.feed.undo_delete()
+            if not self.kept:
+                self.feed.undo_delete()
             return
         if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight) and self.edit is not None:
             self.panel.resize_brush(0.8 if key == Qt.Key.Key_BracketLeft else 1.25)

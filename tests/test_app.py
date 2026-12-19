@@ -1448,6 +1448,7 @@ class AppTest(unittest.TestCase):
         self.assertIn("fox", ui.galleryPositiveView.toPlainText().casefold())
         self.assertFalse(ui.galleryList.currentItem().icon().isNull())
         # the buttons work on that folder's copy
+        self.window.feed.open_with = kexvyn_app.WINDOWS  # Open uses the Windows program, as chosen in Settings
         opened = []
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
             self.click(ui.galleryOpenButton)
@@ -1854,6 +1855,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(versions.currentRow(), 0)  # the original: the buttons work on the item
         versions.setCurrentRow(1)  # a version: now they work on it
         self.assertTrue(ui.galleryOpenButton.isEnabled())
+        self.window.feed.open_with = kexvyn_app.WINDOWS  # Open uses the Windows program, as chosen in Settings
         opened = []
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())), \
                 patch.object(gallery_page, "show_in_folder", lambda path: opened.append(f"folder {Path(path).name}")):

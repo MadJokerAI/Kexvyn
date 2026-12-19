@@ -583,6 +583,79 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.window.page_name(), "video")
         wait_for(lambda: self.feed.viewer is None)
 
+    def test_gallery_opens_files_in_the_viewer(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.make_gallery()
+        paths = [self.picture("a.png", prompt=json.dumps(GRAPH)), self.output / "b.mp4", self.picture("c.png", "#ff0000")]
+        ffmpeg("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", paths[1])
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            for path in paths:
+                page.add([str(path)])
+                self.gallery_idle()
+        version = self.dir / "elsewhere" / "a_edit.png"
+        self.picture("a_edit.png", folder=version.parent)
+        page.gallery.add_edit("0001", version)
+        page.refresh()
+        self.click(ui.galleryPageButton)
+        view = ui.galleryList
+
+        def pick(item_id):
+            for row in range(view.count()):
+                if view.item(row).data(gallery_page.ROLE)["id"] == item_id:
+                    view.setCurrentRow(row)
+        before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        pick("0001")
+        self.click(ui.galleryOpenButton)
+        v = self.feed.viewer
+        self.assertEqual([Path(path) for path in v.paths],  # what the Gallery shows, in its order
+                         [page.gallery.media(view.item(row).data(gallery_page.ROLE)) for row in range(view.count())])
+        self.assertEqual(Path(v.path()), root / "0001" / "a.png")
+        # kept copies: nothing in the viewer removes or changes them
+        for button in (v.add_button, v.remove_button, v.edit_button, v.delete_button, v.undo_button, v.tick):
+            self.assertTrue(button.isHidden())
+        for button in (v.note_button, v.prompt_button, v.share_button, v.quick_button):
+            self.assertFalse(button.isHidden())
+        with patch.object(self.feed, "delete_files") as delete, patch.object(self.feed, "undo_delete") as undo:
+            QTest.keyClick(v, Qt.Key.Key_Delete)
+            QTest.keyClick(v, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertFalse(delete.called or undo.called)
+        # the prompt the Gallery shows, and the Gallery follows to the next file
+        QTest.keyClick(v, Qt.Key.Key_P)
+        self.assertEqual(v.prompt_panel.positive.toPlainText(), ui.galleryPositiveView.toPlainText())
+        self.assertTrue(v.prompt_panel.positive.toPlainText())
+        shown = set()
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        for _ in v.paths:
+            self.assertEqual(page.gallery.media(page.current()), Path(v.path()))
+            shown.add(Path(v.path()).name)
+            QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual(shown, {"a.png", "b.mp4", "c.png"})
+        v.close()
+        self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)  # only read
+        # a picked version opens itself, and stays picked
+        pick("0001")
+        ui.galleryVersionsList.setCurrentRow(1)
+        page.open_item()
+        v = self.feed.viewer
+        self.assertEqual(Path(v.path()), version)
+        self.assertEqual(page.version(), version)
+        # renaming or removing while a clip plays: the viewer closes first, or Windows couldn't do it
+        v.close()
+        pick("0002")
+        page.open_item()
+        v = self.feed.viewer
+        wait_for(lambda: v.player.position() > 0, 15)
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: ("new name", True)):
+            self.click(ui.galleryRenameFileButton)
+        self.assertTrue((root / "0002" / "new name.mp4").is_file())
+        wait_for(lambda: self.feed.viewer is None)
+        # the Windows program, when Settings says so
+        self.feed.set_open_with(feed_page.WINDOWS)
+        opened = []
+        with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile()).name)):
+            view.itemActivated.emit(view.currentItem())
+        self.assertEqual(opened, ["new name.mp4"])
+
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt
         self.picture("b.png", age=20, prompt=json.dumps(GRAPH))

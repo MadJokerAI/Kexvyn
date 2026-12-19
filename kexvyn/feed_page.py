@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, shapes, theme, video, win_thumbs
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
+from .viewer import Kept, SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -1065,9 +1065,24 @@ class FeedPage(QObject):
             return
         view = self.ui.feedList
         paths = [view.item(i).data(PATH_ROLE) for i in range(view.count())]
-        if self.viewer is not None:
+        self.show_viewer(paths, paths.index(path))
+
+    def open_kept(self, paths, start, follow, prompt_of):
+        """For the Gallery: its files in the viewer. False when Settings says the Windows program instead."""
+        if self.open_with == WINDOWS:
+            return False
+        self.show_viewer(paths, start, Kept(follow, prompt_of))
+        return True
+
+    def close_kept_viewer(self):
+        """The Gallery is about to move or rename files: Windows can't do that with one the viewer holds open."""
+        if self.viewer is not None and self.viewer.kept:
             self.viewer.close()
-        self.viewer = viewer = Viewer(self, paths, paths.index(path))
+
+    def show_viewer(self, paths, start, kept=None):
+        if self.viewer is not None and not self.viewer.close():
+            return  # it has unsaved changes, and Cancel was picked
+        self.viewer = viewer = Viewer(self, paths, start, kept)
 
         def gone():
             if self.viewer is viewer:  # not when a newer one has taken its place
@@ -1145,7 +1160,7 @@ class FeedPage(QObject):
             self.forget_files({path for _where, path in gone})
             self.say(f"Moved {Path(gone[0][1]).name if len(gone) == 1 else f'{len(gone)} files'} to the {TRASH_NAME}.")
         self.ui.feedUndoButton.setVisible(bool(self.deleted))
-        if self.viewer is not None:
+        if self.viewer is not None and not self.viewer.kept:
             self.viewer.files_gone([path for _where, path in gone])
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not deleted:\n\n" + "\n".join(failed[:10]))
@@ -1174,7 +1189,7 @@ class FeedPage(QObject):
         if back:
             self.select_only(back[0][1])
             self.say(f"Put {Path(back[0][1]).name if len(back) == 1 else f'{len(back)} files'} back.")
-            if self.viewer is not None:
+            if self.viewer is not None and not self.viewer.kept:
                 self.viewer.files_back(back)
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
