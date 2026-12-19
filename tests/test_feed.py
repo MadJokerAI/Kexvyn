@@ -458,28 +458,25 @@ class FeedTest(unittest.TestCase):
         v = self.feed.viewer
         player, playing = v.player, QMediaPlayer.PlaybackState.PlayingState
         wait_for(lambda: player.position() > 100 and player.hasAudio(), 15)
-        # a click on the clip pauses, after the time a double-click takes; another plays
+        # a click on the clip pauses at once; another plays
         for paused in (True, False):
             QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=QPoint(80, 80))
-            self.assertEqual(player.playbackState() != playing, not paused)  # not yet
-            wait_for(lambda: (player.playbackState() != playing) == paused)
-        # a double-click is full screen only
+            self.assertEqual(player.playbackState() != playing, paused)
+        # a double-click is for full screen: the clip plays on
         middle = QPoint(80, 80)
         QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
         QTest.mouseDClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
         self.assertTrue(v.isFullScreen())
-        self.assertFalse(v.click_timer.isActive())
+        self.assertEqual(player.playbackState(), playing)
         QTest.keyClick(v, Qt.Key.Key_F)
-        # dragging it out, or going to the next file, doesn't pause either
+        # dragging it out doesn't pause either
         with patch.object(v, "drag_out"):
             self.drag(v.canvas)
-        self.assertFalse(v.click_timer.isActive())
-        QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
-        self.assertTrue(v.click_timer.isActive())
+        self.assertEqual(player.playbackState(), playing)
         QTest.keyClick(v, Qt.Key.Key_Right)
-        self.assertFalse(v.click_timer.isActive())
         QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=middle)
-        self.assertFalse(v.click_timer.isActive())  # nothing to pause on a picture
+        self.assertNotEqual(player.playbackState(), playing)  # nothing to play or pause on a picture
+        self.assertFalse(v.clip_bar.isVisible())
         QTest.keyClick(v, Qt.Key.Key_Left)
         wait_for(lambda: player.position() > 100 and player.hasAudio(), 15)
         # the volume slider: heard while dragging, kept when let go

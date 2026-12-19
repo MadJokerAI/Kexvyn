@@ -556,11 +556,9 @@ class Viewer(QDialog):
         self.player.hasAudioChanged.connect(lambda _has: self.show_sound())
         bar.volumeMoved.connect(self.try_volume)
         bar.volumeChosen.connect(self.keep_volume)
-        # a click pauses, but a double-click is for full screen: so wait to see if a second click comes
-        self.click_timer = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval())
-        self.click_timer.timeout.connect(self.toggle_pause)
-        self.canvas.clicked.connect(lambda: self.click_timer.start() if self.clip_shown() else None)
-        self.canvas.fullScreenWanted.connect(self.click_timer.stop)
+        # a click pauses at once. A double-click is for full screen: its first click paused, so that is undone
+        self.canvas.clicked.connect(self.toggle_pause)
+        self.canvas.fullScreenWanted.connect(self.toggle_pause)
 
         self.keys = {Qt.Key.Key_Right: lambda: self.step(1), Qt.Key.Key_Left: lambda: self.step(-1),
                 Qt.Key.Key_PageDown: lambda: self.step(1), Qt.Key.Key_PageUp: lambda: self.step(-1),
@@ -661,7 +659,6 @@ class Viewer(QDialog):
         self.edit_button.setChecked(False)  # another file: the Edit panel closes (see set_editing)
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
-        self.click_timer.stop()  # that click was on the file before
         self.clip_bar.put_away()
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
         self.setWindowTitle(f"{Path(path).name} – Kexvyn")
