@@ -454,6 +454,124 @@
           </layout>
          </item>
          <item>
+          <widget class="QLabel" name="viewerSizeLabel">
+           <property name="text">
+            <string>Kexvyn's viewer opens</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="viewerSizeLayout">
+           <property name="spacing">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QPushButton" name="viewerWindowButton">
+             <property name="text">
+              <string>Kexvyn's size</string>
+             </property>
+             <property name="toolTip">
+              <string>As large as Kexvyn's own window, and in the same place</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="viewerMaximizedButton">
+             <property name="text">
+              <string>Maximized</string>
+             </property>
+             <property name="toolTip">
+              <string>Fills the screen, with the title bar still there</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="viewerPictureButton">
+             <property name="text">
+              <string>Picture's size</string>
+             </property>
+             <property name="toolTip">
+              <string>Fitted around the picture or clip at its real size, or as large as the screen has room for</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="viewerLastButton">
+             <property name="text">
+              <string>Last used</string>
+             </property>
+             <property name="toolTip">
+              <string>The size and place it had when you closed it</string>
+             </property>
+             <property name="minimumSize">
+              <size>
+               <width>80</width>
+               <height>32</height>
+              </size>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <property name="autoExclusive">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="viewerSizeLayoutSpacer">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>0</width>
+               <height>0</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </item>
+         <item>
           <spacer name="feedSectionGap">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>

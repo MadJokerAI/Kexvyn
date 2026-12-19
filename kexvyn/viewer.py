@@ -16,7 +16,7 @@ hands over each frame as a picture, the same way the Video page's preview does.
 """
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
@@ -32,6 +32,8 @@ BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
 ZOOM_STEP = 1.25
 SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
+# how large the viewer opens (chosen in Settings): as Kexvyn's window, maximized, as the picture, or as last time
+SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "picture", "last"
 CORNER = 14  # pixels: how close to a corner of the crop box a press resizes it
 
 
@@ -478,6 +480,7 @@ class Viewer(QDialog):
         self.edit = None  # the corrections of the picture shown, while Edit is on
         self.picture = QImage()  # the picture shown, as read from its file
         self.shown = None  # the file shown
+        self.fit_wanted = False  # a clip opened at the picture's size: known when its first frame arrives
         self.last_saved = None
 
         # clips: played without sound (no audio output), round and round
@@ -502,6 +505,42 @@ class Viewer(QDialog):
         self.resize(main.size())
         self.move(main.pos())
         self.go(start)
+
+    # ----- how large the window is
+    def show_sized(self, size, place):
+        """Show the window. size: one of the SIZE_ choices; place: what place() gave the last time, or ""."""
+        if size == SIZE_LAST and place:
+            self.restoreGeometry(QByteArray.fromBase64(place.encode("utf-8")))  # kept on a screen by Qt
+        elif size == SIZE_PICTURE:
+            if is_video(self.path() or ""):
+                self.fit_wanted = True
+            else:
+                self.fit_window(self.picture.size())
+        if size == SIZE_MAXIMIZED:
+            self.showMaximized()
+        else:
+            self.show()
+
+    def place(self):
+        """The window's size and place as text, for the settings file. None in full screen: that isn't kept."""
+        return None if self.isFullScreen() else self.saveGeometry().toBase64().toStdString()
+
+    def fit_window(self, picture):
+        """Make the window fit around a picture of this size, at its real size when the screen has room for it,
+        over the middle of Kexvyn's window."""
+        if picture.isEmpty():
+            return
+        main = self.feed.ui.window()
+        screen = main.screen().availableGeometry()
+        room = screen.size() - QSize(16, 48)  # for the window's own frame and title bar
+        top = self.top.sizeHint().height()
+        wide, high = (side / self.devicePixelRatioF() for side in (picture.width(), picture.height()))
+        shrink = min(1.0, room.width() / wide, (room.height() - top) / high)
+        size = QSize(round(wide * shrink), round(high * shrink) + top).expandedTo(self.minimumSizeHint())
+        self.resize(size)
+        corner = main.geometry().center() - QPoint(size.width() // 2, size.height() // 2)
+        self.move(max(screen.left() + 8, min(screen.right() - size.width() - 8, corner.x())),
+                  max(screen.top() + 8, min(screen.bottom() - size.height() - 40, corner.y())))
 
     def button(self, text, tip, action):
         button = QPushButton(text, self)
@@ -539,6 +578,7 @@ class Viewer(QDialog):
             return  # already shown, or the changes to this one aren't saved yet and Cancel was picked
         self.index = index
         path = self.shown = self.path()
+        self.fit_wanted = False  # only for the file it opened with: the window stays as it is after that
         self.edit = None
         self.canvas.stop_crop()
         self.player.stop()
@@ -574,6 +614,10 @@ class Viewer(QDialog):
     def show_frame(self, frame):
         image = frame.toImage()
         if not image.isNull():
+            if self.fit_wanted:
+                self.fit_wanted = False
+                if not self.isMaximized() and not self.isFullScreen():
+                    self.fit_window(image.size())
             self.canvas.set_image(image, keep_view=True)
 
     def show_buttons(self):
@@ -917,6 +961,7 @@ class Viewer(QDialog):
         if not self.leave_ok():
             event.ignore()  # Cancel: the viewer stays open
             return
+        self.feed.keep_viewer_place()
         self.player.stop()
         self.player.setSource(QUrl())
         super().closeEvent(event)

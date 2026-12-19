@@ -28,6 +28,7 @@ from .merge_preview import Preview
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .share import ShareCopy
+from .viewer import SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
 from .update_window import Updater
@@ -100,6 +101,8 @@ DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "fol
 MERGE_BUTTONS = {"original": "mergeFirstButton", "custom": "mergeFolderButton", "gallery": "mergeGalleryButton"}
 METADATA_START_BUTTONS = {"last": "metadataLastButton", "Keep": "metadataAlwaysKeepButton",
                           "Remove": "metadataAlwaysRemoveButton"}
+VIEWER_BUTTONS = {SIZE_WINDOW: "viewerWindowButton", SIZE_MAXIMIZED: "viewerMaximizedButton",
+                  SIZE_PICTURE: "viewerPictureButton", SIZE_LAST: "viewerLastButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -912,6 +915,11 @@ class MainWindow(QObject):
                 button = getattr(dialog, name)
                 dialog.metadataGroup.addButton(button)
                 button.clicked.connect(lambda _=False, m=mode: self.pick_metadata_start(m))
+            dialog.viewerGroup = QButtonGroup(dialog)
+            for size, name in VIEWER_BUTTONS.items():
+                button = getattr(dialog, name)
+                dialog.viewerGroup.addButton(button)
+                button.clicked.connect(lambda _=False, s=size: self.feed.set_viewer_size(s))
             dialog.mergeGroup = QButtonGroup(dialog)
             for where, name in MERGE_BUTTONS.items():
                 button = getattr(dialog, name)
@@ -934,6 +942,7 @@ class MainWindow(QObject):
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
         getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
+        getattr(dialog, VIEWER_BUTTONS[self.feed.viewer_size]).setChecked(True)
         getattr(dialog, METADATA_START_BUTTONS[self.metadata_start]).setChecked(True)
         self.show_folders()
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)

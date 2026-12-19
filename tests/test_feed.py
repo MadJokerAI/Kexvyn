@@ -939,6 +939,64 @@ class FeedTest(unittest.TestCase):
         edit.auto_fix()  # a picture of one colour stays about the same, not black
         self.assertAlmostEqual(edit.preview().pixelColor(5, 5).red(), 0x40, delta=8)
 
+    def test_how_large_the_viewer_opens(self):
+        """Settings: as Kexvyn's window (at first), maximized, around the picture, or as it was last."""
+        image = QImage(1500, 900, QImage.Format.Format_RGB32)
+        image.fill(QColor("#336699"))
+        image.save(str(self.output / "wide.png"))
+        image.scaled(1200, 4000).save(str(self.output / "tall.png"))
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1400x800:d=1", "-pix_fmt", "yuv420p", self.output / "clip.mp4")
+        self.open_feed()
+        self.watch(self.output)
+
+        def choose(name):
+            self.window.show_app_settings()
+            self.click(getattr(self.window.settings_dialog, name))
+
+        def view(name):
+            self.select(name)
+            self.feed.open_viewer()
+            QApplication.processEvents()
+            return self.feed.viewer
+
+        def close():
+            self.feed.viewer.close()
+            wait_for(lambda: self.feed.viewer is None, 5)
+        v = view("wide.png")
+        self.assertEqual(v.size(), self.ui.size())
+        v.resize(1300, 700)
+        close()
+        choose("viewerLastButton")
+        v = view("wide.png")
+        self.assertEqual((v.width(), v.height()), (1300, 700))
+        v.resize(1350, 750)
+        self.restart()  # closed together with Kexvyn: still remembered
+        self.open_feed()
+        self.thumbs_made()
+        v = view("wide.png")
+        self.assertEqual((v.width(), v.height()), (1350, 750))
+        v.toggle_full_screen()
+        close()  # full screen isn't what Last used opens with
+        self.assertFalse(view("wide.png").isFullScreen())
+        close()
+        choose("viewerMaximizedButton")
+        self.assertTrue(view("wide.png").isMaximized())
+        close()
+        choose("viewerPictureButton")
+        v = view("wide.png")
+        self.assertEqual((v.canvas.width(), v.canvas.height()), (1500, 900))  # its real size
+        close()
+        v = view("tall.png")  # taller than the screen: as large as there is room for
+        screen = v.screen().availableGeometry()
+        self.assertTrue(screen.contains(v.geometry()))
+        self.assertGreater(v.height(), screen.height() * 0.9)
+        close()
+        v = view("clip.mp4")  # a clip's size is known when its first frame comes
+        wait_for(lambda: not v.fit_wanted, 15)
+        QApplication.processEvents()
+        self.assertEqual((v.canvas.width(), v.canvas.height()), (1400, 800))
+        close()
+
     def test_double_click_choice_in_settings(self):
         self.picture("fox.png")
         self.open_feed()

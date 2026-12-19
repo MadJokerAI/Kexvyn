@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 from . import comfy, icons, theme, video, win_thumbs
 from .gallery import TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import SAVE_NEW, SAVE_ORIGINAL, Viewer
+from .viewer import SAVE_NEW, SAVE_ORIGINAL, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer
 from .widgets import load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -192,6 +192,8 @@ class FeedPage(QObject):
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
         self.closing = False
+        self.viewer_size = SIZE_WINDOW  # how large the viewer opens: one of the SIZE_ choices
+        self.viewer_place = ""  # the size and place it had last, as text
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
         self.save_mode = SAVE_NEW  # where Save puts it when it doesn't ask
@@ -270,10 +272,12 @@ class FeedPage(QObject):
     # ----- remembered between runs
     def save(self):
         ui = self.ui
+        self.keep_viewer_place()  # it may still be open when Kexvyn is closed
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
                 "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
+                "viewer_size": self.viewer_size, "viewer_place": self.viewer_place,
                 "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode,
                 "feed_delete_ask": self.delete_ask}
 
@@ -298,6 +302,10 @@ class FeedPage(QObject):
                 check.blockSignals(False)
         if data.get("feed_double_click") in (VIEWER, WINDOWS):
             self.open_with = data["feed_double_click"]
+        if data.get("viewer_size") in (SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST):
+            self.viewer_size = data["viewer_size"]
+        if isinstance(data.get("viewer_place"), str):
+            self.viewer_place = data["viewer_place"]
         if isinstance(data.get("edit_save_ask"), bool):
             self.save_ask = data["edit_save_ask"]
         if isinstance(data.get("feed_delete_ask"), bool):
@@ -678,6 +686,17 @@ class FeedPage(QObject):
             self.open_with = choice
             self.changed.emit()
 
+    def set_viewer_size(self, size):
+        self.viewer_size = size
+        self.changed.emit()
+
+    def keep_viewer_place(self):
+        """Remember the open viewer's size and place, for Last used."""
+        place = self.viewer.place() if self.viewer is not None and self.viewer.isVisible() else None
+        if place and place != self.viewer_place:
+            self.viewer_place = place
+            self.changed.emit()
+
     def set_save_choice(self, ask=None, mode=None):
         """Whether the viewer's Save asks, and where it saves when it doesn't (from Settings or the question)."""
         if ask is not None:
@@ -699,9 +718,13 @@ class FeedPage(QObject):
         paths = [view.item(i).data(PATH_ROLE) for i in range(view.count())]
         if self.viewer is not None:
             self.viewer.close()
-        self.viewer = Viewer(self, paths, paths.index(path))
-        self.viewer.destroyed.connect(lambda: setattr(self, "viewer", None))
-        self.viewer.show()
+        self.viewer = viewer = Viewer(self, paths, paths.index(path))
+
+        def gone():
+            if self.viewer is viewer:  # not when a newer one has taken its place
+                self.viewer = None
+        viewer.destroyed.connect(gone)
+        viewer.show_sized(self.viewer_size, self.viewer_place)
 
     def select_only(self, path):
         """Select this file alone (the viewer shows it), so the details and buttons are about it."""
