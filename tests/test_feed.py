@@ -20,7 +20,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from kexvyn import app as kexvyn_app
-from kexvyn import feed_page, gallery, gallery_page, shapes, win_thumbs
+from kexvyn import feed_page, gallery, gallery_page, shapes, widgets, win_thumbs
 from kexvyn import viewer as viewer_module
 from kexvyn.gallery import Gallery
 
@@ -365,6 +365,53 @@ class FeedTest(unittest.TestCase):
             self.assertFalse(canvas.zoomed_in())
             self.drag(v.drag_button)  # the grip drags it out at any zoom
             self.assertEqual(len(dragged), 2)
+        v.close()
+
+    def test_viewer_prompt_panel(self):
+        self.picture("a.png", age=30)  # no prompt
+        self.picture("b.png", age=20, prompt=json.dumps(GRAPH))
+        self.open_feed()
+        self.watch(self.output)
+        self.select("b.png")
+        positive, negative = self.f.feedPositiveView.toPlainText(), self.f.feedNegativeView.toPlainText()
+        self.assertTrue(positive and negative)
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        panel = v.prompt_panel
+        self.assertFalse(panel.isVisible())  # closed at first
+        QTest.keyClick(v, Qt.Key.Key_P)
+        self.assertTrue(panel.isVisible() and v.prompt_button.isChecked())
+        self.assertEqual((panel.positive.toPlainText(), panel.negative.toPlainText()), (positive, negative))
+        self.copied = []  # never the real clipboard
+        clipboard = type("Clipboard", (), {"setText": lambda _self, text: self.copied.append(text)})()
+        with patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard):
+            self.click(panel.copy_positive)
+            self.click(panel.copy_negative)
+        self.assertEqual(self.copied, [positive, negative])
+        self.assertEqual(panel.copy_positive.text(), "Copied")
+        # it stays open on the next file, and its keys are still the viewer's after a click in the text
+        QTest.mouseClick(panel.positive.viewport(), Qt.MouseButton.LeftButton)
+        QTest.keyClick(panel.positive, Qt.Key.Key_Right)
+        self.assertEqual(v.name.text(), "a.png")
+        self.assertTrue(panel.isVisible())
+        self.assertEqual((panel.positive.toPlainText(), panel.copy_positive.isEnabled()), ("", False))
+        QTest.keyClick(panel.positive, Qt.Key.Key_Left)
+        self.assertEqual((panel.positive.toPlainText(), panel.copy_positive.isEnabled()), (positive, True))
+        # beside the Edit panel, and remembered
+        self.click(v.edit_button)
+        self.assertTrue(panel.isVisible() and v.panel_area.isVisible())
+        v.close()
+        self.window.save_state()
+        self.restart()
+        self.open_feed()
+        self.select("b.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.assertTrue(v.prompt_panel.isVisible())
+        self.assertEqual(v.prompt_panel.positive.toPlainText(), positive)
+        self.assertIsNot(v.focusWidget(), v.prompt_panel.positive)  # not as if it was clicked
+        QTest.keyClick(v, Qt.Key.Key_P)
+        self.assertFalse(v.prompt_panel.isVisible())
         v.close()
 
     def test_shapes_are_read_from_the_file(self):

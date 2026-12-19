@@ -250,6 +250,8 @@ class FeedPage(QObject):
         self.closing = False
         self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         self.viewer_size = SIZE_WINDOW  # how large the viewer opens: one of the SIZE_ choices
+        self.viewer_prompt = False  # the viewer's Prompt panel is open
+        self.prompt = (None, "", "")  # the last file whose prompt was read: (path, positive, negative)
         self.viewer_place = ""  # the size and place it had last, as text
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
@@ -353,6 +355,7 @@ class FeedPage(QObject):
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_place": self.viewer_place,
+                "viewer_prompt": self.viewer_prompt,
                 "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode,
                 "feed_delete_ask": self.delete_ask}
 
@@ -390,6 +393,8 @@ class FeedPage(QObject):
             self.viewer_size = data["viewer_size"]
         if isinstance(data.get("viewer_place"), str):
             self.viewer_place = data["viewer_place"]
+        if isinstance(data.get("viewer_prompt"), bool):
+            self.viewer_prompt = data["viewer_prompt"]
         if isinstance(data.get("edit_save_ask"), bool):
             self.save_ask = data["edit_save_ask"]
         if isinstance(data.get("feed_delete_ask"), bool):
@@ -928,15 +933,24 @@ class FeedPage(QObject):
         if where:
             parts.append(f"In the gallery: {where}")
         ui.feedMeta.setText("   ·   ".join(parts))
-        try:
-            positive, negative, _rows = comfy.read(path)
-        except Exception:  # noqa: BLE001  a file being written, or not one ComfyUI made
-            positive, negative = "", ""
+        positive, negative = self.read_prompt(path)
         ui.feedPositiveView.setPlainText(positive)
         ui.feedNegativeView.setPlainText(negative)
         ui.feedPositiveView.setPlaceholderText("No prompt found in this file")
         ui.feedNegativeView.setPlaceholderText("No negative prompt found in this file")
         self.show_preview(path)
+
+    def read_prompt(self, path):
+        try:
+            positive, negative, _rows = comfy.read(path)
+        except Exception:  # noqa: BLE001  a file being written, or not one ComfyUI made
+            positive, negative = "", ""
+        self.prompt = (path, positive, negative)
+        return positive, negative
+
+    def prompt_of(self, path):
+        """The file's positive and negative prompt, for the viewer. Mostly read already, for the Feed's details."""
+        return self.prompt[1:] if self.prompt[0] == path else self.read_prompt(path)
 
     def show_preview(self, path):
         """The selected file, bigger. A picture is read again at this size; a clip shows its thumbnail."""

@@ -8,6 +8,7 @@
   The file is copied there, never moved.
 - Clips play with the sound off, round and round.
 - + Gallery and - Gallery work on the file shown, through the Feed's own buttons.
+- Prompt (or P) opens a panel with the file's prompts, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
   The work is done by photo_edit.PhotoEdit; Save makes a new file beside the original (…_edit.png).
 
@@ -28,6 +29,7 @@ from . import theme
 from .edit_panel import EditPanel
 from .gallery import free_path, is_image, is_video
 from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
+from .prompt_panel import PromptPanel
 
 BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
@@ -451,6 +453,9 @@ class Viewer(QDialog):
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
         self.edit_button.toggled.connect(self.set_editing)
+        self.prompt_button = self.button("Prompt", "Show the prompt saved in the file (P)", None)
+        self.prompt_button.setCheckable(True)
+        self.prompt_button.toggled.connect(self.show_prompt_panel)
         self.delete_button = self.button("Delete", "Move this file to the Recycle Bin (Delete key). Undo puts it back",
                                          self.delete)
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
@@ -470,7 +475,7 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.prev_button, self.next_button, self.drag_button, self.add_button, self.remove_button,
-                       self.edit_button, self.share_button, self.open_button, self.delete_button,
+                       self.prompt_button, self.edit_button, self.share_button, self.open_button, self.delete_button,
                        self.undo_button, self.close_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
@@ -483,6 +488,9 @@ class Viewer(QDialog):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         body.addWidget(self.canvas, 1)
+        self.prompt_panel = PromptPanel(self)
+        self.prompt_panel.hide()
+        body.addWidget(self.prompt_panel)
         self.panel = EditPanel(self)
         # the panel scrolls when the window is too short for it
         self.panel_area = QScrollArea(self)
@@ -537,6 +545,7 @@ class Viewer(QDialog):
                 Qt.Key.Key_Minus: lambda: self.canvas.zoom_by(1 / ZOOM_STEP),
                 Qt.Key.Key_0: self.canvas.fit,
                 Qt.Key.Key_1: lambda: self.canvas.zoom_to(self.canvas.real_zoom()), Qt.Key.Key_F: self.toggle_full_screen,
+                Qt.Key.Key_P: self.prompt_button.toggle,
                 Qt.Key.Key_Delete: self.delete, Qt.Key.Key_Escape: self.escape}
         self.feed.gallery.filesAdded.connect(lambda *_: self.show_buttons())
 
@@ -544,6 +553,7 @@ class Viewer(QDialog):
         self.resize(main.size())
         self.move(main.pos())
         self.go(start)
+        self.prompt_button.setChecked(feed.viewer_prompt)  # open when it was open the last time
 
     # ----- how large the window is
     def show_sized(self, size, place):
@@ -572,10 +582,12 @@ class Viewer(QDialog):
         main = self.feed.ui.window()
         screen = main.screen().availableGeometry()
         room = screen.size() - QSize(16, 48)  # for the window's own frame and title bar
+        side = self.prompt_panel.width() if self.prompt_button.isChecked() else 0
+        room.setWidth(room.width() - side)
         top = self.top.sizeHint().height()
         wide, high = (side / self.devicePixelRatioF() for side in (picture.width(), picture.height()))
         shrink = min(1.0, room.width() / wide, (room.height() - top) / high)
-        size = QSize(round(wide * shrink), round(high * shrink) + top).expandedTo(self.minimumSizeHint())
+        size = QSize(round(wide * shrink) + side, round(high * shrink) + top).expandedTo(self.minimumSizeHint())
         self.resize(size)
         corner = main.geometry().center() - QPoint(size.width() // 2, size.height() // 2)
         self.move(max(screen.left() + 8, min(screen.right() - size.width() - 8, corner.x())),
@@ -609,6 +621,7 @@ class Viewer(QDialog):
             for button in (self.prev_button, self.next_button, self.edit_button):
                 button.setEnabled(False)
             self.edit_button.setChecked(False)
+            self.show_prompt()
             self.show_buttons()
             return
         if self.paths[index] == self.shown or not self.leave_ok():
@@ -628,6 +641,7 @@ class Viewer(QDialog):
         self.edit_button.setEnabled(not is_video(path))  # pictures only; grey on a clip, so the buttons don't move
         self.edit_button.setToolTip(CANT_EDIT if is_video(path) else CAN_EDIT)
         self.show_place()
+        self.show_prompt()
         self.picture = QImage()
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
@@ -673,6 +687,18 @@ class Viewer(QDialog):
         self.undo_button.setVisible(bool(self.feed.deleted))
         for button in (self.drag_button, self.share_button, self.open_button, self.delete_button):
             button.setEnabled(bool(path))
+
+    # ----- the prompt
+    def show_prompt_panel(self, on):
+        self.feed.viewer_prompt = on  # remembered
+        self.show_prompt()
+        self.prompt_panel.setVisible(on)
+
+    def show_prompt(self):
+        """The prompt of the file shown. Only read while the panel is open."""
+        if self.prompt_button.isChecked():
+            path = self.path()
+            self.prompt_panel.show_prompt(*(self.feed.prompt_of(path) if path else ("", "")))
 
     # ----- correcting the picture
     def set_editing(self, on):
