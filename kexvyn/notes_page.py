@@ -84,10 +84,10 @@ class NotesPage(QObject):
         self.changed.emit()
         self.reload()
 
-    def choose_folder(self):
-        """Pick any folder. Returns True when one was picked."""
+    def choose_folder(self, _clicked=False, window=None):
+        """Pick any folder. Returns True when one was picked. window: the one asking, when it isn't this page."""
         start = str(self.root() or self.gallery_place() or "")
-        folder = QFileDialog.getExistingDirectory(self.ui, "Choose where notes are saved", start)
+        folder = QFileDialog.getExistingDirectory(window or self.ui, "Choose where notes are saved", start)
         if not folder:
             return False
         self.set_root(notes.place_for(folder))  # a gallery folder gets its own Notes folder

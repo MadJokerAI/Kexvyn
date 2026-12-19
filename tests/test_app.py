@@ -2492,7 +2492,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(sections.count(), pages.count())
         first_in = {"General": dialog.themeDarkButton, "Feed & viewer": dialog.feedOpenViewerButton,
                     "Saving": dialog.feedSaveAskCheck, "Gallery & prompts": dialog.showGallerySettingsCheck,
-                    "Updates": dialog.checkUpdatesButton}
+                    "Folders": dialog.notesFolderChange, "Updates": dialog.checkUpdatesButton}
         self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
         self.assertTrue(dialog.themeDarkButton.isVisible())  # General is shown first
         for row, shown in enumerate(first_in.values()):
@@ -2532,6 +2532,50 @@ class AppTest(unittest.TestCase):
         self.open_window()  # unusable values: the Video page
         self.window.open_start_page()
         self.assertEqual(self.window.page_name(), "video")
+
+    def test_folders_in_settings(self):
+        """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""
+        old, new, merged = self.dir / "old notes", self.dir / "new notes", self.dir / "merged"
+        for folder in (old, new, merged):
+            folder.mkdir()
+        window = self.window
+        window.notes.set_root(old)
+        window.notes.new_note()
+        kept = sorted(old.rglob("*"))
+        self.assertTrue(kept)
+        window.show_app_settings()
+        dialog = window.settings_dialog
+
+        def pick(button, folder):
+            with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
+                self.click(button)
+        dialog.settingsSections.setCurrentRow(4)
+        self.assertEqual(dialog.notesFolderPath.toolTip(), str(old))
+        pick(dialog.notesFolderChange, "")  # cancelled
+        self.assertEqual(window.notes.root(), old)
+        pick(dialog.notesFolderChange, new)
+        self.assertEqual((window.notes.root(), dialog.notesFolderPath.toolTip()), (new, str(new)))
+        self.assertEqual(sorted(old.rglob("*")), kept)  # the old notes are still there
+        # merged clips: the first clip's folder at first; My folder asks for one the first time
+        self.assertTrue(dialog.mergeFirstButton.isChecked())
+        self.assertFalse(dialog.mergeGalleryButton.isEnabled())  # no gallery folder yet
+        pick(dialog.mergeFolderButton, "")
+        self.assertTrue(dialog.mergeFirstButton.isChecked())  # cancelled: as it was
+        self.assertEqual(window.merge_where, "original")
+        pick(dialog.mergeFolderButton, merged)
+        self.assertTrue(dialog.mergeFolderButton.isChecked())
+        self.assertEqual((window.merge_where, window.merge_custom_folder), ("custom", str(merged)))
+        self.click(dialog.mergeFirstButton)
+        self.assertEqual((window.merge_where, window.merge_custom_folder), ("original", str(merged)))  # kept for later
+        self.click(dialog.mergeFolderButton)  # known now: not asked again
+        self.assertEqual(window.merge_where, "custom")
+        self.restart()
+        window = self.window
+        self.assertEqual((window.notes.root(), window.merge_where, window.merge_custom_folder), (new, "custom", str(merged)))
+        window.gallery.folders = [str(self.dir)]
+        window.show_app_settings()
+        self.click(window.settings_dialog.mergeGalleryButton)
+        self.assertEqual(window.merge_where, "gallery")
 
     def test_when_a_job_is_done(self):
         """Settings chooses what happens after saving: nothing at first, a sound, or the folder opens."""

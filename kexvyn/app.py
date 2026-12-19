@@ -97,6 +97,7 @@ PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "metad
 START_BUTTONS = {"video": "startVideoButton", "feed": "startFeedButton", "gallery": "startGalleryButton",
                  "last": "startLastButton"}
 DONE_BUTTONS = {"nothing": "doneNothingButton", "sound": "doneSoundButton", "folder": "doneFolderButton"}
+MERGE_BUTTONS = {"original": "mergeFirstButton", "custom": "mergeFolderButton", "gallery": "mergeGalleryButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -818,6 +819,41 @@ class MainWindow(QObject):
         elif self.when_done == "folder" and saved and Path(saved).is_file():
             show_in_folder(saved)
 
+    # ----- Settings, Folders: where notes and merged clips go. Changing a folder moves and deletes nothing.
+    def show_folders(self):
+        dialog = self.settings_dialog
+
+        def show_path(label, folder, empty):
+            """A long folder is shortened in the middle to fit one line; the whole of it shows on hover."""
+            text = os.path.normpath(folder) if folder else empty
+            label.setToolTip(text if folder else "")
+            label.ensurePolished()  # with its real font, also the first time the window opens
+            label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 300))
+        show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
+        show_path(dialog.mergeFolderPath, self.merge_custom_folder, "My folder is not chosen yet")
+        getattr(dialog, MERGE_BUTTONS[self.merge_where]).setChecked(True)
+        # without a gallery folder, "The Gallery" can't be chosen
+        dialog.mergeGalleryButton.setEnabled(bool(self.gallery.folders) or self.merge_where == "gallery")
+
+    def change_notes_folder(self):
+        self.notes.choose_folder(window=self.settings_dialog)
+        self.show_folders()
+
+    def pick_merge_where(self, where):
+        if where == "custom" and not self.merge_custom_folder:
+            self.change_merge_folder()  # nothing to save in yet: pick it now
+            return
+        self.merge_where = where
+        self.save_timer.start()
+        self.show_folders()
+
+    def change_merge_folder(self):
+        folder = QFileDialog.getExistingDirectory(self.settings_dialog, "Save merged clips to", self.merge_custom_folder)
+        if folder:
+            self.merge_custom_folder, self.merge_where = folder, "custom"
+            self.save_timer.start()
+        self.show_folders()  # cancelled: the earlier choice is shown again
+
     def show_app_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
@@ -850,6 +886,13 @@ class MainWindow(QObject):
                 button = getattr(dialog, name)
                 dialog.doneGroup.addButton(button)
                 button.clicked.connect(lambda _=False, w=what: self.pick_when_done(w))
+            dialog.mergeGroup = QButtonGroup(dialog)
+            for where, name in MERGE_BUTTONS.items():
+                button = getattr(dialog, name)
+                dialog.mergeGroup.addButton(button)
+                button.clicked.connect(lambda _=False, w=where: self.pick_merge_where(w))
+            dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
+            dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
             dialog.feedSaveGroup = QButtonGroup(dialog)
             dialog.feedSaveGroup.addButton(dialog.feedSaveNewButton)
             dialog.feedSaveGroup.addButton(dialog.feedSaveOriginalButton)
@@ -865,6 +908,7 @@ class MainWindow(QObject):
         getattr(dialog, f"theme{self.theme_mode}Button").setChecked(True)
         getattr(dialog, START_BUTTONS[self.start_page]).setChecked(True)
         getattr(dialog, DONE_BUTTONS[self.when_done]).setChecked(True)
+        self.show_folders()
         (dialog.feedOpenWindowsButton if self.feed.open_with == WINDOWS else dialog.feedOpenViewerButton).setChecked(True)
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
