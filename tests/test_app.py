@@ -3810,6 +3810,67 @@ class AppTest(unittest.TestCase):
         self.assertFalse(strip.sounding)
         self.assertEqual(self.boxes, [])
 
+    def test_sound_shortcuts(self):
+        """Right-click on a clip: Fade in, Fade out, Set volume… and Reset sound."""
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()
+        strip = window.timeline.strip
+        wait_for(lambda: ui.previewButton.isEnabled() and len(strip.frames) == 3)
+
+        def choose(key, text):
+            """Pick that line of the clip's menu. False when it is grey."""
+            found = []
+
+            def pick(menu, _where=None):
+                found.extend(action for action in menu.actions() if action.text() == text)
+                found[0].trigger()  # does nothing when grey
+                found[0] = found[0].isEnabled()
+            with patch.object(window, "show_menu", pick):
+                window.clip_menu(key)
+            return found[0]
+
+        def points(index=2):
+            return [(round(at, 1), level) for at, level in strip.clips[index].sound]
+        self.assertFalse(choose(c, "Reset sound"))  # nothing to reset
+        self.assertTrue(choose(c, "Fade in"))
+        self.assertEqual(points(), [(0.0, 0), (1.0, 100), (3.0, 100)])
+        steps = len(window.piece_undo)
+        choose(c, "Fade in")  # already there: no change, and nothing more to undo
+        self.assertEqual((points(), len(window.piece_undo)), ([(0.0, 0), (1.0, 100), (3.0, 100)], steps))
+        choose(c, "Fade out")
+        self.assertEqual(points(), [(0.0, 0), (1.0, 100), (2.0, 100), (3.0, 0)])
+        self.click(ui.undoPiecesButton)
+        self.assertEqual(points(), [(0.0, 0), (1.0, 100), (3.0, 100)])
+        # one level for the whole clip; a fade goes to that level. Cancel changes nothing
+        with patch.object(kexvyn_app.QInputDialog, "getInt", return_value=(50, True)):
+            choose(c, "Set volume…")
+        self.assertEqual(points(), [(0.0, 50), (3.0, 50)])
+        choose(c, "Fade out")
+        self.assertEqual(points(), [(0.0, 50), (2.0, 50), (3.0, 0)])
+        with patch.object(kexvyn_app.QInputDialog, "getInt", return_value=(70, False)) as ask:
+            choose(c, "Set volume…")
+        self.assertEqual((ask.call_args.args[3], points()[0]), (50, (0.0, 50)))
+        # a part of a clip: the fade is at that part's own start, and the other clips stay as they are
+        ui.fileList.setCurrentItem(window.item_of(c))
+        wait_for(lambda: ui.previewButton.isEnabled() and not window.loading)
+        window.still_ms = 1500
+        window.show_still()
+        wait_for(lambda: abs(window.player.position() - 1500) < 80)
+        window.split_piece()
+        second, first_line = strip.clips[3], strip.clips[2].sound
+        half = min(1.0, second.seconds / 2)
+        choose(second.path, "Fade in")
+        line = sound_line.part(strip.clips[3].sound, second.seconds)[1]
+        self.assertEqual(line[0], (0.0, 0))
+        self.assertAlmostEqual(line[1][0], half, delta=0.01)
+        self.assertEqual(strip.clips[2].sound, first_line)
+        self.assertEqual((strip.clips[0].sound, strip.clips[1].sound), ((), ()))
+        self.assertTrue(choose(second.path, "Reset sound"))
+        self.assertEqual(strip.clips[3].sound, ())
+        with patch.object(window, "worker", object()):  # grey while saving
+            self.assertFalse(choose(c, "Fade in"))
+        self.assertEqual(self.boxes, [])
+
     def test_sound_line_levels(self):
         level = sound_line.level_at
         self.assertEqual(level((), 5), 100)
@@ -3821,6 +3882,10 @@ class AppTest(unittest.TestCase):
         # the part of a line inside a clip has a point at each end, and keeps the points outside it
         self.assertEqual(sound_line.part((), 3), ((), ((0.0, 100), (3, 100)), ()))
         self.assertEqual(sound_line.part(((-2, 0), (2, 80), (6, 0)), 4), (((-2, 0),), ((0.0, 40), (2, 80), (4, 40)), ((6, 0),)))
+        # fades: they take half of a short clip, keep the line's own level and the rest of the line
+        self.assertEqual(sound_line.faded((), 1), ((0.0, 0), (0.5, 100), (1, 100)))
+        self.assertEqual(sound_line.faded(((0, 40), (4, 80)), 4, at_end=True), ((0, 40), (3.0, 70), (4, 0)))
+        self.assertEqual(sound_line.faded(((-2, 60), (0.5, 60), (3, 60), (9, 60)), 4), ((-2, 60), (0.0, 0), (1.0, 60), (3, 60), (4, 60), (9, 60)))
         # FFmpeg's filter gives the same levels, also for a piece from the middle of the line, and a jump
         ffmpeg("-f", "lavfi", "-i", "sine=duration=5", self.dir / "tone.wav")
         for line in (jump, sound_line.moved(jump, -1), ((-3, 0), (6, 90))):
@@ -4228,7 +4293,8 @@ class AppTest(unittest.TestCase):
         with patcher:
             self.right_click(strip.clip_rect(b))
         self.assertEqual(offered[0], ["Show in folder", "Leave out of the merge", "", "Copy\tCtrl+C", "Paste after\tCtrl+V",
-                                      "Delete\tDel"])
+                                      "Delete\tDel",
+                                     "", "Fade in", "Fade out", "Set volume…", "Reset sound"])
         self.assertEqual([clip.name for clip in strip.clips], ["a.mp4", "c.mp4"])
         self.assertEqual(ui.fileList.item(1).checkState(), Qt.CheckState.Unchecked)
 

@@ -5,6 +5,7 @@ to the other; before the first and after the last it stays as it is there. No po
 The drawing (timeline.py), the playing (app.py) and the merging (merge.py) all use this, so what you see is what you hear.
 """
 NORMAL, LOUDEST = 100, 200  # percent
+FADE = 1.0  # seconds: how long Fade in and Fade out are
 SAME = 0.01  # seconds: a point this close to a clip's start or end is the one there
 
 
@@ -30,6 +31,19 @@ def part(points, seconds):
            *(point for point in points if SAME < point[0] < seconds - SAME),
            (seconds, round(level_at(points, seconds)) if end is None else end))
     return tuple(p for p in points if p[0] < -SAME), own, tuple(p for p in points if p[0] > seconds + SAME)
+
+
+def faded(points, seconds, at_end=False):
+    """The line of a clip that long with a fade in, or at_end: a fade out. A second long, or half of a shorter clip.
+    Only the faded part changes, and it glides to the level the line already had there."""
+    before, own, after = part(points, seconds)
+    length = min(FADE, seconds / 2)
+    if at_end:
+        at = seconds - length
+        own = (*(p for p in own if p[0] < at - SAME), (at, round(level_at(own, at))), (seconds, 0))
+    else:
+        own = ((0.0, 0), (length, round(level_at(own, length))), *(p for p in own if p[0] > length + SAME))
+    return (*before, *own, *after)
 
 
 def moved(points, seconds):

@@ -2714,11 +2714,14 @@ class MainWindow(QObject):
         item = self.item_of(key)
         if item is None or self.worker is not None:
             return
-        self.remember_pieces()
         start = self.span_of(item)[0] or 0.0
         line = tuple((round(at, 3), level) for at, level in sound_line.moved(points, start))
-        untouched = len(line) <= 2 and all(level == sound_line.NORMAL for _at, level in line)
-        item.setData(SOUND_ROLE, None if untouched else line)
+        if len(line) <= 2 and all(level == sound_line.NORMAL for _at, level in line):
+            line = None  # as it was before any change
+        if line == item.data(SOUND_ROLE):
+            return  # a fade that was there already, for example: nothing to undo
+        self.remember_pieces()
+        item.setData(SOUND_ROLE, line)
         if not self.playing:
             self.ui.fileList.setCurrentItem(item)  # so Play lets you hear it
         self.refresh()
@@ -2936,7 +2939,25 @@ class MainWindow(QObject):
         remove = menu.addAction("Delete\tDel")
         remove.setEnabled(self.worker is None)
         remove.triggered.connect(lambda: self.delete_piece(path))
+        menu.addSeparator()
+        seconds, start = self.piece_seconds(item), self.span_of(item)[0] or 0.0
+        line = sound_line.moved(item.data(SOUND_ROLE) or (), -start)  # in seconds of the clip, as the timeline has it
+        for text, action in (("Fade in", lambda: self.change_sound(path, sound_line.faded(line, seconds))),
+                             ("Fade out", lambda: self.change_sound(path, sound_line.faded(line, seconds, at_end=True))),
+                             ("Set volume…", lambda: self.ask_clip_volume(path, line, seconds)),
+                             ("Reset sound", lambda: self.change_sound(path, ()))):
+            entry = menu.addAction(text)
+            entry.setEnabled(self.worker is None and bool(seconds) and (bool(line) or text != "Reset sound"))
+            entry.triggered.connect(action)
         self.show_menu(menu, where)
+
+    def ask_clip_volume(self, key, line, seconds):
+        """Set volume…: one level for the whole clip."""
+        now = round(sound_line.level_at(line, 0))
+        level, ok = QInputDialog.getInt(self.ui, "Set volume", "Volume of the whole clip, in percent (100 is normal):",
+                                        now, 0, sound_line.LOUDEST, 10)
+        if ok:
+            self.change_sound(key, ((0.0, level), (seconds, level)))
 
     def check_sizes(self, rows, facts):
         """Mark each ticked clip that isn't the first clip's size with an orange mark in the list. Returns how many there are."""
