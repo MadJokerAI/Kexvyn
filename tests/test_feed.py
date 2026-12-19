@@ -1025,7 +1025,13 @@ class FeedTest(unittest.TestCase):
             QTest.keyClick(v, Qt.Key.Key_Right)
         self.assertEqual(v.name.text(), "cat.png")
         self.assertTrue((self.output / "fox_edit.png").is_file())  # Save: saved, then moved on
-        self.assertEqual(v.panel.sliders["warmth"].value(), 0)  # a fresh start on the next picture
+        self.assertFalse(v.edit_button.isChecked() or v.panel_area.isVisible())  # the panel closes on another file
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        QTest.keyClick(v, Qt.Key.Key_End)
+        self.assertFalse(v.edit_button.isChecked() or v.panel_area.isVisible())  # and stays closed
+        self.click(v.edit_button)  # until Edit is clicked again
+        self.assertTrue(v.panel_area.isVisible())
+        self.assertEqual((v.name.text(), v.panel.sliders["warmth"].value()), ("cat.png", 0))  # a fresh start
         v.panel.sliders["warmth"].setValue(30)
         with patch.object(Box, "question", lambda *a: Box.StandardButton.Discard):
             v.close()

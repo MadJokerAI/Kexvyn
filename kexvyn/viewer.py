@@ -599,9 +599,6 @@ class Viewer(QDialog):
         if self.paths:
             self.go(max(0, min(len(self.paths) - 1, self.index + by)))
 
-    def editing(self):
-        return self.edit_button.isChecked()
-
     def go(self, index):
         if not self.paths:
             self.shown, self.picture = None, QImage()
@@ -611,7 +608,7 @@ class Viewer(QDialog):
             self.count.setText("")
             for button in (self.prev_button, self.next_button, self.edit_button):
                 button.setEnabled(False)
-            self.panel_area.hide()
+            self.edit_button.setChecked(False)
             self.show_buttons()
             return
         if self.paths[index] == self.shown or not self.leave_ok():
@@ -620,7 +617,7 @@ class Viewer(QDialog):
         path = self.shown = self.path()
         self.fit_wanted = False  # only for the file it opened with: the window stays as it is after that
         self.edit = None
-        self.canvas.stop_crop()
+        self.edit_button.setChecked(False)  # another file: the Edit panel closes (see set_editing)
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
         self.feed.select_only(path)  # the Feed follows, so its details and buttons are about this file
@@ -631,7 +628,6 @@ class Viewer(QDialog):
         self.edit_button.setEnabled(not is_video(path))  # pictures only; grey on a clip, so the buttons don't move
         self.edit_button.setToolTip(CANT_EDIT if is_video(path) else CAN_EDIT)
         self.show_place()
-        self.panel_area.setVisible(self.editing() and not is_video(path))
         self.picture = QImage()
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
@@ -643,9 +639,6 @@ class Viewer(QDialog):
             reader.setAutoTransform(True)  # turned the way the camera meant
             self.picture = reader.read()
             self.canvas.set_image(self.picture, "" if not self.picture.isNull() else "This file can't be shown")
-            if self.editing():
-                self.start_edit()
-        self.brush_changed()  # no brush on a clip, or while the picture can't be shown
         self.show_buttons()
 
     def show_size(self):
