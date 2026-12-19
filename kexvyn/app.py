@@ -28,7 +28,7 @@ from .merge_preview import Preview
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS, FeedPage
 from .notes_page import NotesPage
 from .share import ShareCopy
-from .viewer import SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
+from .viewer import SAVED, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
 from .update_window import Updater
@@ -1490,8 +1490,13 @@ class MainWindow(QObject):
             menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset))
         if not self.presets:
             menu.addAction("Make a preset on the Video page first").setEnabled(False)
-            menu.addAction("Go to the Video page", lambda: self.ui.videoPageButton.click())
+            menu.addAction("Go to the Video page", self.go_to_video_page)
         self.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
+
+    def go_to_video_page(self):
+        if self.feed.viewer is not None and not self.feed.viewer.close():  # it lies over Kexvyn's window
+            return  # Cancel, because of unsaved changes
+        self.ui.videoPageButton.click()
 
     def preset_export_settings(self, preset):
         """The settings a preset saves with, read by setting the page from it for a moment and then back.
@@ -1543,12 +1548,17 @@ class MainWindow(QObject):
         worker = ExportThread(clips, clips, settings, self, folders=folders)
         saved, failed = [], []
         self.quick = (worker, preset["name"], saved, failed, len(paths) - len(clips), preset["gallery"])
-        worker.progress.connect(lambda fraction: feed.say(f"Quick-Clip with “{preset['name']}”: {round(fraction * 100)}%"))
+        worker.progress.connect(lambda fraction: self.quick_clip_progress(preset["name"], round(fraction * 100)))
         worker.saved.connect(lambda source, made: self.quick_clip_saved(source, made, saved))
         worker.failed.connect(lambda path, reason: failed.append(f"{Path(path).name}: {reason}"))
         worker.finished.connect(self.quick_clip_done)
-        feed.say(f"Quick-Clip with “{preset['name']}”…")
+        self.quick_clip_progress(preset["name"], 0)
         worker.start()
+
+    def quick_clip_progress(self, name, percent):
+        self.feed.say(f"Quick-Clip with “{name}”: {percent}%")
+        if self.feed.viewer is not None:
+            self.feed.viewer.quick_said(f"{percent}%")
 
     def quick_clip_saved(self, source, made, saved):
         saved.append(made)
@@ -1569,6 +1579,8 @@ class MainWindow(QObject):
         if skipped:
             words += f". {skipped} {'picture was' if skipped == 1 else 'pictures were'} left out: Quick-Clip is for clips"
         self.feed.say(words)
+        if self.feed.viewer is not None:
+            self.feed.viewer.quick_said(SAVED if saved and not failed and not worker.cancelled else "")
         if not worker.cancelled:
             self.job_done(saved[-1] if saved else "")
         if any(self.gallery_item_of(path) for path in worker.files):

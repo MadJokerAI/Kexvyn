@@ -8,7 +8,7 @@
   The file is copied there, never moved.
 - Clips play round and round, with sound unless it is turned off (M, or in Settings). Space or a click on the clip
   pauses; on a picture Space goes to the next file. The bar over the clip (clip_bar.py) does the same, and jumps around in it.
-- + Gallery and - Gallery work on the file shown, through the Feed's own buttons.
+- + Gallery, - Gallery, + Note and Quick-Clip (clips only) work on the file shown, as the Feed's own buttons do.
 - Prompt (or P) opens a panel with the file's prompts and settings, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
   The work is done by photo_edit.PhotoEdit; Save makes a new file beside the original (…_edit.png).
@@ -42,6 +42,10 @@ SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "p
 CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
+SAVED = "Saved ✓"  # on a button, for a moment
+QUICK = "Quick-Clip"
+CAN_QUICK = "Save this clip at once with one of your presets from the Video page"
+CANT_QUICK = "Quick-Clip is for clips"
 CORNER = 14  # pixels: how close to a corner of the crop box a press resizes it
 
 
@@ -453,11 +457,14 @@ class Viewer(QDialog):
                                       self.add_to_gallery)
         self.remove_button = self.button("− Gallery", "Remove this file from its gallery. "
                                          "Your own file is not touched.", self.remove_from_gallery)
+        self.note_button = self.button("+ Note", "Put a copy of this file in a note on the Notes & Ideas page, "
+                                       "or start a new note with it", self.add_to_note)
+        self.quick_button = self.button(QUICK, CAN_QUICK, self.quick_clip)
         self.share_button = self.button("Share", "Save a copy without the prompt, workflow or other hidden data, "
                                         "ready to share. The original is not changed.", self.share_copy)
         # as wide as its longest text, so the bar doesn't move while a copy is saved
         texts = self.share_button.fontMetrics()
-        self.share_button.setMinimumWidth(max(texts.horizontalAdvance(text) for text in ("Saving…", "Saved ✓")) + 28)
+        self.share_button.setMinimumWidth(max(texts.horizontalAdvance(text) for text in ("Saving…", SAVED)) + 28)
         self.edit_button = self.button("", CAN_EDIT, None)
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
@@ -481,8 +488,8 @@ class Viewer(QDialog):
         bar.addSpacing(12)
         bar.addWidget(self.count)
         bar.addSpacing(12)
-        for widget in (self.drag_button, self.add_button, self.remove_button, self.prompt_button, self.edit_button,
-                       self.share_button, self.delete_button, self.undo_button):
+        for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button, self.prompt_button,
+                       self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -757,8 +764,10 @@ class Viewer(QDialog):
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
         self.undo_button.setVisible(bool(self.feed.deleted))
-        for button in (self.drag_button, self.share_button, self.delete_button):
+        for button in (self.drag_button, self.note_button, self.share_button, self.delete_button):
             button.setEnabled(bool(path))
+        self.quick_button.setEnabled(bool(path) and is_video(path))  # grey on a picture, so the buttons don't move
+        self.quick_button.setToolTip(CAN_QUICK if self.quick_button.isEnabled() else CANT_QUICK)
 
     # ----- the prompt
     def show_prompt_panel(self, on):
@@ -980,20 +989,41 @@ class Viewer(QDialog):
             self.feed.remove_from_gallery([self.path()])
             self.show_buttons()
 
-    def share_copy(self):
-        """A clean copy of the file shown. While editing it is the edited picture, saved first if it isn't yet."""
+    def finished_file(self):
+        """The file shown. While editing it is the edited picture, saved first if it isn't yet. None: not now."""
         path = self.path()
         if not path or self.canvas.cropping():
-            return
+            return None
         if self.edit is not None:
             if self.edit.unsaved() and not self.save_pressed():
-                return
+                return None
             path = str(self.last_saved or path)
-        self.feed.share_copy([path])
+        return path
+
+    def add_to_note(self):
+        path = self.finished_file()
+        if path:
+            self.feed.noteWanted.emit([path], self.note_button)
+
+    def quick_clip(self):
+        if self.path():
+            self.feed.quickClipWanted.emit([self.path()], self.quick_button)
+
+    def quick_said(self, text):
+        """How Quick-Clip goes, on the button itself. An empty text: it has stopped."""
+        self.quick_button.setText(text or QUICK)
+        if text == SAVED:
+            QTimer.singleShot(2500, self, lambda: self.quick_button.setText(QUICK))
+
+    def share_copy(self):
+        """A clean copy of the file shown."""
+        path = self.finished_file()
+        if path:
+            self.feed.share_copy([path])
 
     def share_said(self, text, state):
         """How it goes, on the button itself: the Feed's own message is behind this window."""
-        self.share_button.setText({"busy": "Saving…", "done": "Saved ✓"}.get(state, "Share"))
+        self.share_button.setText({"busy": "Saving…", "done": SAVED}.get(state, "Share"))
         self.share_button.setToolTip(text)
         if state == "done":
             QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share"))

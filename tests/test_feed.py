@@ -519,6 +519,51 @@ class FeedTest(unittest.TestCase):
         self.assertFalse(dialog.viewerSoundCheck.isChecked())
         self.assertTrue(dialog.volumeFixedButton.isChecked())
 
+    def test_viewer_note_and_quick_clip(self):
+        clip = self.output / "fox.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", clip)
+        still = self.picture("still.png", age=10)
+        out = self.dir / "quick"
+        self.ui.useLogoCheck.setChecked(False)
+        self.ui.useTextCheck.setChecked(False)
+        self.ui.suffixEdit.setText("_quick")
+        self.ui.outputFolderEdit.setText(str(out))
+        self.window.presets = [{"name": "Quick", "settings": self.window.preset_settings(), "gallery": False}]
+        self.open_feed()
+        self.watch(self.output)
+        self.select("fox.mp4")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        menus = []
+        with patch.object(kexvyn_app.MainWindow, "show_menu", lambda _window, menu, *a: menus.append(menu)):
+            self.click(v.quick_button)
+        self.assertEqual([action.text() for action in menus[0].actions()], ["Quick"])
+        menus[0].actions()[0].trigger()
+        self.assertTrue(v.quick_button.text().endswith("%"))  # how far it is, on the button
+        wait_for(lambda: self.window.quick is None, 60)
+        self.assertEqual(v.quick_button.text(), viewer_module.SAVED)
+        self.assertEqual([path.name for path in out.iterdir()], ["fox_quick.mp4"])
+        wait_for(lambda: v.quick_button.text() == viewer_module.QUICK)
+        # + Note: the same menu as on the Feed, for the file shown
+        asked = []
+        with patch.object(self.window.notes, "note_menu", lambda paths, button: asked.append((paths, button))):
+            self.click(v.note_button)
+            QTest.keyClick(v, Qt.Key.Key_Right)
+            self.click(v.note_button)
+            self.assertEqual(asked, [([str(clip)], v.note_button), ([str(still)], v.note_button)])
+            self.assertFalse(v.quick_button.isEnabled())  # a picture
+            # an edited picture: the edit is saved first, and Cancel adds nothing
+            self.click(v.edit_button)
+            self.click(v.panel.flip_h_button)
+            with patch.object(v, "save_pressed", lambda: False):
+                self.click(v.note_button)
+            self.assertEqual(len(asked), 2)
+        with patch.object(v, "leave_ok", lambda: True):
+            # without presets the menu leads to the Video page, and the viewer is out of the way
+            self.window.go_to_video_page()
+        self.assertEqual(self.window.page_name(), "video")
+        wait_for(lambda: self.feed.viewer is None)
+
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt
         self.picture("b.png", age=20, prompt=json.dumps(GRAPH))
