@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -242,6 +243,54 @@ class FeedTest(unittest.TestCase):
             self.click(self.f.feedAddButton)
         self.assertEqual(self.f.feedStatus.text(), "")
         self.assertEqual(len(Gallery(root).load()["items"]), 2)
+
+    def test_the_button_turns_green_when_it_is_saved(self):
+        self.make_gallery("Pets")
+        for name in ("cat.png", "dog.png"):
+            self.picture(name)
+        self.open_feed()
+        self.watch(self.output)
+        self.select("cat.png")
+        button, answer = self.f.feedAddButton, ("", "", None)
+
+        def is_green():
+            wait_for(lambda: "#16a34a" in button.styleSheet(), 5)
+        self.enterContext(patch.object(gallery_page.AddDialog, "ask", lambda dialog: answer))
+        answer = None  # Cancel
+        self.click(button)
+        self.gallery_idle()
+        self.assertEqual(button.styleSheet(), "")
+        answer = "", "", None
+        with patch.object(Gallery, "add", side_effect=OSError("disk full")):
+            self.click(button)
+            self.gallery_idle()
+        self.assertIn("disk full", self.boxes.pop())
+        self.assertEqual(button.styleSheet(), "")
+        self.click(button)
+        is_green()
+        self.assertEqual(button.grab().toImage().pixelColor(6, button.height() // 2).name(), "#16a34a")
+        widgets.flash_saved(button)  # again while it is still green: back to its own colour afterwards
+        is_green()
+        wait_for(lambda: button.styleSheet() == "", 5)
+        self.assertNotEqual(button.grab().toImage().pixelColor(6, button.height() // 2).name(), "#16a34a")
+        # in the viewer its own button; closed before the copying is done, nothing goes wrong
+        self.feed.open_viewer()
+        button = self.feed.viewer.add_button
+        self.click(button)
+        is_green()
+        saved = threading.Event()
+        real = Gallery.add
+
+        def slow(*args, **kwargs):
+            saved.wait(10)
+            return real(*args, **kwargs)
+        with patch.object(Gallery, "add", slow):
+            self.click(button)
+            self.feed.viewer.close()
+            wait_for(lambda: self.feed.viewer is None)
+            saved.set()
+            self.gallery_idle()
+        self.assertEqual(self.boxes, [])
 
     def test_remove_from_gallery(self):
         pets = self.make_gallery("Pets")
@@ -616,11 +665,11 @@ class FeedTest(unittest.TestCase):
         self.feed.viewer.close()
         sent = []
         self.feed.promptWanted.disconnect()
-        self.feed.promptWanted.connect(sent.append)
+        self.feed.promptWanted.connect(lambda paths, button: sent.append((paths, button)))
         with patch.object(self.feed, "chosen", lambda: [path]):
             self.feed.show_buttons()
             self.click(self.f.feedPromptButton)
-        self.assertEqual(sent, [[str(path)]])
+        self.assertEqual(sent, [([str(path)], self.f.feedPromptButton)])
         self.assertEqual(self.boxes, [])
 
     def test_gallery_opens_files_in_the_viewer(self):
@@ -714,7 +763,7 @@ class FeedTest(unittest.TestCase):
             self.assertTrue(button.isHidden())
         with patch.object(self.feed, "add_to_gallery") as add:
             self.click(v.add_button)
-        add.assert_called_once_with([str(folder / "a.png")])
+        add.assert_called_once_with([str(folder / "a.png")], v.add_button)
         QTest.keyClick(v, Qt.Key.Key_P)
         self.assertIn("a red fox", v.prompt_panel.positive.toPlainText())
         QTest.keyClick(v, Qt.Key.Key_Right)

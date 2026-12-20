@@ -219,9 +219,12 @@ class NotesTest(unittest.TestCase):
             window.show()
             act(window)
             return window.result()
-        button = QPushButton(self.parent)
-        with patch.object(notes_page.NoteWindow, "exec", fake_exec):
+        button, green = QPushButton(self.parent), []
+        with patch.object(notes_page.NoteWindow, "exec", fake_exec), \
+                patch.object(notes_page, "flash_saved", green.append):
             self.page.add_from([str(path)], button)
+        self.assertIn(green, ([], [button]))
+        return bool(green)  # the button turned green
 
     def test_add_to_note_window(self):
         self.page.shown()
@@ -235,11 +238,15 @@ class NotesTest(unittest.TestCase):
             window.choice.setCurrentIndex(1)
             self.assertFalse(window.title.isVisible() or window.text.isVisible())
             window.save_button.click()
-        self.add_from(self.picture(), into_saved)
+        self.assertTrue(self.add_from(self.picture(), into_saved))
         self.assertEqual((self.page.note.title, self.page.note.text, self.page.note.files), ("Dragon clip", "fire", ["idea å.png"]))
         other = self.picture("other.png", "#00ff00")
-        self.add_from(other, lambda window: window.cancel_button.click())  # makes nothing
+        self.assertFalse(self.add_from(other, lambda window: window.cancel_button.click()))  # makes nothing
         self.assertEqual(len(notes.load_all(self.gallery / "Notes")), 1)
+
+        def into_first(window):
+            window.choice.setCurrentIndex(1)
+            window.save_button.click()
 
         def fill_in(window):
             window.task.wait()
@@ -250,13 +257,16 @@ class NotesTest(unittest.TestCase):
             self.assertTrue(window.isVisible())
             window.text.setPlainText("try it å\nagain")
             window.save_button.click()
-        self.add_from(other, fill_in)
+        self.assertTrue(self.add_from(other, fill_in))
         saved = {n.title: n for n in notes.load_all(self.gallery / "Notes")}
         self.assertEqual({title: n.files for title, n in saved.items()},
                          {"Dragon clip": ["idea å.png"], "Green": ["other.png"]})
         self.assertEqual(saved["Green"].text, "try it å\nagain")
         self.assertEqual(self.ui.noteTextEdit.toPlainText(), "try it å\nagain")  # on the page too
         self.assertTrue(other.is_file())
+        with patch.object(notes.Note, "add_file", side_effect=OSError("disk full")), \
+                patch.object(notes_page.QMessageBox, "information", lambda *a: None):
+            self.assertFalse(self.add_from(other, into_first))
         # "Later" when no folder is chosen yet: no window
         self.page, asked = notes_page.NotesPage(FakeGallery([]), self.parent), []
         self.where = "later"

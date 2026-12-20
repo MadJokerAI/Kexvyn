@@ -183,7 +183,7 @@ class GalleryPage(QObject):
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
-    promptWanted = Signal(list)  # files to make new prompts of, on the Prompts page
+    promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
     shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
@@ -235,7 +235,8 @@ class GalleryPage(QObject):
         ui.galleryEditButton.clicked.connect(self.edit_item)
         ui.galleryNoteButton.clicked.connect(lambda: self.send_item(
             lambda path: self.noteWanted.emit([path], ui.galleryNoteButton)))
-        ui.galleryPromptButton.clicked.connect(lambda: self.send_item(lambda path: self.promptWanted.emit([path])))
+        ui.galleryPromptButton.clicked.connect(lambda: self.send_item(
+            lambda path: self.promptWanted.emit([path], ui.galleryPromptButton)))
         self.item_title = ""  # the title line of the selected item, before a version is picked
         self.picked = (None, "")  # (the item, the version picked in its strip), kept when the list is filled again
         ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.version_picked())
@@ -1163,8 +1164,9 @@ class GalleryPage(QObject):
 
     def add(self, paths, made_from=None, root=None, then=None):
         """Ask for a category, then copy the files in, in the background. False if nothing was started.
+        then: called with the new ids once the copying is done.
         For a merged clip: made_from (what it was made of, see Gallery.add), root (the gallery folder it
-        goes into, which is then shown), and then (called with the new ids once the copy is done, to tidy up)."""
+        goes into, which is then shown)."""
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
         if root and self.listed(root):
             self.switch_to(self.listed(root))

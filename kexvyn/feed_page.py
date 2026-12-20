@@ -33,7 +33,7 @@ from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
-from .widgets import load_ui
+from .widgets import flash_saved, load_ui
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a gallery
@@ -224,7 +224,7 @@ class TickDelegate(QStyledItemDelegate):
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
-    promptWanted = Signal(list)  # files to make new prompts of, on the Prompts page
+    promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(list, object)  # files to make a clean copy of, and the function told how it goes
     letGoWanted = Signal(str)  # a file that is about to be deleted: the other pages close it first
@@ -322,7 +322,7 @@ class FeedPage(QObject):
         ui.feedNoteButton.clicked.connect(lambda: self.chosen() and self.noteWanted.emit(
             [str(path) for path in self.chosen()], ui.feedNoteButton))
         ui.feedPromptButton.clicked.connect(lambda: self.chosen() and self.promptWanted.emit(
-            [str(path) for path in self.chosen()]))
+            [str(path) for path in self.chosen()], ui.feedPromptButton))
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
         ui.feedShareButton.clicked.connect(lambda: self.share_copy())
@@ -1235,9 +1235,10 @@ class FeedPage(QObject):
             self.gallery.choose_folder()
         self.show_galleries()
 
-    def add_to_gallery(self, paths=None):
+    def add_to_gallery(self, paths=None, button=None):
         """Add the selected files (or these) to the chosen gallery folder. The Gallery asks for the category,
-        and copies them in the background; files_added() then ticks them here."""
+        and copies them in the background; files_added() then ticks them here. button: the one clicked, when it
+        isn't this page's; it turns green when every file is saved."""
         paths = [path for path in (paths or self.chosen()) if Path(path).is_file()]
         if not paths:
             return
@@ -1248,7 +1249,11 @@ class FeedPage(QObject):
             if not self.gallery.gallery:
                 return
         self.say("Adding…")
-        if not self.gallery.add(paths):
+
+        def saved(ids):
+            if len(ids) == len(paths):
+                flash_saved(button or self.ui.feedAddButton)
+        if not self.gallery.add(paths, then=saved):
             self.say("")  # cancelled in the category window
 
     def files_added(self, root, pairs):

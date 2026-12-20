@@ -341,11 +341,14 @@ class PromptsTest(unittest.TestCase):
     def test_new_prompts_from_files(self):
         """+ Prompt on the Feed, in the viewer and in the Gallery."""
         first = self.with_prompts("a.png", "a green field, å", "people")
+        green, button = [], object()  # the buttons that turned green
+        self.enterContext(patch.object(prompts_page, "flash_saved", green.append))
         self.where = "later"
         self.page.new_from_files([first])
         self.assertEqual((len(self.places), self.root.exists()), (1, False))  # no folder: nothing is made
         self.where = "choose"
-        self.page.new_from_files([first])
+        self.page.new_from_files([first], button)
+        self.assertEqual(green, [button])
         prompt = self.page.prompt
         self.assertEqual((prompt.text, prompt.negative, prompt.files), ("a green field, å", "people", ["a.png"]))
         self.assertEqual(prompts.load(prompt.folder).negative, "people")
@@ -362,8 +365,12 @@ class PromptsTest(unittest.TestCase):
         self.page.new_from_files([str(self.dir / "gone.png")])
         self.assertEqual((len(self.cards()), self.messages), (4, []))
         with patch.object(prompts.Prompt, "add_file", side_effect=OSError("disk full")):
-            self.page.new_from_files([first])
+            green.clear()
+            self.page.new_from_files([first], button)
         self.assertIn("a.png: disk full", self.messages.pop())
+        with patch.object(self.page, "ask_category", lambda _paths: None):  # Cancel
+            self.page.new_from_files([first], button)
+        self.assertEqual(green, [])
         self.assertIsNone(QApplication.overrideCursor())
 
     def test_the_category_of_new_prompts(self):

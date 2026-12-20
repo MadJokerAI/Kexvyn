@@ -20,7 +20,7 @@ from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
 from .prompt_window import PromptWindow
 from .viewer import Kept
-from .widgets import copy_text, load_ui
+from .widgets import copy_text, flash_saved, load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
@@ -247,10 +247,10 @@ class PromptsPage(QObject):
         """Where + Prompt saves: (category, subcategory), each "" for none, or None when Cancel was picked."""
         return CategoryWindow(paths, self.window_used(), self.categories, self.there_now(self.last_place)).ask()
 
-    def new_from_files(self, paths):
+    def new_from_files(self, paths, button=None):
         """+ Prompt on the Feed, in the viewer and in the Gallery: a new prompt with the texts stored in the file and a
         copy of it. Files with the same texts share one prompt; a file without any gets one with empty texts.
-        Their category is asked for first."""
+        Their category is asked for first. The button clicked turns green when every file is saved."""
         paths = [path for path in paths if notes.usable(path)]
         if not paths or not self.ask_where():
             return
@@ -295,6 +295,8 @@ class PromptsPage(QObject):
                 "Saved on the Prompts page. The file has no prompt stored in it, so you can write one there"))
         if failed:
             QMessageBox.warning(self.window_used(), "Prompts", "These files could not be added:\n" + "\n".join(failed))
+        elif made:
+            flash_saved(button)
 
     def delete(self):
         prompt = self.prompt

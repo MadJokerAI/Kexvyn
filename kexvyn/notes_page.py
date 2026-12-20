@@ -15,7 +15,7 @@ from .add_window import NoteWindow
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, show_in_folder
 from .viewer import Kept
-from .widgets import load_ui
+from .widgets import flash_saved, load_ui
 
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
@@ -368,11 +368,12 @@ class NotesPage(QObject):
             self.add_files(paths)
 
     def add_files(self, paths):
-        """Copy clips and pictures into the shown note (dropped or picked). Other files are skipped."""
+        """Copy clips and pictures into the shown note (dropped or picked). Other files are skipped.
+        True when every file was added."""
         if self.note is None:
             self.new_note()  # dropped with no note open: they start a new one (asking where, the first time)
             if self.note is None:
-                return
+                return False
         self.save_note()
         usable = [path for path in paths if notes.usable(path)]
         skipped = len(paths) - len(usable)
@@ -392,10 +393,12 @@ class NotesPage(QObject):
             lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only clips and pictures can be added."]
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Add to note", "\n".join(lines))
+        return not (skipped or failed)
 
     # ----- "+ Note" from the Gallery, the Feed and the viewer
     def add_from(self, paths, button):
-        """Ask which note the files go in, over the window the button is in: a new one or a saved one."""
+        """Ask which note the files go in, over the window the button is in: a new one or a saved one.
+        The button turns green when the files are in it."""
         if not self.ask_where():  # "Later" was answered
             return
         self.reload()
@@ -412,16 +415,19 @@ class NotesPage(QObject):
             self.note.title, self.note.text = title, text
             self.write_note()
             folder = self.note.folder
-        self.add_to(paths, folder)
+        if self.add_to(paths, folder):
+            flash_saved(button)
 
     def add_to(self, paths, folder):
-        """Add the files to that note, and say so where the mouse is."""
+        """Add the files to that note, and say so where the mouse is. True when every file was added."""
         self.ui.notesSearchEdit.clear()
         self.reload(keep=folder)
         if self.note is None or str(self.note.folder) != str(folder):
-            return
-        self.add_files(paths)
+            return False
+        if not self.add_files(paths):
+            return False  # that was said
         QToolTip.showText(QCursor.pos(), f"Added to “{self.note.title or 'Untitled'}” on the Notes & Ideas page")
+        return True
 
     def open_file(self):
         path = self.file_path()

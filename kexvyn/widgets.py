@@ -3,7 +3,8 @@ import html
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl,
+                            QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QFrame, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
@@ -14,6 +15,7 @@ from .text import render
 from .video import Settings, clamp_area, has_text, logo_layer, text_layer
 
 ACCENT = QColor("#3b82f6")
+SAVED_GREEN = QColor("#16a34a")
 HANDLE = 12  # size of the corner handles on the bounce area
 LEFT = Qt.MouseButton.LeftButton
 
@@ -265,6 +267,25 @@ def copy_text(text, button=None):
         QTimer.singleShot(1200, button, back)
     else:
         QToolTip.showText(QCursor.pos(), "Copied")
+
+
+def flash_saved(button):
+    """The + button fades to green and back, because what it was clicked for is saved now."""
+    if button is None or not shiboken6.isValid(button):
+        return  # its window (the viewer) was closed while the file was being copied
+    old = button.findChild(QVariantAnimation, "flash")
+    if old is not None:  # still fading from the click before: start again from the button's own colour
+        old.setObjectName("")
+        old.stop()  # which also deletes it
+        button.setStyleSheet("")
+    picture = button.grab().toImage()
+    own = picture.pixelColor(round(6 * button.devicePixelRatioF()), picture.height() // 2)  # left of its text
+    fade = QVariantAnimation(button, duration=1500, objectName="flash")
+    for at, colour in ((0, own), (0.2, SAVED_GREEN), (0.6, SAVED_GREEN), (1, own)):
+        fade.setKeyValueAt(at, colour)
+    fade.valueChanged.connect(lambda colour: button.setStyleSheet(f"background: {colour.name()};"))
+    fade.finished.connect(lambda: button.setStyleSheet(""))  # the colours of the window's style sheet again
+    fade.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
 
 
 def copy_setting(view, url):
