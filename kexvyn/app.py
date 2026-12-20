@@ -30,6 +30,7 @@ from .first_start import FirstStart
 from .notes_page import NotesPage
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
+from .prompt_panel import EDGE, HEADER, SettingsSheet
 from .prompts_page import PromptsPage
 from .share import ShareCopy
 from .viewer import SAVED, SIZE_PICTURE, SIZE_WINDOW
@@ -457,7 +458,6 @@ class MainWindow(QObject):
         self.page_row_widget = self.page_row.parentWidget()
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
         self.metadata_start = "last"  # or "Keep" or "Remove": what the Metadata tab is on when Kexvyn starts
-        self.prompt_settings = "show"  # the ComfyUI settings on the Metadata page: "show" or "hide"
         self.back_to_gallery = False  # Settings: open the Gallery after editing one of its files
         self.edited = None  # (file, its gallery folder, its item id) of the one Gallery file saved last, or None
         self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
@@ -479,7 +479,18 @@ class MainWindow(QObject):
         ui.promptSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.promptSettingsView, url))
         self.enable_prompt_copies()
         self.prompt_find = FindBar(ui, "prompt", ui.promptSearchButton, self)
-        self.prompt_finder = TextFinder([ui.positiveView, ui.negativeView, ui.promptSettingsView])
+        # the ComfyUI settings: "show" (a box beside the prompts), "hide", or "expand" (a bar at the bottom that opens upwards)
+        self.prompt_settings = "show"
+        self.prompt_sheet = SettingsSheet(ui.promptCard, "promptSettingsSheet")
+        self.prompt_sheet.hide()
+        self.prompt_sheet.show_rows([], "")
+        self.prompt_sheet.toggled.connect(self.prompt_sheet.choose)
+        self.prompt_sheet.toggled.connect(lambda _on: self.save_timer.start())
+        self.sheet_over = (ui.promptCard, ui.positiveLabel, ui.negativeLabel)
+        for widget in self.sheet_over:
+            widget.installEventFilter(self)  # it keeps its place under the negative prompt's title
+        self.prompt_finder = TextFinder([ui.positiveView, ui.negativeView, ui.promptSettingsView, self.prompt_sheet.view],
+                                        self.prompt_sheet)
         self.prompt_find.changed.connect(self.find_prompts)
         self.prompt_find.stepped.connect(self.step_prompts)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), ui, self.open_find)
@@ -838,6 +849,7 @@ class MainWindow(QObject):
         """How the ComfyUI settings are shown on the Metadata, Gallery and Feed page ("show", "hide" or "expand"), for the
         settings file. Up to 0.8.0 it only had the show_... names, with true or false."""
         return {"show_prompt_settings": self.prompt_settings != "hide", "prompt_settings": self.prompt_settings,
+                "prompt_settings_open": self.prompt_sheet.wanted,
                 "show_gallery_settings": self.gallery.settings_mode != "hide", "gallery_settings": self.gallery.settings_mode,
                 "gallery_settings_open": self.gallery.sheet.wanted,
                 "feed_settings": self.feed.settings_mode, "feed_settings_open": self.feed.sheet.wanted}
@@ -850,14 +862,25 @@ class MainWindow(QObject):
                 use(data[name])
             elif isinstance(data.get(f"show_{name}"), bool):
                 use("show" if data[f"show_{name}"] else "hide")
-        for name, sheet in (("gallery_settings_open", self.gallery.sheet), ("feed_settings_open", self.feed.sheet)):
+        for name, sheet in (("prompt_settings_open", self.prompt_sheet), ("gallery_settings_open", self.gallery.sheet),
+                            ("feed_settings_open", self.feed.sheet)):
             if isinstance(data.get(name), bool):
                 sheet.choose(data[name])
 
     def pick_prompt_settings(self, mode):
-        self.prompt_settings = mode
-        self.ui.promptSettingsCard.setVisible(mode != "hide")
+        ui, self.prompt_settings = self.ui, mode
+        ui.promptSettingsCard.setVisible(mode == "show")  # without it, the prompts get the whole width
+        edges = ui.promptCardLayout.contentsMargins()
+        edges.setBottom(EDGE + HEADER if mode == "expand" else edges.top())  # room for the bar
+        ui.promptCardLayout.setContentsMargins(edges)
+        self.prompt_sheet.setVisible(mode == "expand")
+        self.place_prompt_sheet()
+        self.find_prompts()
         self.save_timer.start()
+
+    def place_prompt_sheet(self):
+        if self.prompt_settings == "expand":
+            self.prompt_sheet.place(self.ui.negativeLabel.y() - 4, self.ui.positiveLabel.y() - 4)
 
     def pick_gallery_settings(self, mode):
         self.gallery.show_settings_as(mode)
@@ -1774,7 +1797,13 @@ class MainWindow(QObject):
         word = {"image": "image", "merge": "clip"}.get(self.mode, "video")
         return word + "s" if plural else word
 
+    sheet_over = ()  # what the Settings bar on the Metadata page keeps its place by, once it is there
+
     def eventFilter(self, watched, event):
+        if watched in self.sheet_over:
+            if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
+                self.place_prompt_sheet()
+            return False
         if watched is self.ui and event.type() == QEvent.Type.Show:
             QTimer.singleShot(0, self.fit_timeline)  # the sizes are known once it is shown
         if watched is self.ui and event.type() == QEvent.Type.Close and not self.projects.may_close():
@@ -1934,6 +1963,8 @@ class MainWindow(QObject):
         self.prompt_values = {"positive": "", "negative": ""}
         show_settings(ui.promptSettingsView, [])
         ui.promptSettingsView.setPlainText("Reading…")
+        self.prompt_sheet.show_rows([], "Reading…")
+        self.place_prompt_sheet()
         self.enable_prompt_copies()
         self.prompt_path = path
         ui.saveToGalleryButton.setEnabled(True)
@@ -1952,11 +1983,12 @@ class MainWindow(QObject):
             self.prompt_values = {"positive": positive or "", "negative": negative or ""}
             self.ui.positiveView.setPlainText(positive or problem or "No positive prompt was found in this file.")
             self.ui.negativeView.setPlainText(negative or problem or "No negative prompt was found in this file.")
-            if rows:
-                show_settings(self.ui.promptSettingsView, rows)
-            else:
-                show_settings(self.ui.promptSettingsView, [])
-                self.ui.promptSettingsView.setPlainText(problem or "No ComfyUI settings were found in this file.")
+            nothing = problem or "No ComfyUI settings were found in this file."
+            show_settings(self.ui.promptSettingsView, rows)
+            if not rows:
+                self.ui.promptSettingsView.setPlainText(nothing)
+            self.prompt_sheet.show_rows(rows, nothing)
+            self.place_prompt_sheet()
             self.enable_prompt_copies()
             self.find_prompts()
 

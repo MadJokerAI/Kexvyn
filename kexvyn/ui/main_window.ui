@@ -69,7 +69,7 @@ QTreeWidget::item:selected { background: #1e3a8a; color: #ffffff; }
 QListWidget#galleryList { outline: none; }
 QListWidget#settingsSections { outline: none; }
 QListWidget#settingsSections::item { padding: 9px 10px; }
-QWidget#gallerySettingsSheet { background: #1d2027; border-radius: 14px; }
+QWidget#gallerySettingsSheet, QWidget#promptSettingsSheet { background: #1d2027; border-radius: 14px; }
 QWidget#galleryVersionsBox, QWidget#projectRow, QWidget#galleryItemButtons, QWidget#feedFileButtons { background: transparent; }
 QListWidget#galleryList::item:selected { background: #2563eb; }
 QSplitter::handle, #notesSplitter, #noteFilesPane { background: transparent; }

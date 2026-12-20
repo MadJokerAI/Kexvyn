@@ -2673,6 +2673,52 @@ class AppTest(unittest.TestCase):
         self.window.pick_gallery_settings("hide")
         self.assertTrue(sheet.isHidden() and self.ui.gallerySettingsView.isHidden())
 
+    def test_metadata_page_settings_expand(self):
+        ui, window, sheet = self.ui, self.window, self.window.prompt_sheet
+        ui.metadataPageButton.click()
+        narrow = ui.promptCard.width()
+        window.show_app_settings()
+        self.choose(window.settings_dialog.promptSettingsCombo, "expand")
+        QTest.qWait(50)
+        self.assertTrue(ui.promptSettingsCard.isHidden() and sheet.isVisible())
+        self.assertFalse(sheet.view.isVisible())  # closed at first
+        self.assertGreater(ui.promptCard.width(), narrow * 1.4)  # the prompts have the whole width
+        self.assertGreater(sheet.y(), ui.negativeView.geometry().bottom())
+        rows = [["Model", "dreamy"], ["Seed", "1234567890"]]
+        with patch.object(kexvyn_app.comfy, "read", lambda _path: ("a red fox", "blurry", rows)):
+            window.read_prompts(str(self.picture("fox.png")))
+            wait_for(lambda: "red fox" in ui.positiveView.toPlainText())
+        self.click(sheet.header)
+        self.assertIn("1234567890", sheet.view.toPlainText())
+        self.assertEqual(sheet.geometry().bottom(), ui.promptCard.height() - 1)
+        self.assertLess(sheet.y(), ui.negativeLabel.y())
+        self.click(sheet.header)
+        # Ctrl+F: opens at a match in there, and closes again when the search ends
+        window.open_find()
+        find = ui.promptFindEdit
+        find.setText("12345")
+        wait_for(lambda: sheet.opened)
+        self.assertEqual(len(window.prompt_finder.matches), 1)
+        find.setText("blurry")
+        wait_for(lambda: not sheet.opened)
+        find.setText("12345")
+        wait_for(lambda: sheet.opened)
+        self.click(ui.promptFindCloseButton)
+        wait_for(lambda: not sheet.opened)
+        # a file without any says so, and that text is not a match
+        with patch.object(kexvyn_app.comfy, "read", lambda _path: ("", "", [])):
+            window.read_prompts(str(self.picture("plain.png")))
+            wait_for(lambda: "No ComfyUI settings" in sheet.view.placeholderText())
+        self.assertEqual((sheet.view.toPlainText(), sheet.copy.isEnabled()), ("", False))
+        self.click(sheet.header)
+        window.save_state()
+        self.restart()
+        self.assertEqual(self.window.prompt_settings, "expand")
+        self.assertTrue(self.window.prompt_sheet.opened and not self.window.prompt_sheet.isHidden())
+        self.window.pick_prompt_settings("show")
+        self.assertTrue(self.window.prompt_sheet.isHidden() and not self.ui.promptSettingsCard.isHidden())
+        self.assertEqual(self.ui.promptCardLayout.contentsMargins().bottom(), 14)
+
     def test_rows_of_a_menu_look_clickable(self):
         menu = QMenu(self.ui)
         rows = {text: menu.addAction(text) for text in ("Copy\tCtrl+C", "Fade in", "Title", "Delete", "Now", "Other")}

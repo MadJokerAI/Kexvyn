@@ -47,7 +47,7 @@ CHOICES = {
         (SAVE_ORIGINAL, "Over the original", "The original file is replaced by the edited picture")),
     "promptSettingsCombo": (
         ("show", "Show", "In a box beside the prompts"),
-        ("hide", "Hide", "Not on this page")),
+        *UNDER_PROMPTS[1:]),
     "gallerySettingsCombo": UNDER_PROMPTS,
     "feedSettingsCombo": UNDER_PROMPTS,
     "badgeSizeCombo": BADGE_CHOICES,

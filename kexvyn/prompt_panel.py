@@ -1,6 +1,6 @@
 """The viewer's Prompt panel: the positive and the negative prompt of the file shown, each with a Copy button.
 
-At the bottom is Settings (model, LoRA, seed and so on), which the Gallery and Feed pages can have too. Its up arrow opens it over the negative prompt, and over the
+At the bottom is Settings (model, LoRA, seed and so on), which the Metadata, Gallery and Feed pages can have too. Its up arrow opens it over the negative prompt, and over the
 positive one too when the list needs the room; the down arrow hides it again.
 """
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
@@ -33,7 +33,7 @@ class SettingsText(QTextBrowser):
 
 class SettingsSheet(QWidget):
     """The arrow with Settings under it, and the list they open. It lies over the bottom of the Prompt panel, or
-    of the card on the Gallery or Feed page. name: another name than the viewer's, when the page's own style sheet has its colours."""
+    of the card on the Metadata, Gallery or Feed page. name: another name than the viewer's, when the page's own style sheet has its colours."""
     toggled = Signal(bool)  # clicked: open it, or close it
 
     def __init__(self, panel, name="settingsSheet"):
@@ -123,7 +123,7 @@ class SettingsSheet(QWidget):
         if self.opened:
             text = self.view.document().clone()  # measured at its own width, without moving the one shown
             text.setTextWidth(panel.width() - 28 - 8 - 12)  # less the margins, the padding and a scroll bar
-            needed = height + 4 + round(text.size().height()) + 8
+            needed = height + 4 + round(text.size().height()) + 16  # 16: the space above and below the text
             height = max(bottom - top, needed)
             if bottom - height < highest + 60:  # no thin strip of the positive prompt left: cover it all
                 height = bottom - highest
