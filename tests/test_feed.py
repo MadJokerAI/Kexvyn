@@ -694,7 +694,10 @@ class FeedTest(unittest.TestCase):
                     view.setCurrentRow(row)
         before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
         pick("0001")
-        self.click(ui.galleryOpenButton)
+        self.click(ui.galleryOpenButton)  # the View button: only this item's files
+        self.assertEqual([Path(path) for path in self.feed.viewer.paths], [root / "0001" / "a.png", version])
+        self.feed.viewer.close()
+        view.itemActivated.emit(view.currentItem())  # a double-click in the list: everything shown
         v = self.feed.viewer
         wanted = []  # what the Gallery shows, in its order, and after an item its versions
         for row in range(view.count()):

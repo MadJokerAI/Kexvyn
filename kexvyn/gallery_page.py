@@ -269,7 +269,7 @@ class GalleryPage(QObject):
         ui.galleryList.currentItemChanged.connect(self.pick_item)
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         wrap_buttons(ui.galleryItemButtons)
-        ui.galleryOpenButton.clicked.connect(lambda: self.open_item())
+        ui.galleryOpenButton.clicked.connect(lambda: self.open_item(alone=True))
         ui.galleryEditButton.clicked.connect(self.edit_item)
         ui.galleryNoteButton.clicked.connect(lambda: self.send_item(
             lambda path: self.noteWanted.emit([path], ui.galleryNoteButton)))

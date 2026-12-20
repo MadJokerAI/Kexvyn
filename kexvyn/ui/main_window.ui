@@ -6348,7 +6348,7 @@ QDialog { background: #13151a; }</string>
                <property name="iconSize"><size><width>18</width><height>18</height></size></property>
                <property name="iconName" stdset="0"><string>eye</string></property>
                <property name="accessibleName"><string>View</string></property>
-               <property name="toolTip"><string>View it large (or double-click it)</string></property>
+               <property name="toolTip"><string>View only this item's files large (double-click it to go through them all)</string></property>
               </widget>
              </item>
              <item>
