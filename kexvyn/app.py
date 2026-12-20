@@ -275,8 +275,8 @@ class MainWindow(QObject):
         self.notes.changed.connect(self.save_timer.start)
         self.notes_handle = self.notes.split_handle
         self.notes_handle.installEventFilter(self)  # it draws a small grip
-        self.gallery.noteWanted.connect(self.notes.offer_menu)  # + Note in the Gallery and the Feed
-        self.feed.noteWanted.connect(self.notes.offer_menu)
+        self.gallery.noteWanted.connect(self.notes.add_from)  # + Note in the Gallery and the Feed
+        self.feed.noteWanted.connect(self.notes.add_from)
         self.feed.letGoWanted.connect(self.let_go)
         self.gallery.open_in_viewer = self.feed.open_kept
         self.gallery.close_viewer = self.feed.close_kept_viewer

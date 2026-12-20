@@ -1062,7 +1062,10 @@ class Viewer(QDialog):
     def finished_file(self):
         """The file shown. While editing it is the edited picture, saved first if it isn't yet. None: not now."""
         path = self.path()
-        if not path or self.canvas.cropping():
+        if not path:
+            return None
+        if self.canvas.cropping():
+            QMessageBox.information(self, "Kexvyn", "Finish the crop first: click Crop to keep what is in the box, or Cancel.")
             return None
         if self.edit is not None:
             if self.edit.unsaved() and not self.save_pressed():

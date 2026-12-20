@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
 
 from kexvyn import notes, notes_page, video
 
@@ -213,44 +213,55 @@ class NotesTest(unittest.TestCase):
         self.assertEqual([notes.load(folder).title for folder in self.bin.iterdir()], ["Throw away"])
         self.assertEqual(self.ui.noteTitleEdit.text(), "Keep")
 
-    def test_add_to_note_menu(self):
+    def add_from(self, path, act):
+        """+ Note for this file; act(window) is what the user does in the window."""
+        def fake_exec(window):
+            window.show()
+            act(window)
+            return window.result()
+        button = QPushButton(self.parent)
+        with patch.object(notes_page.NoteWindow, "exec", fake_exec):
+            self.page.add_from([str(path)], button)
+
+    def test_add_to_note_window(self):
         self.page.shown()
         self.page.new_note()
-        self.type_note("Dragon clip", "")
-        menu = self.page.note_menu([str(self.picture())])
-        names = [action.text() for action in menu.actions() if not action.isSeparator()]
-        self.assertEqual(names, ["New note", "Dragon clip"])
-        menu.actions()[-1].trigger()  # into "Dragon clip"
-        self.assertEqual(self.page.note.title, "Dragon clip")
-        self.assertEqual(self.page.note.files, ["idea å.png"])
-        # New note: a small window asks for its title and text; Cancel makes nothing
-        menu = self.page.note_menu([str(self.picture("other.png", "#00ff00"))])
-        with patch.object(notes_page.NewNoteWindow, "exec", lambda window: 0):
-            menu.actions()[0].trigger()
+        self.type_note("Dragon clip", "fire")
+
+        def into_saved(window):
+            self.assertIs(window.parent(), self.parent)  # over the window that was clicked in
+            self.assertEqual([window.choice.itemText(row) for row in range(window.choice.count())], ["New note", "Dragon clip"])
+            self.assertTrue(window.title.isVisible() and not window.kept.isVisible())
+            window.choice.setCurrentIndex(1)
+            self.assertFalse(window.title.isVisible() or window.text.isVisible())
+            window.save_button.click()
+        self.add_from(self.picture(), into_saved)
+        self.assertEqual((self.page.note.title, self.page.note.text, self.page.note.files), ("Dragon clip", "fire", ["idea å.png"]))
+        other = self.picture("other.png", "#00ff00")
+        self.add_from(other, lambda window: window.cancel_button.click())  # makes nothing
         self.assertEqual(len(notes.load_all(self.gallery / "Notes")), 1)
 
         def fill_in(window):
             window.task.wait()
             APP.processEvents()
             self.assertFalse(window.picture.pixmap().isNull())  # the file is shown
-            window.show()
             QTest.keyClicks(window.title, "Green")
             QTest.keyClick(window.title, Qt.Key.Key_Return)  # on to the text, not Save
             self.assertTrue(window.isVisible())
             window.text.setPlainText("try it å\nagain")
             window.save_button.click()
-            return window.result()
-        with patch.object(notes_page.NewNoteWindow, "exec", fill_in):
-            menu.actions()[0].trigger()
+        self.add_from(other, fill_in)
         saved = {n.title: n for n in notes.load_all(self.gallery / "Notes")}
         self.assertEqual({title: n.files for title, n in saved.items()},
                          {"Dragon clip": ["idea å.png"], "Green": ["other.png"]})
         self.assertEqual(saved["Green"].text, "try it å\nagain")
         self.assertEqual(self.ui.noteTextEdit.toPlainText(), "try it å\nagain")  # on the page too
-        # "Later" when no folder is chosen yet: no menu
-        page = notes_page.NotesPage(FakeGallery([]), self.parent)
+        self.assertTrue(other.is_file())
+        # "Later" when no folder is chosen yet: no window
+        self.page, asked = notes_page.NotesPage(FakeGallery([]), self.parent), []
         self.where = "later"
-        self.assertIsNone(page.note_menu([str(self.picture())]))
+        self.add_from(other, asked.append)
+        self.assertEqual(asked, [])
 
     def test_a_broken_note_file_is_skipped(self):
         root = self.gallery / "Notes"

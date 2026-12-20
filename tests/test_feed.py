@@ -564,13 +564,15 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.quick_button.text(), viewer_module.SAVED)
         self.assertTrue((self.dir / "mine.mp4").is_file())
         wait_for(lambda: v.quick_button.text() == viewer_module.QUICK)
-        # + Note: the same menu as on the Feed, for the file shown
-        asked = []
-        with patch.object(self.window.notes, "note_menu", lambda paths, button: asked.append((paths, button))):
+        # + Note: the same window as on the Feed, for the file shown
+        asked, told = [], []
+        self.window.notes.set_root(self.dir / "notes")
+        with patch.object(notes_page.NoteWindow, "exec", lambda window: asked.append(window.parent())), \
+                patch.object(viewer_module.QMessageBox, "information", lambda *a: told.append(a[2])):
             self.click(v.note_button)
             QTest.keyClick(v, Qt.Key.Key_Right)
             self.click(v.note_button)
-            self.assertEqual(asked, [([str(clip)], v.note_button), ([str(still)], v.note_button)])
+            self.assertEqual(asked, [v, v])  # over the viewer
             self.assertFalse(v.quick_button.isEnabled())  # a picture
             # an edited picture: the edit is saved first, and Cancel adds nothing
             self.click(v.edit_button)
@@ -579,6 +581,12 @@ class FeedTest(unittest.TestCase):
                 self.click(v.note_button)
                 self.click(v.save_prompt_button)
             self.assertEqual((len(asked), self.window.prompts.prompts), (2, []))
+            v.start_crop(1.0)  # while cropping it says why not
+            self.click(v.note_button)
+            self.click(v.save_prompt_button)
+            self.assertEqual((len(asked), len(told)), (2, 2))
+            self.assertIn("Finish the crop first", told[0])
+            v.cancel_crop()
         with patch.object(v, "leave_ok", lambda: True):
             # without presets the menu leads to the Video page, and the viewer is out of the way
             self.window.go_to_video_page()
@@ -589,6 +597,7 @@ class FeedTest(unittest.TestCase):
         """+ Prompt on the Feed, in the viewer and in the Gallery makes a prompt on the Prompts page."""
         ui, page, saved = self.ui, self.window.gallery, self.window.prompts
         saved.set_root(self.dir / "prompts")
+        self.enterContext(patch.object(saved, "ask_category", lambda _paths: "Mine"))
         path = self.picture("a.png", prompt=json.dumps(GRAPH))
         positive, negative, _settings = comfy.read(path)
         self.assertTrue(positive)
@@ -600,6 +609,7 @@ class FeedTest(unittest.TestCase):
         ui.galleryList.setCurrentRow(0)
         self.click(ui.galleryPromptButton)
         self.assertEqual((saved.prompt.text, saved.prompt.negative, saved.prompt.files), (positive, negative, ["a.png"]))
+        self.assertEqual(saved.prompt.category, "Mine")
         self.click(ui.galleryOpenButton)
         self.click(self.feed.viewer.save_prompt_button)
         self.assertEqual(len(saved.prompts), 2)

@@ -1,0 +1,182 @@
+"""The small windows of + Note and + Prompt (viewer, Feed and Gallery): where should the file go?
+
+Both show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
+CategoryWindow: the category of the new prompt. They only ask; the note or prompt is made by notes_page.py and
+prompts_page.py, and only when Save is chosen.
+"""
+import tempfile
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
+                               QVBoxLayout)
+
+from . import notes, theme
+from .gallery import NO_CATEGORY, same
+from .gallery_page import Task
+
+PICTURE = QSize(150, 150)
+STYLE = """QComboBox { combobox-popup: 0; padding: 4px 10px; }
+QComboBox:hover { background: #363b46; }
+QComboBox::drop-down { width: 28px; border: none; }
+QComboBox::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+QComboBox QAbstractItemView { padding: 4px; outline: none; }
+QComboBox QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QLabel#addPicture { background: #2a2e37; border-radius: 8px; }
+QPushButton#saveButton { background: #3b82f6; color: #ffffff; font-weight: bold; }"""
+
+
+class AddWindow(QDialog):
+    """What both have: the file on the left, room for the question on the right (self.right), Cancel and Save."""
+
+    def __init__(self, paths, parent, title):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setStyleSheet(STYLE)
+        theme.restyle(self)  # the colours above are the dark ones
+        first = Path(paths[0])
+        self.picture = QLabel(self)
+        self.picture.setObjectName("addPicture")
+        self.picture.setFixedSize(PICTURE)
+        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        more = f"\nand {len(paths) - 1} more" if len(paths) > 1 else ""
+        name = QLabel(self)
+        name.setText(name.fontMetrics().elidedText(first.name, Qt.TextElideMode.ElideMiddle, PICTURE.width()) + more)
+        name.setToolTip("\n".join(Path(path).name for path in paths[:20]))
+        name.setProperty("muted", True)
+        self.cancel_button = QPushButton("Cancel", self)
+        self.cancel_button.clicked.connect(self.reject)
+        self.save_button = QPushButton("Save", self)
+        self.save_button.setObjectName("saveButton")
+        self.save_button.setToolTip("Save (Ctrl+Enter)")
+        self.save_button.clicked.connect(self.accept)
+        for button in (self.cancel_button, self.save_button):
+            button.setMinimumSize(100, 34)
+            button.setAutoDefault(False)
+        for keys in ("Ctrl+Return", "Ctrl+Enter"):
+            QShortcut(QKeySequence(keys), self, self.accept)
+
+        left = QVBoxLayout()
+        left.addWidget(self.picture)
+        left.addWidget(name)
+        left.addStretch(1)
+        self.right = QVBoxLayout()
+        self.right.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        top.addLayout(left)
+        top.addLayout(self.right, 1)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        bottom.addWidget(self.cancel_button)
+        bottom.addWidget(self.save_button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+        layout.addLayout(top, 1)
+        layout.addLayout(bottom)
+
+        def small_picture():
+            """In the background: finding a frame in a clip takes a moment."""
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                made = Path(folder) / "small.jpg"
+                return QImage(str(made)) if notes.make_thumb(first, made) else QImage()
+        self.task = Task(small_picture, self)
+        self.task.done.connect(self.show_picture)
+        self.task.start()
+
+    def add_dropdown(self, text):
+        """A dropdown with a line of text above it, at the top of the right side."""
+        combo = QComboBox(self)
+        combo.setMinimumHeight(32)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)  # a long name is cut
+        combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.right.addWidget(QLabel(text, self))
+        self.right.addWidget(combo)
+        return combo
+
+    def show_picture(self, task):
+        if task.result is not None and not task.result.isNull():
+            ratio = self.devicePixelRatioF()
+            picture = QPixmap.fromImage(task.result.scaled(
+                PICTURE * ratio, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            picture.setDevicePixelRatio(ratio)
+            self.picture.setPixmap(picture)
+
+    def ask(self):
+        """Show the window and wait. Returns the answer (see each window), or None when it was cancelled."""
+        accepted = self.exec()
+        self.task.wait()
+        self.deleteLater()
+        return self.answer() if accepted else None
+
+
+class NoteWindow(AddWindow):
+    """saved: the notes there are, as (name, folder). The answer: (folder, "", "") for one of them, or
+    (None, title, text) for a new note."""
+
+    def __init__(self, paths, parent, saved):
+        super().__init__(paths, parent, "Add to note")
+        self.resize(560, 370)
+        self.choice = self.add_dropdown("Add to")
+        self.choice.addItem("New note", None)
+        for name, folder in saved:
+            self.choice.addItem(name, str(folder))
+            self.choice.setItemData(self.choice.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
+        self.title = QLineEdit(self)
+        self.title.setPlaceholderText("Title")
+        self.text = QPlainTextEdit(self)
+        self.text.setPlaceholderText("Write your notes here, or leave it empty")
+        self.text.setTabChangesFocus(True)
+        self.title.returnPressed.connect(self.text.setFocus)  # Enter goes on to the text
+        self.kept = QLabel("A copy is added to this note. Its title and text stay as they are.", self)
+        self.kept.setProperty("muted", True)
+        self.kept.setWordWrap(True)
+        self.right.addWidget(self.title)
+        self.right.addWidget(self.text, 1)
+        self.right.addWidget(self.kept)
+        self.right.addStretch(0)
+        self.choice.currentIndexChanged.connect(self.show_choice)
+        self.show_choice()
+        self.title.setFocus()
+
+    def show_choice(self, *_):
+        new = self.choice.currentData() is None
+        self.title.setVisible(new)
+        self.text.setVisible(new)
+        self.kept.setVisible(not new)
+
+    def answer(self):
+        folder = self.choice.currentData()
+        return (folder, "", "") if folder else (None, self.title.text().strip(), self.text.toPlainText())
+
+
+class CategoryWindow(AddWindow):
+    """names: the categories there are; suggested: the one chosen at first. The answer: a category's name, which can be
+    a new one, or "" for none."""
+
+    def __init__(self, paths, parent, names, suggested=""):
+        super().__init__(paths, parent, "Save as a prompt")
+        self.resize(480, 260)
+        self.names = names
+        self.choice = self.add_dropdown("Category")
+        self.choice.setEditable(True)
+        self.choice.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.choice.addItems([NO_CATEGORY, *names])
+        self.choice.setCurrentText(suggested or NO_CATEGORY)
+        self.choice.lineEdit().returnPressed.connect(self.accept)
+        hint = QLabel("Pick one, or type the name of a new one.", self)
+        hint.setProperty("muted", True)
+        hint.setWordWrap(True)
+        self.right.addWidget(hint)
+        self.right.addStretch(1)
+        self.choice.setFocus()
+        self.choice.lineEdit().selectAll()  # so typing replaces it
+
+    def answer(self):
+        name = self.choice.currentText().strip()
+        if not name or same(name, NO_CATEGORY):
+            return ""
+        return next((known for known in self.names if same(known, name)), name)  # in the spelling it has already

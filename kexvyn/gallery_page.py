@@ -182,7 +182,7 @@ class GalleryPage(QObject):
     metadataWanted = Signal(str)  # a file whose metadata should be shown
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
-    noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
+    noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
     promptWanted = Signal(list)  # files to make new prompts of, on the Prompts page
     shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]

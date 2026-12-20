@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QDragLeaveEvent, QDropEvent, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
-from kexvyn import gallery, notes, prompts, prompts_page, widgets
+from kexvyn import add_window, gallery, notes, prompts, prompts_page, widgets
 
 APP = QApplication.instance() or QApplication([])
 
@@ -26,6 +26,7 @@ class PromptsTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
         self.messages, self.questions, self.copied = [], [], []
+        self.category = ""  # what + Prompt's window is answered with
         self.asked, self.over = [], "cancel"  # text is there already: the times asked, and the answer
         self.answer, self.where, self.places = QMessageBox.StandardButton.Yes, "choose", []
         self.root = self.dir / "Prompts å"
@@ -54,6 +55,7 @@ class PromptsTest(unittest.TestCase):
                 (gallery, "to_system_trash", to_bin), (gallery, "system_trash_usable", lambda _path: True),
                 (widgets.QGuiApplication, "clipboard", lambda: clipboard),
                 (prompts_page.PromptsPage, "where_dialog", where_dialog),
+                (prompts_page.PromptsPage, "ask_category", lambda _page, _paths: self.category),
                 (prompts_page.QFileDialog, "getExistingDirectory", lambda *a: str(self.root))):
             self.enterContext(patch.object(target, name, fake))
         self.parent = QWidget()
@@ -98,7 +100,7 @@ class PromptsTest(unittest.TestCase):
         self.click(self.ui.newPromptButton)
         self.assertEqual((len(self.places), len(self.cards())), (3, 2))  # not asked again
         # remembered, and a changed folder moves nothing
-        self.assertEqual(self.page.save(), {"prompts_folder": str(self.root)})
+        self.assertEqual(self.page.save()["prompts_folder"], str(self.root))
         again = prompts_page.PromptsPage(self.parent)
         again.restore(self.page.save())
         again.shown()
@@ -363,6 +365,44 @@ class PromptsTest(unittest.TestCase):
             self.page.new_from_files([first])
         self.assertIn("a.png: disk full", self.messages.pop())
         self.assertIsNone(QApplication.overrideCursor())
+
+    def test_the_category_of_new_prompts(self):
+        """+ Prompt asks for the category in a window, and suggests the last one."""
+        self.page.set_root(self.root)
+        first = self.with_prompts("a.png", "a field", "")
+        self.category = None  # Cancel
+        self.page.new_from_files([first])
+        self.assertEqual(prompts.load_all(self.root), [])
+        self.category = "Places"
+        self.page.new_from_files([first, self.with_prompts("b.png", "a hill", "")])
+        self.assertEqual([prompt.category for prompt in prompts.load_all(self.root)], ["Places", "Places"])
+        self.assertEqual((self.categories(), self.page.save()["prompt_category"]),
+                         (["All (2)", "Uncategorized (0)", "Places (2)"], "Places"))
+        # the window itself
+        seen = []
+
+        def ask(act, suggested="Places"):
+            window = add_window.CategoryWindow([first], self.parent, ["Pets", "Places"], suggested)
+            seen[:] = [window.choice.currentText(), window.choice.count()]
+
+            def fake_exec():
+                window.show()
+                act(window)
+                return window.result()
+            with patch.object(window, "exec", fake_exec):
+                return window.ask()
+
+        def type_name(text):
+            def act(window):
+                window.choice.lineEdit().selectAll()
+                QTest.keyClicks(window.choice.lineEdit(), text)
+                QTest.keyClick(window.choice.lineEdit(), Qt.Key.Key_Return)
+            return act
+        self.assertEqual((ask(lambda window: window.save_button.click()), seen), ("Places", ["Places", 3]))
+        self.assertEqual((ask(lambda window: window.save_button.click(), ""), seen[0]), ("", "Uncategorized"))
+        self.assertIsNone(ask(lambda window: window.cancel_button.click()))
+        self.assertEqual(ask(type_name("Night sky")), "Night sky")  # a new one
+        self.assertEqual(ask(type_name("pets")), "Pets")  # one there is, in its own spelling
 
     # ----- categories and search
     def categories(self):

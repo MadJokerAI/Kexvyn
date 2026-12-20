@@ -8,19 +8,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QToolTip
+from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QToolTip
 
 from . import notes
+from .add_window import NoteWindow
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, show_in_folder
-from .new_note import NewNoteWindow
 from .viewer import Kept
 from .widgets import load_ui
 
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
 SAVE_PAUSE = 600  # milliseconds after the last key before the note is saved
-MENU_NOTES = 15  # notes offered by "+ Note", the most recently changed first
 NAME_WIDTH = 100  # the least room for a file's name below its thumbnail; a longer one is shortened
 FILES_HEIGHT = 188  # the buttons and thumbnails below the divider, until it is dragged
 
@@ -117,12 +116,12 @@ class NotesPage(QObject):
         if answer == "gallery":
             self.set_root(place)
             return True
-        return answer == "choose" and self.choose_folder()
+        return answer == "choose" and self.choose_folder(window=QApplication.activeWindow())
 
     def where_dialog(self, place):
         """The question itself: "gallery", "choose" or "later". Tests answer it in its place."""
         box = QMessageBox(QMessageBox.Icon.Question, "Notes & Ideas", "Where should your notes be saved?",
-                          parent=self.ui)
+                          parent=QApplication.activeWindow() or self.ui)  # + Note can be clicked in the viewer
         box.setInformativeText(
             (f"In the Gallery, they get their own Notes folder:\n{place}\n\n" if place else "") +
             "You can change it later with the button at the bottom of the Notes page.")
@@ -394,42 +393,26 @@ class NotesPage(QObject):
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Add to note", "\n".join(lines))
 
-    # ----- "+ Note" from the Gallery and the Feed
-    def note_menu(self, paths, parent=None):
-        """A menu: New note, then the most recent notes. Picking one adds the files to it.
-        None when there is no notes folder (the user answered "Later")."""
-        if not self.ask_where():
-            return None
+    # ----- "+ Note" from the Gallery, the Feed and the viewer
+    def add_from(self, paths, button):
+        """Ask which note the files go in, over the window the button is in: a new one or a saved one."""
+        if not self.ask_where():  # "Later" was answered
+            return
         self.reload()
-        menu = QMenu(parent)
-        new = menu.addAction("New note")
-        window = parent.window() if parent is not None else self.ui  # the new note's window opens over it
-        new.triggered.connect(lambda: self.add_to_new(paths, window))
-        if self.notes:
-            menu.addSeparator()
-        for note in self.notes[:MENU_NOTES]:
-            action = menu.addAction(note.title or f"Untitled ({when(note.made)})")
-            action.triggered.connect(lambda _=False, folder=note.folder: self.add_to(paths, folder))
-        return menu
-
-    def offer_menu(self, paths, button):
-        """Show the menu under the button that was clicked."""
-        menu = self.note_menu(paths, button)
-        if menu is not None:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
-    def add_to_new(self, paths, window):
-        """Ask for a title and a text, then make a note with them and the files. Cancel makes nothing."""
-        answer = NewNoteWindow(paths, window).ask()
+        saved = [(note.title or f"Untitled ({when(note.made)})", note.folder) for note in self.notes]
+        answer = NoteWindow(paths, button.window(), saved).ask()
         if answer is None:
             return
-        before = self.note
-        self.new_note()
-        if self.note is None or self.note is before:
-            return  # it could not be made, and that was said
-        self.note.title, self.note.text = answer
-        self.write_note()
-        self.add_to(paths, self.note.folder)
+        folder, title, text = answer
+        if folder is None:
+            before = self.note
+            self.new_note()
+            if self.note is None or self.note is before:
+                return  # it could not be made, and that was said
+            self.note.title, self.note.text = title, text
+            self.write_note()
+            folder = self.note.folder
+        self.add_to(paths, folder)
 
     def add_to(self, paths, folder):
         """Add the files to that note, and say so where the mouse is."""

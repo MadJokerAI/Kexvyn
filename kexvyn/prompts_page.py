@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListVie
                                QToolTip)
 
 from . import comfy, gallery, notes, prompts, theme
+from .add_window import CategoryWindow
 from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
 from .notes_page import SAVE_PAUSE, when
@@ -42,6 +43,7 @@ class PromptsPage(QObject):
         self.view = None  # the category shown: its name, "" for No category, None for All
         self.words = ""  # what is searched for
         self.view_before = None  # the category to go back to when the search ends
+        self.last_category = ""  # the one + Prompt saved in last, suggested the next time
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.window = None  # the one that Show its prompts opens, made the first time
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
@@ -146,11 +148,13 @@ class PromptsPage(QObject):
         return "documents" if clicked is documents else "choose" if clicked is choose else "later"
 
     def save(self):
-        return {"prompts_folder": self.chosen}
+        return {"prompts_folder": self.chosen, "prompt_category": self.last_category}
 
     def restore(self, data):
         if isinstance(data.get("prompts_folder"), str):
             self.chosen = data["prompts_folder"]
+        if isinstance(data.get("prompt_category"), str):
+            self.last_category = data["prompt_category"]
 
     # ----- the cards
     def say(self, text):
@@ -234,13 +238,26 @@ class PromptsPage(QObject):
         self.ui.promptTitleEdit.setFocus()
         return self.prompt
 
+    def ask_category(self, paths):
+        """The category for + Prompt: its name, "" for none, or None when Cancel was picked."""
+        last = next((name for name in self.categories if same(name, self.last_category)), "")  # it may be gone by now
+        return CategoryWindow(paths, self.window_used(), self.categories, last).ask()
+
     def new_from_files(self, paths):
         """+ Prompt on the Feed, in the viewer and in the Gallery: a new prompt with the texts stored in the file and a
-        copy of it. Files with the same texts share one prompt; a file without any gets one with empty texts."""
+        copy of it. Files with the same texts share one prompt; a file without any gets one with empty texts.
+        Their category is asked for first."""
         paths = [path for path in paths if notes.usable(path)]
         if not paths or not self.ask_where():
             return
-        self.save_now()
+        self.reload()  # the categories there are now
+        category = self.ask_category(paths)
+        if category is None:
+            return
+        if category and category not in self.categories and not self.change_categories(prompts.add_category, category):
+            return
+        self.last_category = category
+        self.changed.emit()
         made, failed, texts = {}, [], False  # made: (positive, negative), or the file when it has none -> its prompt
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # reading and copying a long clip takes a moment
         try:
@@ -250,7 +267,7 @@ class PromptsPage(QObject):
                     found = (positive, negative) if positive or negative else path
                     if found not in made:
                         prompt = prompts.new_prompt(self.chosen)
-                        prompt.text, prompt.negative = positive, negative
+                        prompt.text, prompt.negative, prompt.category = positive, negative, category
                         prompt.save()
                         made[found] = prompt
                     texts = texts or found != path

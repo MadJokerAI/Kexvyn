@@ -223,7 +223,7 @@ class TickDelegate(QStyledItemDelegate):
 
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
-    noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
+    noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
     promptWanted = Signal(list)  # files to make new prompts of, on the Prompts page
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(list, object)  # files to make a clean copy of, and the function told how it goes
