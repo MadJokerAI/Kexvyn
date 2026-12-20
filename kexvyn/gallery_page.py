@@ -28,7 +28,10 @@ NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
 VERSION_THUMB = 84  # the height of the pictures in the Versions strip
-BADGE_RING, BADGE_MARK = "#3e88ff", "#3b82f6"  # the merge badge's ring and symbol, as in the Kexvyn logo
+BADGE_SIZES = (22, 33, 44)  # pixels across: Small, Medium and Large
+# The badges on thumbnails: the ring and the symbol in the Kexvyn logo's colours, until changed in Settings
+BADGE_DEFAULT = {"ring": "#3e88ff", "mark": "#3b82f6", "size": 44}
+BADGE_ICONS = {"merge": "merge", "edit": "pencil"}  # a merged clip, and a file with edited versions
 
 
 def ring_gradient(colour, start, end):
@@ -40,19 +43,50 @@ def ring_gradient(colour, start, end):
     return gradient
 
 
-def badge_picture(ring, mark, size=44, ratio=2.0):
-    """The merge badge alone, as Settings shows it."""
-    picture = QPixmap(round(size * ratio), round(size * ratio))
+def badge_picture(kind, look, ratio=2.0):
+    """One badge alone, in the middle of a square as big as the largest one, as Settings shows it."""
+    side = max(BADGE_SIZES)
+    picture = QPixmap(round(side * ratio), round(side * ratio))
     picture.fill(Qt.GlobalColor.transparent)
     painter = QPainter(picture)
-    scale = ratio * size / 44  # the badge is 44 px across in the Gallery
-    pad = round(6 * scale)  # draw_badge leaves this gap at the top; moved up to fill the picture
-    painter.translate(0, -pad)
-    GalleryPage.draw_badge(painter, picture.width() + pad, 1, scale, icon="merge", scale=2, logo=True,
-                           ring=ring, mark=mark)
+    gap = (side - look["size"]) / 2 * ratio
+    draw_badge(painter, picture.width() - gap, gap, 1, ratio, kind, look)
     painter.end()
     picture.setDevicePixelRatio(ratio)
     return picture
+
+
+def badge_width(painter, count, ratio, size):
+    """How wide a badge is, with its number when there is more than one. Also sets the number's font."""
+    font = painter.font()
+    font.setPixelSize(max(1, round((8 + size * 0.18) * ratio)))
+    font.setBold(True)
+    painter.setFont(font)
+    number = painter.fontMetrics().horizontalAdvance(str(count)) + round(size * 0.18 * ratio) if count > 1 else 0
+    return round(size * ratio) + number
+
+
+def draw_badge(painter, right, top, count, ratio, kind, look, size=None):
+    """A dark badge with a ring like the K logo's frame (bright, fading to near black), a symbol, and the number
+    when count is more than one. right, top: where its corner is. Returns where it starts, for the next one."""
+    size = size or look["size"]
+    width, side = badge_width(painter, count, ratio, size), round(size * ratio)
+    box = QRectF(right - width, top, width, side)
+    line = max(1.5, 3 * size / 44) * ratio
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(QColor(0, 0, 0, 200))
+    painter.setPen(QPen(QBrush(ring_gradient(look["ring"], box.topLeft(), box.bottomRight())), line))
+    painter.drawRoundedRect(box.adjusted(line / 2, line / 2, -line / 2, -line / 2), (side - line) / 2, (side - line) / 2)
+    symbol, gap = size * 14 / 22, size * 4 / 22 * ratio
+    # into an exact square: the icon is made for sharp screens and would otherwise be drawn at its own size
+    drawn = icons.pixmap(BADGE_ICONS[kind], look["mark"], symbol, ratio)
+    place = QRectF(box.left() + gap, top + gap, symbol * ratio, symbol * ratio)
+    painter.drawPixmap(place, drawn, QRectF(drawn.rect()))
+    if count > 1:
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(QRectF(box.left() + side - gap * 0.6, top, width - side + gap * 0.6, side),
+                         Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, str(count))
+    return box.left()
 
 
 VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
@@ -205,7 +239,7 @@ class GalleryPage(QObject):
         self.filling = False
         self.closing = False
         self.waiting = []  # list rows whose pictures are still to be loaded
-        self.badge_ring, self.badge_mark = BADGE_RING, BADGE_MARK  # the merge badge's colours, set in Settings
+        self.badges = {kind: dict(BADGE_DEFAULT) for kind in BADGE_ICONS}  # their colours and sizes, set in Settings
         self.picture_timer = QTimer(self, interval=0)
         self.picture_timer.timeout.connect(self.load_some_pictures)
 
@@ -316,12 +350,16 @@ class GalleryPage(QObject):
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
                 "gallery_split": self.widths,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
-                "merge_badge_ring": self.badge_ring, "merge_badge_mark": self.badge_mark}
+                **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()}}
 
     def restore(self, data):
-        for key, name in (("merge_badge_ring", "badge_ring"), ("merge_badge_mark", "badge_mark")):
-            if isinstance(data.get(key), str) and QColor.isValidColorName(data[key]):
-                setattr(self, name, data[key])
+        for kind, look in self.badges.items():
+            for part in ("ring", "mark"):
+                colour = data.get(f"{kind}_badge_{part}")
+                if isinstance(colour, str) and QColor.isValidColorName(colour):
+                    look[part] = colour
+            if data.get(f"{kind}_badge_size") in BADGE_SIZES:
+                look["size"] = int(data[f"{kind}_badge_size"])
         if isinstance(data.get("gallery_export_folder"), str):
             self.export_folder = data["gallery_export_folder"]
         if data.get("gallery_export_how") in ("file", "all", "zip"):
@@ -972,50 +1010,28 @@ class GalleryPage(QObject):
         for image in images:
             painter.drawImage(x, 0, image)
             x += image.width() + gap
-        right = whole.width()
-        if item.get("merged"):  # a merged clip: a big merge mark in the top right corner
-            right = self.draw_badge(painter, right, 1, ratio, icon="merge", scale=2, logo=True,
-                                    ring=self.badge_ring, mark=self.badge_mark)
-        count = len(self.edits_of(item))
-        if count:  # edited versions: a pencil in the top right corner (left of the merge mark), with how many
-            self.draw_badge(painter, right, count, ratio)
+        self.draw_badges(painter, item, whole.width(), height, ratio)
         painter.end()
         whole.setDevicePixelRatio(ratio)
         return whole
 
-    @staticmethod
-    def draw_badge(painter, right, count, ratio, icon="pencil", scale=1, logo=False, ring=BADGE_RING, mark=BADGE_MARK):
-        """A small dark pill with a pencil (and a number), like the Feed's badges, ending at right.
-        scale: 2 for twice the size. logo: a ring like the K logo's frame (bright blue fading to near black)
-        and a mark in the K's blue, or the ring and mark colours given. Returns where it starts, for the next
-        badge to go left of it."""
-        side, pad = round(22 * scale * ratio), round(6 * ratio)
-        font = painter.font()
-        font.setPixelSize(round(12 * ratio))
-        font.setBold(True)
-        painter.setFont(font)
-        text = str(count) if count > 1 else ""
-        text_width = painter.fontMetrics().horizontalAdvance(text) + round(4 * ratio) if text else 0
-        box = QRect(right - pad - side - text_width, pad, side + text_width, side)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 200 if logo else 170))
-        if logo:
-            width = 3 * ratio
-            painter.setPen(QPen(QBrush(ring_gradient(ring, QPointF(box.topLeft()), QPointF(box.bottomRight()))), width))
-            painter.drawRoundedRect(QRectF(box).adjusted(width / 2, width / 2, -width / 2, -width / 2),
-                                    (side - width) / 2, (side - width) / 2)
-        else:
-            painter.drawRoundedRect(box, side / 2, side / 2)
-        symbol = round(14 * scale * ratio)
-        # into an exact square: the icon is made for sharp screens and would otherwise be drawn at its own size
-        painter.drawPixmap(QRect(box.left() + (side - symbol) // 2, box.top() + (side - symbol) // 2, symbol, symbol),
-                           icons.pixmap(icon, mark if logo else "#ffffff", 14 * scale, ratio))
-        if text:
-            painter.setPen(QColor("#ffffff"))
-            painter.drawText(QRect(box.left() + side - round(4 * ratio), box.top(), text_width, side),
-                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
-        return box.left()
+    def draw_badges(self, painter, item, width, height, ratio):
+        """In the top right corner: a merged clip's badge, and to the left of it, for a file with edited
+        versions, a pencil with how many. On a small thumbnail they get smaller, so the picture still shows."""
+        count = len(self.edits_of(item))
+        shown = [("merge", 1)] if item.get("merged") else []
+        shown += [("edit", count)] if count else []
+        if not shown:
+            return
+        tallest = max(self.badges[kind]["size"] for kind, _many in shown) * ratio
+        fit, pad = min(1, height / 2 / tallest), 6 * ratio
+        while fit > 0.2 and sum(badge_width(painter, many, ratio, self.badges[kind]["size"] * fit) + pad * fit
+                                for kind, many in shown) > width - pad * fit:
+            fit *= 0.95  # a little smaller until they fit beside each other
+        right, pad = width, pad * fit
+        for kind, many in shown:
+            look = self.badges[kind]
+            right = draw_badge(painter, right - pad, pad, many, ratio, kind, look, look["size"] * fit)
 
     @staticmethod
     def edits_of(item):
@@ -1032,10 +1048,10 @@ class GalleryPage(QObject):
         room = view.contentsRect().width() - view.verticalScrollBar().sizeHint().width()
         view.setIconSize(QSize(max(60, room - 30), self.ui.gallerySizeSlider.value()))
 
-    def set_badge_colours(self, ring, mark):
-        """New merge badge colours, from Settings: the thumbnails are drawn again."""
-        if (ring, mark) != (self.badge_ring, self.badge_mark):
-            self.badge_ring, self.badge_mark = ring, mark
+    def set_badge(self, kind, **look):
+        """A badge's new ring, mark or size, from Settings: the thumbnails are drawn again."""
+        if self.badges[kind] != self.badges[kind] | look:
+            self.badges[kind] |= look
             self.fill_list()
             self.changed.emit()
 
@@ -1139,6 +1155,10 @@ class GalleryPage(QObject):
     def show_made_from(self, link):
         """A "Made from" link: show that item, in its own gallery folder."""
         root, _, item_id = link.rpartition("|")
+        self.show_item(root, item_id)
+
+    def show_item(self, root, item_id):
+        """Select this item, in its own gallery folder, with nothing left on that could hide it."""
         if self.gallery is None or not same_folder(self.gallery.root, root):
             listed = self.listed(root)
             if listed is None:
@@ -1151,6 +1171,9 @@ class GalleryPage(QObject):
             return
         for check in (self.ui.galleryEditedCheck, self.ui.galleryMergedCheck):  # or they could hide it
             check.setChecked(False)
+        if self.find.term():
+            self.find.close()
+        self.model = self.lora = ""
         self.view = item["category"], item["subcategory"]
         self.selected = item_id
         self.refresh()

@@ -4762,29 +4762,123 @@ class AppTest(unittest.TestCase):
         with self.assertRaisesRegex(updates.UpdateError, "did not match"):
             updates.download(self.release(good=False))
 
-    def test_merge_badge_colours(self):
-        window, page = self.window, self.window.gallery
+    def test_badge_colours_and_sizes(self):
+        window = self.window
         window.show_app_settings()
-        dialog = window.settings_dialog
-        self.assertEqual((page.badge_ring, page.badge_mark), (gallery_page.BADGE_RING, gallery_page.BADGE_MARK))
-        self.assertFalse(dialog.badgeDefaultButton.isEnabled())  # already the default
-        self.assertFalse(dialog.badgePreview.pixmap().isNull())
-        before = dialog.badgePreview.pixmap().toImage()
-        middle = before.pixelColor(before.width() // 2, before.height() // 2)  # on the merge symbol's line
-        self.assertTrue(middle.blue() > 200 and middle.red() < 120, middle.name())  # drawn, in the K's blue
-        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor("#ff0000")):
-            self.click(dialog.badgeRingButton)
-        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor()):  # the picker cancelled
-            self.click(dialog.badgeMarkButton)
-        self.assertEqual((page.badge_ring, page.badge_mark), ("#ff0000", gallery_page.BADGE_MARK))
-        self.assertNotEqual(dialog.badgePreview.pixmap().toImage(), before)
-        self.assertTrue(dialog.badgeDefaultButton.isEnabled())
+        for kind, name in (("merge", "badge"), ("edit", "editBadge")):
+            dialog, page = window.settings_dialog, window.gallery
+            part = lambda end: getattr(dialog, name + end)  # noqa: E731
+            self.assertEqual(page.badges[kind], gallery_page.BADGE_DEFAULT)
+            self.assertFalse(part("DefaultButton").isEnabled())  # already the default
+            before = part("Preview").pixmap().toImage()
+            middle = range(before.width() // 4, before.width() * 3 // 4)  # it is square
+            blue = any(before.pixelColor(x, y).blue() > 200 for x in middle for y in middle)
+            self.assertTrue(blue, kind)  # the symbol is drawn, in the K's blue
+            with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor("#ff0000")):
+                self.click(part("RingButton"))
+            with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor()):  # the picker cancelled
+                self.click(part("MarkButton"))
+            part("SizeCombo").setCurrentIndex(0)
+            part("SizeCombo").activated.emit(0)
+            self.assertEqual(page.badges[kind], gallery_page.BADGE_DEFAULT | {"ring": "#ff0000", "size": 22})
+            self.assertNotEqual(part("Preview").pixmap().toImage(), before)
+            self.assertEqual(part("Preview").pixmap().size(), before.size())  # the row doesn't move
+            self.assertTrue(part("DefaultButton").isEnabled())
+        self.click(window.settings_dialog.badgeDefaultButton)  # each has its own
+        self.assertEqual(window.gallery.badges["merge"], gallery_page.BADGE_DEFAULT)
         window.save_state()
         self.restart()
-        self.assertEqual(self.window.gallery.badge_ring, "#ff0000")  # remembered
+        self.assertEqual(self.window.gallery.badges["merge"], gallery_page.BADGE_DEFAULT)  # remembered
+        self.assertEqual(self.window.gallery.badges["edit"], gallery_page.BADGE_DEFAULT | {"ring": "#ff0000", "size": 22})
+
+    def test_badge_settings_from_0_8_0_and_bad_ones(self):
+        page = self.window.gallery
+        page.restore({"merge_badge_ring": "#00ff00", "merge_badge_mark": "#112233"})  # all that 0.8.0 saved
+        self.assertEqual(page.badges["merge"], {"ring": "#00ff00", "mark": "#112233", "size": 44})
+        page.restore({"edit_badge_ring": "no colour", "edit_badge_size": 5000})
+        self.assertEqual(page.badges["edit"], gallery_page.BADGE_DEFAULT)
+
+    def test_badges_leave_the_picture_in_sight(self):
+        """Both badges together never fill a small thumbnail, whatever their size."""
+        page = self.window.gallery
+        item = {"merged": True, "edits": [{"path": "a"}] * 12}
+        for width, height in ((50, 50), (89, 50), (178, 100), (533, 300)):
+            image = QImage(width, height, QImage.Format.Format_RGB32)
+            image.fill(QColor("#ffffff"))
+            painter = QPainter(image)
+            page.draw_badges(painter, item, width, height, 1.0)
+            painter.end()
+            dark = [(x, y) for x in range(width) for y in range(height) if image.pixelColor(x, y).lightness() < 250]
+            self.assertTrue(dark)
+            self.assertLess(max(y for _x, y in dark), height * 0.65)
+            self.assertGreaterEqual(min(x for x, _y in dark), 0)
+            self.assertTrue(all(image.pixelColor(0, y).lightness() > 250 for y in range(height)))  # room on the left
+
+    def test_show_in_gallery_after_editing_one_file(self):
+        self.open_gallery()
+        ui, window = self.ui, self.window
+        self.gallery_add(self.clip())
+        self.gallery_add(self.picture("fox.png"))
+        self.gallery_add(self.picture("owl.png"))
+        page, button = window.gallery, ui.showInGalleryButton
+        ui.galleryList.setCurrentRow(1)
+        self.click(ui.galleryEditButton)
+        self.add_logo()
+        self.assertTrue(button.isHidden())
+        self.save_from_gallery("item")
+        self.assertFalse(button.isHidden())
+        self.assertIs(ui.pages.currentWidget(), ui.videoPage)  # the setting is off: it stays here
+        page.selected = None
+        ui.galleryEditedCheck.setChecked(True)
+        self.click(button)
+        self.assertIs(ui.pages.currentWidget(), ui.galleryPage)
+        self.assertEqual(page.current()["id"], "0002")
+        self.assertEqual(ui.galleryVersionsList.count(), 2)  # with the new version there
+        self.assertFalse(ui.galleryEditedCheck.isChecked())
+        # another file selected: the button goes
+        ui.galleryList.setCurrentRow(2)
+        self.click(ui.galleryEditButton)
+        self.assertTrue(button.isHidden())
+        # two files: no button, and it never goes to the Gallery by itself
+        window.back_to_gallery, window.when_done = True, "folder"
+        with patch.object(kexvyn_app, "show_in_folder") as folder:
+            for item in window.items():
+                item.setCheckState(Qt.CheckState.Checked)
+            self.save_from_gallery("item")
+            self.assertTrue(button.isHidden())
+            self.assertIs(ui.pages.currentWidget(), ui.videoPage)
+            self.assertEqual(folder.call_count, 1)
+            # one, with the setting on: the Gallery, in place of the folder
+            window.items()[0].setCheckState(Qt.CheckState.Unchecked)
+            self.save_from_gallery("item")
+            self.assertIs(ui.pages.currentWidget(), ui.galleryPage)
+            self.assertEqual((page.current()["id"], folder.call_count), ("0003", 1))
+            # a save that fails stays where it is
+            self.click(ui.imagesPageButton)
+            with patch.object(kexvyn_app.images.Exporter, "export", side_effect=RuntimeError("The disk is full.")):
+                self.save_from_gallery("item")
+            self.assertIs(ui.pages.currentWidget(), ui.videoPage)
+            self.assertTrue(button.isHidden())
+            self.boxes.clear()
+            # gone to another page while it saves: it stays there
+            with patch.object(type(window.gallery), "show_item") as shown:
+                started = window.start
+
+                def start_and_leave():
+                    started()
+                    ui.notesPageButton.click()
+                with patch.object(self, "click", lambda b: start_and_leave() if b is ui.startButton else b.click()):
+                    self.save_from_gallery("item")
+                shown.assert_not_called()
+            self.assertIs(ui.pages.currentWidget(), window.notes.ui)
+        # the setting is remembered
+        window.save_state()
+        self.restart()
+        self.assertTrue(self.window.back_to_gallery)
         self.window.show_app_settings()
-        self.click(self.window.settings_dialog.badgeDefaultButton)
-        self.assertEqual(self.window.gallery.badge_ring, gallery_page.BADGE_RING)
+        self.assertTrue(self.window.settings_dialog.backToGalleryCheck.isChecked())
+        self.window.settings_dialog.backToGalleryCheck.click()
+        self.assertFalse(self.window.back_to_gallery)
 
     def test_update_check_and_install(self):
         ui, window = self.ui, self.window
@@ -4813,7 +4907,7 @@ class AppTest(unittest.TestCase):
             wait_for(lambda: quits)
         self.assertEqual(ran[0].read_bytes(), b"installer " * 5000)
         self.assertIn("Installing", update.updateStatusLabel.text())
-        self.click(dialog.checkUpdatesAtStartCheck)
+        dialog.checkUpdatesAtStartCheck.click()  # its middle can be past its text
         window.save_state()
         self.assertTrue(json.loads(self.state_file.read_text())["check_updates_at_start"])
 

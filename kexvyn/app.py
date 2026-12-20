@@ -33,7 +33,7 @@ from .projects_page import ProjectsPage
 from .prompts_page import PromptsPage
 from .share import ShareCopy
 from .viewer import SAVED, SIZE_PICTURE, SIZE_WINDOW
-from .gallery_page import (BADGE_MARK, BADGE_RING, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
+from .gallery_page import (BADGE_DEFAULT, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
@@ -455,6 +455,8 @@ class MainWindow(QObject):
         self.page_row_widget = self.page_row.parentWidget()
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
         self.metadata_start = "last"  # or "Keep" or "Remove": what the Metadata tab is on when Kexvyn starts
+        self.back_to_gallery = False  # Settings: open the Gallery after editing one of its files
+        self.edited = None  # (file, its gallery folder, its item id) of the one Gallery file saved last, or None
         self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
         self.sound = None  # made the first time it is played
         self.last_saved = ""  # the newest file of the job running
@@ -577,6 +579,7 @@ class MainWindow(QObject):
 
         ui.previewButton.clicked.connect(self.toggle_playback)
         ui.startButton.clicked.connect(self.start)
+        ui.showInGalleryButton.clicked.connect(self.show_in_gallery)
         ui.cancelButton.clicked.connect(self.cancel)
         ui.startButton.setEnabled(True)
         ui.cancelButton.setEnabled(False)
@@ -663,7 +666,8 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "page_order": self.page_order, "start_page": self.start_page, "last_page": self.page_name(),
-                 "when_done": self.when_done, "metadata_start": self.metadata_start,
+                 "when_done": self.when_done, "back_to_gallery": self.back_to_gallery,
+                 "metadata_start": self.metadata_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
@@ -802,6 +806,8 @@ class MainWindow(QObject):
             self.start_page = data["start_page"]
         if data.get("when_done") in settings_choices.values("whenDoneCombo"):
             self.when_done = data["when_done"]
+        if isinstance(data.get("back_to_gallery"), bool):
+            self.back_to_gallery = data["back_to_gallery"]
         if data.get("last_page") in PAGE_BUTTONS:
             self.last_page = data["last_page"]
         if isinstance(data.get("check_updates_at_start"), bool):
@@ -906,6 +912,10 @@ class MainWindow(QObject):
         self.save_timer.start()
         if what == "sound":
             self.play_done_sound()  # so you hear what it is
+
+    def pick_back_to_gallery(self, on):
+        self.back_to_gallery = on
+        self.save_timer.start()
 
     def play_done_sound(self):
         if self.sound is None:
@@ -1022,10 +1032,13 @@ class MainWindow(QObject):
             dialog.showGallerySettingsCheck.toggled.connect(lambda on: self.show_part("show_gallery_settings", on))
             dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
             dialog.checkUpdatesAtStartCheck.toggled.connect(self.pick_update_check)
-            dialog.badgeRingButton.clicked.connect(lambda: self.pick_badge_colour("ring"))
-            dialog.badgeMarkButton.clicked.connect(lambda: self.pick_badge_colour("mark"))
-            dialog.badgeDefaultButton.clicked.connect(
-                lambda: (self.gallery.set_badge_colours(BADGE_RING, BADGE_MARK), self.show_badge()))
+            for kind in self.gallery.badges:
+                ring, mark, size, default, _preview = self.badge_controls(kind)
+                ring.clicked.connect(lambda _=False, k=kind: self.pick_badge_colour(k, "ring"))
+                mark.clicked.connect(lambda _=False, k=kind: self.pick_badge_colour(k, "mark"))
+                size.activated.connect(lambda _row, k=kind, s=size: self.change_badge(k, size=s.currentData()))
+                default.clicked.connect(lambda _=False, k=kind: self.change_badge(k, **BADGE_DEFAULT))
+            dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
@@ -1040,7 +1053,8 @@ class MainWindow(QObject):
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
         dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
-        self.show_badge()
+        self.show_badges()
+        dialog.backToGalleryCheck.setChecked(self.back_to_gallery)
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
@@ -1064,21 +1078,29 @@ class MainWindow(QObject):
         dialog.raise_()
         dialog.activateWindow()
 
-    def pick_badge_colour(self, part):
-        """Settings: the colour of the merge badge's ring or symbol, from the colour picker."""
-        gallery = self.gallery
-        now = gallery.badge_ring if part == "ring" else gallery.badge_mark
-        colour = QColorDialog.getColor(QColor(now), self.settings_dialog,
+    def badge_controls(self, kind):
+        """The Settings row of a Gallery badge: "merge" or "edit"."""
+        name = {"merge": "badge", "edit": "editBadge"}[kind]
+        return [getattr(self.settings_dialog, name + part)
+                for part in ("RingButton", "MarkButton", "SizeCombo", "DefaultButton", "Preview")]
+
+    def pick_badge_colour(self, kind, part):
+        """Settings: the colour of a badge's ring or symbol ("mark"), from the colour picker."""
+        colour = QColorDialog.getColor(QColor(self.gallery.badges[kind][part]), self.settings_dialog,
                                        "Ring colour" if part == "ring" else "Symbol colour")
         if colour.isValid():
-            gallery.set_badge_colours(colour.name() if part == "ring" else gallery.badge_ring,
-                                      colour.name() if part == "mark" else gallery.badge_mark)
-            self.show_badge()
+            self.change_badge(kind, **{part: colour.name()})
 
-    def show_badge(self):
-        dialog, gallery = self.settings_dialog, self.gallery
-        dialog.badgePreview.setPixmap(badge_picture(gallery.badge_ring, gallery.badge_mark))
-        dialog.badgeDefaultButton.setEnabled((gallery.badge_ring, gallery.badge_mark) != (BADGE_RING, BADGE_MARK))
+    def change_badge(self, kind, **look):
+        self.gallery.set_badge(kind, **look)
+        self.show_badges()
+
+    def show_badges(self):
+        for kind, look in self.gallery.badges.items():
+            _ring, _mark, size, default, preview = self.badge_controls(kind)
+            preview.setPixmap(badge_picture(kind, look))
+            settings_choices.show(size, look["size"])
+            default.setEnabled(look != BADGE_DEFAULT)
 
     def pick_update_check(self, on):
         if on != self.check_updates_at_start:
@@ -2100,6 +2122,8 @@ class MainWindow(QObject):
         self.playing = self.paused = False
         self.style_play_button()
         self.current = item.data(PATH_ROLE) if item else ""
+        if self.edited and self.edited[0] != self.current:
+            self.set_edited(None)
         self.loading = False
         self.player.setSource(QUrl())
         self.ui.previewButton.setEnabled(False)
@@ -3514,6 +3538,7 @@ class MainWindow(QObject):
             except OSError as exc:
                 QMessageBox.warning(self.ui, "Kexvyn", f"Can't save to this folder:\n{settings.outdir}\n\n{exc}")
                 return
+        self.set_edited(None)
         self.stop_playback()
         self.transitions.cancel()  # saving gets the computer to itself
         self.failures = []
@@ -3648,7 +3673,13 @@ class MainWindow(QObject):
         if not cancelled:  # before any message, which waits for a click
             # merged only into the Gallery: the file is in a temporary folder, not one to open
             only_gallery = isinstance(worker, MergeThread) and self.merging_to == "gallery"
-            self.job_done("" if only_gallery else self.last_saved)
+            belongs = self.gallery_item_of(worker.files[0]) if len(worker.files) == 1 else None
+            if belongs and self.last_saved and not self.failures and not isinstance(worker, MergeThread):
+                self.set_edited((worker.files[0], *belongs))
+            back = bool(self.edited) and self.back_to_gallery and self.ui.pages.currentWidget() is self.ui.videoPage
+            self.job_done("" if only_gallery or back else self.last_saved)
+            if back:
+                self.show_in_gallery()
         if cancelled:
             self.progress.end("Cancelled")
         elif self.failures:
@@ -3664,6 +3695,17 @@ class MainWindow(QObject):
             elif self.merging_to == "gallery" and self.merged:  # stopped or failed: its folder goes
                 shutil.rmtree(Path(self.merged).parent, ignore_errors=True)
             self.merge_to_gallery = ""
+
+    def set_edited(self, edited):
+        """Remember the one Gallery file that was just saved, for Show in Gallery; None hides the button."""
+        self.edited = edited
+        self.ui.showInGalleryButton.setVisible(edited is not None)
+
+    def show_in_gallery(self):
+        if self.edited:
+            _file, root, item_id = self.edited
+            self.ui.galleryPageButton.click()
+            self.gallery.show_item(root, item_id)
 
     def open_saved(self, item):
         """Double-click or the menu: open what the row was saved as."""

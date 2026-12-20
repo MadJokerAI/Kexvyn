@@ -6,6 +6,9 @@ from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS
 from .viewer import (SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE,
                      SIZE_WINDOW)
 
+BADGE_CHOICES = tuple((size, name, f"{size} pixels across. Smaller on a small thumbnail, so the picture still shows")
+                      for size, name in zip((22, 33, 44), ("Small", "Medium", "Large")))  # gallery_page.BADGE_SIZES
+
 CHOICES = {
     "themeCombo": (
         ("Dark", "Dark", ""),
@@ -39,6 +42,8 @@ CHOICES = {
     "saveModeCombo": (
         (SAVE_NEW, "As a new file (_edit)", "Beside the original, which is kept as it is"),
         (SAVE_ORIGINAL, "Over the original", "The original file is replaced by the edited picture")),
+    "badgeSizeCombo": BADGE_CHOICES,
+    "editBadgeSizeCombo": BADGE_CHOICES,
     "mergeWhereCombo": (
         ("original", "First clip's folder", "Beside the first of the clips you merge"),
         ("custom", "A folder I choose", "Always the same folder: the one below"),
