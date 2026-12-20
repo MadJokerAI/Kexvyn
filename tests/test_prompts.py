@@ -336,6 +336,34 @@ class PromptsTest(unittest.TestCase):
         self.page.shown()
         self.assertEqual((self.page.prompt.title, self.page.prompt.files), ("Recovered prompt", ["idea å.png"]))
 
+    def test_new_prompts_from_files(self):
+        """+ Prompt on the Feed, in the viewer and in the Gallery."""
+        first = self.with_prompts("a.png", "a green field, å", "people")
+        self.where = "later"
+        self.page.new_from_files([first])
+        self.assertEqual((len(self.places), self.root.exists()), (1, False))  # no folder: nothing is made
+        self.where = "choose"
+        self.page.new_from_files([first])
+        prompt = self.page.prompt
+        self.assertEqual((prompt.text, prompt.negative, prompt.files), ("a green field, å", "people", ["a.png"]))
+        self.assertEqual(prompts.load(prompt.folder).negative, "people")
+        self.assertTrue(Path(first).is_file())  # copied, not moved
+        # several: the same texts go together, files without any get their own; typing and the search don't get in the way
+        self.fill("Mine", "typed just before")
+        self.ui.promptsSearchEdit.setText("typed")
+        files = [self.with_prompts("b.png", "a hill", ""), self.with_prompts("c.png", "a hill", ""),
+                 str(self.picture("d.png")), str(self.picture("e.png"))]
+        self.page.new_from_files([*files, str(self.dir / "gone.png")])
+        self.assertEqual(sorted((prompt.text, prompt.files) for prompt in prompts.load_all(self.root)),
+                         [("", ["d.png"]), ("", ["e.png"]), ("a hill", ["b.png", "c.png"]), ("typed just before", ["a.png"])])
+        self.assertEqual((len(self.cards()), self.page.prompt.files), (4, ["e.png"]))
+        self.page.new_from_files([str(self.dir / "gone.png")])
+        self.assertEqual((len(self.cards()), self.messages), (4, []))
+        with patch.object(prompts.Prompt, "add_file", side_effect=OSError("disk full")):
+            self.page.new_from_files([first])
+        self.assertIn("a.png: disk full", self.messages.pop())
+        self.assertIsNone(QApplication.overrideCursor())
+
     # ----- categories and search
     def categories(self):
         view = self.ui.promptCategoriesList

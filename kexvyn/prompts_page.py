@@ -9,7 +9,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox
+from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox,
+                               QToolTip)
 
 from . import comfy, gallery, notes, prompts, theme
 from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
@@ -123,11 +124,16 @@ class PromptsPage(QObject):
         if answer == "documents":
             self.set_root(place)
             return True
-        return answer == "choose" and self.choose_folder()
+        return answer == "choose" and self.choose_folder(window=self.window_used())
+
+    def window_used(self):
+        """The window the user is in, for questions: + Prompt can be clicked in the viewer, which lies over this page."""
+        return QApplication.activeWindow() or self.ui
 
     def where_dialog(self, place):
         """The question itself: "documents", "choose" or "later". Tests answer it in its place."""
-        box = QMessageBox(QMessageBox.Icon.Question, "Prompts", "Where should your prompts be saved?", parent=self.ui)
+        box = QMessageBox(QMessageBox.Icon.Question, "Prompts", "Where should your prompts be saved?",
+                          parent=self.window_used())
         box.setInformativeText(
             f"In Documents, they get a folder of their own:\n{place}\n\n"
             "You can change it later on the Prompts page or in Settings, under Folders.")
@@ -227,6 +233,43 @@ class PromptsPage(QObject):
         self.reload(prompt.folder)
         self.ui.promptTitleEdit.setFocus()
         return self.prompt
+
+    def new_from_files(self, paths):
+        """+ Prompt on the Feed, in the viewer and in the Gallery: a new prompt with the texts stored in the file and a
+        copy of it. Files with the same texts share one prompt; a file without any gets one with empty texts."""
+        paths = [path for path in paths if notes.usable(path)]
+        if not paths or not self.ask_where():
+            return
+        self.save_now()
+        made, failed, texts = {}, [], False  # made: (positive, negative), or the file when it has none -> its prompt
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # reading and copying a long clip takes a moment
+        try:
+            for path in paths:
+                try:
+                    positive, negative = (text.strip() for text in comfy.read(path)[:2])
+                    found = (positive, negative) if positive or negative else path
+                    if found not in made:
+                        prompt = prompts.new_prompt(self.chosen)
+                        prompt.text, prompt.negative = positive, negative
+                        prompt.save()
+                        made[found] = prompt
+                    texts = texts or found != path
+                    made[found].add_file(path)
+                except OSError as exc:
+                    failed.append(f"{Path(path).name}: {exc}")
+        finally:
+            QApplication.restoreOverrideCursor()
+        if made:
+            self.ui.promptsSearchEdit.clear()
+            self.view = self.view_before = None  # All, so the new one is seen when the page is opened
+            newest = list(made.values())[-1]
+            self.reload(newest.folder)
+            QToolTip.showText(QCursor.pos(), (
+                f"Saved {len(made)} prompts on the Prompts page" if len(made) > 1 else
+                f"Saved “{newest.name()}” on the Prompts page" if texts else
+                "Saved on the Prompts page. The file has no prompt stored in it, so you can write one there"))
+        if failed:
+            QMessageBox.warning(self.window_used(), "Prompts", "These files could not be added:\n" + "\n".join(failed))
 
     def delete(self):
         prompt = self.prompt

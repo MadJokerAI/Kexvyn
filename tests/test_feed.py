@@ -21,7 +21,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from kexvyn import app as kexvyn_app
-from kexvyn import feed_page, gallery, gallery_page, notes_page, shapes, widgets, win_thumbs
+from kexvyn import comfy, feed_page, gallery, gallery_page, notes_page, shapes, widgets, win_thumbs
 from kexvyn import viewer as viewer_module, viewer_keys
 from kexvyn.gallery import Gallery
 
@@ -577,12 +577,41 @@ class FeedTest(unittest.TestCase):
             self.click(v.panel.flip_h_button)
             with patch.object(v, "save_pressed", lambda: False):
                 self.click(v.note_button)
-            self.assertEqual(len(asked), 2)
+                self.click(v.save_prompt_button)
+            self.assertEqual((len(asked), self.window.prompts.prompts), (2, []))
         with patch.object(v, "leave_ok", lambda: True):
             # without presets the menu leads to the Video page, and the viewer is out of the way
             self.window.go_to_video_page()
         self.assertEqual(self.window.page_name(), "video")
         wait_for(lambda: self.feed.viewer is None)
+
+    def test_save_a_files_prompt(self):
+        """+ Prompt on the Feed, in the viewer and in the Gallery makes a prompt on the Prompts page."""
+        ui, page, saved = self.ui, self.window.gallery, self.window.prompts
+        saved.set_root(self.dir / "prompts")
+        path = self.picture("a.png", prompt=json.dumps(GRAPH))
+        positive, negative, _settings = comfy.read(path)
+        self.assertTrue(positive)
+        self.make_gallery()
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            page.add([str(path)])
+            self.gallery_idle()
+        self.click(ui.galleryPageButton)
+        ui.galleryList.setCurrentRow(0)
+        self.click(ui.galleryPromptButton)
+        self.assertEqual((saved.prompt.text, saved.prompt.negative, saved.prompt.files), (positive, negative, ["a.png"]))
+        self.click(ui.galleryOpenButton)
+        self.click(self.feed.viewer.save_prompt_button)
+        self.assertEqual(len(saved.prompts), 2)
+        self.feed.viewer.close()
+        sent = []
+        self.feed.promptWanted.disconnect()
+        self.feed.promptWanted.connect(sent.append)
+        with patch.object(self.feed, "chosen", lambda: [path]):
+            self.feed.show_buttons()
+            self.click(self.f.feedPromptButton)
+        self.assertEqual(sent, [[str(path)]])
+        self.assertEqual(self.boxes, [])
 
     def test_gallery_opens_files_in_the_viewer(self):
         ui, page = self.ui, self.window.gallery

@@ -302,7 +302,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
       </item>
       <item>
        <layout class="QHBoxLayout" name="feedFileButtons">
-        <property name="spacing"><number>8</number></property>
+        <property name="spacing"><number>6</number></property>
         <item>
          <widget class="QPushButton" name="feedOpenButton">
           <property name="text"><string>Open</string></property>
@@ -317,16 +317,23 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         </item>
         <item>
          <widget class="QPushButton" name="feedNoteButton">
-          <property name="text"><string>Add to note…</string></property>
+          <property name="text"><string>+ Note</string></property>
           <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
           <property name="toolTip"><string>Put a copy of the selected files in a note on the Notes &amp; Ideas page, or start a new note with them</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedDeleteButton">
+          <property name="text"><string>Delete</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="toolTip"><string>Move the selected files to the Recycle Bin (Trash on Mac and Linux). Undo puts them back. Copies in a gallery or a note are not touched</string></property>
          </widget>
         </item>
        </layout>
       </item>
       <item>
        <layout class="QHBoxLayout" name="feedQuickRow">
-        <property name="spacing"><number>8</number></property>
+        <property name="spacing"><number>6</number></property>
         <item>
          <widget class="QPushButton" name="feedQuickClipButton">
           <property name="text"><string>Quick-Clip…</string></property>
@@ -335,17 +342,17 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="feedPromptButton">
+          <property name="text"><string>+ Prompt</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="toolTip"><string>Save the prompt stored in the selected files as a new prompt on the Prompts page, with copies of the files. Files with the same prompt go together</string></property>
+         </widget>
+        </item>
+        <item>
          <widget class="QPushButton" name="feedShareButton">
           <property name="text"><string>Share copy…</string></property>
           <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
           <property name="toolTip"><string>Save a copy without the prompt, workflow or other hidden data, ready to share. The original is not changed</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedDeleteButton">
-          <property name="text"><string>Delete</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Move the selected files to the Recycle Bin (Trash on Mac and Linux). Undo puts them back. Copies in a gallery or a note are not touched</string></property>
          </widget>
         </item>
         <item>

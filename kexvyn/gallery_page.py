@@ -183,6 +183,7 @@ class GalleryPage(QObject):
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
+    promptWanted = Signal(list)  # files to make new prompts of, on the Prompts page
     shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
@@ -232,7 +233,9 @@ class GalleryPage(QObject):
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.galleryEditButton.clicked.connect(self.edit_item)
-        ui.galleryNoteButton.clicked.connect(self.note_item)
+        ui.galleryNoteButton.clicked.connect(lambda: self.send_item(
+            lambda path: self.noteWanted.emit([path], ui.galleryNoteButton)))
+        ui.galleryPromptButton.clicked.connect(lambda: self.send_item(lambda path: self.promptWanted.emit([path])))
         self.item_title = ""  # the title line of the selected item, before a version is picked
         self.picked = (None, "")  # (the item, the version picked in its strip), kept when the list is filled again
         ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.version_picked())
@@ -1067,7 +1070,7 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
-                       ui.galleryRemoveButton):
+                       ui.galleryPromptButton, ui.galleryRemoveButton):
             button.setEnabled(item is not None)
         info = self.gallery_of(item).details(item) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
@@ -1457,7 +1460,8 @@ class GalleryPage(QObject):
         ui.galleryTitle.setText(f"{self.item_title}   ·   version {path.name}" if path else self.item_title)
         there = path is None or path.is_file()
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
-                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton):
+                       ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
+                       ui.galleryPromptButton):
             button.setEnabled(there)
         ui.galleryRemoveButton.setEnabled(True)
         picture = is_image(file)
@@ -1479,8 +1483,8 @@ class GalleryPage(QObject):
         # the gallery and item go along, so what is saved from it becomes a version of this item
         self.editWanted.emit(str(path), "image" if is_image(path) else "video", str(gallery.root), item["id"])
 
-    def note_item(self):
-        """+ Note: the picked version, or the gallery's copy, goes to the Notes page's menu."""
+    def send_item(self, send):
+        """+ Note and + Prompt: the picked version, or the gallery's copy, goes to that page. send gets its path."""
         item = self.current()
         gallery = self.gallery_of(item) if item else None
         if gallery is None:
@@ -1489,7 +1493,7 @@ class GalleryPage(QObject):
         if not path.is_file():
             self.complain(f"{path.name} is no longer there.")
             return
-        self.noteWanted.emit([str(path)], self.ui.galleryNoteButton)
+        send(str(path))
 
     def share_item(self):
         """Share copy: the picked version, or the gallery's copy, without its prompt and workflow (share.py)."""

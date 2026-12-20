@@ -295,6 +295,8 @@ class MainWindow(QObject):
         self.prompts.changed.connect(self.save_timer.start)
         self.prompts.open_in_viewer = self.feed.open_kept
         self.prompts.close_viewer = self.feed.close_kept_viewer
+        self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
+        self.feed.promptWanted.connect(self.prompts.new_from_files)
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists

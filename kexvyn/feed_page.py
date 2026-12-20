@@ -224,6 +224,7 @@ class TickDelegate(QStyledItemDelegate):
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button the menu goes under
+    promptWanted = Signal(list)  # files to make new prompts of, on the Prompts page
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(list, object)  # files to make a clean copy of, and the function told how it goes
     letGoWanted = Signal(str)  # a file that is about to be deleted: the other pages close it first
@@ -320,6 +321,8 @@ class FeedPage(QObject):
         ui.feedShowButton.clicked.connect(self.show_file)
         ui.feedNoteButton.clicked.connect(lambda: self.chosen() and self.noteWanted.emit(
             [str(path) for path in self.chosen()], ui.feedNoteButton))
+        ui.feedPromptButton.clicked.connect(lambda: self.chosen() and self.promptWanted.emit(
+            [str(path) for path in self.chosen()]))
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
         ui.feedShareButton.clicked.connect(lambda: self.share_copy())
@@ -915,6 +918,7 @@ class FeedPage(QObject):
         ui, chosen = self.ui, self.chosen()
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedNoteButton.setEnabled(bool(chosen))
+        ui.feedPromptButton.setEnabled(bool(chosen))
         ui.feedShareButton.setEnabled(bool(chosen))
         ui.feedDeleteButton.setEnabled(bool(chosen))
         ui.feedShareButton.setText(f"Share copy ({len(chosen)})…" if len(chosen) > 1 else "Share copy…")

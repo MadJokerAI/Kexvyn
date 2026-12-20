@@ -484,6 +484,8 @@ class Viewer(QDialog):
                                          "Your own file is not touched.", self.remove_from_gallery)
         self.note_button = self.button("+ Note", "Put a copy of this file in a note on the Notes & Ideas page, "
                                        "or start a new note with it", self.add_to_note)
+        self.save_prompt_button = self.button("+ Prompt", "Save the prompt stored in this file as a new prompt on the "
+                                              "Prompts page, with a copy of the file", self.add_to_prompts)
         self.quick_button = self.button(QUICK, CAN_QUICK, self.quick_clip)
         self.share_button = self.button("Share", "Save a copy without the prompt, workflow or other hidden data, "
                                         "ready to share. The original is not changed.", self.share_copy)
@@ -517,8 +519,8 @@ class Viewer(QDialog):
         bar.addSpacing(12)
         bar.addWidget(self.count)
         bar.addSpacing(12)
-        for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button, self.prompt_button,
-                       self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
+        for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button,
+                       self.save_prompt_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
                        self.keys_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
@@ -817,7 +819,7 @@ class Viewer(QDialog):
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
         self.undo_button.setVisible(bool(self.feed.deleted) and not self.kept)
-        for button in (self.drag_button, self.note_button, self.share_button, self.delete_button):
+        for button in (self.drag_button, self.note_button, self.save_prompt_button, self.share_button, self.delete_button):
             button.setEnabled(bool(path))
         self.quick_button.setEnabled(bool(path) and is_video(path))  # grey on a picture, so the buttons don't move
         self.quick_button.setToolTip(CAN_QUICK if self.quick_button.isEnabled() else CANT_QUICK)
@@ -1072,6 +1074,11 @@ class Viewer(QDialog):
         path = self.finished_file()
         if path:
             self.feed.noteWanted.emit([path], self.note_button)
+
+    def add_to_prompts(self):
+        path = self.finished_file()
+        if path:
+            self.feed.promptWanted.emit([path])
 
     def quick_clip(self):
         if self.path():

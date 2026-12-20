@@ -20,7 +20,7 @@ from .widgets import load_ui
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
 SAVE_PAUSE = 600  # milliseconds after the last key before the note is saved
-MENU_NOTES = 15  # notes offered by "Add to note…", the most recently changed first
+MENU_NOTES = 15  # notes offered by "+ Note", the most recently changed first
 NAME_WIDTH = 100  # the least room for a file's name below its thumbnail; a longer one is shortened
 FILES_HEIGHT = 188  # the buttons and thumbnails below the divider, until it is dragged
 
@@ -394,7 +394,7 @@ class NotesPage(QObject):
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Add to note", "\n".join(lines))
 
-    # ----- "Add to note…" from the Gallery and the Feed
+    # ----- "+ Note" from the Gallery and the Feed
     def note_menu(self, paths, parent=None):
         """A menu: New note, then the most recent notes. Picking one adds the files to it.
         None when there is no notes folder (the user answered "Later")."""

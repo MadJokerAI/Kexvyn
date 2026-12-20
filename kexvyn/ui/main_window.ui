@@ -6450,6 +6450,22 @@ QDialog { background: #13151a; }</string>
                 </property>
                </widget>
               </item>
+              <item row="2" column="1">
+               <widget class="QPushButton" name="galleryPromptButton">
+                <property name="text">
+                 <string>+ Prompt</string>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>32</height>
+                 </size>
+                </property>
+                <property name="toolTip">
+                 <string>Save the prompt stored in this file as a new prompt on the Prompts page, with a copy of the file</string>
+                </property>
+               </widget>
+              </item>
               <item row="2" column="0">
                <widget class="QPushButton" name="galleryShareButton">
                 <property name="text">
