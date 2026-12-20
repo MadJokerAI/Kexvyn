@@ -4054,6 +4054,24 @@ class AppTest(unittest.TestCase):
             self.assertFalse(choose(c, "Fade in"))
         self.assertEqual(self.boxes, [])
 
+    def test_volume_is_left_alone_while_a_clip_loads(self):
+        """Changing it then could freeze Kexvyn for good on Linux: Qt's sound thread and Python waited for each other."""
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()
+        wait_for(lambda: ui.previewButton.isEnabled())
+        window.item_of(b).setData(kexvyn_app.SOUND_ROLE, ((0.0, 30), (3.0, 30)))
+        changed = []  # (loading, the volume) at each change
+        window.audio.volumeChanged.connect(lambda level: changed.append((window.loading, round(level, 2))))
+        with patch.object(window, "set_volume", wraps=window.set_volume) as wanted:
+            ui.fileList.setCurrentItem(window.item_of(b))
+            self.assertTrue(window.loading)
+            self.assertEqual((wanted.call_count, changed), (0, []))
+            window.refresh()  # as a change on a tab does
+            self.assertEqual(changed, [])
+            wait_for(lambda: not window.loading)
+        wait_for(lambda: changed)
+        self.assertEqual(changed, [(False, 0.3)])  # the clip's own level, once it is ready
+
     def test_sound_line_levels(self):
         level = sound_line.level_at
         self.assertEqual(level((), 5), 100)

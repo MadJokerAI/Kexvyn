@@ -2169,6 +2169,7 @@ class MainWindow(QObject):
     def media_status(self, status):
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self.loading:
             self.loading = False  # seeking reports LoadedMedia again
+            self.set_volume()
             self.ui.previewButton.setEnabled(self.worker is None)
             if self.playing_all:  # the next piece of Play all
                 self.start_playing()
@@ -2304,7 +2305,8 @@ class MainWindow(QObject):
 
     def show_time(self, *_):
         """Where the preview is, beside the play button: 0:03 / 0:12. For a piece, counted from its start."""
-        self.set_volume()
+        if self.playing:
+            self.set_volume()
         start, end = self.preview_span()
         position, length = self.player.position() / 1000, self.player.duration() / 1000
         if self.playing and end is not None and position >= end:  # the piece ends here
@@ -2317,7 +2319,10 @@ class MainWindow(QObject):
 
     def set_volume(self):
         """The preview's volume: the Audio tab's, and with Merge / Edit the clip's sound line at this moment. The player
-        can't go above 100%."""
+        can't go above 100%. Not while a clip is loaded or unloaded: Qt's threads are busy with the sound then, and the two
+        could wait for each other forever. media_status() sets it when the clip is ready."""
+        if self.loading:
+            return
         ui, item = self.ui, self.ui.fileList.currentItem()
         line = item.data(SOUND_ROLE) if self.merging() and item is not None else None
         level = sound_line.level_at(line, self.player.position() / 1000) / 100

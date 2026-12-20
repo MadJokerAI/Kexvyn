@@ -55,13 +55,6 @@ jobs:
         # in groups: a test that hangs is stopped after 20 minutes and its place printed, and the other groups go on
         run: python tests/run_all.py
 
-      - name: Look for the hang (Linux, temporary)
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        # all tests in one program, as when test_sound_shortcuts hung; after 20 minutes it prints where every thread is
-        run: |
-          python -u -c "import faulthandler, unittest; faulthandler.dump_traceback_later(1200, exit=True); unittest.main(module=None, argv=['tests', 'discover', 'tests', '-v'])"
-
       - name: Self-test of the program
         if: always()
         env:
