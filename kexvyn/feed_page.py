@@ -33,7 +33,9 @@ from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
-from .widgets import flash_saved, load_ui, wrap_buttons
+from .prompt_panel import SettingsSheet
+from .widgets import (FloatingMessage, copy_setting, copy_text, flash_saved, load_ui, settings_text, show_settings,
+                      shown_settings, wrap_buttons)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a gallery
@@ -269,6 +271,13 @@ class FeedPage(QObject):
         self.save_mode = SAVE_NEW  # where Save puts it when it doesn't ask
         self.viewer = None
         self.delete_ask = False  # Delete asks before one file too (several at once always ask)
+        self.message = FloatingMessage(ui.feedMessage, ui.feedStatus, ui.feedListCard)
+        # the ComfyUI settings: "show" (a box under the prompts), "hide", or "expand" (a bar that opens upwards)
+        self.settings_mode = "expand"
+        self.sheet = SettingsSheet(ui.feedDetailCard, "feedSettingsSheet")
+        self.sheet.toggled.connect(self.sheet.choose)
+        self.sheet.toggled.connect(lambda _on: self.changed.emit())
+        self.sheet_over = (ui.feedDetailCard, ui.feedPositiveLabel, ui.feedNegativeLabel, ui.feedSettingsRoom)
         self.deleted = []  # for Undo, the newest last: each is a list of (where in the Recycle Bin, the file's path)
 
         self.watcher = QFileSystemWatcher(self)
@@ -330,11 +339,16 @@ class FeedPage(QObject):
         ui.feedDeleteButton.clicked.connect(lambda: self.delete_files())
         ui.feedUndoButton.clicked.connect(lambda: self.undo_delete())
         ui.feedUndoButton.hide()
+        ui.feedSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.feedSettingsView, url))
+        ui.feedCopySettingsButton.clicked.connect(
+            lambda: copy_text(settings_text(shown_settings(ui.feedSettingsView)), ui.feedCopySettingsButton))
+        for widget in self.sheet_over:
+            widget.installEventFilter(self)  # the bar keeps its place between the prompts and the gallery folder
+        self.show_settings_as(self.settings_mode)
         # only while the list has the keyboard, so Delete in a text box still deletes text
         for keys, action in ((QKeySequence.StandardKey.Delete, self.delete_files),
                              (QKeySequence.StandardKey.Undo, self.undo_delete)):
             QShortcut(QKeySequence(keys), view, context=Qt.ShortcutContext.WidgetShortcut).activated.connect(action)
-        self.say("")  # the status line shows only when it has something to say
         ui.feedAddButton.clicked.connect(lambda: self.add_to_gallery())
         ui.feedRemoveButton.clicked.connect(lambda: self.remove_from_gallery())
         ui.feedPreview.installEventFilter(self)  # double-click opens the file, as on the list
@@ -356,6 +370,8 @@ class FeedPage(QObject):
             self.look_soon()
             if not self.place_timer.isActive():
                 self.place_timer.start()  # wide pictures may have more or less room now
+        if watched in self.sheet_over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
+            self.place_sheet()
         return False
 
     # ----- remembered between runs
@@ -955,6 +971,7 @@ class FeedPage(QObject):
             ui.feedNegativeView.setPlainText("")
             for view in (ui.feedPositiveView, ui.feedNegativeView):
                 view.setPlaceholderText("")
+            self.show_rows([], "")
             return
         ui.feedTitle.setText(Path(path).name)
         ui.feedTitle.setToolTip(path)
@@ -971,12 +988,41 @@ class FeedPage(QObject):
         if where:
             parts.append(f"In the gallery: {where}")
         ui.feedMeta.setText("   ·   ".join(parts))
-        positive, negative, _settings = self.read_prompt(path)
+        positive, negative, settings = self.read_prompt(path)
+        self.show_rows(settings, "No settings found in this file")
         ui.feedPositiveView.setPlainText(positive)
         ui.feedNegativeView.setPlainText(negative)
         ui.feedPositiveView.setPlaceholderText("No prompt found in this file")
         ui.feedNegativeView.setPlaceholderText("No negative prompt found in this file")
         self.show_preview(path)
+
+    # ----- the ComfyUI settings
+    def show_rows(self, rows, nothing):
+        show_settings(self.ui.feedSettingsView, rows)
+        self.ui.feedSettingsView.setPlaceholderText(nothing)
+        self.ui.feedCopySettingsButton.setEnabled(bool(rows))
+        self.sheet.show_rows(rows, nothing)
+        self.place_sheet()
+
+    def show_settings_as(self, mode):
+        """As chosen in the main Settings: "show", "hide" or "expand"."""
+        ui, self.settings_mode = self.ui, mode
+        for widget in (ui.feedSettingsLabel, ui.feedCopySettingsButton, ui.feedSettingsView):
+            widget.setVisible(mode == "show")
+        ui.feedSettingsRoom.setVisible(mode == "expand")  # an empty place in the layout, where the closed bar lies
+        self.sheet.setVisible(mode == "expand")
+        self.place_sheet()
+
+    def place_sheet(self):
+        ui = self.ui
+        low = self.settings_mode == "show" and ui.feedDetailCard.height() < 700
+        height = 90 if low else 140  # in a low window the settings' box needs the room
+        if ui.feedPreview.minimumHeight() != height:
+            ui.feedPreview.setMinimumHeight(height)
+            QTimer.singleShot(0, self, lambda: self.current() and self.show_preview(self.current()))  # at its new size
+        if self.settings_mode == "expand":
+            below = ui.feedDetailCard.height() - ui.feedSettingsRoom.geometry().bottom() - 1
+            self.sheet.place(ui.feedNegativeLabel.y() - 4, ui.feedPositiveLabel.y() - 4, below)
 
     def read_prompt(self, path):
         try:
@@ -1131,7 +1177,7 @@ class FeedPage(QObject):
             path for path in (find_files() if find_files else chosen) if Path(path).is_file()], self.share_said)
 
     def share_said(self, text, state):
-        self.say(text)
+        self.say(text, busy=state in ("saving", "copying"))
         if self.viewer is not None:
             self.viewer.share_said(text, state)
 
@@ -1175,8 +1221,7 @@ class FeedPage(QObject):
         if gone:
             self.deleted.append(gone)
             self.forget_files({path for _where, path in gone})
-            self.say(f"Moved {Path(gone[0][1]).name if len(gone) == 1 else f'{len(gone)} files'} to the {TRASH_NAME}.")
-        self.ui.feedUndoButton.setVisible(bool(self.deleted))
+            self.say(f"Moved {Path(gone[0][1]).name if len(gone) == 1 else f'{len(gone)} files'} to the {TRASH_NAME}.", undo=True)
         if self.viewer is not None and not self.viewer.kept:
             self.viewer.files_gone([path for _where, path in gone])
         if failed:
@@ -1201,19 +1246,22 @@ class FeedPage(QObject):
                 back.append((path, untrash_file(where, path)))
             except (OSError, ValueError) as error:
                 failed.append(f"{Path(path).name}: {error}")
-        self.ui.feedUndoButton.setVisible(bool(self.deleted))
+        self.say("")
         self.rescan()
         if back:
             self.select_only(back[0][1])
-            self.say(f"Put {Path(back[0][1]).name if len(back) == 1 else f'{len(back)} files'} back.")
+            self.say(f"Put {Path(back[0][1]).name if len(back) == 1 else f'{len(back)} files'} back.", undo=True)
             if self.viewer is not None and not self.viewer.kept:
                 self.viewer.files_back(back)
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
 
-    def say(self, text):
-        self.ui.feedStatus.setText(text)
-        self.ui.feedStatus.setVisible(bool(text))  # no empty line under the buttons
+    def say(self, text, busy=False, undo=False):
+        """A short message over the bottom of the list. busy: it stays until the next one. undo: with the Undo button, when
+        there is something to put back, and for longer. Ctrl+Z works after that too."""
+        undo = undo and bool(self.deleted)
+        self.ui.feedUndoButton.setVisible(undo)
+        self.message.show(text, 0 if busy else 10 if undo else 5)
 
     # ----- the Gallery
     def show_galleries(self):
@@ -1252,7 +1300,7 @@ class FeedPage(QObject):
             self.show_galleries()
             if not self.gallery.gallery:
                 return
-        self.say("Adding…")
+        self.say("Adding…", busy=True)
 
         def saved(ids):
             if len(ids) == len(paths):

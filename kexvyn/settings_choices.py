@@ -8,6 +8,9 @@ from .viewer import (SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
 
 BADGE_CHOICES = tuple((size, name, f"{size} pixels across. Smaller on a small thumbnail, so the picture still shows")
                       for size, name in zip((22, 33, 44), ("Small", "Medium", "Large")))  # gallery_page.BADGE_SIZES
+UNDER_PROMPTS = (("show", "Show", "In a box under the prompts"),  # the ComfyUI settings
+                 ("hide", "Hide", "Not on this page"),
+                 ("expand", "Expand", "A Settings bar under the prompts. Its arrow opens them, as in the viewer"))
 
 CHOICES = {
     "themeCombo": (
@@ -45,10 +48,8 @@ CHOICES = {
     "promptSettingsCombo": (
         ("show", "Show", "In a box beside the prompts"),
         ("hide", "Hide", "Not on this page")),
-    "gallerySettingsCombo": (
-        ("show", "Show", "In a box under the prompts"),
-        ("hide", "Hide", "Not on this page"),
-        ("expand", "Expand", "A Settings bar at the bottom. Its arrow opens them, as in the viewer")),
+    "gallerySettingsCombo": UNDER_PROMPTS,
+    "feedSettingsCombo": UNDER_PROMPTS,
     "badgeSizeCombo": BADGE_CHOICES,
     "editBadgeSizeCombo": BADGE_CHOICES,
     "mergeWhereCombo": (

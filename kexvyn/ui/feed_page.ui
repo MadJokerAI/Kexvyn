@@ -4,6 +4,9 @@
  <widget class="QWidget" name="feedPage">
   <property name="styleSheet">
    <string notr="true">QFrame#feedSideCard, QFrame#feedListCard, QFrame#feedDetailCard { background: #1d2027; border-radius: 14px; }
+QFrame#feedMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
+QWidget#feedSettingsRoom { background: transparent; }
+QWidget#feedSettingsSheet { background: #1d2027; }
 QListWidget#feedList { outline: none; }
 QListWidget#feedList::item { padding: 4px; border-radius: 8px; }
 QListWidget#feedList::item:selected { background: #2563eb; color: #ffffff; }
@@ -254,6 +257,31 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         </property>
        </widget>
       </item>
+      <item>
+       <widget class="QFrame" name="feedMessage">
+        <layout class="QHBoxLayout" name="feedMessageLayout" stretch="1,0">
+         <property name="spacing"><number>12</number></property>
+         <property name="leftMargin"><number>14</number></property>
+         <property name="topMargin"><number>8</number></property>
+         <property name="rightMargin"><number>14</number></property>
+         <property name="bottomMargin"><number>8</number></property>
+         <item>
+          <widget class="QLabel" name="feedStatus">
+           <property name="text"><string/></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="feedUndoButton">
+           <property name="text"><string>Undo</string></property>
+           <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
+           <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+           <property name="toolTip"><string>Put the files of the last Delete back (Ctrl+Z)</string></property>
+           <property name="primary" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
      </layout>
     </widget>
    </item>
@@ -403,6 +431,38 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
        </widget>
       </item>
       <item>
+       <layout class="QHBoxLayout" name="feedSettingsLabelRow" stretch="1,0">
+        <property name="spacing"><number>6</number></property>
+        <item>
+         <widget class="QLabel" name="feedSettingsLabel">
+          <property name="text"><string>Settings</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedCopySettingsButton">
+          <property name="toolTip"><string>Copy all settings</string></property>
+          <property name="minimumSize"><size><width>26</width><height>22</height></size></property>
+          <property name="maximumSize"><size><width>16777215</width><height>22</height></size></property>
+          <property name="iconName" stdset="0"><string>copy</string></property>
+          <property name="iconColor" stdset="0"><string>#8b93a3</string></property>
+          <property name="copyButton" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QTextBrowser" name="feedSettingsView">
+        <property name="openLinks"><bool>false</bool></property>
+        <property name="minimumSize"><size><width>0</width><height>50</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="feedSettingsRoom">
+        <property name="minimumSize"><size><width>0</width><height>46</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>46</height></size></property>
+       </widget>
+      </item>
+      <item>
        <widget class="QLabel" name="feedGalleryTitle">
         <property name="text"><string>Add to gallery folder</string></property>
        </widget>
@@ -427,26 +487,6 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
          <widget class="QPushButton" name="feedRemoveButton">
           <property name="text"><string>− Gallery</string></property>
           <property name="minimumSize"><size><width>0</width><height>36</height></size></property>
-         </widget>
-        </item>
-       </layout>
-      </item>
-      <item>
-       <layout class="QHBoxLayout" name="feedStatusRow" stretch="1,0">
-        <property name="spacing"><number>8</number></property>
-        <item>
-         <widget class="QLabel" name="feedStatus">
-          <property name="text"><string/></property>
-          <property name="wordWrap"><bool>true</bool></property>
-          <property name="muted" stdset="0"><bool>true</bool></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedUndoButton">
-          <property name="text"><string>Undo</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Put the files of the last Delete back (Ctrl+Z)</string></property>
-          <property name="primary" stdset="0"><bool>true</bool></property>
          </widget>
         </item>
        </layout>

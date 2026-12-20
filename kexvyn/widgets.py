@@ -3,7 +3,7 @@ import html
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import (QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl,
+from PySide6.QtCore import (QEvent, QFile, QIODevice, QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
@@ -339,6 +339,60 @@ def copy_text(text, button=None):
         QTimer.singleShot(1200, button, back)
     else:
         QToolTip.showText(QCursor.pos(), "Copied")
+
+
+class FloatingMessage(QObject):
+    """A short message over the bottom of a card, so nothing else has to move for it. It goes away by itself, but not while
+    the mouse is on it, and not before the page it is on has been seen. In Designer it stands at the end of the card."""
+    def __init__(self, box, label, card):
+        super().__init__(box)
+        self.box, self.label, self.card = box, label, card
+        card.layout().removeWidget(box)  # from now on it floats
+        box.hide()
+        self.seconds = 0
+        self.timer = QTimer(self, singleShot=True)
+        self.timer.timeout.connect(box.hide)
+        box.installEventFilter(self)
+        card.installEventFilter(self)
+
+    def show(self, text, seconds=5):
+        """seconds: how long it stays, or 0 for until the next message. An empty text takes it away."""
+        self.timer.stop()
+        self.label.setText(text)
+        self.seconds = seconds
+        self.box.setVisible(bool(text))
+        self.place()
+        self.count_down()
+
+    def count_down(self):
+        if self.seconds and self.card.isVisible() and not self.box.isHidden() and not self.box.underMouse():
+            self.timer.start(self.seconds * 1000)
+
+    def place(self):
+        """In the middle, near the bottom. A long text gets more lines."""
+        room = self.card.width() - 48
+        self.label.setWordWrap(False)
+        self.box.layout().activate()
+        size = self.box.sizeHint()
+        if size.width() > room:
+            self.label.setWordWrap(True)
+            self.box.layout().activate()
+            size = QSize(room, max(self.box.layout().heightForWidth(room), self.box.minimumSizeHint().height()))
+        self.box.setGeometry((self.card.width() - size.width()) // 2, self.card.height() - size.height() - 26,
+                             size.width(), size.height())
+        self.box.raise_()
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self.box and kind == QEvent.Type.Enter:
+            self.timer.stop()
+        elif watched is self.box and kind == QEvent.Type.Leave:
+            QTimer.singleShot(0, self, self.count_down)
+        elif watched is self.card and kind == QEvent.Type.Resize:
+            self.place()
+        elif watched is self.card and kind == QEvent.Type.Show:
+            QTimer.singleShot(0, self, self.count_down)  # it came while another page was open
+        return False
 
 
 def flash_saved(button):

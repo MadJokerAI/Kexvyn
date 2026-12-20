@@ -1683,6 +1683,80 @@ class FeedTest(unittest.TestCase):
         self.assertTrue(a.is_file() and c.is_file())
         self.assertEqual(self.boxes, [])
 
+    def test_messages_float_over_the_list(self):
+        self.three_files()
+        box, card, message = self.f.feedMessage, self.f.feedListCard, self.feed.message
+        self.feed.say("")
+        self.assertTrue(box.isHidden())
+        before = self.f.feedAddButton.mapTo(self.ui, QPoint(0, 0))
+        self.feed.say("Added 1 file to Pets.")
+        QTest.qWait(30)
+        self.assertEqual(self.f.feedAddButton.mapTo(self.ui, QPoint(0, 0)), before)  # nothing moves
+        self.assertTrue(box.isVisible() and card.rect().contains(box.geometry()))
+        self.assertTrue(self.f.feedUndoButton.isHidden())
+        self.assertEqual((message.timer.isActive(), message.timer.interval()), (True, 5000))
+        one_line = box.height()
+        message.timer.timeout.emit()  # the time is up
+        self.assertTrue(box.isHidden())
+        self.feed.say("Not a short one at all. " * 20)
+        self.assertGreater(box.height(), one_line)
+        self.assertTrue(card.rect().contains(box.geometry()))
+        self.feed.say("Adding…", busy=True)  # until the next message
+        self.assertTrue(box.isVisible() and not message.timer.isActive())
+        # after Delete it has Undo, and stays longer; not while the mouse is on it
+        self.select("a.png")
+        self.click(self.f.feedDeleteButton)
+        self.assertFalse(self.f.feedUndoButton.isHidden())
+        self.assertEqual(message.timer.interval(), 10_000)
+        QApplication.sendEvent(box, QEvent(QEvent.Type.Enter))
+        self.assertFalse(message.timer.isActive())
+        QApplication.sendEvent(box, QEvent(QEvent.Type.Leave))
+        wait_for(message.timer.isActive)
+        message.timer.timeout.emit()
+        self.f.feedList.setFocus()
+        QTest.keyClick(self.f.feedList, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # still works
+        self.assertEqual(self.names(), ["a.png", "b.png", "c.png"])
+        # one that comes while another page is open waits until it has been seen
+        self.click(self.ui.videoPageButton)
+        self.feed.say("1 clip saved")
+        self.assertFalse(message.timer.isActive())
+        self.open_feed()
+        wait_for(message.timer.isActive)
+        self.assertTrue(box.isVisible())
+
+    def test_comfyui_settings_on_the_feed(self):
+        self.three_files()
+        sheet, card = self.feed.sheet, self.f.feedDetailCard
+        rows = [["Model", "dreamy"], ["Seed", "1234567890"]]
+        with patch.object(feed_page.comfy, "read", lambda _path: ("a red fox", "blurry", rows)):
+            self.select("a.png")
+            self.feed.show_details()
+        QTest.qWait(50)
+        self.assertTrue(sheet.isVisible() and not sheet.view.isVisible())  # a closed bar, unless chosen otherwise
+        self.assertGreater(sheet.y(), self.f.feedNegativeView.geometry().bottom())
+        self.assertLess(sheet.geometry().bottom(), self.f.feedGalleryTitle.y())
+        self.click(sheet.header)
+        self.assertIn("1234567890", sheet.view.toPlainText())
+        self.assertGreaterEqual(sheet.y(), self.f.feedPositiveLabel.y() - 4)
+        self.assertLess(sheet.geometry().bottom(), self.f.feedGalleryTitle.y())  # the gallery folder stays in sight
+        self.window.pick_feed_settings("show")
+        QTest.qWait(30)
+        self.assertTrue(self.f.feedSettingsView.isVisible() and sheet.isHidden())
+        self.assertIn("1234567890", self.f.feedSettingsView.toPlainText())
+        self.assertTrue(self.f.feedCopySettingsButton.isEnabled())
+        self.assertTrue(card.rect().contains(self.f.feedAddButton.geometry()))
+        self.window.pick_feed_settings("hide")
+        self.assertTrue(self.f.feedSettingsView.isHidden() and self.f.feedSettingsLabel.isHidden() and sheet.isHidden())
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.feed.settings_mode, "hide")
+        self.window.show_app_settings()
+        self.assertEqual(self.window.settings_dialog.feedSettingsCombo.currentData(), "hide")
+        self.window.pick_feed_settings("expand")
+        self.window.save_state()
+        self.restart()
+        self.assertTrue(self.feed.sheet.opened and not self.feed.sheet.isHidden())  # left open before
+
     def test_delete_never_loses_a_file(self):
         a, b, c = self.three_files()
         self.select("a.png")

@@ -835,21 +835,24 @@ class MainWindow(QObject):
 
     # ----- app settings, light mode and About
     def parts(self):
-        """How the ComfyUI settings are shown on the Metadata and Gallery page ("show", "hide" or "expand"), for the
+        """How the ComfyUI settings are shown on the Metadata, Gallery and Feed page ("show", "hide" or "expand"), for the
         settings file. Up to 0.8.0 it only had the show_... names, with true or false."""
         return {"show_prompt_settings": self.prompt_settings != "hide", "prompt_settings": self.prompt_settings,
                 "show_gallery_settings": self.gallery.settings_mode != "hide", "gallery_settings": self.gallery.settings_mode,
-                "gallery_settings_open": self.gallery.sheet.wanted}
+                "gallery_settings_open": self.gallery.sheet.wanted,
+                "feed_settings": self.feed.settings_mode, "feed_settings_open": self.feed.sheet.wanted}
 
     def restore_parts(self, data):
         for name, combo, use in (("prompt_settings", "promptSettingsCombo", self.pick_prompt_settings),
-                                 ("gallery_settings", "gallerySettingsCombo", self.pick_gallery_settings)):
+                                 ("gallery_settings", "gallerySettingsCombo", self.pick_gallery_settings),
+                                 ("feed_settings", "feedSettingsCombo", self.pick_feed_settings)):
             if data.get(name) in settings_choices.values(combo):
                 use(data[name])
             elif isinstance(data.get(f"show_{name}"), bool):
                 use("show" if data[f"show_{name}"] else "hide")
-        if isinstance(data.get("gallery_settings_open"), bool):
-            self.gallery.sheet.choose(data["gallery_settings_open"])
+        for name, sheet in (("gallery_settings_open", self.gallery.sheet), ("feed_settings_open", self.feed.sheet)):
+            if isinstance(data.get(name), bool):
+                sheet.choose(data[name])
 
     def pick_prompt_settings(self, mode):
         self.prompt_settings = mode
@@ -858,6 +861,10 @@ class MainWindow(QObject):
 
     def pick_gallery_settings(self, mode):
         self.gallery.show_settings_as(mode)
+        self.save_timer.start()
+
+    def pick_feed_settings(self, mode):
+        self.feed.show_settings_as(mode)
         self.save_timer.start()
 
     def apply_theme(self):
@@ -1037,6 +1044,7 @@ class MainWindow(QObject):
                                   (dialog.metadataStartCombo, self.pick_metadata_start),
                                   (dialog.promptSettingsCombo, self.pick_prompt_settings),
                                   (dialog.gallerySettingsCombo, self.pick_gallery_settings),
+                                  (dialog.feedSettingsCombo, self.pick_feed_settings),
                                   (dialog.openWithCombo, self.feed.set_open_with),
                                   (dialog.viewerSizeCombo, self.pick_viewer_size),
                                   (dialog.viewerSideCombo, self.feed.set_viewer_side),
@@ -1076,6 +1084,7 @@ class MainWindow(QObject):
                              (dialog.whenDoneCombo, self.when_done), (dialog.metadataStartCombo, self.metadata_start),
                              (dialog.promptSettingsCombo, self.prompt_settings),
                              (dialog.gallerySettingsCombo, self.gallery.settings_mode),
+                             (dialog.feedSettingsCombo, self.feed.settings_mode),
                              (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
                              (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode)):
             settings_choices.show(combo, value)
@@ -1722,7 +1731,7 @@ class MainWindow(QObject):
         worker.start()
 
     def quick_clip_progress(self, name, percent):
-        self.feed.say(f"Quick-Clip with “{name}”: {percent}%")
+        self.feed.say(f"Quick-Clip with “{name}”: {percent}%", busy=True)
         if self.feed.viewer is not None:
             self.feed.viewer.quick_said(f"{percent}%")
 

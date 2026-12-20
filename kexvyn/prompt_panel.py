@@ -1,6 +1,6 @@
 """The viewer's Prompt panel: the positive and the negative prompt of the file shown, each with a Copy button.
 
-At the bottom is Settings (model, LoRA, seed and so on), which the Gallery page can have too. Its up arrow opens it over the negative prompt, and over the
+At the bottom is Settings (model, LoRA, seed and so on), which the Gallery and Feed pages can have too. Its up arrow opens it over the negative prompt, and over the
 positive one too when the list needs the room; the down arrow hides it again.
 """
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
@@ -33,7 +33,7 @@ class SettingsText(QTextBrowser):
 
 class SettingsSheet(QWidget):
     """The arrow with Settings under it, and the list they open. It lies over the bottom of the Prompt panel, or
-    of the Gallery page's card. name: another name than the viewer's, when the page's own style sheet has its colours."""
+    of the card on the Gallery or Feed page. name: another name than the viewer's, when the page's own style sheet has its colours."""
     toggled = Signal(bool)  # clicked: open it, or close it
 
     def __init__(self, panel, name="settingsSheet"):
@@ -45,7 +45,7 @@ class SettingsSheet(QWidget):
             self.setStyleSheet("QWidget#settingsSheet { background: %s; }" % theme.color("#13151a").name())
         self.opened = False
         self.wanted = False  # as the user left it; a search can open or close it for a while
-        self.top, self.highest = 0, 0
+        self.spot = (0, 0, 0)  # what place() was told last
         self.header = QPushButton(self)
         self.header.setStyleSheet("QPushButton { background: transparent; border: none; }")
         self.header.setFixedHeight(HEADER)
@@ -92,7 +92,7 @@ class SettingsSheet(QWidget):
         """Opened or closed by the user."""
         self.wanted = on
         self.set_open(on)
-        self.place(self.top, self.highest)
+        self.place(*self.spot)
 
     def show_match(self, view):
         """A search is at a match in this text box (None: no search). Open for a match in here, and out of the way of one
@@ -106,24 +106,28 @@ class SettingsSheet(QWidget):
             on = self.opened and not self.geometry().intersects(QRect(at, view.size()))
         if on != self.opened and not self.isHidden():
             self.set_open(on)
-            self.place(self.top, self.highest)
+            self.place(*self.spot)
 
     def show_rows(self, rows, nothing="No settings found in this file"):
         show_settings(self.view, rows)
         self.view.setPlaceholderText(nothing)  # only shown, never copied or found
         self.copy.setEnabled(bool(rows))
 
-    def place(self, top, highest=0):
-        """Over the panel's bottom. top: where the negative prompt starts; a longer list goes higher up, to highest."""
-        self.top, self.highest = top, highest
+    def place(self, top, highest=0, below=0):
+        """Over the panel's bottom. top: where the negative prompt starts; a longer list goes higher up, to highest.
+        below: pixels under it that are for something else."""
+        self.spot = (top, highest, below)
         panel = self.parentWidget()
+        bottom = panel.height() - below
         height = HEADER + EDGE
         if self.opened:
             text = self.view.document().clone()  # measured at its own width, without moving the one shown
             text.setTextWidth(panel.width() - 28 - 8 - 12)  # less the margins, the padding and a scroll bar
             needed = height + 4 + round(text.size().height()) + 8
-            height = min(panel.height() - highest, max(panel.height() - top, needed))
-        self.setGeometry(0, panel.height() - height, panel.width(), height)
+            height = max(bottom - top, needed)
+            if bottom - height < highest + 60:  # no thin strip of the positive prompt left: cover it all
+                height = bottom - highest
+        self.setGeometry(0, bottom - height, panel.width(), height)
         self.raise_()
 
 
