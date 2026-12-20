@@ -2790,6 +2790,14 @@ class AppTest(unittest.TestCase):
         self.assertFalse(rows["Delete"].icon().isNull() or inside.icon().isNull())
         self.assertEqual([name for name in menus.ICONS.values() if name not in icons.SHAPES], [])
 
+    def test_starting_again_brings_the_window_back(self):
+        self.ui.setWindowState(Qt.WindowState.WindowMaximized | Qt.WindowState.WindowMinimized)
+        self.window.come_forward()
+        state = self.ui.windowState()
+        self.assertFalse(state & Qt.WindowState.WindowMinimized)
+        self.assertTrue(state & Qt.WindowState.WindowMaximized)  # as it was before it was minimized
+        self.assertTrue(self.ui.isVisible())
+
     def test_settings_sections(self):
         """The list on the left shows one section at a time on the right."""
         self.click(self.ui.appSettingsButton)

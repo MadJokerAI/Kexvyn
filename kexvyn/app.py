@@ -33,6 +33,7 @@ from .projects_page import ProjectsPage
 from .prompt_panel import EDGE, HEADER, SettingsSheet
 from .prompts_page import PromptsPage
 from .share import ShareCopy
+from .single import OnlyOne
 from .viewer import SAVED, SIZE_PICTURE, SIZE_WINDOW
 from .gallery_page import (BADGE_DEFAULT, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
                            show_in_folder)
@@ -3810,6 +3811,18 @@ class MainWindow(QObject):
         else:
             show_in_folder(path)
 
+    def come_forward(self):
+        """Kexvyn was started again: show this window, also when it is minimized."""
+        ui = self.ui
+        ui.setWindowState((ui.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive)
+        ui.show()
+        ui.raise_()
+        ui.activateWindow()
+        top = QApplication.activeModalWidget()  # a question that is open stays in front
+        if top is not None:
+            top.raise_()
+            top.activateWindow()
+
     def shut_down(self):
         self.save_state()
         self.gallery.shut_down()
@@ -3851,11 +3864,22 @@ def main():
         return run(sys.argv[2])
     # --settings FILE: use other settings than your own, to try things out (a new file is a first start)
     settings = Path(sys.argv[2]) if sys.argv[1:2] == ["--settings"] and len(sys.argv) > 2 else state.STATE_FILE
-    first = not settings.exists()  # asked before the window is made, as that soon writes it
-    window = MainWindow(settings)
-    app.aboutToQuit.connect(window.shut_down)
-    window.ui.show()
-    window.open_start_page()
-    if first:
-        QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
-    return app.exec()
+    only = OnlyOne(settings)
+    if not only.claim():
+        if not only.answered:
+            QMessageBox.information(None, "Kexvyn", "Kexvyn is already open, but it doesn't answer.\n"
+                                    "Close it, then start it again.")
+        return 0
+    try:
+        first = not settings.exists()  # asked before the window is made, as that soon writes it
+        window = MainWindow(settings)
+        app.aboutToQuit.connect(only.stop_listening)  # before shut_down, which may take a while
+        app.aboutToQuit.connect(window.shut_down)
+        window.ui.show()
+        window.open_start_page()
+        only.listen(window.come_forward)
+        if first:
+            QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
+        return app.exec()
+    finally:
+        only.release()
