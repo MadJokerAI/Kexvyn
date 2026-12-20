@@ -87,8 +87,15 @@ def _node_text(node):
     return "\n".join(unique)
 
 
+def _positive_text(node):
+    """What is typed in a node as the positive prompt: in its own "positive" box, or else its text."""
+    own = (node.get("inputs") or {}).get("positive")
+    return own.strip() if isinstance(own, str) and own.strip() else _node_text(node)
+
+
 def _walk_text(prompt, node_id, seen, side):
-    """Text from the nodes behind a link. Some nodes carry both prompts: side says which to follow."""
+    """Text from the nodes behind a link. Some nodes carry both prompts: side ("positive" or "negative") says which is
+    wanted. A node's own input with that name goes first, typed or linked, and its text is for when it has none."""
     node_id = str(node_id)
     if node_id in seen or node_id not in prompt:
         return []
@@ -96,11 +103,18 @@ def _walk_text(prompt, node_id, seen, side):
     node = prompt.get(node_id)
     if not isinstance(node, dict):
         return []
-    text = _node_text(node)
-    if text:
-        return [text]
-    found = []
     inputs = node.get("inputs") or {}
+    own = inputs.get(side)
+    if isinstance(own, str) and own.strip():
+        return [own.strip()]
+    if _link_id(own):
+        found = _walk_text(prompt, _link_id(own), seen, side)
+        if found:
+            return found
+    text = _node_text(node)
+    if text:  # with a negative input of its own, left empty, the text is the positive one
+        return [] if side == "negative" and side in inputs else [text]
+    found = []
     for name, value in inputs.items():
         if name in ("positive", "negative") and name != side and side in inputs:
             continue
@@ -154,8 +168,8 @@ def _prompt_candidates(prompt, negatives):
             continue
         title = _title(node).strip().lower()
         kind = str(node.get("class_type") or "").lower()
-        text = _node_text(node)
-        if text and not _looks_like_filename(text):
+        text = _positive_text(node)
+        if text and not _looks_like_filename(text) and "negative" not in title:
             if title in ("prompt", "positive", "positive prompt") or title.startswith("prompt "):
                 titled.append(text)
             elif "cliptext" in kind or "textencode" in kind:
