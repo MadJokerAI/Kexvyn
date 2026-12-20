@@ -269,7 +269,7 @@ class GalleryPage(QObject):
         ui.galleryList.currentItemChanged.connect(self.pick_item)
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         wrap_buttons(ui.galleryItemButtons)
-        ui.galleryOpenButton.clicked.connect(self.open_item)
+        ui.galleryOpenButton.clicked.connect(lambda: self.open_item())
         ui.galleryEditButton.clicked.connect(self.edit_item)
         ui.galleryNoteButton.clicked.connect(lambda: self.send_item(
             lambda path: self.noteWanted.emit([path], ui.galleryNoteButton)))
@@ -288,7 +288,7 @@ class GalleryPage(QObject):
         strip.horizontalScrollBar().valueChanged.connect(lambda *_: self.show_version_arrows())
         self.version_thumbs = {}  # (file, when it changed) -> its small picture, made once
         self.version_temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
-        ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_item())
+        ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_item(alone=True))
         ui.gallerySourceButton.clicked.connect(self.open_source)
         ui.galleryRenameFileButton.clicked.connect(self.rename_file)
         ui.galleryMetadataButton.clicked.connect(self.show_metadata)
@@ -1304,25 +1304,25 @@ class GalleryPage(QObject):
             return []
 
     # ----- the chosen item
-    def open_item(self):
+    def open_item(self, alone=False):
         item = self.current()
         if item:
             path = self.version() or self.gallery_of(item).media(item)
             if not path.is_file():
                 self.complain("That file is no longer there.")
-            elif not self.show_in_viewer(path):  # Settings says the Windows program
+            elif not self.show_in_viewer(path, alone):  # Settings says the Windows program
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def show_in_viewer(self, chosen):
+    def show_in_viewer(self, chosen, alone=False):
         """Kexvyn's viewer with the files shown here, in their order, each followed by its edited versions. It starts at
-        the chosen one (the selected item's file, or its picked version). False when Settings says the Windows program."""
+        the chosen one (the selected item's file, or its picked version). alone: only the selected item's files.
+        False when Settings says the Windows program."""
         if self.open_in_viewer is None:
             return False
         view, items = self.ui.galleryList, {}  # items: file -> (its gallery, its item)
         groups = {}  # an item's key -> its files: the original, then its versions as in the strip, newest first
         home = self.gallery.root  # another gallery folder may be shown before the viewer closes
-        for number in range(view.count()):
-            item = view.item(number).data(ROLE)
+        for item in [self.current()] if alone else self.list_items():
             gallery = self.gallery_of(item)
             files = [gallery.media(item)]
             files += [path for path in (gallery.edit_path(item, edit) for edit in reversed(self.edits_of(item)))

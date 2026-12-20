@@ -746,6 +746,19 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(Path(v.path()), v.last_saved)
         self.assertIn("Version 1 of 2", v.count.text())
         self.assertEqual(page.version(), v.last_saved)
+        # a double-click in the Versions strip: only that item's files
+        v.close()
+        pick("0001")
+        strip = ui.galleryVersionsList
+        files = [strip.item(row).data(gallery_page.ROLE) for row in range(strip.count())]
+        strip.setCurrentRow(2)
+        strip.itemActivated.emit(strip.item(2))
+        v = self.feed.viewer
+        self.assertEqual((v.paths, v.index, len(files)), (files, 2, 3))
+        QTest.keyClick(v, Qt.Key.Key_Right)  # no further
+        self.assertEqual((v.index, page.version()), (2, version))
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        self.assertEqual((Path(v.path()), page.version()), (root / "0001" / "a.png", None))
         # renaming or removing while a clip plays: the viewer closes first, or Windows couldn't do it
         v.close()
         pick("0002")
