@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -61,6 +62,7 @@ class PromptsTest(unittest.TestCase):
         self.parent = QWidget()
         self.addCleanup(self.parent.deleteLater)
         self.page = prompts_page.PromptsPage(self.parent)
+        self.addCleanup(self.page.save_timer.stop)  # or a failed test would save during the next one
         self.ui = self.page.ui
 
     def picture(self, name="idea å.png", color="#ff0000"):
@@ -142,7 +144,9 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual(self.ui.promptsList.currentItem().toolTip().split("\n")[0], "a cat on a wall")  # no title yet
         self.page.save_timer.setInterval(10)
         self.page.typed()
-        QTest.qWait(100)
+        end = time.monotonic() + 10
+        while self.page.save_timer.isActive() and time.monotonic() < end:  # a busy computer can be late
+            QTest.qWait(10)
         self.assertEqual(prompts.load(self.page.prompt.folder).text, "a cat\n on a wall")
         # each is shown with its own texts, and Copy takes the whole text
         self.ui.promptsList.setCurrentRow(1)
