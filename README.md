@@ -16,10 +16,6 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 
 ## Features
 
-> This list follows the newest code. Not in the 0.7.0 download yet, but in the next version, are among others: the **Prompts** and
-> **Projects** pages, the sound line on the timeline, **Share copy**, playing clips with a bar and volume in the viewer,
-> its Prompt panel, editing pictures from the Gallery and Notes, and deleting files on the Feed.
-
 **Video**
 - **Logo**: place a logo on your videos, with size, distance from the edge, opacity, rotation and position. Choose when it
   appears and leaves, and let it stay still, slide, drift or bounce. Several logo slots to switch between
