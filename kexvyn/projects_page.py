@@ -83,8 +83,11 @@ class ProjectsPage(QObject):
         self.show_buttons()
 
     def shown(self):
+        """The page came into view: read the projects again. The very first time, ask where they go."""
         self.ui.projectsStatusLabel.setText("")
         self.reload()
+        if not self.bar.chosen:
+            self.bar.ask_where()
 
     # ----- the cards
     def reload(self, keep=None):

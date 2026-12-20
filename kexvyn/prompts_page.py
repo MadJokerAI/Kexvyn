@@ -1,5 +1,5 @@
-"""The Prompts page: saved prompts as cards, and the selected one beside them with its positive and negative prompt
-and its pictures and clips.
+"""The Prompts page: the categories, the saved prompts as cards, and the selected one beside them with its positive and
+negative prompt and its pictures and clips.
 
 How prompts are kept is in prompts.py. As on the Notes page, typing is saved after a short pause.
 """
@@ -7,12 +7,12 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
-from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox
 
 from . import comfy, gallery, notes, prompts, theme
-from .gallery import TRASH_NAME, is_video, trash_file, untrash_file
+from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
 from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
@@ -22,6 +22,8 @@ from .widgets import copy_text, load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
+CATEGORY_ROLE = Qt.ItemDataRole.UserRole  # in the categories: its name, "" for No category, None for All
+CARD_DRAG = "application/x-qabstractitemmodeldatalist"  # what Qt calls a dragged list item
 PICTURE = QSize(160, 160)  # square, as prompts have tall pictures as often as wide ones
 FILE_PICTURE = QSize(140, 84)
 
@@ -35,6 +37,10 @@ class PromptsPage(QObject):
         self.chosen = ""  # the prompts folder; "" until the user has chosen one
         self.prompts = []  # every prompt in it, the most recently changed first
         self.prompt = None  # the one shown
+        self.categories = []  # their names, A to Z
+        self.view = None  # the category shown: its name, "" for No category, None for All
+        self.words = ""  # what is searched for
+        self.view_before = None  # the category to go back to when the search ends
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.window = None  # the one that Show its prompts opens, made the first time
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
@@ -50,6 +56,10 @@ class PromptsPage(QObject):
             view.setWordWrap(False)
         cards.setResizeMode(QListView.ResizeMode.Adjust)
         cards.setSpacing(6)
+        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
+        categories = ui.promptCategoriesList
+        categories.viewport().setAcceptDrops(True)
+        categories.viewport().installEventFilter(self)
         files.setWrapping(False)  # one row that scrolls sideways
         files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
 
@@ -57,12 +67,18 @@ class PromptsPage(QObject):
         ui.promptTitleEdit.textEdited.connect(self.typed)
         for box in (ui.promptPositiveEdit, ui.promptNegativeEdit):
             box.textChanged.connect(self.typed)
-        for box in self.boxes:
+        for box in (*self.boxes, ui.promptsSearchEdit):
             box.setAcceptDrops(False)  # files dropped on the page go into the prompt (app.py), not as text into a box
         for button, box in ((ui.promptPositiveCopy, ui.promptPositiveEdit), (ui.promptNegativeCopy, ui.promptNegativeEdit)):
             theme.set_icon(button, "copy", "#8b93a3")
             button.clicked.connect(lambda _=False, box=box, button=button: copy_text(box.toPlainText(), button))
         cards.currentItemChanged.connect(lambda *_: self.show_prompt())
+        categories.currentItemChanged.connect(lambda *_: self.pick_category())
+        ui.newPromptCategoryButton.clicked.connect(lambda: self.new_category())
+        ui.renamePromptCategoryButton.clicked.connect(self.rename_category)
+        ui.deletePromptCategoryButton.clicked.connect(self.delete_category)
+        ui.promptCategoryCombo.activated.connect(self.combo_picked)
+        ui.promptsSearchEdit.textChanged.connect(self.search)
         ui.newPromptButton.clicked.connect(self.new)
         ui.promptDeleteButton.clicked.connect(self.delete)
         ui.promptUndoButton.clicked.connect(self.undo_delete)
@@ -85,6 +101,7 @@ class PromptsPage(QObject):
     def set_root(self, folder):
         self.save_now()
         self.chosen = str(folder)
+        self.view = self.view_before = None  # another folder has its own categories
         self.changed.emit()
         self.reload()
 
@@ -109,18 +126,18 @@ class PromptsPage(QObject):
         return answer == "choose" and self.choose_folder()
 
     def where_dialog(self, place):
-        """The question itself: "documents", "choose" or "cancel". Tests answer it in its place."""
+        """The question itself: "documents", "choose" or "later". Tests answer it in its place."""
         box = QMessageBox(QMessageBox.Icon.Question, "Prompts", "Where should your prompts be saved?", parent=self.ui)
         box.setInformativeText(
             f"In Documents, they get a folder of their own:\n{place}\n\n"
             "You can change it later on the Prompts page or in Settings, under Folders.")
         documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)  # asked again the next time
         box.setDefaultButton(documents)
         box.exec()
         clicked = box.clickedButton()
-        return "documents" if clicked is documents else "choose" if clicked is choose else "cancel"
+        return "documents" if clicked is documents else "choose" if clicked is choose else "later"
 
     def save(self):
         return {"prompts_folder": self.chosen}
@@ -134,13 +151,15 @@ class PromptsPage(QObject):
         self.ui.promptsStatusLabel.setText(text)
 
     def shown(self):
+        """The page came into view: read the prompts again. The very first time, ask where they go."""
         self.say("")
         self.reload()
+        if not self.chosen:
+            self.ask_where()
 
     def reload(self, keep=None):
         """Read the prompts again. keep: the folder of the one to select, or else the one selected now."""
         self.save_now()  # first, or the prompt would be read back without the last typing
-        ui, cards = self.ui, self.ui.promptsList
         keep = str(keep or (self.prompt.folder if self.prompt else ""))
         self.prompts = prompts.load_all(self.chosen) if self.chosen else []
         recovered = [prompt for prompt in self.prompts if prompt.recovered]
@@ -151,9 +170,24 @@ class PromptsPage(QObject):
                 pass  # still shown; tried again next time
         if recovered:
             self.say(f"Recovered {len(recovered)} with a missing or damaged prompt file. Nothing was deleted.")
+        self.categories = prompts.categories(self.chosen, self.prompts) if self.chosen else []
+        where = self.ui.promptsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
+        where.setText("Saved in " + where.fontMetrics().elidedText(self.chosen, Qt.TextElideMode.ElideMiddle, 200)
+                      if self.chosen else "You choose the folder with your first prompt.")
+        where.setToolTip(self.chosen)
+        self.fill(keep, always=True)  # typing may have taken the open prompt out of the search, but it stays open
+
+    def fill(self, keep=None, always=False):
+        """Show the prompts of the chosen category that fit the search. keep: the folder of the one to select, or else
+        the one selected now. always: show that one even when it doesn't belong here."""
+        ui, cards = self.ui, self.ui.promptsList
+        keep = str(keep or (self.prompt.folder if self.prompt else ""))
+        self.fill_categories()
+        shown = [prompt for prompt in self.prompts if prompt.matches(self.words) and self.in_view(prompt)
+                 or always and str(prompt.folder) == keep]
         cards.blockSignals(True)  # the shown prompt changes once, below, not for every card
         cards.clear()
-        for prompt in self.prompts:
+        for prompt in shown:
             item = QListWidgetItem(card_picture(prompt.thumb(prompt.files[0]) if prompt.files else "", PICTURE), "")
             item.setData(FOLDER_ROLE, str(prompt.folder))
             self.name_card(item, prompt)
@@ -163,12 +197,10 @@ class PromptsPage(QObject):
         if cards.currentItem() is None and cards.count():
             cards.setCurrentRow(0)
         cards.blockSignals(False)
-        cards.setVisible(bool(self.prompts))
-        ui.promptsEmptyLabel.setVisible(not self.prompts)
-        where = ui.promptsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
-        where.setText("Saved in " + where.fontMetrics().elidedText(self.chosen, Qt.TextElideMode.ElideMiddle, 300)
-                      if self.chosen else "You choose the folder with your first prompt.")
-        where.setToolTip(self.chosen)
+        cards.setVisible(bool(shown))
+        ui.promptsEmptyLabel.setVisible(not shown)
+        ui.promptsEmptyLabel.setText("No prompts yet. Click New prompt, or drop a picture here" if not self.prompts else
+                                     "No prompts found" if self.words else "No prompts in this category")
         self.show_prompt()
 
     def name_card(self, item, prompt):
@@ -183,8 +215,12 @@ class PromptsPage(QObject):
         """A new, empty prompt, shown to write in. Returns it, or None when there is no folder for it."""
         if not self.ask_where():
             return None
+        self.ui.promptsSearchEdit.clear()  # or the new prompt could be hidden by the search
         try:
             prompt = prompts.new_prompt(self.chosen)
+            if self.view:  # made while looking at a category: it goes there
+                prompt.category = self.view
+                prompt.save()
         except OSError as exc:
             QMessageBox.warning(self.ui, "New prompt", f"The prompt could not be made in\n{self.chosen}\n\n{exc}")
             return None
@@ -232,7 +268,149 @@ class PromptsPage(QObject):
             self.show_buttons()
             return
         self.say(f"Put “{name[:40]}” back" + ("" if back.parent == Path(self.chosen) else " in its old folder"))
+        self.ui.promptsSearchEdit.clear()
+        prompt = prompts.load(back)
+        if prompt and not self.in_view(prompt):
+            self.view = None  # All, so it is seen
         self.reload(back)
+
+    # ----- categories and search
+    def in_view(self, prompt):
+        return self.view is None or same(prompt.category, self.view)
+
+    def fill_categories(self):
+        """The list on the left, with how many prompts each has, and the box under the title."""
+        ui, view = self.ui, self.ui.promptCategoriesList
+        found = [prompt for prompt in self.prompts if prompt.matches(self.words)]
+        if self.view and self.view not in self.categories:  # renamed or gone
+            self.view = next((name for name in self.categories if same(name, self.view)), None)
+        view.blockSignals(True)
+        view.clear()
+        for name in (None, "", *self.categories):
+            count = len(found) if name is None else sum(same(prompt.category, name) for prompt in found)
+            item = QListWidgetItem(f"{'All' if name is None else name or NO_CATEGORY} ({count})")
+            item.setData(CATEGORY_ROLE, name)
+            if name:
+                item.setToolTip(name)
+            view.addItem(item)
+            if name == self.view:
+                view.setCurrentItem(item)
+        view.blockSignals(False)
+        ui.promptCategoryCombo.clear()
+        ui.promptCategoryCombo.addItems([NO_CATEGORY, *self.categories, "New category…"])
+        for button in (ui.renamePromptCategoryButton, ui.deletePromptCategoryButton):
+            button.setEnabled(bool(self.view))
+
+    def pick_category(self):
+        item = self.ui.promptCategoriesList.currentItem()
+        if item is not None:
+            self.view = self.view_before = item.data(CATEGORY_ROLE)
+            # not while the list is still handling the click: fill() makes its lines again
+            QTimer.singleShot(0, self.fill)
+
+    def search(self, text):
+        """Only the prompts with these words. A search looks in every category; afterwards the one before is back."""
+        words = text.strip()
+        if words and not self.words:
+            self.view_before, self.view = self.view, None
+        elif self.words and not words:
+            self.view = self.view_before
+            if self.prompt and not self.in_view(self.prompt):
+                self.view = None  # the prompt that was found stays open
+        self.words = words
+        self.fill()
+
+    def ask_name(self, title, text=""):
+        name, accepted = QInputDialog.getText(self.ui, title, "Name", text=text)
+        return name.strip() if accepted else ""
+
+    def change_categories(self, change, *args):
+        """Run one of the changes in prompts.py and read everything again. False, and said why, when it fails."""
+        self.save_now()
+        try:
+            Path(self.chosen).mkdir(parents=True, exist_ok=True)  # chosen, but no prompt made in it yet
+            change(self.chosen, self.prompts, *args)
+            return True
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self.ui, "Prompts", str(exc))
+            return False
+        finally:
+            self.prompts = prompts.load_all(self.chosen)  # also after a failure: show what is on the disk
+            self.categories = prompts.categories(self.chosen, self.prompts)
+
+    def new_category(self):
+        """Returns its name, or "" when none was made."""
+        name = self.ask_name("New category") if self.ask_where() else ""
+        if not name or not self.change_categories(prompts.add_category, name):
+            name = ""
+        self.fill()
+        return name
+
+    def rename_category(self):
+        old = self.view
+        name = self.ask_name("Rename category", old) if old else ""
+        if name and name != old:
+            if self.change_categories(prompts.rename_category, old, name):
+                self.view = self.view_before = name
+            self.fill()
+
+    def delete_category(self):
+        name = self.view
+        if name and QMessageBox.question(self.ui, "Delete category", f"Delete the category “{name}”?\n\nIts prompts are "
+                                         "kept, without a category.") == QMessageBox.StandardButton.Yes:
+            if self.change_categories(prompts.rename_category, name, ""):
+                self.view = self.view_before = None
+            self.fill()
+
+    def combo_picked(self, index):
+        """A category was picked for the shown prompt, in the box under its title."""
+        last = index == self.ui.promptCategoryCombo.count() - 1
+        name = self.new_category() if last else self.categories[index - 1] if index else ""
+        if self.prompt is None or last and not name:
+            self.show_prompt()  # nothing new: the box shows its category again
+            return
+        if self.view is not None:
+            self.view = name  # go along, so the prompt stays open
+        self.move_prompt(name)
+
+    def move_prompt(self, name):
+        """Put the shown prompt in this category ("" for none)."""
+        prompt, row = self.prompt, self.ui.promptsList.currentRow()
+        self.save_now()
+        before, prompt.category = prompt.category, name
+        try:
+            prompt.save()
+        except OSError as exc:
+            prompt.category = before
+            QMessageBox.warning(self.ui, "Prompts", f"The prompt could not be saved:\n{prompt.folder}\n\n{exc}")
+        else:
+            self.say(f"Moved “{prompt.name()[:30]}” to {name[:30] or NO_CATEGORY}")
+        self.fill()
+        if self.prompt is not prompt:  # it left this category: the next one is selected, to go on with
+            self.ui.promptsList.setCurrentRow(min(row, self.ui.promptsList.count() - 1))
+
+    def eventFilter(self, watched, event):
+        """A card dragged over the categories: the one under the mouse is marked, and takes it when it is let go."""
+        kind = event.type()
+        if kind == QEvent.Type.DragLeave:
+            self.mark_category(None)
+        elif (kind in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop)
+              and event.mimeData().hasFormat(CARD_DRAG) and self.prompt is not None):
+            item = self.ui.promptCategoriesList.itemAt(event.position().toPoint())
+            name = item.data(CATEGORY_ROLE) if item else None
+            useful = name is not None and not same(name, self.prompt.category)  # All isn't a category
+            self.mark_category(item if useful and kind != QEvent.Type.Drop else None)
+            event.setDropAction(Qt.DropAction.CopyAction)  # or the list of cards would remove the card itself
+            event.setAccepted(useful or kind == QEvent.Type.DragEnter)  # refused on entering, the rest wouldn't come
+            if useful and kind == QEvent.Type.Drop:
+                QTimer.singleShot(0, lambda: self.move_prompt(name))  # when the dragging is over
+            return True
+        return False
+
+    def mark_category(self, item):
+        """Colour this category as the selected one, or with None the one really shown. The cards don't change: they
+        follow the list's current line, not its colour."""
+        (item or self.ui.promptCategoriesList.currentItem()).setSelected(True)
 
     # ----- the prompt shown
     def show_prompt(self):
@@ -251,6 +429,9 @@ class PromptsPage(QObject):
                 box.setPlainText(text)
         for box in self.boxes:
             box.blockSignals(False)
+        ui.promptCategoryCombo.setEnabled(prompt is not None)
+        ui.promptCategoryCombo.setCurrentIndex(next(
+            (row for row, name in enumerate(self.categories, 1) if prompt and same(name, prompt.category)), 0))
         self.fill_files()
 
     def typed(self):

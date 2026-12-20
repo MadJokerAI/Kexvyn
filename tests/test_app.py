@@ -100,10 +100,9 @@ class AppTest(unittest.TestCase):
         p = patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard)
         p.start()
         self.addCleanup(p.stop)
-        # the Notes page's first-time question is answered "Later", so it never waits for a click
-        p = patch.object(kexvyn_app.NotesPage, "where_dialog", lambda _page, _place: "later")
-        p.start()
-        self.addCleanup(p.stop)
+        # the first-time question of Notes, Projects and Prompts is answered "Later", so it never waits for a click
+        for page in (kexvyn_app.NotesPage, project_bar.ProjectBar, kexvyn_app.PromptsPage):
+            self.enterContext(patch.object(page, "where_dialog", lambda _page, _place: "later"))
         self.bin = self.dir / "bin"  # never the real Recycle Bin; laid out like Windows' own
         self.bin.mkdir()
 
@@ -2602,7 +2601,7 @@ class AppTest(unittest.TestCase):
         sections.setCurrentRow(0)
         self.assertEqual(self.window.start_page, "video")
         QTest.keyClick(dialog.startPageCombo, Qt.Key.Key_Down)
-        self.assertEqual(self.window.start_page, "feed")
+        self.assertEqual(self.window.start_page, "images")  # the next one in the list
         self.window.when_done = "sound"
         with patch.object(self.window, "play_done_sound") as sound:
             self.window.show_app_settings()
@@ -2624,8 +2623,20 @@ class AppTest(unittest.TestCase):
         choose("startPageCombo", "feed")
         self.assertEqual(start_again(), "feed")
         self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
-        choose("startPageCombo", "gallery")
-        self.assertEqual(start_again(), "gallery")
+        for page in kexvyn_app.PAGE_BUTTONS:  # every page can be chosen
+            choose("startPageCombo", page)
+            self.assertEqual(start_again(), page)
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        combo = dialog.startPageCombo
+
+        def offered():
+            return [combo.itemText(row) for row in range(combo.count())]
+        self.assertEqual(offered(), ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Notes & Ideas", "Metadata",
+                                     "Last used"])
+        dialog.pageOrderList.setCurrentRow(1)
+        self.click(dialog.pageUpButton)  # the list follows the order of the buttons, and the choice stays
+        self.assertEqual((offered()[:2], combo.currentData()), (["Image", "Video"], "metadata"))
         choose("startPageCombo", "last")
         for page, button in kexvyn_app.PAGE_BUTTONS.items():
             self.click(getattr(self.ui, button))
@@ -2639,6 +2650,56 @@ class AppTest(unittest.TestCase):
         self.open_window()  # unusable values: the Video page
         self.window.open_start_page()
         self.assertEqual(self.window.page_name(), "video")
+
+    def test_projects_and_prompts_ask_for_their_folder_when_opened(self):
+        places = []
+        for button, page, owner in (("projectsPageButton", project_bar.ProjectBar, lambda: self.window.projects),
+                                    ("promptsPageButton", kexvyn_app.PromptsPage, lambda: self.window.prompts)):
+            chosen = self.dir / button
+            places.clear()
+            with patch.object(page, "where_dialog", lambda _page, place: places.append(place) or "later"):
+                self.click(getattr(self.ui, button))
+                self.click(self.ui.videoPageButton)
+            self.assertEqual((len(places), owner().chosen), (1, ""))
+            with patch.object(page, "where_dialog", lambda _page, place: places.append(place) or "choose"), \
+                    patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(chosen)):
+                self.click(getattr(self.ui, button))  # asked again after Later
+                self.click(self.ui.videoPageButton)
+                self.click(getattr(self.ui, button))  # but not once it is chosen
+            self.assertEqual((len(places), owner().chosen), (2, str(chosen)))
+        self.assertEqual(self.boxes, [])
+
+    def test_gallery_tick_boxes_are_never_cut(self):
+        """Closed before the Gallery was opened, its widths aren't known yet and must not be remembered as 0."""
+        ui = self.ui
+        self.assertFalse(any(ui.gallerySplitter.sizes()))
+        zeros = ui.gallerySplitter.saveState().toBase64().toStdString()  # what earlier versions saved
+
+        def check_texts():
+            self.click(self.ui.galleryPageButton)
+            QApplication.processEvents()
+            for name in ("Images", "Videos", "Edited", "Merged"):
+                box = getattr(self.ui, f"gallery{name}Check")
+                self.assertGreaterEqual(box.width(), box.sizeHint().width(), name)
+        self.window.save_state()
+        self.assertEqual(json.loads(self.state_file.read_text("utf-8"))["gallery_split"], "")
+        self.restart()
+        check_texts()
+        self.window.shut_down()
+        self.ui.close()
+        data = json.loads(self.state_file.read_text("utf-8"))
+        self.state_file.write_text(json.dumps(data | {"gallery_split": zeros}), "utf-8")
+        self.open_window()
+        check_texts()
+        self.ui.gallerySplitter.setSizes([10, 500, 500])  # dragged as narrow as it goes
+        check_texts()
+        self.ui.gallerySplitter.setSizes([400, 400, 400])
+        wide = self.ui.gallerySplitter.sizes()
+        self.restart()
+        self.restart()  # started and closed once without opening the Gallery: the widths are still there
+        self.click(self.ui.galleryPageButton)
+        QApplication.processEvents()
+        self.assertEqual(self.ui.gallerySplitter.sizes(), wide)
 
     def test_page_order(self):
         """The pages start in Kexvyn's order; the list in Settings changes it, and it is remembered."""

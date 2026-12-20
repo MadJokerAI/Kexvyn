@@ -11,11 +11,6 @@ CHOICES = {
         ("Dark", "Dark", ""),
         ("Light", "Light", ""),
         ("System", "Same as system", "Follows the light or dark choice in your computer's settings")),
-    "startPageCombo": (
-        ("video", "Video", "Always start on the Video page"),
-        ("feed", "Feed", "Always start on the Feed"),
-        ("gallery", "Gallery", "Always start on the Gallery"),
-        ("last", "Last used", "Start on the page that was open when Kexvyn was closed")),
     "whenDoneCombo": (
         ("nothing", "Do nothing", "Only the Start button and the list show that it is done"),
         ("sound", "Play a sound", "A short, soft sound. Choose it to hear it"),
@@ -62,6 +57,18 @@ def fill(dialog):
         for value, text, tip in CHOICES[name]:
             combo.addItem(text, value)
             combo.setItemData(combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+
+
+def fill_pages(combo, order, texts):
+    """The Start page dropdown: every page, in the order of the buttons at the top, and the one used last.
+    texts: page name -> what its button says."""
+    combo.clear()
+    for page in order:
+        combo.addItem(texts[page], page)
+        combo.setItemData(combo.count() - 1, f"Always start on {texts[page]}", Qt.ItemDataRole.ToolTipRole)
+    combo.addItem("Last used", "last")
+    combo.setItemData(combo.count() - 1, "Start on the page that was open when Kexvyn was closed",
+                      Qt.ItemDataRole.ToolTipRole)
 
 
 def show(combo, value):

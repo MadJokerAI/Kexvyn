@@ -5799,12 +5799,6 @@ QDialog { background: #13151a; }</string>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="minimumSize">
-            <size>
-             <width>190</width>
-             <height>0</height>
-            </size>
-           </property>
            <layout class="QVBoxLayout" name="gallerySideLayout" stretch="0,1,1,0,0">
             <property name="spacing">
              <number>8</number>
@@ -6053,6 +6047,9 @@ QDialog { background: #13151a; }</string>
                 <property name="text">
                  <string>Rename</string>
                 </property>
+                <property name="toolTip">
+                 <string>Rename the selected category</string>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -6065,6 +6062,9 @@ QDialog { background: #13151a; }</string>
                <widget class="QPushButton" name="deleteCategoryButton">
                 <property name="text">
                  <string>Delete</string>
+                </property>
+                <property name="toolTip">
+                 <string>Delete the selected category. Its files stay in the gallery</string>
                 </property>
                 <property name="minimumSize">
                  <size>
@@ -6357,7 +6357,7 @@ QDialog { background: #13151a; }</string>
               <item row="0" column="2">
                <widget class="QPushButton" name="galleryRenameFileButton">
                 <property name="text">
-                 <string>Rename file</string>
+                 <string>Rename</string>
                 </property>
                 <property name="minimumSize">
                  <size>
@@ -6421,7 +6421,7 @@ QDialog { background: #13151a; }</string>
               <item row="1" column="2">
                <widget class="QPushButton" name="galleryNoteButton">
                 <property name="text">
-                 <string>Add to note…</string>
+                 <string>+ Note</string>
                 </property>
                 <property name="minimumSize">
                  <size>
@@ -6437,7 +6437,7 @@ QDialog { background: #13151a; }</string>
               <item row="1" column="3">
                <widget class="QPushButton" name="galleryRemoveButton">
                 <property name="text">
-                 <string>Remove</string>
+                 <string>Delete</string>
                 </property>
                 <property name="minimumSize">
                  <size>
@@ -6446,7 +6446,7 @@ QDialog { background: #13151a; }</string>
                  </size>
                 </property>
                 <property name="toolTip">
-                 <string>Moves it to the Recycle Bin (Trash on Mac and Linux). On network and removable drives it goes to the Trash folder inside the gallery folder instead</string>
+                 <string>Delete the selected file from the gallery. Moves it to the Recycle Bin (Trash on Mac and Linux). On network and removable drives it goes to the Trash folder inside the gallery folder instead</string>
                 </property>
                </widget>
               </item>

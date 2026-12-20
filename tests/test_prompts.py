@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QDragLeaveEvent, QDropEvent, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
@@ -82,18 +82,21 @@ class PromptsTest(unittest.TestCase):
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 
     def test_the_folder_is_asked_for_with_the_first_prompt(self):
-        self.page.shown()
-        self.assertEqual(self.places, [])  # looking at the page asks nothing
+        self.assertEqual(self.places, [])
+        self.where = "later"
+        self.page.shown()  # opening the page asks, and Later leaves it for the next time
+        self.assertEqual((len(self.places), self.page.chosen), (1, ""))
         self.assertFalse(self.ui.promptsEmptyLabel.isHidden())
         self.assertFalse(self.ui.promptPositiveEdit.isEnabled() or self.ui.promptDeleteButton.isEnabled())
-        self.where = "cancel"
         self.click(self.ui.newPromptButton)
         self.assertEqual((self.places[0].name, self.page.chosen, self.page.prompt), ("Kexvyn Prompts", "", None))
         self.where = "choose"
+        self.page.shown()
+        self.assertEqual((self.page.chosen, self.cards()), (str(self.root), []))
+        self.page.shown()
         self.click(self.ui.newPromptButton)
-        self.assertEqual((self.page.chosen, self.cards()), (str(self.root), ["Untitled"]))
         self.click(self.ui.newPromptButton)
-        self.assertEqual((len(self.places), len(self.cards())), (2, 2))  # not asked again
+        self.assertEqual((len(self.places), len(self.cards())), (3, 2))  # not asked again
         # remembered, and a changed folder moves nothing
         self.assertEqual(self.page.save(), {"prompts_folder": str(self.root)})
         again = prompts_page.PromptsPage(self.parent)
@@ -146,7 +149,7 @@ class PromptsTest(unittest.TestCase):
         self.click(self.ui.promptNegativeCopy)
         self.assertEqual(self.copied, ["a harbour at dusk, å", "blurry"])
         self.assertFalse(self.page.save_timer.isActive())  # looking at it isn't typing
-        # a category, which comes with a later step, is kept through a change
+        # its category is kept through a change
         prompt = self.page.prompt
         prompt.category = "Places"
         self.fill("Harbour 2", "b", "c")
@@ -326,6 +329,166 @@ class PromptsTest(unittest.TestCase):
             (folder / name).unlink()
         self.page.shown()
         self.assertEqual((self.page.prompt.title, self.page.prompt.files), ("Recovered prompt", ["idea å.png"]))
+
+    # ----- categories and search
+    def categories(self):
+        view = self.ui.promptCategoriesList
+        return [view.item(row).text() for row in range(view.count())]
+
+    def pick(self, row):
+        self.ui.promptCategoriesList.setCurrentRow(row)
+        QTest.qWait(1)  # the cards follow just after the click
+
+    def name(self, name):
+        """What is typed when a category's name is asked for."""
+        return patch.object(self.page, "ask_name", lambda *_: name)
+
+    def three(self):
+        """Harbour and Wall in Places, Cat in none; the cards show the newest first."""
+        with self.name("Places"):
+            self.click(self.ui.newPromptCategoryButton)
+        for title, category in (("Harbour", "Places"), ("Wall", "Places"), ("Cat", "")):
+            prompt = prompts.new_prompt(self.page.chosen)
+            prompt.title, prompt.category, prompt.negative = title, category, f"no {title}"
+            prompt.save()
+        for number, prompt in enumerate(sorted(prompts.load_all(self.root), key=lambda prompt: prompt.folder.name)):
+            prompt.changed = 1000.0 + number
+            prompt.save()
+        self.page.prompt = None
+        self.page.reload()
+
+    def test_categories(self):
+        self.assertEqual(self.categories(), ["All (0)", "Uncategorized (0)"])
+        self.three()
+        self.assertEqual(self.categories(), ["All (3)", "Uncategorized (1)", "Places (2)"])
+        self.assertFalse(self.ui.renamePromptCategoryButton.isEnabled() or self.ui.deletePromptCategoryButton.isEnabled())
+        for name in ("places", "uncategorized"):  # taken
+            with self.name(name):
+                self.click(self.ui.newPromptCategoryButton)
+            self.assertIn("already exists", self.messages.pop())
+        with self.name("Åland"):
+            self.click(self.ui.newPromptCategoryButton)
+        self.pick(1)
+        self.assertEqual(self.cards(), ["Cat"])
+        self.pick(3)
+        self.assertEqual(self.categories()[3], "Åland (0)")  # an empty one is remembered
+        self.assertEqual((self.cards(), self.ui.promptsEmptyLabel.text()), ([], "No prompts in this category"))
+        self.assertFalse(self.ui.promptCategoryCombo.isEnabled())
+        self.click(self.ui.newPromptButton)  # made here, so it goes here
+        self.assertEqual((self.page.prompt.category, self.categories()[3]), ("Åland", "Åland (1)"))
+        # renamed: its prompts follow, with typing that isn't saved yet, and their dates stay
+        self.pick(2)
+        self.assertEqual(self.cards(), ["Wall", "Harbour"])
+        self.fill("Wall 2", "typed")
+        with self.name("åland"):
+            self.click(self.ui.renamePromptCategoryButton)
+        self.assertIn("already exists", self.messages.pop())
+        with self.name("places"):  # only the case
+            self.click(self.ui.renamePromptCategoryButton)
+        self.assertEqual((self.categories()[2], self.page.view, self.page.prompt.title), ("places (2)", "places", "Wall 2"))
+        self.assertEqual(prompts.load(self.root / "0001").changed, 1000.0)
+        # deleted: asks, and the prompts stay
+        self.answer = QMessageBox.StandardButton.No
+        self.click(self.ui.deletePromptCategoryButton)
+        self.assertEqual(len(self.categories()), 4)
+        self.answer = QMessageBox.StandardButton.Yes
+        self.click(self.ui.deletePromptCategoryButton)
+        self.assertEqual(self.categories(), ["All (4)", "Uncategorized (3)", "Åland (1)"])
+        self.assertEqual(prompts.load(self.root / "0001").category, "")
+        self.assertEqual(self.messages, [])
+
+    def test_a_lost_or_damaged_category_list(self):
+        self.three()
+        listed = self.root / "categories.json"
+        for text in ("{broken", '{"categories": 5}', None):
+            listed.unlink()
+            if text:
+                listed.write_text(text, encoding="utf-8")
+            self.page.shown()
+            self.assertEqual(self.categories()[2:], ["Places (2)"])  # the prompts know it
+            self.assertEqual(listed.read_text("utf-8") if text else listed.exists(), text or False)  # only looked at
+            if text == "{broken":
+                with self.name("New"):
+                    self.click(self.ui.newPromptCategoryButton)
+                self.assertEqual((self.root / "categories-damaged.json").read_text("utf-8"), text)
+                self.assertEqual(json.loads(listed.read_text("utf-8")), {"categories": ["Places", "New"]})
+
+    def test_pick_the_category_of_a_prompt(self):
+        self.three()
+        combo = self.ui.promptCategoryCombo
+
+        def choose(text):
+            combo.setCurrentIndex(combo.findText(text))
+            combo.activated.emit(combo.currentIndex())
+        self.assertEqual((self.page.prompt.title, combo.currentText()), ("Cat", "Uncategorized"))
+        choose("Places")
+        self.assertEqual((prompts.load(self.page.prompt.folder).category, combo.currentText()), ("Places", "Places"))
+        self.pick(2)
+        with self.name("Pets"):
+            choose("New category…")
+        self.assertEqual((self.page.prompt.title, self.page.view, self.cards()), ("Cat", "Pets", ["Cat"]))  # goes along
+        with self.name(""):
+            choose("New category…")  # cancelled
+        self.assertEqual((combo.currentText(), self.page.prompt.category), ("Pets", "Pets"))
+        choose("Uncategorized")
+        self.assertEqual((self.page.prompt.category, self.page.view), ("", ""))
+
+    def drag(self, row, kind=QEvent.Type.Drop):
+        """The selected card is let go on that line of the categories. True when the line takes it."""
+        view, data = self.ui.promptCategoriesList, QMimeData()
+        data.setData(prompts_page.CARD_DRAG, b"x")
+        event = QDropEvent(QPointF(view.visualItemRect(view.item(row)).center()), Qt.DropAction.CopyAction, data,
+                           Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, kind)
+        self.assertTrue(self.page.eventFilter(view.viewport(), event))
+        QTest.qWait(1)
+        return event.isAccepted()
+
+    def test_drag_a_prompt_to_a_category(self):
+        self.three()
+        self.assertTrue(self.ui.promptsList.dragEnabled())
+        self.assertFalse(self.drag(0) or self.drag(1))  # All isn't a category, and it is in no category already
+        self.assertTrue(self.drag(2, QEvent.Type.DragMove))  # only held over it: marked
+        view = self.ui.promptCategoriesList
+        self.assertEqual((view.item(2).isSelected(), self.page.view), (True, None))  # and the cards stay
+        QApplication.sendEvent(view.viewport(), QDragLeaveEvent())
+        self.assertTrue(view.item(0).isSelected())
+        self.assertEqual(self.page.prompt.category, "")
+        self.assertTrue(self.drag(2))
+        self.assertTrue(view.item(0).isSelected())
+        self.assertEqual((self.categories()[2], prompts.load(self.page.prompt.folder).category), ("Places (3)", "Places"))
+        self.pick(2)
+        self.ui.promptsList.setCurrentRow(1)
+        self.drag(1)  # out of the category shown: the next card is selected
+        self.assertEqual((self.cards(), self.page.prompt.title), (["Cat", "Harbour"], "Harbour"))
+        files = QMimeData()  # files from Windows aren't for the categories: the window takes them
+        event = QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, files, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier)
+        self.assertFalse(self.page.eventFilter(view.viewport(), event))
+
+    def test_search(self):
+        self.three()
+        search = self.ui.promptsSearchEdit
+        self.pick(2)
+        search.setText("NO cat")  # the negative prompt too, in every category
+        self.assertEqual((self.cards(), self.categories()), (["Cat"], ["All (1)", "Uncategorized (1)", "Places (0)"]))
+        search.clear()  # what was found stays open
+        self.assertEqual((self.page.prompt.title, self.page.view), ("Cat", None))
+        self.pick(2)
+        search.setText("places wall")
+        search.clear()
+        self.assertEqual((self.page.prompt.title, self.page.view), ("Wall", "Places"))  # back where it was
+        search.setText("nothing like it")
+        self.assertEqual((self.cards(), self.ui.promptsEmptyLabel.text()), ([], "No prompts found"))
+        search.setText("wall")
+        self.fill("Other", "x", "y")  # no longer found, but still being written
+        self.page.add_files([str(self.picture())])
+        self.assertEqual((self.page.prompt.title, self.page.prompt.files), ("Other", ["idea å.png"]))
+        self.click(self.ui.newPromptButton)
+        self.assertEqual((search.text(), self.page.prompt.category), ("", "Places"))
+        self.click(self.ui.promptDeleteButton)
+        self.pick(1)
+        self.click(self.ui.promptUndoButton)  # put back in another category than the one shown: All
+        self.assertEqual((self.page.view, self.page.prompt.category), (None, "Places"))
 
 
 if __name__ == "__main__":

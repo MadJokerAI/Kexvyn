@@ -1,4 +1,4 @@
-"""The small window for a new note, opened by New note in the Add to note menu (viewer, Feed and Gallery).
+"""The small window for a new note, opened by New note in the + Note menu (viewer, Feed and Gallery).
 
 It asks for a title and a text, which may both be empty, and shows the file that goes in the note.
 The note itself is made by notes_page.py, only when Save is chosen.

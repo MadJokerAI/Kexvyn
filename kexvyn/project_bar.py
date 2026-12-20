@@ -146,18 +146,18 @@ class ProjectBar(QObject):
         return answer == "choose" and self.choose_folder()
 
     def where_dialog(self, place):
-        """The question itself: "documents", "choose" or "cancel". Tests answer it in its place."""
+        """The question itself: "documents", "choose" or "later". Tests answer it in its place."""
         box = QMessageBox(QMessageBox.Icon.Question, "Projects", "Where should your projects be saved?", parent=self.ui)
         box.setInformativeText(
             f"In Documents, they get a folder of their own:\n{place}\n\n"
             "You can change it later on the Projects page or in Settings, under Folders.")
         documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)  # asked again the next time
         box.setDefaultButton(documents)
         box.exec()
         clicked = box.clickedButton()
-        return "documents" if clicked is documents else "choose" if clicked is choose else "cancel"
+        return "documents" if clicked is documents else "choose" if clicked is choose else "later"
 
     def choose_folder(self, window=None):
         """Pick any folder. Returns True when one was picked. window: the one asking, when it isn't Kexvyn's own."""

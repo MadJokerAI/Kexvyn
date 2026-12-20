@@ -285,6 +285,7 @@ class GalleryPage(QObject):
         self.export_how = "file"  # the last choice: "file", "all" or "zip"
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
+        self.widths = ""  # of the page's three parts, as the settings file keeps them
         ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         for check in (ui.galleryImagesCheck, ui.galleryVideosCheck):
             check.toggled.connect(lambda _on: self.changed.emit())
@@ -303,9 +304,12 @@ class GalleryPage(QObject):
 
     # ----- remembered between runs
     def save(self):
+        splitter = self.ui.gallerySplitter
+        if any(splitter.sizes()):  # all 0 until the page has been opened: then the widths from last time are kept
+            self.widths = splitter.saveState().toBase64().toStdString()
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
-                "gallery_split": self.ui.gallerySplitter.saveState().toBase64().toStdString(),
+                "gallery_split": self.widths,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
                 "merge_badge_ring": self.badge_ring, "merge_badge_mark": self.badge_mark}
 
@@ -319,6 +323,7 @@ class GalleryPage(QObject):
             self.export_how = data["gallery_export_how"]
         split = data.get("gallery_split")
         if isinstance(split, str):
+            self.widths = split
             try:
                 self.ui.gallerySplitter.restoreState(QByteArray(base64.b64decode(split, validate=True)))
             except (binascii.Error, ValueError):
@@ -1310,7 +1315,7 @@ class GalleryPage(QObject):
             return
         path = gallery.media(item)
         name, accepted = QInputDialog.getText(
-            self.ui, "Rename file", f"New name for the gallery's copy of {path.name}.\n"
+            self.ui, "Rename", f"New name for the gallery's copy of {path.name}.\n"
             "The file it was added from keeps its name.", text=path.stem)
         if not accepted or name.strip() in ("", path.stem, path.name):
             return
@@ -1322,7 +1327,7 @@ class GalleryPage(QObject):
             self.say(f"Renamed {item['id']} to {renamed[0]}")
 
     def rename_version(self, item, gallery, path):
-        name, accepted = QInputDialog.getText(self.ui, "Rename file", f"New name for the version {path.name}:",
+        name, accepted = QInputDialog.getText(self.ui, "Rename", f"New name for the version {path.name}:",
                                               text=path.stem)
         if not accepted or name.strip() in ("", path.stem, path.name):
             return
@@ -1471,7 +1476,7 @@ class GalleryPage(QObject):
         self.editWanted.emit(str(path), "image" if is_image(path) else "video", str(gallery.root), item["id"])
 
     def note_item(self):
-        """Add to note…: the picked version, or the gallery's copy, goes to the Notes page's menu."""
+        """+ Note: the picked version, or the gallery's copy, goes to the Notes page's menu."""
         item = self.current()
         gallery = self.gallery_of(item) if item else None
         if gallery is None:
@@ -1594,8 +1599,8 @@ class GalleryPage(QObject):
                      for edit in self.edits_of(item))
         versions = (f"\n\nIts {inside} edited version{'s' if inside > 1 else ''} in the gallery item "
                     f"{'go' if inside > 1 else 'goes'} with it.") if inside else ""
-        if self.confirm(f"Remove {item['id']}  {item.get('file', '')} from the gallery{folder}?{versions}\n\n{where}",
-                        "Remove") and self.close_viewer():
+        if self.confirm(f"Delete {item['id']}  {item.get('file', '')} from the gallery{folder}?{versions}\n\n{where}",
+                        "Delete") and self.close_viewer():
             self.selected = None
             self.letGoWanted.emit(str(gallery.root / item["id"]))
             if self.change(lambda: self.removed.append((gallery, gallery.remove(item["id"])))):
@@ -1613,17 +1618,19 @@ class GalleryPage(QObject):
                      f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder.")
         else:
             where = f"It is only taken off the list. The file stays where it is:\n{path.parent}"
-        if not self.confirm(f"Remove the version {path.name} from {item['id']}?\n\n{where} Undo puts it back.", "Remove") \
+        action = "Delete" if inside else "Remove"  # only a file that really goes is said to be deleted
+        if not self.confirm(f"{action} the version {path.name} from {item['id']}?\n\n{where} Undo puts it back.", action) \
                 or not self.close_viewer():
             return
         self.selected = self.key(item)
         self.picked = (None, "")
         self.letGoWanted.emit(str(path))
         if self.change(lambda: self.removed.append((gallery, gallery.remove_edit(item["id"], path)))):
-            self.say(f"Removed the version {path.name}" + ("" if inside else " from the list; the file is still there"))
+            self.say(f"Deleted the version {path.name}" if inside else
+                     f"Removed the version {path.name} from the list; the file is still there")
 
     def take_back(self, root, ids):
-        """Remove items that were just added (the Feed's Undo). They go where Remove puts them, so the
+        """Remove items that were just added (the Feed's Undo). They go where Delete puts them, so the
         Gallery's own Undo can still put them back. Returns the ids taken out."""
         gallery = self.gallery if self.gallery and same_folder(self.gallery.root, root) else Gallery(root)
         done = []

@@ -274,7 +274,7 @@ class MainWindow(QObject):
         self.notes.changed.connect(self.save_timer.start)
         self.notes_handle = self.notes.split_handle
         self.notes_handle.installEventFilter(self)  # it draws a small grip
-        self.gallery.noteWanted.connect(self.notes.offer_menu)  # Add to note… in the Gallery and the Feed
+        self.gallery.noteWanted.connect(self.notes.offer_menu)  # + Note in the Gallery and the Feed
         self.feed.noteWanted.connect(self.notes.offer_menu)
         self.feed.letGoWanted.connect(self.let_go)
         self.gallery.open_in_viewer = self.feed.open_kept
@@ -795,7 +795,7 @@ class MainWindow(QObject):
             self.theme_mode = data["theme"]
         self.apply_theme()
         self.set_page_order(page_order.tidy(data.get("page_order"), list(PAGE_BUTTONS)))
-        if data.get("start_page") in settings_choices.values("startPageCombo"):
+        if data.get("start_page") in (*PAGE_BUTTONS, "last"):
             self.start_page = data["start_page"]
         if data.get("when_done") in settings_choices.values("whenDoneCombo"):
             self.when_done = data["when_done"]
@@ -875,6 +875,17 @@ class MainWindow(QObject):
         self.page_order = order
         page_order.put_in_order(self.page_row, [getattr(self.ui, PAGE_BUTTONS[page]) for page in order])
         self.save_timer.start()
+        if self.settings_dialog is not None:
+            self.show_start_page()  # its list has the same order
+
+    def page_texts(self):
+        """What each page's button says, by the page's name."""
+        return {page: getattr(self.ui, button).text().replace("&&", "&") for page, button in PAGE_BUTTONS.items()}
+
+    def show_start_page(self):
+        combo = self.settings_dialog.startPageCombo
+        settings_choices.fill_pages(combo, self.page_order, self.page_texts())
+        settings_choices.show(combo, self.start_page)
 
     def pick_start_page(self, page):
         self.start_page = page
@@ -1000,8 +1011,7 @@ class MainWindow(QObject):
             dialog.badgeMarkButton.clicked.connect(lambda: self.pick_badge_colour("mark"))
             dialog.badgeDefaultButton.clicked.connect(
                 lambda: (self.gallery.set_badge_colours(BADGE_RING, BADGE_MARK), self.show_badge()))
-            texts = {page: getattr(self.ui, button).text().replace("&&", "&") for page, button in PAGE_BUTTONS.items()}
-            dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), texts)
+            dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
@@ -1016,7 +1026,8 @@ class MainWindow(QObject):
         dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
         self.show_badge()
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
-        for combo, value in ((dialog.themeCombo, self.theme_mode), (dialog.startPageCombo, self.start_page),
+        self.show_start_page()
+        for combo, value in ((dialog.themeCombo, self.theme_mode),
                              (dialog.whenDoneCombo, self.when_done), (dialog.metadataStartCombo, self.metadata_start),
                              (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
                              (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode)):

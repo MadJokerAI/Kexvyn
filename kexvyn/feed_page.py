@@ -1264,7 +1264,7 @@ class FeedPage(QObject):
 
     def remove_from_gallery(self, paths=None):
         """Take the selected files out of the gallery they are in. The gallery's copies go where the
-        Gallery's Remove puts them, so its Undo can put them back. The files here are not touched."""
+        Gallery's Delete puts them, so its Undo can put them back. The files here are not touched."""
         found = self.in_gallery(paths)
         if not found:
             return
