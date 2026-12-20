@@ -10,6 +10,8 @@ clean_copy() does the work. ShareCopy shows the Share menu and runs the choice i
 - Save a copy...: asks where to save, and under which name.
 - Copy: the copy is made in a temporary folder and put on the clipboard, to paste with Ctrl+V. It has to stay there
   for as long as somebody may paste it, also after Kexvyn is closed, so it is cleared away a day later.
+- E-mail... and the user's own websites (websites.py): the same as Copy, then a new e-mail or the website is opened,
+  to paste into. Kexvyn uploads nothing itself.
 With "Keep the prompt and workflow" ticked, the copy is exactly the same file, with everything in it.
 """
 import os
@@ -22,9 +24,10 @@ import zlib
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QObject, QPoint, QStandardPaths, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QMenu, QMessageBox, QWidgetAction
 
-from . import menus, video
+from . import menus, video, websites
 from .gallery import free_path, in_a_gallery, is_video
 from .gallery_page import Task
 from .images import png_chunks
@@ -135,6 +138,7 @@ class ShareCopy(QObject):
         self.tasks = []
         self.keep = False  # Keep the prompt and workflow: off each time Kexvyn starts, so it is never left on by mistake
         self.menu = None
+        self.websites = []  # the user's own, changed in Settings (Sharing)
 
     def show_menu(self, button, find_files, report):
         """The Share menu under its button. find_files() gives the files once something is chosen (the viewer may have to
@@ -147,6 +151,21 @@ class ShareCopy(QObject):
         save.setToolTip("Choose where to save it")
         copy = menu.addAction("Copy", lambda: self.copy(find_files(), report))
         copy.setToolTip("Then press Ctrl+V in Discord, a chat, an e-mail or a folder")
+        send = "Opens it in your browser. Paste the copy there with Ctrl+V"
+        mail = menu.addAction("E-mail…", lambda: self.send(find_files, report, ["mailto:"]))
+        mail.setToolTip("Opens a new e-mail. Paste the copy into it with Ctrl+V")
+        menu.addSeparator()
+        for site in self.websites:
+            row = menu.addAction(site["name"].replace("&", "&&"),  # a single & would only underline a letter
+                                 lambda a=site["address"]: self.send(find_files, report, [a]))
+            row.setToolTip(f"{send}\n{site['address']}")
+            row.setProperty("icon_name", "globe")  # also when its name is that of another menu's row
+        if len(self.websites) > 1:
+            every = [site["address"] for site in self.websites]
+            menu.addAction("Open all", lambda: self.send(find_files, report, every)).setToolTip(send)
+        if not self.websites:
+            add = menu.addAction("Add a website…", lambda: self.add_website(button.window()))
+            add.setToolTip("A site you share on, to open from this menu")
         menu.addSeparator()
         tick = QCheckBox("Keep the prompt and workflow")  # a real tick box, so the menu stays open when it is clicked
         tick.setToolTip("Off: the copy has no prompt, workflow or other hidden data.\n"
@@ -158,6 +177,19 @@ class ShareCopy(QObject):
         menu.addAction(row)
         menus.dress(menu)
         menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
+
+    def send(self, find_files, report, addresses):
+        """E-mail... and the websites: copy the files, then open these addresses to paste them into."""
+        self.copy(find_files(), report, addresses)
+
+    def add_website(self, window):
+        site = websites.ask(window)
+        if site:
+            self.set_websites(self.websites + [site])
+
+    def set_websites(self, sites):
+        self.websites = sites
+        self.changed.emit()
 
     def set_keep(self, on):
         self.keep = on
@@ -196,8 +228,9 @@ class ShareCopy(QObject):
             return
         self.start(pairs, report, "saved")
 
-    def copy(self, paths, report):
-        """Copy: make the copies in a temporary folder and put them on the clipboard."""
+    def copy(self, paths, report, then_open=()):
+        """Copy: make the copies in a temporary folder and put them on the clipboard. then_open: addresses to open
+        once they are there."""
         if not paths:
             return
         try:
@@ -205,9 +238,9 @@ class ShareCopy(QObject):
         except OSError as exc:
             QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share", f"The copy could not be made:\n\n{exc}")
             return
-        self.start([(path, folder / copy_name(path)) for path in paths], report, "copied")
+        self.start([(path, folder / copy_name(path)) for path in paths], report, "copied", then_open)
 
-    def start(self, pairs, report, how):
+    def start(self, pairs, report, how, then_open=()):
         """Make the copies in the background. how: "saved" or "copied"."""
         keep = self.keep  # as it was when this was chosen
 
@@ -226,10 +259,10 @@ class ShareCopy(QObject):
                "saving" if how == "saved" else "copying")
         task = Task(work, self)
         self.tasks = [known for known in self.tasks if not known.isFinished()] + [task]
-        task.done.connect(lambda done: self.finished(done, report, how, keep))
+        task.done.connect(lambda done: self.finished(done, report, how, keep, then_open))
         task.start()
 
-    def finished(self, task, report, how, keep):
+    def finished(self, task, report, how, keep, then_open=()):
         made, failed = task.result or ([], [task.error])
         what = made[0].name if len(made) == 1 else f"{len(made)} {'copies' if keep else 'clean copies'}"
         with_it = "with its prompt and workflow" if keep else "without hidden data"
@@ -246,6 +279,9 @@ class ShareCopy(QObject):
             QApplication.clipboard().setMimeData(files)
             text = f"Copied {what}" + (f", {with_it}" if len(made) == 1 else "") + ". Paste with Ctrl+V."
         report(text, "failed" if failed else how)
+        if made:
+            for address in then_open:
+                QDesktopServices.openUrl(QUrl(address))
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share",
                                 "No copy could be made of:\n\n" + "\n".join(failed[:10]))

@@ -11,7 +11,7 @@ from . import icons, theme
 
 # what a row says (without its key, as in "Delete  Del") -> its icon in icons.py
 ICONS = {
-    "Save a copy…": "folder", "Copy": "copy",
+    "Save a copy…": "folder", "Copy": "copy", "E-mail…": "mail", "Add a website…": "globe",
     "Open saved file": "eye", "View": "eye", "Show in folder": "folder", "Choose where projects are saved…": "folder",
     "Show all metadata": "info", "Show the original's metadata": "info", "Show the saved file's metadata": "info",
     "Why it wasn't saved": "alert", "Delete": "bin", "Remove…": "bin", "Set volume…": "sound",
@@ -40,7 +40,7 @@ def add_icons(menu):
     for action in menu.actions():
         if action.isSeparator() or not action.text():
             continue
-        name, colour = ICONS.get(action.text().split("\t")[0]), theme.TEXT
+        name, colour = action.property("icon_name") or ICONS.get(action.text().split("\t")[0]), theme.TEXT
         if name is None:
             if not action.isEnabled():
                 continue  # nothing to click: no dot

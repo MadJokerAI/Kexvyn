@@ -2797,7 +2797,8 @@ class AppTest(unittest.TestCase):
         sections, pages = dialog.settingsSections, dialog.settingsPages
         self.assertEqual(sections.count(), pages.count())
         first_in = {"General": dialog.startPageCombo, "Appearance": dialog.themeCombo, "Viewer": dialog.openWithCombo,
-                    "Saving & deleting": dialog.feedSaveAskCheck, "Folders": dialog.notesFolderChange}
+                    "Saving & deleting": dialog.feedSaveAskCheck, "Sharing": dialog.websiteAddButton,
+                    "Folders": dialog.notesFolderChange}
         self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
         self.assertTrue(dialog.startPageCombo.isVisible())  # General is shown first
         for row, shown in enumerate(first_in.values()):
@@ -2994,7 +2995,7 @@ class AppTest(unittest.TestCase):
         def pick_where(folder):
             with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
                 pick_choice(dialog.mergeWhereCombo, "custom")
-        dialog.settingsSections.setCurrentRow(4)
+        dialog.settingsSections.setCurrentRow(5)
         self.assertEqual(dialog.galleryFolderPath.text(), "Not chosen yet")
         first, second = self.dir / "first gallery", self.dir / "second gallery"
         for folder in (first, second):

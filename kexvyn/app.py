@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
-from . import __version__, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video
+from . import __version__, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
@@ -688,7 +688,7 @@ class MainWindow(QObject):
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
-                 "share_last_folder": self.share.folder,
+                 "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "video_merge": self.video_kind == "merge",
                  "presets": self.presets, "preset": self.preset_name,
                  "window": self.ui.saveGeometry().toBase64().toStdString()}
@@ -791,6 +791,7 @@ class MainWindow(QObject):
         self.feed.restore(data)
         if isinstance(data.get("share_last_folder"), str):
             self.share.folder = data["share_last_folder"]
+        self.share.websites = websites.tidy(data.get("websites"))
         self.notes.restore(data)
         self.projects.restore(data)
         self.prompts.restore(data)
@@ -1110,6 +1111,8 @@ class MainWindow(QObject):
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
+            dialog.site_list = websites.SiteList(dialog)
+            dialog.site_list.changed.connect(self.share.set_websites)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
             dialog.endSoundPlayButton.clicked.connect(lambda: self.feed.end_sound.play())
@@ -1138,6 +1141,7 @@ class MainWindow(QObject):
                              (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode)):
             settings_choices.show(combo, value)
         dialog.order_list.show(self.page_order)
+        dialog.site_list.show(self.share.websites)
         self.show_viewer_sides()
         dialog.viewerSoundCheck.blockSignals(True)
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)

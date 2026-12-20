@@ -12,12 +12,13 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColorSpace, QImage, QImageReader
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QPushButton
 
 from kexvyn import app as kexvyn_app
-from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, video
+from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, video, websites
 from kexvyn import viewer as viewer_module
 
 SECRET = "SECRET"  # in every hidden note of the sample files: none may be left
@@ -217,6 +218,103 @@ class ShareButtonsTest(ShareTest):
         action = next(action for action in menu.actions() if action.text() == choice)
         menu.close()
         action.trigger()
+
+    def menu_rows(self):
+        self.feed.ui.feedShareButton.click()
+        menu = self.window.share.menu
+        rows = [action.text() for action in menu.actions() if action.text()]
+        menu.close()
+        return rows
+
+    def test_email_and_websites_copy_and_then_open(self):
+        opened = []
+        self.enterContext(patch.object(share.QDesktopServices, "openUrl",
+                                       lambda url: opened.append((url.toString(), [p.name for p in self.on_clipboard()]))))
+        button = self.feed.ui.feedShareButton
+        self.feed.select_only(str(self.output / "fox1.png"))
+        self.assertEqual(self.menu_rows(), ["Save a copy…", "Copy", "E-mail…", "Add a website…"])
+        self.share(button, "E-mail…")
+        self.wait(lambda: opened)
+        self.assertEqual(opened, [("mailto:", ["fox1_share.png"])])  # opened once the copy is on the clipboard
+        self.check_clean(self.on_clipboard()[0])
+        with patch.object(websites, "ask", lambda *_: {"name": "One", "address": "https://one.test/up"}):
+            self.share(button, "Add a website…")
+        self.assertEqual(self.menu_rows(), ["Save a copy…", "Copy", "E-mail…", "One"])
+        self.window.share.set_websites(self.window.share.websites + [{"name": "A & B", "address": "http://two.test"}])
+        self.assertEqual(self.menu_rows(), ["Save a copy…", "Copy", "E-mail…", "One", "A && B", "Open all"])
+        opened.clear()
+        self.share(button, "Open all")
+        self.wait(lambda: len(opened) == 2)
+        self.assertEqual([address for address, _files in opened], ["https://one.test/up", "http://two.test"])
+        opened.clear()
+        self.share(button, "A && B")
+        self.wait(lambda: opened)
+        self.assertEqual([address for address, _files in opened], ["http://two.test"])
+        opened.clear()
+        with patch.object(share, "clean_copy", side_effect=OSError("no")):
+            self.share(button, "One")
+            self.wait(lambda: self.boxes)
+        self.assertEqual(opened, [])  # no copy, nothing to paste: not opened
+        self.window.save_state()
+        self.window.shut_down()
+        self.open_window()
+        self.assertEqual([site["name"] for site in self.window.share.websites], ["One", "A & B"])
+
+    def test_websites_in_settings(self):
+        self.window.ui.appSettingsButton.click()
+        dialog = self.window.settings_dialog
+        answers = [{"name": name, "address": f"https://{name}.test"} for name in ("a", "b", "c")]
+        with patch.object(websites, "ask", lambda *_: answers.pop(0)):
+            dialog.websiteAddButton.click()
+            dialog.websiteAddButton.click()
+            dialog.websiteList.setCurrentRow(0)
+            dialog.websiteChangeButton.click()
+        names = lambda: [site["name"] for site in self.window.share.websites]
+        self.assertEqual(names(), ["c", "b"])
+        dialog.websiteDownButton.click()
+        self.assertEqual(names(), ["b", "c"])
+        dialog.websiteRemoveButton.click()
+        self.assertEqual(names(), ["b"])
+        with patch.object(websites, "ask", lambda *_: None):  # Cancel
+            dialog.websiteAddButton.click()
+        self.assertEqual(names(), ["b"])
+
+    def test_the_website_window(self):
+        def answer(name, address, button):
+            def fill():
+                dialog = QApplication.activeModalWidget()
+                fields = [dialog.findChild(QLineEdit, field) for field in ("nameEdit", "addressEdit")]
+                seen.append([field.text() for field in fields])
+                for field, text in zip(fields, (name, address)):
+                    field.setText(text)
+                save = dialog.findChild(QPushButton, "saveButton")
+                seen.append(save.isEnabled())
+                if button == "saveButton" and not save.isEnabled():
+                    button_name = "cancelButton"
+                else:
+                    button_name = button
+                dialog.findChild(QPushButton, button_name).click()
+            QTimer.singleShot(0, fill)
+        seen = []
+        answer(" Site ", "site.test", "saveButton")
+        site = websites.ask(self.window.ui)
+        self.assertEqual(site, {"name": "Site", "address": "https://site.test"})
+        answer("Site", "not an address", "saveButton")
+        self.assertIsNone(websites.ask(self.window.ui, site))
+        self.assertEqual(seen, [["", ""], True, ["Site", "https://site.test"], False])
+        answer("Other", "other.test", "cancelButton")
+        self.assertIsNone(websites.ask(self.window.ui))
+
+    def test_web_addresses(self):
+        for typed, kept in (("example.com", "https://example.com"), (" http://a.test/x?y=1 ", "http://a.test/x?y=1"),
+                            ("localhost:8188", "https://localhost:8188")):
+            self.assertEqual(websites.fix_address(typed), kept)
+        for typed in ("", "two words.com", "file:///C:/x", "ftp://a.test", "mailto:a@b.test", "javascript:alert(1)", "https://"):
+            self.assertEqual(websites.fix_address(typed), "", typed)
+        good = {"name": "A", "address": "a.test"}
+        self.assertEqual(websites.tidy([good, {"name": "", "address": "b.test"}, {"name": "C"}, 5]),
+                         [{"name": "A", "address": "https://a.test"}])
+        self.assertEqual(websites.tidy(None), [])
 
     def on_clipboard(self):
         return [Path(url.toLocalFile()) for url in QApplication.clipboard().mimeData().urls()]
