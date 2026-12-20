@@ -46,8 +46,14 @@ jobs:
       - name: Get RIFE for this system
         run: python packaging/get_rife.py
 
-      - name: Run the tests
+      - name: Run the tests (Mac)
+        if: runner.os != 'Linux'
         run: python -m unittest discover tests -v
+
+      - name: Run the tests (Linux)
+        if: runner.os == 'Linux'
+        # in groups: a test that hangs is stopped after 20 minutes and its place printed, and the other groups go on
+        run: python tests/run_all.py
 
       - name: Self-test of the program
         if: always()
