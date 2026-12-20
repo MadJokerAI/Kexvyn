@@ -190,6 +190,7 @@ class PromptsTest(unittest.TestCase):
         self.answer = QMessageBox.StandardButton.No
         self.click(self.ui.removePromptFileButton)
         self.assertEqual(len(self.page.prompt.files), 3)
+        self.assertIn("The prompt itself stays", self.questions[-1])
         self.answer = QMessageBox.StandardButton.Yes
         self.click(self.ui.removePromptFileButton)
         self.assertEqual(prompts.load(prompt.folder).files, ["idea å.png", "b.png"])

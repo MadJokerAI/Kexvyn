@@ -3,13 +3,13 @@
 At the bottom is Settings (model, LoRA, seed and so on), which the Metadata, Gallery and Feed pages can have too. Its up arrow opens it over the negative prompt, and over the
 positive one too when the list needs the room; the down arrow hides it again.
 """
-from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from . import theme
-from .widgets import copy_setting, copy_text, settings_text, show_settings, shown_settings
+from .widgets import PromptDivider, copy_setting, copy_text, settings_text, show_settings, shown_settings
 
 WIDTH = 320
 EDGE = 12  # pixels between the panel's edge and what is in it, above and below
@@ -158,6 +158,8 @@ class PromptPanel(QWidget):
         self.negative.setPlaceholderText("No negative prompt found in this file")
         self.settings = SettingsSheet(self)
         self.settings.toggled.connect(self.open_settings)
+        self.divider = PromptDivider(layout, self.positive, self.negative, sheet=self.settings)
+        self.copy_negative.installEventFilter(self)
 
     def part(self, layout, title, colour, share):
         """A title with its Copy button, and the text under it. share: how much of the height it gets."""
@@ -165,6 +167,7 @@ class PromptPanel(QWidget):
         label.setStyleSheet(f"color: {theme.color(colour).name()};")
         text = PromptText(self)
         text.setReadOnly(True)
+        text.setMinimumHeight(50)  # two lines
         text.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # no blue frame until it is clicked
         copy = copy_button(self, f"Copy the {title.lower()} prompt")
         copy.clicked.connect(lambda: copy_text(text.toPlainText(), copy))
@@ -187,6 +190,11 @@ class PromptPanel(QWidget):
         super().resizeEvent(event)
         self.layout().activate()  # so Negative is in its new place
         self.place_settings()
+
+    def eventFilter(self, _watched, event):
+        if event.type() == QEvent.Type.Move:  # Negative was moved by dragging the line above it
+            self.place_settings()
+        return False
 
     def show_prompt(self, positive, negative, rows=()):
         self.settings.show_rows(rows)

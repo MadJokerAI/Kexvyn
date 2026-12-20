@@ -34,7 +34,7 @@ from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
-from .widgets import (FloatingMessage, copy_setting, copy_text, flash_saved, load_ui, settings_text, show_settings,
+from .widgets import (FloatingMessage, PromptDivider, copy_setting, copy_text, flash_saved, load_ui, settings_text, show_settings,
                       shown_settings, wrap_buttons)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -263,6 +263,7 @@ class FeedPage(QObject):
         self.viewer_volume_start = None  # the volume when Kexvyn starts, or None: the last used
         self.viewer_prompt = False  # the viewer's Prompt panel is open
         self.viewer_settings = False  # and its Settings part
+        self.viewer_split = None  # and where the line between its prompts was dragged to
         self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
         self.viewer_side = SIDE_CENTER  # where it opens: one of the SIDE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
@@ -342,6 +343,9 @@ class FeedPage(QObject):
         ui.feedSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.feedSettingsView, url))
         ui.feedCopySettingsButton.clicked.connect(
             lambda: copy_text(settings_text(shown_settings(ui.feedSettingsView)), ui.feedCopySettingsButton))
+        self.divider = PromptDivider(ui.feedDetailLayout, ui.feedPositiveView, ui.feedNegativeView,
+                                     ui.feedSettingsView, 0.7, self.sheet)
+        self.divider.moved.connect(self.changed)
         for widget in self.sheet_over:
             widget.installEventFilter(self)  # the bar keeps its place between the prompts and the gallery folder
         self.show_settings_as(self.settings_mode)
@@ -386,7 +390,8 @@ class FeedPage(QObject):
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_side": self.viewer_side, "viewer_place": self.viewer_place,
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
-                "viewer_settings": self.viewer_settings,
+                "viewer_settings": self.viewer_settings, "viewer_prompt_split": self.viewer_split,
+                "feed_prompt_split": self.divider.share,
                 "viewer_volume": self.viewer_volume, "viewer_volume_start": self.viewer_volume_start,
                 "edit_save_ask": self.save_ask, "edit_save_mode": self.save_mode,
                 "feed_delete_ask": self.delete_ask}
@@ -429,6 +434,8 @@ class FeedPage(QObject):
             self.viewer_place = data["viewer_place"]
         if isinstance(data.get("viewer_prompt"), bool):
             self.viewer_prompt = data["viewer_prompt"]
+        self.divider.set_share(data.get("feed_prompt_split"))
+        self.viewer_split = data.get("viewer_prompt_split")  # checked by the divider when the viewer opens
         if isinstance(data.get("viewer_settings"), bool):
             self.viewer_settings = data["viewer_settings"]
         if isinstance(data.get("viewer_sound"), bool):

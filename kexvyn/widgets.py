@@ -341,6 +341,91 @@ def copy_text(text, button=None):
         QToolTip.showText(QCursor.pos(), "Copied")
 
 
+def draw_grip(handle):
+    """A short line in the middle of something to drag: blue under the mouse."""
+    painter = QPainter(handle)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(theme.color("#3b82f6" if handle.underMouse() else "#4b5263"))
+    painter.drawRoundedRect(QRectF(handle.width() / 2 - 22, handle.height() / 2 - 2, 44, 4), 2, 2)
+    painter.end()
+
+
+class PromptDivider(QWidget):
+    """The line between the Positive and the Negative box: drag it to give one of them more room, double-click to put it back.
+
+    It lies over the gap between the boxes, so it takes no room itself. share: how much of their height Positive has,
+    from 0 to 1, or None for the page's own layout. third: another box that shares the height, and its part of it when
+    the two prompts together have 1. sheet: the Settings that can lie over the boxes."""
+    moved = Signal()  # dragged or put back: worth remembering
+
+    def __init__(self, layout, positive, negative, third=None, part=0.0, sheet=None):
+        super().__init__(positive.parentWidget())
+        self.layout_, self.positive, self.negative, self.third, self.part = layout, positive, negative, third, part
+        self.sheet, self.share, self.from_y = sheet, None, None
+        boxes = [box for box in (positive, negative, third) if box is not None]
+        self.before = [(box, layout.stretch(layout.indexOf(box)), box.maximumHeight()) for box in boxes]
+        self.setCursor(Qt.CursorShape.SplitVCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)  # drawn again when the mouse comes and goes
+        self.setToolTip("Drag to give one of the prompts more room. Double-click to put it back")
+        for widget in (positive, sheet):
+            if widget is not None:
+                widget.installEventFilter(self)
+        self.place()
+
+    def set_share(self, share):
+        """Positive's part of the height; anything but a number between 0 and 1 is the page's own layout."""
+        self.share = share if isinstance(share, float) and 0 < share < 1 else None
+        for box, stretch, highest in self.before:
+            if self.share is not None:
+                part = {self.positive: self.share, self.negative: 1 - self.share}.get(box, self.part)
+                stretch, highest = max(1, round(part * 10000)), 16777215  # Qt's "no limit"
+            box.setMaximumHeight(highest)
+            self.layout_.setStretchFactor(box, stretch)
+
+    def place(self):
+        gap = self.layout_.spacing()
+        box = self.positive.geometry()
+        self.setGeometry(box.x(), box.bottom() + 1 + gap // 2 - 6, box.width(), 12)
+        if self.sheet is not None:
+            self.stackUnder(self.sheet)
+            self.setVisible(self.sheet.isHidden() or not self.sheet.geometry().intersects(self.geometry()))
+        else:
+            self.raise_()
+
+    def eventFilter(self, _watched, event):
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show, QEvent.Type.Hide):
+            self.place()
+        return False
+
+    def paintEvent(self, _event):
+        draw_grip(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.from_y = event.globalPosition().y(), self.positive.height(), self.share
+
+    def mouseMoveEvent(self, event):
+        if self.from_y is None:
+            return
+        start, height, _share = self.from_y
+        both = self.positive.height() + self.negative.height()
+        lowest, highest = self.positive.minimumHeight(), both - self.negative.minimumHeight()
+        wanted = height + event.globalPosition().y() - start
+        if lowest < highest and wanted != height:
+            self.set_share(max(lowest, min(highest, wanted)) / both)
+
+    def mouseReleaseEvent(self, _event):
+        if self.from_y is not None and self.share != self.from_y[2]:
+            self.moved.emit()
+        self.from_y = None
+
+    def mouseDoubleClickEvent(self, _event):
+        self.from_y = None
+        self.set_share(None)
+        self.moved.emit()
+
+
 class FloatingMessage(QObject):
     """A short message over the bottom of a card, so nothing else has to move for it. It goes away by itself, but not while
     the mouse is on it, and not before the page it is on has been seen. In Designer it stands at the end of the card."""

@@ -20,7 +20,7 @@ from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
 from .prompt_window import PromptWindow
 from .viewer import Kept
-from .widgets import copy_text, flash_saved, load_ui
+from .widgets import PromptDivider, copy_text, flash_saved, load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
@@ -97,6 +97,8 @@ class PromptsPage(QObject):
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
         files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         files.customContextMenuRequested.connect(self.file_menu)
+        self.divider = PromptDivider(ui.promptEditLayout, ui.promptPositiveEdit, ui.promptNegativeEdit)
+        self.divider.moved.connect(self.changed)
         page = Qt.ShortcutContext.WidgetWithChildrenShortcut
         QShortcut(QKeySequence.StandardKey.New, ui, self.new, context=page)
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete, context=page)  # a text box keeps its own
@@ -152,9 +154,10 @@ class PromptsPage(QObject):
 
     def save(self):
         return {"prompts_folder": self.chosen, "prompt_category": self.last_place[0],
-                "prompt_subcategory": self.last_place[1]}
+                "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share}
 
     def restore(self, data):
+        self.divider.set_share(data.get("prompts_prompt_split"))
         if isinstance(data.get("prompts_folder"), str):
             self.chosen = data["prompts_folder"]
         last = data.get("prompt_category"), data.get("prompt_subcategory", "")
@@ -776,7 +779,8 @@ class PromptsPage(QObject):
         bin_there = gallery.system_trash_usable(path)
         question = (f"Move the prompt's copy of “{path.name}” to the {TRASH_NAME}?" if bin_there else
                     f"This drive has no {TRASH_NAME}, so the prompt's copy of “{path.name}” will be deleted for good. Delete it?")
-        question += "\n\nYour original file is not touched."
+        question += ("\n\nThe prompt itself stays, with its text and its other files. Only this copy is removed, "
+                     "and your original file is not touched.")
         if QMessageBox.question(self.ui, "Remove from prompt", question) != QMessageBox.StandardButton.Yes:
             return
         if not self.close_viewer():

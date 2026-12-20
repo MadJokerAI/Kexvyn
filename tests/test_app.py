@@ -2719,6 +2719,56 @@ class AppTest(unittest.TestCase):
         self.assertTrue(self.window.prompt_sheet.isHidden() and not self.ui.promptSettingsCard.isHidden())
         self.assertEqual(self.ui.promptCardLayout.contentsMargins().bottom(), 14)
 
+    def drag_divider(self, divider, pixels):
+        middle = divider.rect().center()
+        QTest.mousePress(divider, Qt.MouseButton.LeftButton, pos=middle)
+        to = middle + QPoint(0, pixels)
+        QApplication.sendEvent(divider, QMouseEvent(
+            QEvent.Type.MouseMove, QPointF(to), QPointF(divider.mapToGlobal(to)), Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        QTest.mouseRelease(divider, Qt.MouseButton.LeftButton, pos=divider.rect().center())
+        QTest.qWait(50)
+
+    def test_line_between_the_prompts_can_be_dragged(self):
+        places = {"gallery": ("galleryPageButton", lambda: self.window.gallery.divider),
+                  "feed": ("feedPageButton", lambda: self.window.feed.divider),
+                  "prompts": ("promptsPageButton", lambda: self.window.prompts.divider)}
+        self.ui.resize(1280, 900)
+        kept = {}
+        with patch.object(kexvyn_app.PromptsPage, "where_dialog", lambda *_: "later"):
+            for number, (name, (button, get)) in enumerate(places.items()):
+                with self.subTest(name):
+                    getattr(self.ui, button).click()
+                    QTest.qWait(50)
+                    line = get()
+                    self.assertTrue(line.isVisible())
+                    self.assertIsNone(line.share)
+                    first = line.positive.height(), line.negative.height()
+                    self.drag_divider(line, 0)  # only a click: nothing changes
+                    self.assertIsNone(line.share)
+                    self.drag_divider(line, -20 - 5 * number)
+                    self.assertAlmostEqual(line.positive.height(), first[0] - 20 - 5 * number, delta=3)
+                    self.assertAlmostEqual(line.positive.height() + line.negative.height(), sum(first), delta=3)
+                    self.assertGreater(line.geometry().center().y(), line.positive.geometry().bottom())  # it follows
+                    self.drag_divider(line, -5000)  # never smaller than its smallest
+                    self.assertAlmostEqual(line.positive.height(), line.positive.minimumHeight(), delta=2)
+                    self.drag_divider(line, 5000)
+                    self.assertAlmostEqual(line.negative.height(), line.negative.minimumHeight(), delta=2)
+                    QTest.mouseDClick(line, Qt.MouseButton.LeftButton)
+                    QTest.qWait(50)
+                    self.assertIsNone(line.share)
+                    self.assertEqual((line.positive.height(), line.negative.height()), first)
+                    self.drag_divider(line, -20 - 5 * number)
+                    kept[name] = line.share
+        self.assertEqual(len(set(kept.values())), 3)  # each its own
+        self.window.save_state()
+        self.restart()
+        self.assertEqual({name: get().share for name, (_button, get) in places.items()}, kept)
+        # something else than a number in the file is the page's own layout
+        for wrong in ("0.5", 3.0, -1.0, float("nan"), True, None):
+            self.window.gallery.divider.set_share(wrong)
+            self.assertIsNone(self.window.gallery.divider.share)
+
     def test_rows_of_a_menu_look_clickable(self):
         menu = QMenu(self.ui)
         rows = {text: menu.addAction(text) for text in ("Copy\tCtrl+C", "Fade in", "Title", "Delete", "Now", "Other")}

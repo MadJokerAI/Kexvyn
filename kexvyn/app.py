@@ -12,8 +12,8 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRectF, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
@@ -42,7 +42,7 @@ from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import SHAPES, TextStyle
 from .timeline import Clip, Gap, Timeline
-from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text, load_ui,
+from .widgets import (draw_grip, MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text, load_ui,
                       redraw_settings, settings_text, show_settings, shown_settings)
 
 HERE = Path(__file__).resolve().parent
@@ -2644,14 +2644,8 @@ class MainWindow(QObject):
 
     def paint_grip(self, handle):
         """A short line in the middle of the handle above the control bar: blue under the mouse."""
-        if not handle.isEnabled():
-            return
-        painter = QPainter(handle)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(theme.color("#3b82f6" if handle.underMouse() else "#4b5263"))
-        painter.drawRoundedRect(QRectF(handle.width() / 2 - 22, handle.height() / 2 - 2, 44, 4), 2, 2)
-        painter.end()
+        if handle.isEnabled():
+            draw_grip(handle)
 
     def timeline_dragged(self, *_):
         if self.merging():

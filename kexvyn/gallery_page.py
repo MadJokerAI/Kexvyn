@@ -21,7 +21,8 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet
-from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings, wrap_buttons
+from .widgets import (PromptDivider, copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings,
+                      wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
 KINDS = ("items", "images", "videos")  # the All files dropdown, for the find bar's count
@@ -305,6 +306,9 @@ class GalleryPage(QObject):
         self.sheet = SettingsSheet(ui.galleryDetailCard, "gallerySettingsSheet")
         self.sheet.hide()
         self.sheet_over = (ui.galleryDetailCard, ui.galleryPositiveLabel, ui.galleryNegativeLabel)
+        self.divider = PromptDivider(ui.galleryDetailLayout, ui.galleryPositiveView, ui.galleryNegativeView,
+                                     ui.gallerySettingsView, 0.6, self.sheet)
+        self.divider.moved.connect(self.changed)
         for widget in self.sheet_over:
             widget.installEventFilter(self)  # it keeps its place under the negative prompt's title
         self.sheet.toggled.connect(self.sheet.choose)
@@ -359,11 +363,12 @@ class GalleryPage(QObject):
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
-                "gallery_split": self.widths,
+                "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
                 **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()}}
 
     def restore(self, data):
+        self.divider.set_share(data.get("gallery_prompt_split"))
         for kind, look in self.badges.items():
             for part in ("ring", "mark"):
                 colour = data.get(f"{kind}_badge_{part}")

@@ -538,6 +538,8 @@ class Viewer(QDialog):
         self.prompt_panel.hide()
         self.prompt_panel.open_settings(feed.viewer_settings)  # open when it was open the last time
         self.prompt_panel.settingsToggled.connect(self.remember_settings)
+        self.prompt_panel.divider.set_share(feed.viewer_split)
+        self.prompt_panel.divider.moved.connect(self.remember_split)
         body.addWidget(self.prompt_panel)
         self.panel = EditPanel(self)
         # the panel scrolls when the window is too short for it
@@ -833,6 +835,10 @@ class Viewer(QDialog):
 
     def remember_settings(self, on):
         self.feed.viewer_settings = on
+
+    def remember_split(self):
+        self.feed.viewer_split = self.prompt_panel.divider.share
+        self.feed.changed.emit()
 
     def show_prompt(self):
         """The prompt of the file shown. Only read while the panel is open."""
