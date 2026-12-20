@@ -4,14 +4,14 @@ A prompt is kept as a note is (notes.py does the work): a numbered folder with a
 and clips. It is linked to nothing, so it stays whole when the originals are moved or deleted.
 
     Kexvyn Prompts/
-        categories.json      the names of the categories, so one without prompts is remembered too
+        categories.json      the names of the categories and subcategories, so one without prompts is remembered too
         0001/
-            prompt.json      title, positive, negative, category, when it was made and changed, and its files in order
+            prompt.json      title, positive, negative, category, subcategory, when it was made and changed, and its files
             prompt.json.bak  a copy of it, so a deleted or damaged prompt.json loses nothing
             picture.png      copies of the pictures and clips added to it
             .thumbs/picture.png.jpg   a small picture of each
 
-Each prompt knows its own category, so a lost categories.json only loses the categories without prompts.
+Each prompt knows its own category and subcategory, so a lost categories.json only loses the categories without prompts.
 
 A prompt.json that is gone or damaged is handled as for notes: read from the backup, or from the files in the folder.
 """
@@ -26,13 +26,15 @@ from .gallery import NO_CATEGORY, PROJECT_FILE, PROMPT_FILE, free_path, same
 PROMPTS_FOLDER = "Prompts"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Prompts"  # the one suggested the first time, in Documents
 CATEGORIES_FILE = "categories.json"
+NO_SUBCATEGORY = "No subcategory"
 
 
 @dataclass
 class Prompt(notes.Note):
-    """A note whose text is the positive prompt, with a negative one and a category beside it."""
+    """A note whose text is the positive prompt, with a negative one, a category and a subcategory beside it."""
     negative: str = ""
     category: str = ""
+    subcategory: str = ""  # inside its category; without one it has no subcategory either
 
     FILE: ClassVar = PROMPT_FILE
     DAMAGED: ClassVar = "prompt-damaged.json"
@@ -40,14 +42,16 @@ class Prompt(notes.Note):
     TEXT: ClassVar = "positive"
 
     def data(self):
-        return super().data() | {"negative": self.negative, "category": self.category}
+        return super().data() | {"negative": self.negative, "category": self.category,
+                                 "subcategory": self.subcategory}
 
     def take(self, data):
         self.negative, self.category = str(data.get("negative") or ""), str(data.get("category") or "").strip()
+        self.subcategory = str(data.get("subcategory") or "").strip() if self.category else ""
 
     def matches(self, words):
-        """True when every word is in its title, prompts, category or a file name (case doesn't matter)."""
-        found = " ".join([self.title, self.text, self.negative, self.category, *self.files]).lower()
+        """True when every word is in its title, prompts, category, subcategory or a file name (case doesn't matter)."""
+        found = " ".join([self.title, self.text, self.negative, self.category, self.subcategory, *self.files]).lower()
         return all(word in found for word in words.lower().split())
 
     def name(self):
@@ -80,16 +84,33 @@ def new_prompt(root):
     return notes.new_note(root, Prompt)
 
 
-# ----- categories. A prompt without one has "" as its category.
+# ----- categories, each with its subcategories. A prompt without one has "" there.
+def known(names, name):
+    """This name in the spelling it has in names, or "" when it isn't there."""
+    return next((other for other in names if same(other, name)), "")
+
+
 def categories(root, found):
-    """The names of the categories, A to Z: those in categories.json and those the prompts (found) have. Never writes."""
-    listed = (notes.read(Path(root) / CATEGORIES_FILE) or {}).get("categories")
-    listed = [name.strip() for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
-    names = []
-    for name in listed + [prompt.category for prompt in found]:
-        if name and not any(same(name, other) for other in names):
-            names.append(name)
-    return sorted(names, key=str.casefold)
+    """{category: [its subcategories]}, all A to Z: those in categories.json and those the prompts (found) have.
+    Never writes."""
+    data = notes.read(Path(root) / CATEGORIES_FILE) or {}
+    listed, inside = data.get("categories"), data.get("subcategories")
+    names = {}
+
+    def add(category, sub=""):
+        category, sub = (text.strip() if isinstance(text, str) else "" for text in (category, sub))
+        if category:
+            subs = names.setdefault(known(names, category) or category, [])
+            if sub and not known(subs, sub):
+                subs.append(sub)
+    for name in listed if isinstance(listed, list) else ():
+        add(name)
+    for name, subs in inside.items() if isinstance(inside, dict) else ():
+        for sub in subs if isinstance(subs, list) else ():
+            add(name, sub)
+    for prompt in found:
+        add(prompt.category, prompt.subcategory)
+    return {name: sorted(names[name], key=str.casefold) for name in sorted(names, key=str.casefold)}
 
 
 def save_categories(root, names):
@@ -97,26 +118,47 @@ def save_categories(root, names):
     target = Path(root) / CATEGORIES_FILE
     data = notes.read(target)
     temporary = target.with_name(CATEGORIES_FILE + ".new")
-    temporary.write_text(json.dumps((data or {}) | {"categories": names}, ensure_ascii=False, indent=1), encoding="utf-8")
+    new = {"categories": list(names), "subcategories": {name: subs for name, subs in names.items() if subs}}
+    temporary.write_text(json.dumps((data or {}) | new, ensure_ascii=False, indent=1), encoding="utf-8")
     if data is None and target.exists():
         target.replace(free_path(root, "categories-damaged.json"))
     temporary.replace(target)
 
 
-def add_category(root, found, name):
-    names = categories(root, found)
-    if any(same(name, other) for other in (NO_CATEGORY, *names)):
+def check_free(name, taken):
+    if known(taken, name):
         raise ValueError(f"“{name}” already exists.")
-    save_categories(root, [*names, name])
 
 
-def rename_category(root, found, old, new):
-    """Rename it, in the list and in its prompts. With new as "", it is deleted and its prompts stay, without it."""
-    names = [name for name in categories(root, found) if not same(name, old)]
-    if any(same(new, other) for other in (NO_CATEGORY, *names)):
-        raise ValueError(f"“{new}” already exists.")
+def add_category(root, found, name, parent=""):
+    """A new category, or with a parent a new subcategory in it."""
+    names = categories(root, found)
+    check_free(name, [NO_SUBCATEGORY, *names[parent]] if parent else [NO_CATEGORY, *names])
+    if parent:
+        names[parent].append(name)
+    else:
+        names[name] = []
+    save_categories(root, names)
+
+
+def rename_category(root, found, category, sub, new):
+    """Rename a category, or with sub that subcategory of it, in the list and in its prompts. With new as "", it is
+    deleted and its prompts stay: those of a subcategory in the category, those of a category without any."""
+    names = categories(root, found)
+    if sub:
+        names[category] = [name for name in names[category] if not same(name, sub)]
+        check_free(new, [NO_SUBCATEGORY, *names[category]])
+        names[category] += [new] if new else []
+    else:
+        subs = names.pop(category)
+        check_free(new, [NO_CATEGORY, *names])
+        if new:
+            names[new] = subs
     for prompt in found:  # first, so the old name is still listed if the disk stops us halfway
-        if same(prompt.category, old):
-            prompt.category = new
+        if same(prompt.category, category) and (not sub or same(prompt.subcategory, sub)):
+            if sub:
+                prompt.subcategory = new
+            else:
+                prompt.category, prompt.subcategory = new, prompt.subcategory if new else ""
             prompt.save()
-    save_categories(root, names + ([new] if new else []))
+    save_categories(root, names)

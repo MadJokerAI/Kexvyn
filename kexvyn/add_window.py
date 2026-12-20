@@ -1,7 +1,7 @@
 """The small windows of + Note and + Prompt (viewer, Feed and Gallery): where should the file go?
 
 Both show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
-CategoryWindow: the category of the new prompt. They only ask; the note or prompt is made by notes_page.py and
+CategoryWindow: the category and subcategory of the new prompt. They only ask; the note or prompt is made by notes_page.py and
 prompts_page.py, and only when Save is chosen.
 """
 import tempfile
@@ -13,8 +13,9 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdi
                                QVBoxLayout)
 
 from . import notes, theme
-from .gallery import NO_CATEGORY, same
+from .gallery import NO_CATEGORY
 from .gallery_page import Task
+from .prompts import NO_SUBCATEGORY, known
 
 PICTURE = QSize(150, 150)
 STYLE = """QComboBox { combobox-popup: 0; padding: 4px 10px; }
@@ -154,19 +155,24 @@ class NoteWindow(AddWindow):
 
 
 class CategoryWindow(AddWindow):
-    """names: the categories there are; suggested: the one chosen at first. The answer: a category's name, which can be
-    a new one, or "" for none."""
+    """names: {category: [its subcategories]}; suggested: the (category, subcategory) chosen at first. The answer: such a
+    pair. Both can be new names, or "" for none."""
 
-    def __init__(self, paths, parent, names, suggested=""):
+    def __init__(self, paths, parent, names, suggested=("", "")):
         super().__init__(paths, parent, "Save as a prompt")
-        self.resize(480, 260)
+        self.resize(480, 300)
         self.names = names
         self.choice = self.add_dropdown("Category")
-        self.choice.setEditable(True)
-        self.choice.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.choice.addItems([NO_CATEGORY, *names])
-        self.choice.setCurrentText(suggested or NO_CATEGORY)
-        self.choice.lineEdit().returnPressed.connect(self.accept)
+        self.sub_choice = self.add_dropdown("Subcategory")
+        for combo in (self.choice, self.sub_choice):
+            combo.setEditable(True)
+            combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            combo.lineEdit().returnPressed.connect(self.accept)
+        self.choice.currentTextChanged.connect(self.show_subcategories)
+        self.choice.setCurrentText(suggested[0] or NO_CATEGORY)
+        self.show_subcategories()
+        self.sub_choice.setCurrentText(suggested[1] or NO_SUBCATEGORY)
         hint = QLabel("Pick one, or type the name of a new one.", self)
         hint.setProperty("muted", True)
         hint.setWordWrap(True)
@@ -175,8 +181,19 @@ class CategoryWindow(AddWindow):
         self.choice.setFocus()
         self.choice.lineEdit().selectAll()  # so typing replaces it
 
-    def answer(self):
+    def category(self):
         name = self.choice.currentText().strip()
-        if not name or same(name, NO_CATEGORY):
-            return ""
-        return next((known for known in self.names if same(known, name)), name)  # in the spelling it has already
+        return "" if known([NO_CATEGORY], name) else known(self.names, name) or name  # in the spelling it has already
+
+    def show_subcategories(self, *_):
+        """Those of the category above; without a category there are none."""
+        category = self.category()
+        self.sub_choice.clear()
+        self.sub_choice.addItems([NO_SUBCATEGORY, *self.names.get(category, [])])
+        self.sub_choice.setEnabled(bool(category))
+
+    def answer(self):
+        category, sub = self.category(), self.sub_choice.currentText().strip()
+        if not category or known([NO_SUBCATEGORY], sub):
+            sub = ""
+        return category, known(self.names.get(category, []), sub) or sub

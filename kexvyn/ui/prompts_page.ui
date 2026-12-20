@@ -3,20 +3,20 @@
  <class>PromptsPage</class>
  <widget class="QWidget" name="promptsPage">
   <property name="styleSheet"><string notr="true">QFrame#promptCategoriesCard, QFrame#promptsCard, QFrame#promptEditCard { background: #1d2027; border-radius: 14px; }
- QListWidget#promptsList, QListWidget#promptFilesList, QListWidget#promptCategoriesList { outline: none; }
- QListWidget#promptCategoriesList::item { padding: 6px 8px; border-radius: 8px; }
+ QListWidget#promptsList, QListWidget#promptFilesList { outline: none; }
+ QTreeWidget#promptCategoriesTree::item { padding: 6px 4px; }
  QListWidget#promptsList::item { padding: 8px; border-radius: 10px; }
  QListWidget#promptFilesList::item { padding: 4px; border-radius: 8px; }
- QListWidget#promptsList::item:selected, QListWidget#promptFilesList::item:selected, QListWidget#promptCategoriesList::item:selected { background: #2563eb; color: #ffffff; }
+ QListWidget#promptsList::item:selected, QListWidget#promptFilesList::item:selected, QTreeWidget#promptCategoriesTree::item:selected { background: #2563eb; color: #ffffff; }
  QLineEdit#promptTitleEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
  QPlainTextEdit { padding: 6px 8px; }
- QComboBox#promptCategoryCombo { combobox-popup: 0; padding: 4px 10px; }
- QComboBox#promptCategoryCombo:hover { background: #363b46; }
- QComboBox#promptCategoryCombo::drop-down { width: 28px; border: none; }
- QComboBox#promptCategoryCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
- QComboBox#promptCategoryCombo QAbstractItemView { padding: 4px; outline: none; }
- QComboBox#promptCategoryCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
- QComboBox#promptCategoryCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+ QComboBox#promptCategoryCombo, QComboBox#promptSubcategoryCombo { combobox-popup: 0; padding: 4px 10px; }
+ QComboBox#promptCategoryCombo:hover, QComboBox#promptSubcategoryCombo:hover { background: #363b46; }
+ QComboBox#promptCategoryCombo::drop-down, QComboBox#promptSubcategoryCombo::drop-down { width: 28px; border: none; }
+ QComboBox#promptCategoryCombo::down-arrow, QComboBox#promptSubcategoryCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
+ QComboBox#promptCategoryCombo QAbstractItemView, QComboBox#promptSubcategoryCombo QAbstractItemView { padding: 4px; outline: none; }
+ QComboBox#promptCategoryCombo QAbstractItemView::item, QComboBox#promptSubcategoryCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+ QComboBox#promptCategoryCombo QAbstractItemView::item:selected, QComboBox#promptSubcategoryCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
  QLabel#promptPositiveLabel { color: #4ade80; font-weight: bold; }
  QLabel#promptNegativeLabel { color: #f87171; font-weight: bold; }</string></property>
   <layout class="QHBoxLayout" name="promptsPageLayout">
@@ -34,9 +34,12 @@
        </widget>
       </item>
       <item>
-       <widget class="QListWidget" name="promptCategoriesList">
+       <widget class="QTreeWidget" name="promptCategoriesTree">
+        <attribute name="headerVisible"><bool>false</bool></attribute>
+        <property name="indentation"><number>14</number></property>
+        <column><property name="text"><string>Category</string></property></column>
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
-        <property name="toolTip"><string>Drag a prompt onto a category to put it there</string></property>
+        <property name="toolTip"><string>Drag a prompt onto a category or subcategory to put it there</string></property>
        </widget>
       </item>
       <item>
@@ -47,20 +50,27 @@
        </widget>
       </item>
       <item>
+       <widget class="QPushButton" name="newPromptSubcategoryButton">
+        <property name="text"><string>+ Subcategory</string></property>
+        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+        <property name="toolTip"><string>Make a new subcategory in the selected category</string></property>
+       </widget>
+      </item>
+      <item>
        <layout class="QHBoxLayout" name="promptCategoriesRow">
         <property name="spacing"><number>8</number></property>
         <item>
          <widget class="QPushButton" name="renamePromptCategoryButton">
           <property name="text"><string>Rename</string></property>
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Rename the selected category</string></property>
+          <property name="toolTip"><string>Rename the selected category or subcategory</string></property>
          </widget>
         </item>
         <item>
          <widget class="QPushButton" name="deletePromptCategoryButton">
           <property name="text"><string>Delete</string></property>
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Delete the selected category. Its prompts are kept</string></property>
+          <property name="toolTip"><string>Delete the selected category or subcategory. Its prompts are kept</string></property>
          </widget>
         </item>
        </layout>
@@ -184,12 +194,25 @@
        </widget>
       </item>
       <item>
-       <widget class="QComboBox" name="promptCategoryCombo">
-        <property name="toolTip"><string>The prompt's category</string></property>
-        <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-        <property name="sizeAdjustPolicy"><enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum></property>
-        <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
-       </widget>
+       <layout class="QHBoxLayout" name="promptCategoryRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QComboBox" name="promptCategoryCombo">
+          <property name="toolTip"><string>The prompt's category</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="sizeAdjustPolicy"><enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="promptSubcategoryCombo">
+          <property name="toolTip"><string>The prompt's subcategory</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="sizeAdjustPolicy"><enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <layout class="QHBoxLayout" name="promptPositiveRow">

@@ -597,7 +597,7 @@ class FeedTest(unittest.TestCase):
         """+ Prompt on the Feed, in the viewer and in the Gallery makes a prompt on the Prompts page."""
         ui, page, saved = self.ui, self.window.gallery, self.window.prompts
         saved.set_root(self.dir / "prompts")
-        self.enterContext(patch.object(saved, "ask_category", lambda _paths: "Mine"))
+        self.enterContext(patch.object(saved, "ask_category", lambda _paths: ("Mine", "Own")))
         path = self.picture("a.png", prompt=json.dumps(GRAPH))
         positive, negative, _settings = comfy.read(path)
         self.assertTrue(positive)
@@ -609,7 +609,7 @@ class FeedTest(unittest.TestCase):
         ui.galleryList.setCurrentRow(0)
         self.click(ui.galleryPromptButton)
         self.assertEqual((saved.prompt.text, saved.prompt.negative, saved.prompt.files), (positive, negative, ["a.png"]))
-        self.assertEqual(saved.prompt.category, "Mine")
+        self.assertEqual((saved.prompt.category, saved.prompt.subcategory), ("Mine", "Own"))
         self.click(ui.galleryOpenButton)
         self.click(self.feed.viewer.save_prompt_button)
         self.assertEqual(len(saved.prompts), 2)
