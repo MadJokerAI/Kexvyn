@@ -1314,32 +1314,47 @@ class GalleryPage(QObject):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def show_in_viewer(self, chosen):
-        """Kexvyn's viewer with the files shown here, in their order, starting at the chosen one (the selected
-        item's file, or its picked version). False when Settings says the Windows program."""
+        """Kexvyn's viewer with the files shown here, in their order, each followed by its edited versions. It starts at
+        the chosen one (the selected item's file, or its picked version). False when Settings says the Windows program."""
         if self.open_in_viewer is None:
             return False
-        view, items, start = self.ui.galleryList, {}, 0  # items: file -> (its gallery, its item)
+        view, items = self.ui.galleryList, {}  # items: file -> (its gallery, its item)
+        groups = {}  # an item's key -> its files: the original, then its versions as in the strip, newest first
         home = self.gallery.root  # another gallery folder may be shown before the viewer closes
         for number in range(view.count()):
             item = view.item(number).data(ROLE)
             gallery = self.gallery_of(item)
-            path = gallery.media(item)
-            if view.item(number) is view.currentItem():
-                path, start = chosen, number
-            items[str(path)] = gallery, item
+            files = [gallery.media(item)]
+            files += [path for path in (gallery.edit_path(item, edit) for edit in reversed(self.edits_of(item)))
+                      if path.is_file()]  # not one that was moved or deleted since
+            group = groups[self.key(item)] = []
+            for path in map(str, files):
+                if path not in items:
+                    items[path] = gallery, item
+                    group.append(path)
+
+        def part_of(path):
+            """Which version this is, in words. "" for an item without any."""
+            group = groups[self.key(items[path][1])]
+            place = group.index(path)
+            return "" if len(group) < 2 else f"Version {place} of {len(group) - 1}" if place else "Original"
 
         def follow(path):
-            """Select the item of the file shown. The list may have been filled again since."""
+            """Select the item and the version of the file shown. The list may have been filled again since."""
             if self.gallery is None or not same_folder(self.gallery.root, home):
                 return
             key = self.key(items[path][1])
             current = self.current()
-            if current and self.key(current) == key:
-                return  # already, perhaps with a version picked
-            for number in range(view.count()):
-                if self.key(view.item(number).data(ROLE)) == key:
-                    view.setCurrentRow(number)
+            if not current or self.key(current) != key:
+                row = next((number for number in range(view.count())
+                            if self.key(view.item(number).data(ROLE)) == key), None)
+                if row is None:
                     return
+                view.setCurrentRow(row)
+            strip = self.ui.galleryVersionsList
+            for number in range(strip.count()):
+                if strip.item(number).data(ROLE) == path:
+                    strip.setCurrentRow(number)
 
         def prompt_of(path):
             gallery, item = items[path]
@@ -1361,8 +1376,13 @@ class GalleryPage(QObject):
                 if not gallery.add_edit(item["id"], edited):
                     raise ValueError(f"The picture was saved, but its item {item['id']} is no longer in the gallery:\n{edited}")
             self.change(note)
-        return self.open_in_viewer(list(items), start, Kept(
-            follow, versions_folder, saved, "a new version of this Gallery item", prompt_of))
+            group = groups[self.key(item)]  # the viewer can go to it at once
+            items[str(edited)] = gallery, item
+            group.insert(1, str(edited))
+            return group[0]
+        paths = list(items)
+        return self.open_in_viewer(paths, paths.index(str(chosen)), Kept(
+            follow, versions_folder, saved, "a new version of this Gallery item", prompt_of, part_of=part_of))
 
     def open_source(self):
         """The gallery's own copy (or the picked version), not the file it was added from."""

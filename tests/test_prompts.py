@@ -203,6 +203,10 @@ class PromptsTest(unittest.TestCase):
         self.click(self.ui.openPromptFileButton)
         paths, start, kept = opened[0]
         self.assertEqual(([Path(path).name for path in paths], start), (["idea å.png", "b.png"], 1))
+        cards = self.ui.promptsList  # a double-click on the prompt's card: from its first file
+        cards.itemDoubleClicked.emit(cards.currentItem())
+        self.assertEqual((len(opened), opened[1][1], self.ui.promptFilesList.currentRow()), (2, 0, 0))
+        self.ui.promptFilesList.setCurrentRow(1)
         kept.follow(paths[0])
         self.assertEqual(self.ui.promptFilesList.currentRow(), 0)
         edited = kept.folder_for(paths[0]) / "b_edit.png"

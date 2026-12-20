@@ -22,7 +22,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from kexvyn import app as kexvyn_app
-from kexvyn import comfy, feed_page, gallery, gallery_page, notes_page, shapes, widgets, win_thumbs
+from kexvyn import comfy, feed_page, gallery, gallery_page, notes_page, shapes, sounds, widgets, win_thumbs
 from kexvyn import viewer as viewer_module, viewer_keys
 from kexvyn.gallery import Gallery
 
@@ -696,8 +696,12 @@ class FeedTest(unittest.TestCase):
         pick("0001")
         self.click(ui.galleryOpenButton)
         v = self.feed.viewer
-        self.assertEqual([Path(path) for path in v.paths],  # what the Gallery shows, in its order
-                         [page.gallery.media(view.item(row).data(gallery_page.ROLE)) for row in range(view.count())])
+        wanted = []  # what the Gallery shows, in its order, and after an item its versions
+        for row in range(view.count()):
+            item = view.item(row).data(gallery_page.ROLE)
+            wanted += [page.gallery.media(item)] + ([version] if item["id"] == "0001" else [])
+        self.assertEqual([Path(path) for path in v.paths], wanted)
+        self.assertTrue(v.count.text().endswith("  ·  Original"))
         self.assertEqual(Path(v.path()), root / "0001" / "a.png")
         # kept copies: nothing in the viewer removes or changes them
         for button in (v.add_button, v.remove_button, v.delete_button, v.undo_button, v.tick):
@@ -715,10 +719,11 @@ class FeedTest(unittest.TestCase):
         shown = set()
         QTest.keyClick(v, Qt.Key.Key_Home)
         for _ in v.paths:
-            self.assertEqual(page.gallery.media(page.current()), Path(v.path()))
+            self.assertEqual(page.version() or page.gallery.media(page.current()), Path(v.path()))
+            self.assertEqual("Version 1 of 1" in v.count.text(), Path(v.path()) == version)
             shown.add(Path(v.path()).name)
             QTest.keyClick(v, Qt.Key.Key_Right)
-        self.assertEqual(shown, {"a.png", "b.mp4", "c.png"})
+        self.assertEqual(shown, {"a.png", "a_edit.png", "b.mp4", "c.png"})
         v.close()
         self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)  # only read
         # a picked version opens itself, and stays picked
@@ -728,6 +733,19 @@ class FeedTest(unittest.TestCase):
         v = self.feed.viewer
         self.assertEqual(Path(v.path()), version)
         self.assertEqual(page.version(), version)
+        # and back to the original
+        QTest.keyClick(v, Qt.Key.Key_Left)
+        self.assertEqual((Path(v.path()), page.version()), (root / "0001" / "a.png", None))
+        # one saved now can be reached at once, as the newest
+        v.edit_button.setChecked(True)
+        self.click(v.panel.left_button)
+        self.assertTrue(v.save_edit())
+        self.assertEqual((Path(v.path()).name, v.paths[v.index + 1]), ("a.png", str(v.last_saved)))
+        v.edit_button.setChecked(False)
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual(Path(v.path()), v.last_saved)
+        self.assertIn("Version 1 of 2", v.count.text())
+        self.assertEqual(page.version(), v.last_saved)
         # renaming or removing while a clip plays: the viewer closes first, or Windows couldn't do it
         v.close()
         pick("0002")
@@ -744,6 +762,59 @@ class FeedTest(unittest.TestCase):
         with patch.object(gallery_page.QDesktopServices, "openUrl", lambda url: opened.append(Path(url.toLocalFile()).name)):
             view.itemActivated.emit(view.currentItem())
         self.assertEqual(opened, ["new name.mp4"])
+
+    def test_a_sound_at_the_first_and_last_file(self):
+        played = []
+        self.enterContext(patch.object(sounds.QSoundEffect, "play", lambda effect: played.append(
+            (Path(effect.source().toLocalFile()).name, effect.volume()))))
+        for name in sounds.SOUNDS:
+            self.assertTrue(sounds.file_of(name).is_file())
+        for number in range(3):
+            self.picture(f"{number}.png", age=10 * number)
+        self.open_feed()
+        self.watch(self.output)
+        self.select("0.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        QTest.keyClick(v, Qt.Key.Key_Left)
+        self.assertEqual(played, [])  # off at first
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertFalse(dialog.endVolumeSlider.isEnabled() or dialog.endSoundPlayButton.isEnabled())
+        pick_choice(dialog.endSoundCombo, "drop")
+        self.assertEqual([name for name, _loud in played], ["end_drop.wav"])  # heard when chosen
+        dialog.endVolumeSlider.setValue(30)
+        self.assertEqual(dialog.endVolumeValue.text(), "30%")
+        dialog.endSoundPlayButton.click()
+        self.assertLess(played[1][1], played[0][1])
+        dialog.close()
+        played.clear()
+
+        def press(key, held=False):
+            QApplication.sendEvent(v, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, "", held))
+        press(Qt.Key.Key_Right)
+        press(Qt.Key.Key_Right)
+        self.assertEqual((v.index, played), (2, []))  # arriving at the last file is silent
+        press(Qt.Key.Key_Right)
+        self.assertEqual((v.index, len(played)), (2, 1))
+        QTest.qWait(350)
+        for _ in range(5):
+            press(Qt.Key.Key_Right, held=True)  # held down: not again
+        self.assertEqual(len(played), 1)
+        QTest.qWait(350)
+        press(Qt.Key.Key_Right)  # pressed anew
+        self.assertEqual(len(played), 2)
+        for _ in range(4):
+            v.canvas.stepWanted.emit(1)  # the wheel still turning
+        self.assertEqual(len(played), 2)
+        press(Qt.Key.Key_Left)
+        press(Qt.Key.Key_Left)
+        press(Qt.Key.Key_Left)  # at once after another file was shown
+        self.assertEqual((v.index, len(played)), (0, 3))
+        v.close()
+        self.restart()
+        self.assertEqual((self.feed.end_sound.name, self.feed.end_sound.volume), ("drop", 30))
 
     def test_notes_open_files_in_the_viewer(self):
         page = self.window.notes

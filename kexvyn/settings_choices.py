@@ -3,6 +3,7 @@ shown when the mouse is over it). The window itself is ui/app_settings.ui; what 
 from PySide6.QtCore import Qt
 
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS
+from .sounds import OFF
 from .viewer import (SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE,
                      SIZE_WINDOW)
 
@@ -42,6 +43,12 @@ CHOICES = {
     "volumeStartCombo": (
         ("last", "Last used", "The volume you last set in the viewer"),
         ("fixed", "Always the same", "The volume you pick below, whatever it was the last time")),
+    "endSoundCombo": (
+        (OFF, "No sound", "The viewer only stays on that file"),
+        ("tap", "Tap", "A light tap"),
+        ("drop", "Drop", "Like a drop of water"),
+        ("chime", "Chime", "A small bell, the longest of them"),
+        ("bump", "Bump", "A low, soft bump")),
     "saveModeCombo": (
         (SAVE_NEW, "As a new file (_edit)", "Beside the original, which is kept as it is"),
         (SAVE_ORIGINAL, "Over the original", "The original file is replaced by the edited picture")),

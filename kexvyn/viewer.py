@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
 from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer, QVideoSink
@@ -434,10 +434,12 @@ class Kept:
     """The viewer opened from the Gallery or a note: its files are kept copies, so nothing in the viewer removes them."""
     follow: Callable  # called with the file shown, so the page selects it too
     folder_for: Callable  # a file -> the folder its edited copy is saved in
-    saved: Callable  # called with the file and its edited copy, so the page adds that copy
+    saved: Callable  # called with the file and its edited copy, so the page adds that copy. Returns the file the copy
+    # comes after in the viewer, or None for the last place
     saved_as: str  # what the copy is, in words: "a new version of this Gallery item"
     prompt_of: Callable | None = None  # a file -> (positive, negative, settings), when not read from the file itself
     can_add: bool = False  # + Gallery: for a note's files
+    part_of: Callable | None = None  # a file -> which version it is, in words: "Version 1 of 2"
 
 
 class Viewer(QDialog):
@@ -622,6 +624,9 @@ class Viewer(QDialog):
         main = feed.ui.window()
         self.resize(main.size())
         self.move(main.pos())
+        self.end_told = False  # the sound for the first or last file was played, and no other file was shown since
+        self.end_timer = QElapsedTimer()  # since the last try to go past it
+        self.held = False  # the key is held down
         self.go(start)
         self.prompt_button.setChecked(feed.viewer_prompt)  # open when it was open the last time
 
@@ -695,7 +700,19 @@ class Viewer(QDialog):
 
     def step(self, by):
         if self.paths:
-            self.go(max(0, min(len(self.paths) - 1, self.index + by)))
+            to = max(0, min(len(self.paths) - 1, self.index + by))
+            if to == self.index:
+                self.tell_end()
+            self.go(to)
+
+    def tell_end(self):
+        """There is no file further on: the sound chosen in Settings. Once while a key is held down or the wheel is
+        still turning."""
+        turning = self.end_timer.isValid() and self.end_timer.elapsed() < 300
+        self.end_timer.start()
+        if not (self.end_told and (self.held or turning)):
+            self.end_told = True
+            self.feed.end_sound.play()
 
     def go(self, index):
         if not self.paths:
@@ -713,6 +730,7 @@ class Viewer(QDialog):
         if self.paths[index] == self.shown or not self.leave_ok():
             return  # already shown, or the changes to this one aren't saved yet and Cancel was picked
         self.index = index
+        self.end_told = False
         path = self.shown = self.path()
         self.fit_wanted = False  # only for the file it opened with: the window stays as it is after that
         self.edit = None
@@ -755,7 +773,8 @@ class Viewer(QDialog):
                                     f"{canvas.scale() / canvas.real_zoom():.0%}")
 
     def show_place(self):
-        self.count.setText(f"{self.index + 1} / {len(self.paths)}")
+        part = self.kept.part_of(self.path()) if self.kept and self.kept.part_of and self.paths else ""
+        self.count.setText(f"{self.index + 1} / {len(self.paths)}" + (f"  ·  {part}" if part else ""))
 
     def show_frame(self, frame):
         image = frame.toImage()
@@ -924,7 +943,10 @@ class Viewer(QDialog):
         self.last_saved = target
         self.panel.status.setText(f"Saved as {target.name}" + (f", {self.kept.saved_as}" if into else ""))
         if into:
-            self.kept.saved(self.edit.path, target)
+            after = self.kept.saved(self.edit.path, target)
+            self.paths.insert(self.paths.index(after) + 1 if after in self.paths else len(self.paths), str(target))
+            self.index = self.paths.index(self.shown)
+            self.show_place()
         self.show_edit(keep_view=True)
         return True
 
@@ -1179,6 +1201,7 @@ class Viewer(QDialog):
 
     def keyPressEvent(self, event):
         key = event.key()
+        self.held = event.isAutoRepeat()
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier and self.edit is not None:
             action = {Qt.Key.Key_Z: self.panel.undoWanted.emit, Qt.Key.Key_Y: self.panel.redoWanted.emit,
                       Qt.Key.Key_S: self.save_edit_as if event.modifiers() & Qt.KeyboardModifier.ShiftModifier

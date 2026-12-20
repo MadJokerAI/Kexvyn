@@ -42,8 +42,9 @@ from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import SHAPES, TextStyle
 from .timeline import Clip, Gap, Timeline
-from .widgets import (draw_grip, MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text, load_ui,
-                      redraw_settings, settings_text, show_settings, shown_settings)
+from .sounds import OFF
+from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text,
+                      draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
@@ -1034,6 +1035,27 @@ class MainWindow(QObject):
         self.feed.set_viewer_volume_start(percent)
         self.show_viewer_volume()
 
+    def pick_end_sound(self, name):
+        self.feed.set_end_sound(name)
+        self.show_end_sound()
+        self.feed.end_sound.play()  # to hear what it is
+
+    def pick_end_volume(self, percent):
+        self.feed.set_end_sound(volume=percent)
+        self.show_end_sound()
+
+    def show_end_sound(self):
+        """Settings: the viewer's sound at the first and last file. The rest of the row counts only with a sound."""
+        dialog, sound = self.settings_dialog, self.feed.end_sound
+        settings_choices.show(dialog.endSoundCombo, sound.name)
+        slider = dialog.endVolumeSlider
+        slider.blockSignals(True)
+        slider.setValue(sound.volume)
+        slider.blockSignals(False)
+        dialog.endVolumeValue.setText(f"{sound.volume}%")
+        for widget in (dialog.endSoundPlayButton, dialog.endVolumeLabel, slider, dialog.endVolumeValue):
+            widget.setEnabled(sound.name != OFF)
+
     def pick_viewer_size(self, size):
         self.feed.set_viewer_size(size)
         self.show_viewer_sides()
@@ -1072,6 +1094,7 @@ class MainWindow(QObject):
                                   (dialog.viewerSizeCombo, self.pick_viewer_size),
                                   (dialog.viewerSideCombo, self.feed.set_viewer_side),
                                   (dialog.volumeStartCombo, self.pick_volume_start),
+                                  (dialog.endSoundCombo, self.pick_end_sound),
                                   (dialog.saveModeCombo, lambda mode: self.feed.set_save_choice(mode=mode)),
                                   (dialog.mergeWhereCombo, self.pick_merge_where)):
                 # activated: picked by the user, not when it is only shown
@@ -1089,6 +1112,9 @@ class MainWindow(QObject):
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
+            dialog.endSoundPlayButton.clicked.connect(lambda: self.feed.end_sound.play())
+            dialog.endVolumeSlider.valueChanged.connect(self.pick_end_volume)
+            dialog.endVolumeSlider.sliderReleased.connect(lambda: self.feed.end_sound.play())  # how loud it is now
             dialog.galleryFolderChange.clicked.connect(self.change_gallery_folder)
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
             dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
@@ -1117,6 +1143,7 @@ class MainWindow(QObject):
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)
         dialog.viewerSoundCheck.blockSignals(False)
         self.show_viewer_volume()
+        self.show_end_sound()
         self.show_folders()
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)

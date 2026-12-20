@@ -94,6 +94,7 @@ class PromptsPage(QObject):
         ui.showPromptFileButton.clicked.connect(lambda: self.file_path() and show_in_folder(self.file_path()))
         ui.removePromptFileButton.clicked.connect(self.remove_file)
         files.itemDoubleClicked.connect(lambda _item: self.open_file())
+        cards.itemDoubleClicked.connect(lambda _card: self.open_first())
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
         files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         files.customContextMenuRequested.connect(self.file_menu)
@@ -740,6 +741,14 @@ class PromptsPage(QObject):
         path = self.file_path()
         if path is not None and path.is_file() and not self.show_in_viewer(path):  # Settings says the Windows program
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def open_first(self):
+        """A double-click on a prompt's card: its first picture or clip, and the viewer goes on to the others."""
+        for row, name in enumerate(self.prompt.files if self.prompt else ()):
+            if self.prompt.path(name).is_file():
+                self.ui.promptFilesList.setCurrentRow(row)
+                self.open_file()
+                return
 
     def show_in_viewer(self, chosen):
         """Kexvyn's viewer with this prompt's files. False when Settings says the Windows program."""
