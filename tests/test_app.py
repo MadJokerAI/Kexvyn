@@ -4677,7 +4677,7 @@ class AppTest(unittest.TestCase):
         with patch.object(kexvyn_app.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())):
             self.click(ui.smoothSampleButton)
             self.assertFalse(ui.smoothSampleButton.isEnabled())
-            wait_for(lambda: self.window.sample is None, 120)
+            wait_for(lambda: self.window.sample is None, 600)  # RIFE is slow without a graphics card
         info = video.probe(opened[0])
         self.assertAlmostEqual(info["duration"], 3, delta=0.15)
         self.assertAlmostEqual(info["fps"], 50, delta=0.1)
