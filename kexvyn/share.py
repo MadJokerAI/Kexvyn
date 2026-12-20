@@ -1,4 +1,4 @@
-"""Share copy: a clean copy of a picture or clip, without the prompt, the workflow or other hidden data.
+"""Share: a clean copy of a picture or clip, without the prompt, the workflow or other hidden data.
 
 Nothing is encoded again, so the copy looks and sounds exactly like the original:
 - PNG: a PNG file is a row of blocks ("chunks"). Only the ones that draw the picture are copied.
@@ -6,17 +6,23 @@ Nothing is encoded again, so the copy looks and sounds exactly like the original
 - JPEG, WebP and GIF: ExifTool removes every tag, except which way up the picture is and its colour profile.
 - Clips: FFmpeg copies the picture and sound as they are into a new file, without the tags.
 
-clean_copy() does the work. ShareCopy asks where to save (and under which name) and runs it in the background.
+clean_copy() does the work. ShareCopy shows the Share menu and runs the choice in the background:
+- Save a copy...: asks where to save, and under which name.
+- Copy: the copy is made in a temporary folder and put on the clipboard, to paste with Ctrl+V. It has to stay there
+  for as long as somebody may paste it, also after Kexvyn is closed, so it is cleared away a day later.
+With "Keep the prompt and workflow" ticked, the copy is exactly the same file, with everything in it.
 """
 import os
 import shutil
 import struct
 import subprocess
+import tempfile
+import time
 import zlib
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Signal
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtCore import QMimeData, QObject, QPoint, QStandardPaths, QUrl, Signal
+from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QMenu, QMessageBox, QWidgetAction
 
 from . import video
 from .gallery import free_path, in_a_gallery, is_video
@@ -25,6 +31,8 @@ from .images import png_chunks
 from .video import NO_WINDOW
 
 ENDING = "_share"
+COPIES = Path(tempfile.gettempdir()) / "Kexvyn copies"  # the files on the clipboard
+DAY = 24 * 60 * 60  # seconds
 # the PNG blocks that draw the picture: size, colours, transparency, pixels, and the frames of a moving PNG
 PNG_PICTURE = (b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"cICP", b"sBIT",
                b"bKGD", b"pHYs", b"mDCV", b"cLLI", b"acTL", b"fcTL", b"fdAT")
@@ -36,14 +44,17 @@ def copy_name(path):
     return f"{path.stem}{ENDING}{path.suffix}"
 
 
-def clean_copy(src, target):
-    """Make the clean copy and return its path. Raises OSError or RuntimeError."""
+def clean_copy(src, target, keep=False):
+    """Make the clean copy and return its path. Raises OSError or RuntimeError.
+    keep: with the prompt, the workflow and everything else in it, so the same file."""
     src, target = Path(src), Path(target)
     if target.exists() and target.samefile(src):
         raise ValueError("The copy can't replace the original. Give it another name.")
     part = target.with_name(f"{target.stem}.kexvyn-part{target.suffix}")  # gets its real name when it is finished
     try:
-        if is_video(src):
+        if keep:
+            shutil.copyfile(src, part)
+        elif is_video(src):
             clean_clip(src, part)
         elif src.suffix.lower() == ".png":
             clean_png(src, part)
@@ -101,8 +112,20 @@ def run(command, what, text=None):
         raise RuntimeError("\n".join(said[-6:]) or f"{what} stopped with code {done.returncode}")
 
 
+def clipboard_folder():
+    """A new, empty folder for the files to put on the clipboard. Those from more than a day ago are cleared away."""
+    COPIES.mkdir(parents=True, exist_ok=True)
+    for old in COPIES.iterdir():
+        try:
+            if time.time() - old.stat().st_mtime > DAY:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass  # in use: next time
+    return Path(tempfile.mkdtemp(dir=COPIES))
+
+
 class ShareCopy(QObject):
-    """Behind the Share copy buttons on the Feed, in the viewer and in the Gallery."""
+    """Behind the Share buttons on the Feed, in the viewer and in the Gallery."""
     changed = Signal()  # another folder was used: worth remembering
 
     def __init__(self, ui):
@@ -110,6 +133,35 @@ class ShareCopy(QObject):
         self.ui = ui
         self.folder = ""  # where the last copies went: the next window opens there
         self.tasks = []
+        self.keep = False  # Keep the prompt and workflow: off each time Kexvyn starts, so it is never left on by mistake
+        self.menu = None
+
+    def show_menu(self, button, find_files, report):
+        """The Share menu under its button. find_files() gives the files once something is chosen (the viewer may have to
+        save an edited picture first). report(text, state) is told how it goes: "saving" or "copying", then "saved",
+        "copied" or "failed"."""
+        self.menu = menu = QMenu(button)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.setToolTipsVisible(True)
+        save = menu.addAction("Save a copy…", lambda: self.save(find_files(), report))
+        save.setToolTip("Choose where to save it")
+        copy = menu.addAction("Copy", lambda: self.copy(find_files(), report))
+        copy.setToolTip("Then press Ctrl+V in Discord, a chat, an e-mail or a folder")
+        menu.addSeparator()
+        tick = QCheckBox("Keep the prompt and workflow")  # a real tick box, so the menu stays open when it is clicked
+        tick.setToolTip("Off: the copy has no prompt, workflow or other hidden data.\n"
+                        "On: the copy is exactly the same file, with everything in it.")
+        tick.setContentsMargins(0, 0, 0, 0)
+        tick.setStyleSheet("QCheckBox { padding: 6px 14px; }")
+        tick.setChecked(self.keep)
+        tick.toggled.connect(self.set_keep)
+        row = QWidgetAction(menu)
+        row.setDefaultWidget(tick)
+        menu.addAction(row)
+        menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
+
+    def set_keep(self, on):
+        self.keep = on
 
     def ask_where(self, paths, window):
         """Where the copies go, as (file, copy) pairs; none when the user cancels.
@@ -117,10 +169,10 @@ class ShareCopy(QObject):
         start = self.folder if Path(self.folder or "?").is_dir() else \
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
         if len(paths) > 1:
-            folder = QFileDialog.getExistingDirectory(window, f"Save {len(paths)} clean copies in", start)
+            folder = QFileDialog.getExistingDirectory(window, f"Save {len(paths)} {self.kind(True)} in", start)
             return [(path, Path(folder) / copy_name(path)) for path in paths] if folder else []
         source = Path(paths[0])
-        typed, _kind = QFileDialog.getSaveFileName(window, "Save a clean copy as", str(free_path(start, copy_name(source))),
+        typed, _kind = QFileDialog.getSaveFileName(window, f"Save a {self.kind()} as", str(free_path(start, copy_name(source))),
                                                    f"{source.suffix[1:].upper()} file (*{source.suffix})")
         if not typed:
             return []
@@ -129,45 +181,75 @@ class ShareCopy(QObject):
             target = free_path(target.parent, target.name + source.suffix)
         return [(paths[0], target)]
 
-    def start(self, paths, report):
-        """Make clean copies of these files. report(text, state) is told how it goes: "busy", then "done" or "failed"."""
+    def kind(self, many=False):
+        return ("" if self.keep else "clean ") + ("copies" if many else "copy")
+
+    def save(self, paths, report):
+        """Save a copy...: ask where, and make the copies there."""
+        if not paths:
+            return
         window = QApplication.activeWindow() or self.ui
         pairs = self.ask_where(list(paths), window)
         if not pairs:
             return
         if in_a_gallery(pairs[0][1]):  # beside an item's own file, the gallery could take it for the item
-            QMessageBox.warning(window, "Share copy", "This folder belongs to an item in a gallery. Choose another folder.")
+            QMessageBox.warning(window, "Share", "This folder belongs to an item in a gallery. Choose another folder.")
             return
+        self.start(pairs, report, "saved")
+
+    def copy(self, paths, report):
+        """Copy: make the copies in a temporary folder and put them on the clipboard."""
+        if not paths:
+            return
+        try:
+            folder = clipboard_folder()
+        except OSError as exc:
+            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share", f"The copy could not be made:\n\n{exc}")
+            return
+        self.start([(path, folder / copy_name(path)) for path in paths], report, "copied")
+
+    def start(self, pairs, report, how):
+        """Make the copies in the background. how: "saved" or "copied"."""
+        keep = self.keep  # as it was when this was chosen
 
         def work():
             made, failed = [], []
             for path, target in pairs:
                 try:
-                    made.append(clean_copy(path, target if len(pairs) == 1 else free_path(target.parent, target.name)))
+                    made.append(clean_copy(path, target if len(pairs) == 1 else free_path(target.parent, target.name), keep))
                 except PermissionError:
                     failed.append(f"{Path(path).name}: not allowed to save in {target.parent}. Choose another folder.")
                 except (OSError, RuntimeError, ValueError) as exc:
                     failed.append(f"{Path(path).name}: {exc}")
             return made, failed
 
-        report("Making a clean copy…" if len(pairs) == 1 else f"Making {len(pairs)} clean copies…", "busy")
+        report(f"Making a {self.kind()}…" if len(pairs) == 1 else f"Making {len(pairs)} {self.kind(True)}…",
+               "saving" if how == "saved" else "copying")
         task = Task(work, self)
         self.tasks = [known for known in self.tasks if not known.isFinished()] + [task]
-        task.done.connect(lambda done: self.finished(done, report))
+        task.done.connect(lambda done: self.finished(done, report, how, keep))
         task.start()
 
-    def finished(self, task, report):
+    def finished(self, task, report, how, keep):
         made, failed = task.result or ([], [task.error])
-        if made:  # only a folder that worked is remembered
-            self.folder = str(made[0].parent)
+        what = made[0].name if len(made) == 1 else f"{len(made)} {'copies' if keep else 'clean copies'}"
+        with_it = "with its prompt and workflow" if keep else "without hidden data"
+        if not made:
+            text = "No copy was made."
+        elif how == "saved":
+            self.folder = str(made[0].parent)  # only a folder that worked is remembered
             self.changed.emit()
-        where = (made[0].parent.name or str(made[0].parent)) if made else ""
-        text = (f"Saved {made[0].name} in {where}, without hidden data." if len(made) == 1 else
-                f"Saved {len(made)} clean copies in {where}." if made else "No copy was made.")
-        report(text, "failed" if failed else "done")
+            where = made[0].parent.name or str(made[0].parent)
+            text = f"Saved {what} in {where}" + (f", {with_it}." if len(made) == 1 else ".")
+        else:
+            files = QMimeData()
+            files.setUrls([QUrl.fromLocalFile(str(path)) for path in made])
+            QApplication.clipboard().setMimeData(files)
+            text = f"Copied {what}" + (f", {with_it}" if len(made) == 1 else "") + ". Paste with Ctrl+V."
+        report(text, "failed" if failed else how)
         if failed:
-            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share copy",
-                                "No clean copy could be made of:\n\n" + "\n".join(failed[:10]))
+            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share",
+                                "No copy could be made of:\n\n" + "\n".join(failed[:10]))
 
     def shut_down(self):
         for task in self.tasks:

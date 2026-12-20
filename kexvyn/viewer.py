@@ -52,6 +52,8 @@ CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and t
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
 SAVED = "Saved ✓"  # on a button, for a moment
+SHARE_SAYS = {"saving": "Saving…", "saved": SAVED, "copying": "Copying…", "copied": "Copied ✓"}  # on the Share button
+SHARE_TIP = "Save or copy this file without the prompt, workflow or other hidden data. The original is not changed."
 QUICK = "Quick-Clip"
 CAN_QUICK = "Save this clip at once with one of your presets from the Video page"
 CANT_QUICK = "Quick-Clip is for clips"
@@ -487,11 +489,10 @@ class Viewer(QDialog):
         self.save_prompt_button = self.button("+ Prompt", "Save the prompt stored in this file as a new prompt on the "
                                               "Prompts page, with a copy of the file", self.add_to_prompts)
         self.quick_button = self.button(QUICK, CAN_QUICK, self.quick_clip)
-        self.share_button = self.button("Share", "Save a copy without the prompt, workflow or other hidden data, "
-                                        "ready to share. The original is not changed.", self.share_copy)
+        self.share_button = self.button("Share", SHARE_TIP, self.share_copy)
         # as wide as its longest text, so the bar doesn't move while a copy is saved
         texts = self.share_button.fontMetrics()
-        self.share_button.setMinimumWidth(max(texts.horizontalAdvance(text) for text in ("Saving…", SAVED)) + 28)
+        self.share_button.setMinimumWidth(max(texts.horizontalAdvance(text) for text in SHARE_SAYS.values()) + 28)
         self.edit_button = self.button("", CAN_EDIT, None)
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
@@ -1094,17 +1095,19 @@ class Viewer(QDialog):
             QTimer.singleShot(2500, self, lambda: self.quick_button.setText(QUICK))
 
     def share_copy(self):
-        """A clean copy of the file shown."""
-        path = self.finished_file()
-        if path:
-            self.feed.share_copy([path])
+        """The Share menu for the file shown. An edited picture is saved first, once something is chosen."""
+        def find_files():
+            path = self.finished_file()
+            return [path] if path else []
+        if self.path():
+            self.feed.share_copy(self.share_button, find_files)
 
     def share_said(self, text, state):
         """How it goes, on the button itself: the Feed's own message is behind this window."""
-        self.share_button.setText({"busy": "Saving…", "done": SAVED}.get(state, "Share"))
+        self.share_button.setText(SHARE_SAYS.get(state, "Share"))
         self.share_button.setToolTip(text)
-        if state == "done":
-            QTimer.singleShot(2500, self, lambda: self.share_button.setText("Share"))
+        if state in ("saved", "copied"):
+            QTimer.singleShot(2500, self, lambda: (self.share_button.setText("Share"), self.share_button.setToolTip(SHARE_TIP)))
 
     # Delete and Undo: the Feed does the work, and tells the viewer through the three functions after this one
     def delete(self):

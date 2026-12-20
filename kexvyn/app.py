@@ -41,7 +41,8 @@ from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import SHAPES, TextStyle
 from .timeline import Clip, Gap, Timeline
-from .widgets import MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, copy_setting, copy_text, load_ui, redraw_settings, settings_text, show_settings, shown_settings
+from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text, load_ui,
+                      redraw_settings, settings_text, show_settings, shown_settings)
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
@@ -283,10 +284,10 @@ class MainWindow(QObject):
         self.notes.open_in_viewer = self.feed.open_kept
         self.notes.close_viewer = self.feed.close_kept_viewer
         self.feed.quickClipWanted.connect(self.quick_clip_menu)
-        self.share = ShareCopy(ui)  # Share copy on the Feed, in the viewer and in the Gallery
+        self.share = ShareCopy(ui)  # the Share menu on the Feed, in the viewer and in the Gallery
         self.share.changed.connect(self.save_timer.start)
-        self.gallery.shareWanted.connect(self.share.start)
-        self.feed.shareWanted.connect(self.share.start)
+        self.gallery.shareWanted.connect(self.share.show_menu)
+        self.feed.shareWanted.connect(self.share.show_menu)
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
         ui.pages.addWidget(self.projects_page.ui)
@@ -531,6 +532,8 @@ class MainWindow(QObject):
         ui.preview.placeDragged.connect(lambda layer, place, where: self.motions[layer].set_place(place, where))
         ui.preview.areaDragged.connect(lambda layer, area: self.motions[layer].set_area(area))
         ui.settingsTabs.currentChanged.connect(self.show_active_layer)
+        self.tab_glows = {"logo": TabGlow(ui.settingsTabs, ui.logoTab), "text": TabGlow(ui.settingsTabs, ui.textTab)}
+        ui.preview.glowChanged.connect(self.show_glow)
 
         ui.useColorCheck.toggled.connect(self.refresh)
         self.color_sliders = {"brightness": ui.brightnessSlider, "contrast": ui.contrastSlider,
@@ -1183,6 +1186,12 @@ class MainWindow(QObject):
     def show_active_layer(self, *_):
         """The layer whose route and handles the preview shows."""
         self.ui.preview.set_active("text" if self.ui.settingsTabs.currentWidget() is self.ui.textTab else "logo")
+
+    def show_glow(self, strength):
+        """After Edit in the Gallery: the Logo and Text tabs light up together with what they put on the file."""
+        layers = self.ui.preview.layers()
+        for name, glow in self.tab_glows.items():
+            glow.show_strength(strength if name in layers else 0)
 
     def place_picked(self, layer, place):
         if layer != self.ui.preview.active:  # grabbing the text while the Logo tab is open, or the reverse
@@ -2030,6 +2039,7 @@ class MainWindow(QObject):
             if item.data(PATH_ROLE) == path:
                 item.setCheckState(Qt.CheckState.Checked)
                 self.ui.fileList.setCurrentItem(item)
+        self.ui.preview.highlight()  # a logo or text still on from last time is easy to miss
 
     def add_videos(self):
         if self.mode == "image":

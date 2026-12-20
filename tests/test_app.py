@@ -4814,6 +4814,52 @@ class AppTest(unittest.TestCase):
             self.assertGreaterEqual(min(x for x, _y in dark), 0)
             self.assertTrue(all(image.pixelColor(0, y).lightness() > 250 for y in range(height)))  # room on the left
 
+    def test_logo_and_text_light_up_after_edit(self):
+        self.open_gallery()
+        ui, window, preview = self.ui, self.window, self.ui.preview
+        self.gallery_add(self.clip())
+        self.gallery_add(self.picture("fox.png"))
+        seen = []  # (how strong, is the Logo tab lit, is the Text tab lit)
+        preview.glowChanged.connect(lambda strength: seen.append(
+            (strength, window.tab_glows["logo"].isVisible(), window.tab_glows["text"].isVisible())))
+
+        def edit(row):
+            seen.clear()
+            ui.galleryPageButton.click()
+            ui.galleryList.setCurrentRow(row)
+            self.click(ui.galleryEditButton)
+
+        def lit():
+            wait_for(lambda: seen and preview.glowing.state() == preview.glowing.State.Stopped)
+            self.assertEqual(max(strength for strength, *_ in seen), 1)
+            self.assertEqual((seen[-1], preview.glow), ((0, False, False), 0))  # and gone again
+            return tuple(any(lit) for lit in list(zip(*seen))[1:])
+        edit(0)
+        wait_for(lambda: not preview.frame.isNull())
+        QTest.qWait(100)
+        self.assertEqual(seen, [])  # nothing is on
+        self.add_logo()
+        QTest.qWait(50)
+        self.assertEqual(seen, [])  # only after Edit
+        edit(0)
+        self.assertTrue(preview.glow_waits or preview.glowing.state() == preview.glowing.State.Running)
+        self.assertEqual(lit(), (True, False))
+        seen.clear()
+        ui.galleryPageButton.click()
+        ui.videoPageButton.click()  # only switching pages
+        QTest.qWait(100)
+        self.assertEqual(seen, [])
+        edit(1)  # the Image page: its own settings, at first the same as the Video page's
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("Demo textbox")
+        edit(1)
+        self.assertEqual(lit(), (True, True))
+        # the frame itself is drawn around the logo
+        preview.set_glow(0)
+        plain = preview.grab().toImage()
+        preview.set_glow(1)
+        self.assertNotEqual(preview.grab().toImage(), plain)
+
     def test_show_in_gallery_after_editing_one_file(self):
         self.open_gallery()
         ui, window = self.ui, self.window

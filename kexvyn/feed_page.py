@@ -226,7 +226,7 @@ class FeedPage(QObject):
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
     promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
-    shareWanted = Signal(list, object)  # files to make a clean copy of, and the function told how it goes
+    shareWanted = Signal(object, object, object)  # the button for the Share menu, what gives the files, what is told how it goes
     letGoWanted = Signal(str)  # a file that is about to be deleted: the other pages close it first
     key = staticmethod(file_key)  # for the viewer
 
@@ -924,8 +924,8 @@ class FeedPage(QObject):
         ui.feedDeleteButton.setEnabled(bool(chosen))
         many = len(chosen) > 1
         ui.feedShareButton.setToolTip(
-            (f"Share {len(chosen)} copies: save them" if many else "Share copy: save a copy") + " without the prompt, "
-            f"workflow or other hidden data, ready to share. The original{'s are' if many else ' is'} not changed")
+            (f"Share {len(chosen)} files: save or copy them" if many else "Share: save or copy it") + " without the prompt, "
+            f"workflow or other hidden data. The original{'s are' if many else ' is'} not changed")
         ui.feedQuickClipButton.setEnabled(any(is_video(path) for path in chosen))
         ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
         ui.feedAddButton.setToolTip(f"Add {len(chosen)} files to the gallery folder above" if len(chosen) > 1 else
@@ -1124,11 +1124,11 @@ class FeedPage(QObject):
         if path:
             show_in_folder(path)
 
-    def share_copy(self, paths=None):
-        """A clean copy of the selected files (or these), without the prompt and workflow: see share.py."""
-        paths = [path for path in (paths or self.chosen()) if Path(path).is_file()]
-        if paths:
-            self.shareWanted.emit(paths, self.share_said)
+    def share_copy(self, button=None, find_files=None):
+        """The Share menu for the selected files, or for what find_files() gives (the viewer): see share.py."""
+        chosen = self.chosen()
+        self.shareWanted.emit(button or self.ui.feedShareButton, lambda: [
+            path for path in (find_files() if find_files else chosen) if Path(path).is_file()], self.share_said)
 
     def share_said(self, text, state):
         self.say(text)

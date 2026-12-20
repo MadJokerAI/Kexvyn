@@ -218,7 +218,7 @@ class GalleryPage(QObject):
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
     promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
-    shareWanted = Signal(list, object)  # a file to make a clean copy of, and the function told how it goes
+    shareWanted = Signal(object, object, object)  # the button for the Share menu, what gives the files, what is told how it goes
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
 
     def __init__(self, ui, parent=None):
@@ -1524,7 +1524,7 @@ class GalleryPage(QObject):
         send(str(path))
 
     def share_item(self):
-        """Share copy: the picked version, or the gallery's copy, without its prompt and workflow (share.py)."""
+        """The Share menu (share.py) for the picked version, or the gallery's copy."""
         item = self.current()
         gallery = self.gallery_of(item) if item else None
         if gallery is None:
@@ -1533,7 +1533,7 @@ class GalleryPage(QObject):
         if not path.is_file():
             self.complain(f"{path.name} is no longer there.")
             return
-        self.shareWanted.emit([str(path)], lambda text, _state: self.say(text))
+        self.shareWanted.emit(self.ui.galleryShareButton, lambda: [str(path)], lambda text, _state: self.say(text))
 
     def export_item(self):
         """Export: a copy of the selected item somewhere else, as only the file, all its files, or a zip."""

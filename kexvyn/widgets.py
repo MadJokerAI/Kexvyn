@@ -7,7 +7,7 @@ from PySide6.QtCore import (QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QR
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
+from PySide6.QtWidgets import QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip, QWidget
 
 from . import icons, theme
 from .color import LUMA, apply
@@ -367,6 +367,40 @@ def copy_setting(view, url):
         copy_text(rows[int(url.path())][1])
 
 
+def draw_glow(painter, rect, strength, colour=ACCENT):
+    """A frame with a little of its colour inside. strength: 0 (nothing) to 1."""
+    painter.save()
+    painter.setOpacity(strength)
+    painter.setPen(QPen(colour, 3))
+    painter.setBrush(QColor(colour.red(), colour.green(), colour.blue(), 50))
+    painter.drawRoundedRect(rect, 6, 6)
+    painter.restore()
+
+
+class TabGlow(QWidget):
+    """The same blue frame on a tab's name. It lies on top of the tab and lets the mouse through."""
+    def __init__(self, tabs, page):
+        super().__init__(tabs.tabBar())
+        self.tabs, self.page, self.strength = tabs, page, 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def show_strength(self, strength):
+        self.strength = strength
+        # without the tab's margins: 4 to its right and 8 below it (QTabBar::tab in main_window.ui)
+        self.setGeometry(self.tabs.tabBar().tabRect(self.tabs.indexOf(self.page)).adjusted(0, 0, -4, -8))
+        self.setVisible(strength > 0)
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # the open tab is blue itself: a white frame shows on it
+        here = self.tabs.currentWidget() is self.page
+        draw_glow(painter, QRectF(self.rect()).adjusted(2, 2, -2, -2), self.strength, QColor("#ffffff") if here else ACCENT)
+
+
 class PreviewWidget(QFrame):
     """The current video frame, with the logo and text drawn where the export will put them.
 
@@ -376,6 +410,7 @@ class PreviewWidget(QFrame):
     placePicked = Signal(str, str)  # layer, start/end/appear/finish
     placeDragged = Signal(str, str, object)  # layer, place, (x, y) as fractions of the video
     areaDragged = Signal(str, object)  # layer, (x, y, width, height) as fractions of the video
+    glowChanged = Signal(float)  # how strongly the logo and text are highlighted now, 0 to 1
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -391,6 +426,24 @@ class PreviewWidget(QFrame):
         self.message = "Add a video to see it here"
         self.drag = None  # (layer, what, grab offset or the area's fixed corner)
         self.setMouseTracking(True)
+        self.glow = 0.0
+        self.glow_waits = False  # for the first frame of a clip that is still loading
+        self.glowing = QVariantAnimation(self, duration=1500, startValue=0.0, endValue=0.0)
+        self.glowing.setKeyValueAt(0.2, 1.0)
+        self.glowing.setKeyValueAt(0.6, 1.0)
+        self.glowing.valueChanged.connect(self.set_glow)
+
+    def highlight(self):
+        """A blue frame around the logo and the text that fades in and out, once the picture or clip shows."""
+        self.glow_waits = self.frame.isNull()
+        if not self.glow_waits and self.layers():
+            self.glowing.stop()
+            self.glowing.start()
+
+    def set_glow(self, strength):
+        self.glow = strength
+        self.glowChanged.emit(strength)
+        self.update()
 
     def set_settings(self, settings, logo):
         self.settings, self.logo = settings, logo
@@ -404,10 +457,13 @@ class PreviewWidget(QFrame):
         """Switch to another video. Its frames arrive through set_frame."""
         self.video_size, self.message, self.duration, self.luma = size, message, duration, luma
         self.frame, self.time, self.drag = QImage(), None, None
+        self.glow_waits = False
         self.update()
 
     def set_frame(self, image, time=None):
         self.frame, self.time = image, time
+        if self.glow_waits:
+            self.highlight()
         self.update()
 
     # ----- geometry
@@ -554,6 +610,9 @@ class PreviewWidget(QFrame):
         painter.rotate(layer.motion.angle)
         painter.drawImage(QRectF(-w / 2, -h / 2, w, h), image)
         painter.restore()
+        if self.glow and visible:
+            inside = self.video_rect().adjusted(2, 2, -2, -2)  # so all four sides show, also at the edge
+            draw_glow(painter, self.to_screen(x, y, bw, bh).adjusted(-5, -5, 5, 5).intersected(inside), self.glow)
 
     def draw_editing(self, painter, name, layer):
         """Route and handles, only while the video is stopped."""

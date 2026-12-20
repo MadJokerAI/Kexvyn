@@ -338,8 +338,8 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
          <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
          <property name="iconName" stdset="0"><string>share</string></property>
-         <property name="accessibleName"><string>Share copy</string></property>
-         <property name="toolTip"><string>Share copy: save a copy without the prompt, workflow or other hidden data, ready to share. The original is not changed</string></property>
+         <property name="accessibleName"><string>Share</string></property>
+         <property name="toolTip"><string>Share: save or copy it without the prompt, workflow or other hidden data. The original is not changed</string></property>
         </widget>
        </item>
        <item>

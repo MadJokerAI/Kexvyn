@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColorSpace, QImage, QImageReader
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QCheckBox
 
 from kexvyn import app as kexvyn_app
 from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, video
@@ -160,6 +160,8 @@ class ShareButtonsTest(ShareTest):
 
     def setUp(self):
         super().setUp()
+        # off-screen, Python crashes while it closes when files are still on the (pretend) clipboard; real Windows doesn't
+        self.addCleanup(QApplication.clipboard().clear)
         self.boxes = []
         for module in (kexvyn_app, gallery_page, feed_page, share):
             p = patch.object(module.QMessageBox, "warning", lambda *a: self.boxes.append(a[2]))
@@ -169,6 +171,9 @@ class ShareButtonsTest(ShareTest):
             p = patch.object(gallery, name, fake)  # never the real Recycle Bin
             p.start()
             self.addCleanup(p.stop)
+        p = patch.object(share, "COPIES", self.dir / "copies")
+        p.start()
+        self.addCleanup(p.stop)
         self.name, self.suggested = "", ""  # the Save as window: the name typed ("" keeps the suggestion, None cancels)
 
         def save_as(_parent, _title, suggested, _kinds):
@@ -201,6 +206,81 @@ class ShareButtonsTest(ShareTest):
             self.assertLess(time.monotonic(), end, "timed out")
             QTest.qWait(20)
 
+    def share(self, button, choice="Save a copy…", keep=None):
+        """Open the Share menu and choose something in it."""
+        button.click()
+        menu = self.window.share.menu
+        self.assertTrue(menu.isVisible())
+        if keep is not None:
+            menu.findChild(QCheckBox).setChecked(keep)
+            self.assertTrue(menu.isVisible())  # ticking doesn't close it
+        action = next(action for action in menu.actions() if action.text() == choice)
+        menu.close()
+        action.trigger()
+
+    def on_clipboard(self):
+        return [Path(url.toLocalFile()) for url in QApplication.clipboard().mimeData().urls()]
+
+    def test_copy_puts_clean_files_on_the_clipboard(self):
+        QApplication.clipboard().clear()
+        status = self.feed.ui.feedStatus
+        self.feed.select_only(str(self.output / "fox1.png"))
+        self.share(self.feed.ui.feedShareButton, "Copy")
+        self.wait(lambda: status.text() == "Copied fox1_share.png, without hidden data. Paste with Ctrl+V.")
+        [copy] = self.on_clipboard()
+        self.assertEqual(copy.name, "fox1_share.png")
+        self.check_clean(copy)
+        self.assertEqual((self.window.share.folder, self.copies()), ("", []))  # nothing saved anywhere else
+        self.feed.ui.feedList.selectAll()
+        self.share(self.feed.ui.feedShareButton, "Copy")
+        self.wait(lambda: status.text() == "Copied 2 clean copies. Paste with Ctrl+V.")
+        self.assertEqual(sorted(path.name for path in self.on_clipboard()), ["fox1_share.png", "fox2_share.png"])
+        self.assertTrue(copy.is_file())  # the earlier one may still be pasted...
+        os.utime(copy.parent, (time.time() - share.DAY - 60,) * 2)
+        share.clipboard_folder()
+        self.assertFalse(copy.exists())  # ...for a day
+        self.assertTrue(all(path.is_file() for path in self.on_clipboard()))
+        self.window.shut_down()
+        self.assertTrue(all(path.is_file() for path in self.on_clipboard()))  # also after Kexvyn is closed
+
+    def test_keep_the_prompt(self):
+        button, status, original = self.feed.ui.feedShareButton, self.feed.ui.feedStatus, self.output / "fox1.png"
+        self.feed.select_only(str(original))
+        self.assertFalse(self.window.share.keep)  # off at first
+        self.share(button, "Copy", keep=True)
+        self.wait(lambda: status.text().startswith("Copied fox1_share.png, with its prompt and workflow"))
+        self.assertEqual(self.on_clipboard()[0].read_bytes(), original.read_bytes())
+        self.share(button)  # still on, for the next one
+        self.wait(lambda: status.text().startswith("Saved fox1_share.png"))
+        self.assertEqual((self.out / "fox1_share.png").read_bytes(), original.read_bytes())
+        self.name = "clean.png"
+        self.share(button, keep=False)
+        self.wait(lambda: status.text().startswith("Saved clean.png"))
+        self.check_clean(self.out / "clean.png")
+        self.window.share.keep = True
+        self.window.shut_down()
+        self.open_window()
+        self.assertFalse(self.window.share.keep)  # off again the next time Kexvyn starts
+
+    def test_closing_the_menu_does_nothing(self):
+        self.feed.select_only(str(self.output / "fox1.png"))
+        self.feed.open_viewer()
+        viewer = self.feed.viewer
+        viewer.edit_button.click()
+        viewer.changed(viewer.edit.turn, 1)
+        with patch.object(viewer_module.Viewer, "ask_where") as asked:
+            viewer.share_button.click()
+            self.window.share.menu.close()
+            QTest.qWait(50)
+            asked.assert_not_called()  # an edited picture is only saved once something is chosen
+        self.assertEqual((viewer.share_button.text(), self.copies(), self.window.share.tasks), ("Share", [], []))
+        with patch.object(viewer_module.Viewer, "ask_where", lambda _viewer: (viewer_module.SAVE_NEW, False)):
+            self.share(viewer.share_button, "Copy")
+            self.assertEqual(viewer.share_button.text(), "Copying…")
+            self.wait(lambda: viewer.share_button.text() == "Copied ✓")
+        self.assertEqual(self.on_clipboard()[0].name, "fox1_edit_share.png")
+        viewer.close()
+
     def copies(self):
         return sorted(path.name for path in self.out.glob("*_share*") if "part" not in path.name)
 
@@ -209,15 +289,15 @@ class ShareButtonsTest(ShareTest):
         self.assertFalse(button.isEnabled())
         self.feed.select_only(str(self.output / "fox1.png"))
         self.name = None  # Cancel: nothing happens
-        button.click()
+        self.share(button)
         self.assertEqual((self.window.share.folder, self.copies(), status.text()), ("", [], ""))
         self.name = "my picture.png"
-        button.click()
+        self.share(button)
         self.wait(lambda: status.text().startswith("Saved my picture.png"))
         self.assertEqual(Path(self.suggested).name, "fox1_share.png")
         self.check_clean(self.out / "my picture.png")
         self.name = "another"  # typed without its ending
-        button.click()
+        self.share(button)
         self.wait(lambda: status.text().startswith("Saved another.png"))
         self.assertEqual(Path(self.suggested).parent, self.out)  # opens where the last copy went
         self.window.shut_down()
@@ -228,13 +308,13 @@ class ShareButtonsTest(ShareTest):
     def test_several_files_go_in_a_folder(self):
         button = self.feed.ui.feedShareButton
         self.feed.ui.feedList.selectAll()
-        self.assertTrue(button.toolTip().startswith("Share 2 copies"))
-        button.click()
+        self.assertTrue(button.toolTip().startswith("Share 2 files"))
+        self.share(button)
         self.wait(lambda: self.feed.ui.feedStatus.text().startswith("Saved 2"))
         self.assertEqual(self.copies(), ["fox1_share.png", "fox2_share.png"])
         for name in self.copies():
             self.check_clean(self.out / name)
-        button.click()  # again: the earlier copies are kept
+        self.share(button)  # again: the earlier copies are kept
         self.wait(lambda: len(self.copies()) == 4)
 
     def test_where_it_can_not_save(self):
@@ -242,7 +322,7 @@ class ShareButtonsTest(ShareTest):
         before = (self.output / "fox1.png").read_bytes()
         real = share.clean_copy
         with patch.object(share, "clean_copy", side_effect=PermissionError(13, "Permission denied")):  # such as C:/
-            self.feed.ui.feedShareButton.click()
+            self.share(self.feed.ui.feedShareButton)
             self.wait(lambda: self.boxes)
         self.assertIn("not allowed to save in", self.boxes.pop())
         self.assertEqual(self.window.share.folder, "")  # not remembered
@@ -250,10 +330,10 @@ class ShareButtonsTest(ShareTest):
             real(self.output / "fox1.png", self.output / "fox1.png")
         self.assertEqual((self.output / "fox1.png").read_bytes(), before)
         (self.dir / "gallery.json").write_text("{}")  # a gallery folder itself is fine, as the Desktop can be one...
-        self.feed.ui.feedShareButton.click()
+        self.share(self.feed.ui.feedShareButton)
         self.wait(lambda: self.copies() == ["fox1_share.png"])
         (self.out / "info.json").write_text("{}")  # ...but not the folder of one of its items
-        self.feed.ui.feedShareButton.click()
+        self.share(self.feed.ui.feedShareButton)
         self.assertIn("belongs to an item", self.boxes[0])
         self.assertEqual(self.copies(), ["fox1_share.png"])
 
@@ -261,7 +341,7 @@ class ShareButtonsTest(ShareTest):
         self.window.share.folder = str(self.out)
         (self.output / "fox1.png").write_bytes(b"broken")
         self.feed.ui.feedList.selectAll()
-        self.feed.ui.feedShareButton.click()
+        self.share(self.feed.ui.feedShareButton)
         self.wait(lambda: self.boxes)
         self.assertIn("fox1.png", self.boxes[0])
         self.assertEqual(self.copies(), ["fox2_share.png"])
@@ -271,7 +351,7 @@ class ShareButtonsTest(ShareTest):
         self.feed.select_only(str(self.output / "fox1.png"))
         self.feed.open_viewer()
         viewer = self.feed.viewer
-        viewer.share_button.click()
+        self.share(viewer.share_button)
         self.assertEqual(viewer.share_button.text(), "Saving…")
         self.wait(lambda: viewer.share_button.text() == "Saved ✓")
         self.assertEqual(self.copies(), ["fox1_share.png"])
@@ -279,7 +359,7 @@ class ShareButtonsTest(ShareTest):
         viewer.edit_button.click()
         viewer.changed(viewer.edit.turn, 1)
         with patch.object(viewer_module.Viewer, "ask_where", lambda _viewer: (viewer_module.SAVE_NEW, False)):
-            viewer.share_button.click()
+            self.share(viewer.share_button)
         self.wait(lambda: "fox1_edit_share.png" in self.copies())
         self.check_clean(self.out / "fox1_edit_share.png")
         image = QImage(str(self.out / "fox1_edit_share.png"))
@@ -298,7 +378,7 @@ class ShareButtonsTest(ShareTest):
         page.refresh()
         self.assertFalse(ui.galleryShareButton.isEnabled())
         ui.galleryList.setCurrentRow(0)
-        ui.galleryShareButton.click()
+        self.share(ui.galleryShareButton)
         self.wait(lambda: ui.galleryStatus.text().startswith("Saved fox1_share.png"))
         self.check_clean(self.out / "fox1_share.png")
         self.assertIn(SECRET.encode(), box.media(page.current()).read_bytes())  # the gallery's copy keeps its workflow
