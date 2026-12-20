@@ -12,7 +12,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixma
 from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox,
                                QToolTip, QTreeWidgetItem)
 
-from . import comfy, gallery, notes, prompts, theme
+from . import comfy, gallery, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
@@ -663,7 +663,7 @@ class PromptsPage(QObject):
 
     def show_menu(self, menu):
         """Open a menu where the mouse is. The tests answer it in its place."""
-        menu.exec(QCursor.pos())
+        menus.open_menu(menu, QCursor.pos())
 
     def its_prompts(self):
         """(positive, negative) stored in the selected file, or None when it has none, and then that is said."""

@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QToolTip)
 
-from . import __version__, comfy, exiftool, images, page_order, presets, settings_choices, sound_line, state, theme, video
+from . import __version__, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
@@ -263,6 +263,7 @@ class MainWindow(QObject):
         self.gallery.changed.connect(self.save_timer.start)
         self.gallery.metadataWanted.connect(self.show_metadata)
         self.gallery.editWanted.connect(self.edit_from_gallery)
+        self.gallery.sheet.toggled.connect(lambda _on: self.save_timer.start())
         self.gallery.letGoWanted.connect(self.let_go)
         self.outside_gallery = ""  # where files from the gallery were last saved: never into the gallery itself
         self.edits_saved = False  # a save noted an edited version in a gallery
@@ -456,6 +457,7 @@ class MainWindow(QObject):
         self.page_row_widget = self.page_row.parentWidget()
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
         self.metadata_start = "last"  # or "Keep" or "Remove": what the Metadata tab is on when Kexvyn starts
+        self.prompt_settings = "show"  # the ComfyUI settings on the Metadata page: "show" or "hide"
         self.back_to_gallery = False  # Settings: open the Gallery after editing one of its files
         self.edited = None  # (file, its gallery folder, its item id) of the one Gallery file saved last, or None
         self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
@@ -665,7 +667,7 @@ class MainWindow(QObject):
         sliders, checks = self.shared()
         data |= {name: slider.value() for name, slider in sliders.items()}
         data |= {name: check.isChecked() for name, check in checks.items()}
-        data |= {name: not widget.isHidden() for name, widget in self.parts().items()}
+        data |= self.parts()
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
                  "page_order": self.page_order, "start_page": self.start_page, "last_page": self.page_name(),
@@ -758,9 +760,7 @@ class MainWindow(QObject):
         for name, check in checks.items():
             if isinstance(data.get(name), bool):
                 check.setChecked(data[name])
-        for name in self.parts():
-            if isinstance(data.get(name), bool):
-                self.show_part(name, data[name])
+        self.restore_parts(data)
         if isinstance(data.get("merge_page"), dict):  # saved when Merge Clips was a page of its own
             data |= {key: value for key, value in data["merge_page"].items() if key in OLD_MERGE_KEYS}
         self.apply_page_state(data)
@@ -835,17 +835,29 @@ class MainWindow(QObject):
 
     # ----- app settings, light mode and About
     def parts(self):
-        """Parts of the window that can be hidden in Settings, by the name used in the settings file."""
-        return {"show_prompt_settings": self.ui.promptSettingsCard, "show_gallery_settings": self.ui.gallerySettingsView}
+        """How the ComfyUI settings are shown on the Metadata and Gallery page ("show", "hide" or "expand"), for the
+        settings file. Up to 0.8.0 it only had the show_... names, with true or false."""
+        return {"show_prompt_settings": self.prompt_settings != "hide", "prompt_settings": self.prompt_settings,
+                "show_gallery_settings": self.gallery.settings_mode != "hide", "gallery_settings": self.gallery.settings_mode,
+                "gallery_settings_open": self.gallery.sheet.wanted}
 
-    def show_part(self, name, on):
-        """Show or hide the ComfyUI settings on the Metadata or Gallery page."""
-        if name == "show_prompt_settings":
-            self.ui.promptSettingsCard.setVisible(on)
-        else:
-            self.ui.gallerySettingsLabel.setVisible(on)
-            self.ui.galleryCopySettingsButton.setVisible(on)
-            self.ui.gallerySettingsView.setVisible(on)
+    def restore_parts(self, data):
+        for name, combo, use in (("prompt_settings", "promptSettingsCombo", self.pick_prompt_settings),
+                                 ("gallery_settings", "gallerySettingsCombo", self.pick_gallery_settings)):
+            if data.get(name) in settings_choices.values(combo):
+                use(data[name])
+            elif isinstance(data.get(f"show_{name}"), bool):
+                use("show" if data[f"show_{name}"] else "hide")
+        if isinstance(data.get("gallery_settings_open"), bool):
+            self.gallery.sheet.choose(data["gallery_settings_open"])
+
+    def pick_prompt_settings(self, mode):
+        self.prompt_settings = mode
+        self.ui.promptSettingsCard.setVisible(mode != "hide")
+        self.save_timer.start()
+
+    def pick_gallery_settings(self, mode):
+        self.gallery.show_settings_as(mode)
         self.save_timer.start()
 
     def apply_theme(self):
@@ -1023,6 +1035,8 @@ class MainWindow(QObject):
                                   (dialog.startPageCombo, self.pick_start_page),
                                   (dialog.whenDoneCombo, self.pick_when_done),
                                   (dialog.metadataStartCombo, self.pick_metadata_start),
+                                  (dialog.promptSettingsCombo, self.pick_prompt_settings),
+                                  (dialog.gallerySettingsCombo, self.pick_gallery_settings),
                                   (dialog.openWithCombo, self.feed.set_open_with),
                                   (dialog.viewerSizeCombo, self.pick_viewer_size),
                                   (dialog.viewerSideCombo, self.feed.set_viewer_side),
@@ -1031,8 +1045,6 @@ class MainWindow(QObject):
                                   (dialog.mergeWhereCombo, self.pick_merge_where)):
                 # activated: picked by the user, not when it is only shown
                 combo.activated.connect(lambda _row, c=combo, p=picked: p(c.currentData()))
-            dialog.showPromptSettingsCheck.toggled.connect(lambda on: self.show_part("show_prompt_settings", on))
-            dialog.showGallerySettingsCheck.toggled.connect(lambda on: self.show_part("show_gallery_settings", on))
             dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
             dialog.checkUpdatesAtStartCheck.toggled.connect(self.pick_update_check)
             for kind in self.gallery.badges:
@@ -1062,6 +1074,8 @@ class MainWindow(QObject):
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
                              (dialog.whenDoneCombo, self.when_done), (dialog.metadataStartCombo, self.metadata_start),
+                             (dialog.promptSettingsCombo, self.prompt_settings),
+                             (dialog.gallerySettingsCombo, self.gallery.settings_mode),
                              (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
                              (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode)):
             settings_choices.show(combo, value)
@@ -1075,8 +1089,6 @@ class MainWindow(QObject):
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
         dialog.feedSaveAskCheck.blockSignals(False)
-        dialog.showPromptSettingsCheck.setChecked(not self.ui.promptSettingsCard.isHidden())
-        dialog.showGallerySettingsCheck.setChecked(not self.ui.gallerySettingsView.isHidden())
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
@@ -1166,7 +1178,7 @@ class MainWindow(QObject):
             menu.addSeparator()
         menu.addAction("Show the original's metadata" if mark and mark[0] == "saved" else "Show all metadata",
                        lambda: self.show_metadata(item.data(PATH_ROLE)))
-        menu.exec(files.viewport().mapToGlobal(where))
+        menus.open_menu(menu, files.viewport().mapToGlobal(where))
 
     def read_keep_tags(self, path):
         """Replace FFmpeg's short list in the Keep tab with ExifTool's full one, when it is there."""
@@ -3057,7 +3069,7 @@ class MainWindow(QObject):
 
     def show_menu(self, menu, where=None):
         """Open a menu (a timeline one where the mouse is). The tests answer it in its place."""
-        menu.exec(where or QCursor.pos())
+        menus.open_menu(menu, where or QCursor.pos())
 
     def clip_menu(self, path, where=None):
         item = self.item_of(path)
@@ -3122,7 +3134,6 @@ class MainWindow(QObject):
         path = file_of(self.key_of(item))
         menu = QMenu(self.ui)
         menu.setMinimumWidth(380)
-        menu.setStyleSheet("QMenu::item { padding: 9px 28px 9px 28px; }")  # bigger than a usual menu
         title = menu.addAction(f"{Path(path).name} is {size[0]} × {size[1]}, "
                                f"the merged video is {first['width']} × {first['height']}")
         title.setEnabled(False)

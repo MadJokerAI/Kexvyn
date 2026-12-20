@@ -1,9 +1,9 @@
 """The viewer's Prompt panel: the positive and the negative prompt of the file shown, each with a Copy button.
 
-At the bottom is Settings (model, LoRA, seed and so on). Its up arrow opens it over the negative prompt, and over the
+At the bottom is Settings (model, LoRA, seed and so on), which the Gallery page can have too. Its up arrow opens it over the negative prompt, and over the
 positive one too when the list needs the room; the down arrow hides it again.
 """
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser,
                                QVBoxLayout, QWidget)
@@ -32,15 +32,20 @@ class SettingsText(QTextBrowser):
 
 
 class SettingsSheet(QWidget):
-    """The arrow with Settings under it, and the list they open. It lies over the bottom of the Prompt panel."""
-    toggled = Signal(bool)
+    """The arrow with Settings under it, and the list they open. It lies over the bottom of the Prompt panel, or
+    of the Gallery page's card. name: another name than the viewer's, when the page's own style sheet has its colours."""
+    toggled = Signal(bool)  # clicked: open it, or close it
 
-    def __init__(self, panel):
+    def __init__(self, panel, name="settingsSheet"):
         super().__init__(panel)
-        self.setObjectName("settingsSheet")
+        self.setObjectName(name)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)  # solid, as it covers the prompts
-        self.setStyleSheet("QWidget#settingsSheet { background: %s; }" % theme.color("#13151a").name())
+        in_viewer = name == "settingsSheet"
+        if in_viewer:
+            self.setStyleSheet("QWidget#settingsSheet { background: %s; }" % theme.color("#13151a").name())
         self.opened = False
+        self.wanted = False  # as the user left it; a search can open or close it for a while
+        self.top, self.highest = 0, 0
         self.header = QPushButton(self)
         self.header.setStyleSheet("QPushButton { background: transparent; border: none; }")
         self.header.setFixedHeight(HEADER)
@@ -60,8 +65,9 @@ class SettingsSheet(QWidget):
         self.view.setOpenLinks(False)
         self.view.setFrameShape(QFrame.Shape.NoFrame)
         self.view.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.view.setStyleSheet("QTextBrowser { background: %s; border-radius: 8px; padding: 2px 4px; }"
-                                % theme.color("#2a2e37").name())
+        if in_viewer:
+            self.view.setStyleSheet("QTextBrowser { background: %s; border-radius: 8px; padding: 2px 4px; }"
+                                    % theme.color("#2a2e37").name())
         self.view.anchorClicked.connect(lambda url: copy_setting(self.view, url))
         self.copy = copy_button(self, "Copy all the settings")
         self.copy.clicked.connect(lambda: copy_text(settings_text(shown_settings(self.view)), self.copy))
@@ -82,21 +88,41 @@ class SettingsSheet(QWidget):
         self.view.setVisible(on)
         self.copy.setVisible(on)
 
-    def show_rows(self, rows):
+    def choose(self, on):
+        """Opened or closed by the user."""
+        self.wanted = on
+        self.set_open(on)
+        self.place(self.top, self.highest)
+
+    def show_match(self, view):
+        """A search is at a match in this text box (None: no search). Open for a match in here, and out of the way of one
+        under it. After the search it is as the user left it."""
+        if view is None:
+            on = self.wanted
+        elif view is self.view:
+            on = True
+        else:
+            at = view.mapTo(self.parentWidget(), QPoint(0, 0))
+            on = self.opened and not self.geometry().intersects(QRect(at, view.size()))
+        if on != self.opened and not self.isHidden():
+            self.set_open(on)
+            self.place(self.top, self.highest)
+
+    def show_rows(self, rows, nothing="No settings found in this file"):
         show_settings(self.view, rows)
-        if not rows:
-            self.view.setPlainText("No settings found in this file")
+        self.view.setPlaceholderText(nothing)  # only shown, never copied or found
         self.copy.setEnabled(bool(rows))
 
-    def place(self, top):
-        """Over the panel's bottom. top: where the negative prompt starts; a longer list goes higher up."""
+    def place(self, top, highest=0):
+        """Over the panel's bottom. top: where the negative prompt starts; a longer list goes higher up, to highest."""
+        self.top, self.highest = top, highest
         panel = self.parentWidget()
         height = HEADER + EDGE
         if self.opened:
             text = self.view.document().clone()  # measured at its own width, without moving the one shown
             text.setTextWidth(panel.width() - 28 - 8 - 12)  # less the margins, the padding and a scroll bar
             needed = height + 4 + round(text.size().height()) + 8
-            height = min(panel.height(), max(panel.height() - top, needed))
+            height = min(panel.height() - highest, max(panel.height() - top, needed))
         self.setGeometry(0, panel.height() - height, panel.width(), height)
         self.raise_()
 

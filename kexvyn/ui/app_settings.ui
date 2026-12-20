@@ -646,7 +646,7 @@ QLabel:disabled { color: #6b7280; }</string>
            <item row="2" column="0">
             <widget class="QLabel" name="comfySettingsLabel">
              <property name="text">
-              <string>Show ComfyUI settings</string>
+              <string>ComfyUI settings</string>
              </property>
             </widget>
            </item>
@@ -668,17 +668,25 @@ QLabel:disabled { color: #6b7280; }</string>
               <number>0</number>
              </property>
              <item>
-              <widget class="QCheckBox" name="showPromptSettingsCheck">
-               <property name="text">
-                <string>Metadata page</string>
-               </property>
+              <widget class="QLabel" name="promptSettingsComboLabel">
+               <property name="text"><string>Metadata page</string></property>
               </widget>
              </item>
              <item>
-              <widget class="QCheckBox" name="showGallerySettingsCheck">
-               <property name="text">
-                <string>Gallery page</string>
-               </property>
+              <widget class="QComboBox" name="promptSettingsCombo">
+               <property name="toolTip"><string>The ComfyUI settings (model, LoRA, seed and so on) on the Metadata page</string></property>
+               <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="gallerySettingsComboLabel">
+               <property name="text"><string>Gallery page</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="gallerySettingsCombo">
+               <property name="toolTip"><string>The ComfyUI settings (model, LoRA, seed and so on) on the Gallery page</string></property>
+               <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
               </widget>
              </item>
              <item>

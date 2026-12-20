@@ -42,6 +42,13 @@ CHOICES = {
     "saveModeCombo": (
         (SAVE_NEW, "As a new file (_edit)", "Beside the original, which is kept as it is"),
         (SAVE_ORIGINAL, "Over the original", "The original file is replaced by the edited picture")),
+    "promptSettingsCombo": (
+        ("show", "Show", "In a box beside the prompts"),
+        ("hide", "Hide", "Not on this page")),
+    "gallerySettingsCombo": (
+        ("show", "Show", "In a box under the prompts"),
+        ("hide", "Hide", "Not on this page"),
+        ("expand", "Expand", "A Settings bar at the bottom. Its arrow opens them, as in the viewer")),
     "badgeSizeCombo": BADGE_CHOICES,
     "editBadgeSizeCombo": BADGE_CHOICES,
     "mergeWhereCombo": (

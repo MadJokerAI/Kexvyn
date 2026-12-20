@@ -24,7 +24,7 @@ from pathlib import Path
 from PySide6.QtCore import QMimeData, QObject, QPoint, QStandardPaths, QUrl, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QMenu, QMessageBox, QWidgetAction
 
-from . import video
+from . import menus, video
 from .gallery import free_path, in_a_gallery, is_video
 from .gallery_page import Task
 from .images import png_chunks
@@ -151,13 +151,12 @@ class ShareCopy(QObject):
         tick = QCheckBox("Keep the prompt and workflow")  # a real tick box, so the menu stays open when it is clicked
         tick.setToolTip("Off: the copy has no prompt, workflow or other hidden data.\n"
                         "On: the copy is exactly the same file, with everything in it.")
-        tick.setContentsMargins(0, 0, 0, 0)
-        tick.setStyleSheet("QCheckBox { padding: 6px 14px; }")
         tick.setChecked(self.keep)
         tick.toggled.connect(self.set_keep)
         row = QWidgetAction(menu)
         row.setDefaultWidget(tick)
         menu.addAction(row)
+        menus.dress(menu)
         menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
 
     def set_keep(self, on):

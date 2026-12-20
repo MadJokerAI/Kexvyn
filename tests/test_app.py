@@ -45,7 +45,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 
 from kexvyn import feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
-from kexvyn import __version__, exiftool, gallery, gallery_page, images, notes, theme, updates, video, widgets
+from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
 from kexvyn import sound_line
@@ -2585,12 +2585,18 @@ class AppTest(unittest.TestCase):
         same = {"#3b82f6", "#2563eb", "#ffffff"}  # blue and white look right on both
         self.assertEqual(used - same - set(theme.LIGHT), set())
 
+    def choose(self, combo, value):
+        """Pick a choice in a dropdown, as the user does."""
+        combo.setCurrentIndex(combo.findData(value))
+        combo.activated.emit(combo.currentIndex())
+
     def test_comfyui_settings_can_be_hidden(self):
         self.ui.metadataPageButton.click()
         self.click(self.ui.appSettingsButton)
         dialog = self.window.settings_dialog
-        dialog.showPromptSettingsCheck.click()
-        dialog.showGallerySettingsCheck.click()
+        self.assertEqual([dialog.promptSettingsCombo.currentData(), dialog.gallerySettingsCombo.currentData()], ["show"] * 2)
+        self.choose(dialog.promptSettingsCombo, "hide")
+        self.choose(dialog.gallerySettingsCombo, "hide")
         self.assertFalse(self.ui.promptSettingsCard.isVisible())
         self.assertTrue(self.ui.promptCard.isVisible())
         self.assertTrue(self.ui.gallerySettingsView.isHidden())
@@ -2602,11 +2608,91 @@ class AppTest(unittest.TestCase):
         self.assertTrue(self.ui.gallerySettingsView.isHidden())
         self.click(self.ui.appSettingsButton)
         dialog = self.window.settings_dialog
-        self.assertFalse(dialog.showPromptSettingsCheck.isChecked())
-        dialog.showPromptSettingsCheck.click()
-        dialog.showGallerySettingsCheck.click()
+        self.assertEqual(dialog.promptSettingsCombo.currentData(), "hide")
+        self.choose(dialog.promptSettingsCombo, "show")
+        self.choose(dialog.gallerySettingsCombo, "show")
         self.assertFalse(self.ui.promptSettingsCard.isHidden())
         self.assertFalse(self.ui.gallerySettingsView.isHidden())
+
+    def test_comfyui_settings_from_0_8_0(self):
+        """Its settings file only says shown or not; one saved now still says that too, for an older Kexvyn."""
+        window = self.window
+        window.restore_parts({"show_prompt_settings": False, "show_gallery_settings": False})
+        self.assertEqual((window.prompt_settings, window.gallery.settings_mode), ("hide", "hide"))
+        window.restore_parts({"show_prompt_settings": True, "show_gallery_settings": True, "gallery_settings": "sideways"})
+        self.assertEqual((window.prompt_settings, window.gallery.settings_mode), ("show", "show"))
+        window.pick_gallery_settings("expand")
+        self.assertIs(window.parts()["show_gallery_settings"], True)
+
+    def test_gallery_settings_expand(self):
+        self.open_gallery()
+        ui, window = self.ui, self.window
+        page, sheet = window.gallery, window.gallery.sheet
+        self.gallery_add(self.picture("fox.png"))
+        info = page.gallery.info(page.data["items"][0]["id"]) | {
+            "positive": "a red fox", "negative": "blurry", "settings": [["Model", "dreamy"], ["Seed", "1234567890"]]}
+        page.gallery.info = lambda _item: info
+        self.assertTrue(sheet.isHidden())
+        window.pick_gallery_settings("expand")
+        ui.galleryList.setCurrentRow(0)
+        page.show_details()
+        QTest.qWait(50)
+        card = ui.galleryDetailCard
+        self.assertTrue(sheet.isVisible() and ui.gallerySettingsView.isHidden())
+        self.assertFalse(sheet.view.isVisible())  # closed at first
+        bottom = ui.galleryNegativeView.geometry().bottom()
+        self.assertGreater(sheet.y(), bottom)  # the bar covers nothing
+        self.assertEqual(sheet.geometry().bottom(), card.height() - 1)
+        self.click(sheet.header)
+        self.assertTrue(sheet.view.isVisible())
+        self.assertIn("1234567890", sheet.view.toPlainText())
+        self.assertLess(sheet.y(), ui.galleryNegativeLabel.y())
+        self.assertGreater(sheet.y(), ui.galleryVersionsBox.y())
+        ui.resize(ui.width() + 90, ui.height() + 60)  # it follows the card
+        QTest.qWait(50)
+        self.assertEqual((sheet.width(), sheet.geometry().bottom()), (card.width(), card.height() - 1))
+        self.click(sheet.copy)
+        self.assertIn("Seed: 1234567890", self.copied[-1])
+        # a search opens it at a match, moves it away from one it covers, and then leaves it as it was
+        self.click(sheet.header)
+        page.finder.search("1234567")
+        self.assertEqual(len(page.finder.matches), 1)  # not also in the hidden box
+        self.assertTrue(sheet.opened)
+        page.finder.search("blurry")
+        self.assertFalse(sheet.opened)
+        page.finder.search("1234567")
+        page.finder.search("")
+        self.assertFalse(sheet.opened)
+        self.assertEqual(page.matches_in(page.current(), "1234567"), 0 if page.settings_mode == "hide" else 1)
+        self.click(sheet.header)
+        window.save_state()
+        self.restart()  # remembered, also that it was open
+        page, sheet = self.window.gallery, self.window.gallery.sheet
+        self.assertEqual(page.settings_mode, "expand")
+        self.assertTrue(sheet.opened and not sheet.isHidden())
+        self.window.pick_gallery_settings("hide")
+        self.assertTrue(sheet.isHidden() and self.ui.gallerySettingsView.isHidden())
+
+    def test_rows_of_a_menu_look_clickable(self):
+        menu = QMenu(self.ui)
+        rows = {text: menu.addAction(text) for text in ("Copy\tCtrl+C", "Fade in", "Title", "Delete", "Now", "Other")}
+        rows["Title"].setEnabled(False)
+        rows["Delete"].setEnabled(False)
+        for text in ("Now", "Other"):
+            rows[text].setCheckable(True)
+        rows["Now"].setChecked(True)
+        line = menu.addSeparator()
+        inside = menu.addMenu("More").addAction("Iris")
+        menus.dress(menu)
+
+        def looks_like(text, name, colour):
+            return rows[text].icon().pixmap(16).toImage() == icons.icon(name, colour, 16).pixmap(16).toImage()
+        self.assertTrue(looks_like("Copy\tCtrl+C", "copy", theme.TEXT))
+        self.assertTrue(looks_like("Fade in", "dot", menus.BLUE) and looks_like("Other", "dot", menus.BLUE))
+        self.assertTrue(looks_like("Now", "check", menus.BLUE))
+        self.assertTrue(rows["Title"].icon().isNull() and line.icon().isNull())  # nothing to click there
+        self.assertFalse(rows["Delete"].icon().isNull() or inside.icon().isNull())
+        self.assertEqual([name for name in menus.ICONS.values() if name not in icons.SHAPES], [])
 
     def test_settings_sections(self):
         """The list on the left shows one section at a time on the right."""

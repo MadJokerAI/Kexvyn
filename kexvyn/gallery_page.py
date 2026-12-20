@@ -20,6 +20,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .viewer import Kept
+from .prompt_panel import EDGE, HEADER, SettingsSheet
 from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings, wrap_buttons
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -223,6 +224,7 @@ class GalleryPage(QObject):
 
     def __init__(self, ui, parent=None):
         super().__init__(parent)
+        self.sheet_over = ()  # what the ComfyUI settings' sheet keeps its place by
         self.ui = ui
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
@@ -298,7 +300,16 @@ class GalleryPage(QObject):
             lambda: copy_text(settings_text(shown_settings(ui.gallerySettingsView)), ui.galleryCopySettingsButton))
         ui.gallerySettingsView.anchorClicked.connect(lambda url: copy_setting(ui.gallerySettingsView, url))
         self.find = FindBar(ui, "gallery", ui.gallerySearchButton, self)
-        self.finder = TextFinder([ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView])
+        # the ComfyUI settings: "show" (a box under the prompts), "hide", or "expand" (a bar at the bottom that opens upwards)
+        self.settings_mode = "show"
+        self.sheet = SettingsSheet(ui.galleryDetailCard, "gallerySettingsSheet")
+        self.sheet.hide()
+        self.sheet_over = (ui.galleryDetailCard, ui.galleryPositiveLabel, ui.galleryNegativeLabel)
+        for widget in self.sheet_over:
+            widget.installEventFilter(self)  # it keeps its place under the negative prompt's title
+        self.sheet.toggled.connect(self.sheet.choose)
+        self.finder = TextFinder([ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView, self.sheet.view],
+                                 self.sheet)
         self.filter = ""  # lower case; with All files, only items whose text has it are shown, from every category
         self.kind = 0  # what All files looks through: 0 every file, 1 images, 2 videos (KINDS)
         self.view_before = None  # the category to go back to when the search ends
@@ -389,8 +400,12 @@ class GalleryPage(QObject):
             task.wait()
         self.version_temp.cleanup()
 
-    def eventFilter(self, _watched, event):
+    def eventFilter(self, watched, event):
         kind = event.type()
+        if watched in self.sheet_over:
+            if kind in (QEvent.Type.Resize, QEvent.Type.Move):
+                self.place_sheet()
+            return False
         if kind == QEvent.Type.Resize:
             QTimer.singleShot(0, self, self.fit)
         elif kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
@@ -739,9 +754,26 @@ class GalleryPage(QObject):
         """How many matches the item's boxes would mark, the way the finder counts them."""
         self.search_text(item)
         positive, negative, settings = self.shown_texts[self.key(item)]
-        if not self.ui.gallerySettingsView.isVisibleTo(self.ui.galleryPage):
+        if self.settings_mode == "hide":
             settings = ""
         return sum(text.count(term) for text in (positive, negative, settings))
+
+    def show_settings_as(self, mode):
+        """The ComfyUI settings, as chosen in the main Settings: "show", "hide" or "expand"."""
+        ui, self.settings_mode = self.ui, mode
+        for widget in (ui.gallerySettingsLabel, ui.galleryCopySettingsButton, ui.gallerySettingsView):
+            widget.setVisible(mode == "show")
+        layout = ui.galleryDetailLayout
+        edges = layout.contentsMargins()
+        edges.setBottom(EDGE + HEADER if mode == "expand" else edges.top())  # room for the bar
+        layout.setContentsMargins(edges)
+        self.sheet.setVisible(mode == "expand")
+        self.place_sheet()
+        self.search_selected()
+
+    def place_sheet(self):
+        if self.settings_mode == "expand":
+            self.sheet.place(self.ui.galleryNegativeLabel.y() - 4, self.ui.galleryPositiveLabel.y() - 4)
 
     def list_items(self):
         view = self.ui.galleryList
@@ -1108,8 +1140,10 @@ class GalleryPage(QObject):
                            (ui.gallerySettingsView, NO_SETTINGS)):
             view.setPlaceholderText(text if item else "")
         rows = info.get("settings")
-        show_settings(ui.gallerySettingsView, [row for row in rows if isinstance(row, list) and len(row) == 2]
-                      if isinstance(rows, list) else [])
+        rows = [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else []
+        show_settings(ui.gallerySettingsView, rows)
+        self.sheet.show_rows(rows, NO_SETTINGS if item else "")
+        self.place_sheet()
         self.texts = {"positive": str(info.get("positive") or ""), "negative": str(info.get("negative") or "")}
         ui.galleryCopyPositiveButton.setEnabled(bool(self.texts["positive"]))
         ui.galleryCopyNegativeButton.setEnabled(bool(self.texts["negative"]))

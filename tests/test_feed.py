@@ -1018,7 +1018,7 @@ class FeedTest(unittest.TestCase):
         self.assertLess(sheet.y(), low)
         self.assertEqual(sheet.y(), 0)
         QTest.keyClick(sheet.view, Qt.Key.Key_Right)  # the next file; open there too
-        self.assertEqual(sheet.view.toPlainText(), "No settings found in this file")
+        self.assertEqual((sheet.view.toPlainText(), sheet.view.placeholderText()), ("", "No settings found in this file"))
         self.assertFalse(sheet.copy.isEnabled())
         QTest.keyClick(v, Qt.Key.Key_Left)
         self.click(sheet.header)  # hidden again

@@ -195,6 +195,7 @@ Kexvyn is written in Python with PySide6 (Qt).
   holds its Edit controls, `kexvyn/photo_edit.py` does the corrections, undo and saving, and `kexvyn/brushes.py` the
   touch-up brushes. `kexvyn/prompt_panel.py` is its Prompt panel, `kexvyn/clip_bar.py` the bar for playing clips, and
   `kexvyn/viewer_keys.py` the list of keys
+- `kexvyn/menus.py`: the look of every menu: an icon or a dot on each row that can be clicked
 - `kexvyn/share.py`: Share copy: a copy without the prompt, the workflow or other hidden data
 - `kexvyn/add_window.py`: the small windows of + Note and + Prompt
 - `kexvyn/prompts_page.py`: the Prompts page, with its own layout `kexvyn/ui/prompts_page.ui` and tests `tests/test_prompts.py`;

@@ -67,13 +67,15 @@ class FindBar(QObject):
 class TextFinder:
     """Highlights every match in some text boxes and steps through them, box after box."""
 
-    def __init__(self, views):
-        self.views, self.matches, self.index = views, [], -1
+    def __init__(self, views, sheet=None):
+        """sheet: a SettingsSheet whose list is one of the views. It is searched while closed too, and opens at a match."""
+        self.views, self.matches, self.index, self.sheet = views, [], -1, sheet
 
     def search(self, term):
         self.matches = []
         for view in self.views:
-            if not term or not view.isVisibleTo(view.window()):  # a hidden box has nothing to show
+            shown = self.sheet if self.sheet and view is self.sheet.view else view
+            if not term or not shown.isVisibleTo(shown.window()):  # a hidden box has nothing to show
                 continue
             document, cursor = view.document(), QTextCursor(view.document())
             while True:
@@ -114,6 +116,8 @@ class TextFinder:
                     mark.cursor, mark.format = cursor, current if i == self.index else every
                     marks.append(mark)
             view.setExtraSelections(marks)
+        if self.sheet:
+            self.sheet.show_match(self.matches[self.index][0] if self.index >= 0 else None)
         if self.index >= 0:
             view, cursor = self.matches[self.index]
             spot = QTextCursor(cursor)
