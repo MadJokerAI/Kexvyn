@@ -142,9 +142,10 @@ QPlainTextEdit#noteTextEdit { padding: 6px 8px; }</string>
         </item>
         <item>
          <widget class="QPushButton" name="openNoteFileButton">
-          <property name="text"><string>Open</string></property>
+          <property name="text"><string>View</string></property>
+          <property name="iconName" stdset="0"><string>eye</string></property>
           <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Open it (or double-click it), in Kexvyn's viewer or the Windows program, as chosen in Settings</string></property>
+          <property name="toolTip"><string>View it large (or double-click it), in Kexvyn's viewer or the Windows program, as chosen in Settings</string></property>
          </widget>
         </item>
         <item>

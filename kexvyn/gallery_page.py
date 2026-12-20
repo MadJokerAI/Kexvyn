@@ -20,7 +20,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .viewer import Kept
-from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings
+from .widgets import copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings, wrap_buttons
 
 ROLE = Qt.ItemDataRole.UserRole
 KINDS = ("items", "images", "videos")  # the All files dropdown, for the find bar's count
@@ -231,6 +231,7 @@ class GalleryPage(QObject):
         ui.deleteCategoryButton.clicked.connect(self.delete_category)
         ui.galleryList.currentItemChanged.connect(self.pick_item)
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
+        wrap_buttons(ui.galleryItemButtons)
         ui.galleryOpenButton.clicked.connect(self.open_item)
         ui.galleryEditButton.clicked.connect(self.edit_item)
         ui.galleryNoteButton.clicked.connect(lambda: self.send_item(
@@ -928,7 +929,7 @@ class GalleryPage(QObject):
                                           "No files here were made with the picked model and LoRA." if self.model and self.lora else
                                           "No files here were made with the picked model." if self.model else
                                           "No files here were made with the picked LoRA." if self.lora else
-                                          "No edited files here yet. Use Edit in Video or Edit in Image, then save."
+                                          "No edited files here yet. Use Edit, then save."
                                           if self.ui.galleryEditedCheck.isChecked() and self.gallery else
                                           "No merged clips here yet. Merge clips with Merge / Edit and choose "
                                           "Add to the Gallery." if self.ui.galleryMergedCheck.isChecked() and self.gallery else
@@ -1440,7 +1441,8 @@ class GalleryPage(QObject):
         """The arrows show only when the versions don't all fit, and each is greyed at its end."""
         bar = self.ui.galleryVersionsList.horizontalScrollBar()
         more = bar.maximum() > 0
-        for button, can in ((self.ui.galleryVersionsLeftButton, bar.value() > 0),
+        gap = self.ui.galleryVersionsList.spacing()  # with only the gap before the first one hidden, it is at the start
+        for button, can in ((self.ui.galleryVersionsLeftButton, bar.value() > gap),
                             (self.ui.galleryVersionsRightButton, bar.value() < bar.maximum())):
             button.setVisible(more)
             button.setEnabled(can)
@@ -1467,10 +1469,11 @@ class GalleryPage(QObject):
             button.setEnabled(there)
         ui.galleryRemoveButton.setEnabled(True)
         picture = is_image(file)
-        ui.galleryEditButton.setText("Edit in Image" if picture else "Edit in Video")
+        theme.set_icon(ui.galleryEditButton, "image" if picture else "film")
         what = "this version" if path else "the gallery's copy"
-        ui.galleryEditButton.setToolTip(f"Add {what} to the {'Image' if picture else 'Video'} page to add a logo, "
-                                        "text or colour. The result becomes a version of this item")
+        page = "Image" if picture else "Video"
+        ui.galleryEditButton.setToolTip(f"Edit in {page}: add {what} to the {page} page to add a logo, text or colour. "
+                                        "The result becomes a version of this item")
 
     def edit_item(self):
         """Edit in Video or Edit in Image: the gallery's copy goes to that page's list."""

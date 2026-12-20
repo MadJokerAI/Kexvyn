@@ -224,7 +224,7 @@ class MainWindow(QObject):
         self.state_file = state_file
         self.save_timer = QTimer(self, singleShot=True, interval=500)  # one write after a slider drag, not hundreds
         self.save_timer.timeout.connect(self.save_state)
-        ui.versionLabel.setText(f"Kexvyn {__version__}")
+        ui.setWindowTitle(f"Kexvyn {__version__}")
         ui.setWindowIcon(QIcon(str(ICON_FILE)))
         self.temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
         self.logo = QImage()

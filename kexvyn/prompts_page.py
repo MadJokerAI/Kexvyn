@@ -656,7 +656,7 @@ class PromptsPage(QObject):
         show.setToolTip("Open them in a window of their own, to copy what you want from them")
         show.triggered.connect(self.show_its_prompts)
         menu.addSeparator()
-        menu.addAction("Open").triggered.connect(self.open_file)
+        menu.addAction("View").triggered.connect(self.open_file)
         menu.addAction("Show in folder").triggered.connect(lambda: show_in_folder(self.file_path()))
         menu.addAction("Remove…").triggered.connect(self.remove_file)
         self.show_menu(menu)

@@ -33,7 +33,7 @@ from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
-from .widgets import flash_saved, load_ui
+from .widgets import flash_saved, load_ui, wrap_buttons
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 ADDED_ROLE = Qt.ItemDataRole.UserRole + 1  # True when the file is already in a gallery
@@ -317,6 +317,7 @@ class FeedPage(QObject):
         self.show_size_slider(False)
         self.size_timer = QTimer(self, singleShot=True, interval=150)  # redraw once the slider stops moving
         self.size_timer.timeout.connect(lambda: self.resize_thumbs(self.ui.feedSizeSlider.value()))
+        wrap_buttons(ui.feedFileButtons)
         ui.feedOpenButton.clicked.connect(self.open_file)
         ui.feedShowButton.clicked.connect(self.show_file)
         ui.feedNoteButton.clicked.connect(lambda: self.chosen() and self.noteWanted.emit(
@@ -921,7 +922,10 @@ class FeedPage(QObject):
         ui.feedPromptButton.setEnabled(bool(chosen))
         ui.feedShareButton.setEnabled(bool(chosen))
         ui.feedDeleteButton.setEnabled(bool(chosen))
-        ui.feedShareButton.setText(f"Share copy ({len(chosen)})…" if len(chosen) > 1 else "Share copy…")
+        many = len(chosen) > 1
+        ui.feedShareButton.setToolTip(
+            (f"Share {len(chosen)} copies: save them" if many else "Share copy: save a copy") + " without the prompt, "
+            f"workflow or other hidden data, ready to share. The original{'s are' if many else ' is'} not changed")
         ui.feedQuickClipButton.setEnabled(any(is_video(path) for path in chosen))
         ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
         ui.feedAddButton.setToolTip(f"Add {len(chosen)} files to the gallery folder above" if len(chosen) > 1 else

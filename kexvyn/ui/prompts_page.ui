@@ -293,9 +293,10 @@
         </item>
         <item>
          <widget class="QPushButton" name="openPromptFileButton">
-          <property name="text"><string>Open</string></property>
+          <property name="text"><string>View</string></property>
+          <property name="iconName" stdset="0"><string>eye</string></property>
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Open the selected picture or clip (or double-click it)</string></property>
+          <property name="toolTip"><string>View the selected picture or clip large (or double-click it)</string></property>
          </widget>
         </item>
         <item>

@@ -126,6 +126,7 @@ class AppTest(unittest.TestCase):
         self.window = kexvyn_app.MainWindow(self.state_file)
         self.addCleanup(self.window.shut_down)
         self.ui = self.window.ui
+        self.addCleanup(self.ui.hide)  # or the next test's keys can go to this window
         self.window.audio.setMuted(True)
         self.window.music_audio.setMuted(True)
         self.ui.show()
@@ -1870,15 +1871,39 @@ class AppTest(unittest.TestCase):
             self.export()
         return asked
 
+    def test_item_buttons_wrap_and_have_names(self):
+        ui = self.ui
+        for box in (ui.galleryItemButtons, self.window.feed.ui.feedFileButtons):
+            buttons = box.findChildren(QPushButton)
+            for button in buttons:  # an icon alone needs a name to point at, and for a screen reader
+                if not button.text():
+                    self.assertFalse(button.icon().isNull(), button.objectName())
+                    self.assertTrue(button.toolTip() and button.accessibleName(), button.objectName())
+            wrap = box.layout()
+            one, three = wrap.heightForWidth(2000), wrap.heightForWidth(200)
+            self.assertEqual(one, max(button.minimumHeight() for button in buttons))  # room enough: one row
+            self.assertGreater(three, 2 * one)
+            box.resize(200, three)
+            wrap.setGeometry(box.rect())
+            for button in buttons:  # none outside the box, and none on top of another
+                self.assertTrue(box.rect().contains(button.geometry()), button.objectName())
+                self.assertFalse(any(button.geometry().intersects(other.geometry())
+                                     for other in buttons if other is not button), button.objectName())
+
+    def test_version_is_in_the_title(self):
+        self.assertEqual(self.ui.windowTitle(), f"Kexvyn {__version__}")
+
     def test_gallery_edit_in_video_and_images(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(self.clip())
         self.gallery_add(self.picture("fox.png"))
         self.assertEqual(self.rows(), ["0001 - 2s", "0002"])
         ui.galleryList.setCurrentRow(0)  # the clip
-        self.assertEqual(ui.galleryEditButton.text(), "Edit in Video")
+        self.assertTrue(ui.galleryEditButton.toolTip().startswith("Edit in Video"))
+        self.assertEqual(ui.galleryEditButton.property("iconName"), "film")
         ui.galleryList.setCurrentRow(1)
-        self.assertEqual(ui.galleryEditButton.text(), "Edit in Image")
+        self.assertTrue(ui.galleryEditButton.toolTip().startswith("Edit in Image"))
+        self.assertEqual(ui.galleryEditButton.property("iconName"), "image")
         self.click(ui.galleryEditButton)  # the picture goes to the Image page, selected
         self.assertIs(ui.pages.currentWidget(), ui.videoPage)
         self.assertEqual(self.window.mode, "image")

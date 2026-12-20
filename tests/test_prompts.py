@@ -230,7 +230,7 @@ class PromptsTest(unittest.TestCase):
             next(action for action in menu.actions() if action.text() == text).trigger()
         with patch.object(self.page, "show_menu", pick):
             self.page.file_menu(view.visualItemRect(view.item(row)).center())
-        self.assertEqual(offered, ["Use its prompts", "Show its prompts", "Open", "Show in folder", "Remove…"])
+        self.assertEqual(offered, ["Use its prompts", "Show its prompts", "View", "Show in folder", "Remove…"])
 
     def texts(self):
         return self.ui.promptPositiveEdit.toPlainText(), self.ui.promptNegativeEdit.toPlainText()

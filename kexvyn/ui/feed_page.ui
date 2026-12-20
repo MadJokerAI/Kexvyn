@@ -211,6 +211,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         <item>
          <widget class="QLabel" name="feedSpacingLabel">
           <property name="text"><string>8 px</string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
           <property name="minimumSize"><size><width>38</width><height>0</height></size></property>
           <property name="muted" stdset="0"><bool>true</bool></property>
          </widget>
@@ -301,67 +302,81 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
        </widget>
       </item>
       <item>
-       <layout class="QHBoxLayout" name="feedFileButtons">
+       <widget class="QWidget" name="feedFileButtons">
+       <layout class="QHBoxLayout" name="feedFileButtonsLayout">
         <property name="spacing"><number>6</number></property>
-        <item>
-         <widget class="QPushButton" name="feedOpenButton">
-          <property name="text"><string>Open</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedShowButton">
-          <property name="text"><string>Show in folder</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedNoteButton">
-          <property name="text"><string>+ Note</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Put a copy of the selected files in a note on the Notes &amp; Ideas page, or start a new note with them</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedDeleteButton">
-          <property name="text"><string>Delete</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Move the selected files to the Recycle Bin (Trash on Mac and Linux). Undo puts them back. Copies in a gallery or a note are not touched</string></property>
-         </widget>
-        </item>
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
+       <item>
+        <widget class="QPushButton" name="feedOpenButton">
+         <property name="text"><string></string></property>
+         <property name="iconOnly" stdset="0"><bool>true</bool></property>
+         <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
+         <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+         <property name="iconName" stdset="0"><string>eye</string></property>
+         <property name="accessibleName"><string>View</string></property>
+         <property name="toolTip"><string>View it large (or double-click it)</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="feedShowButton">
+         <property name="text"><string></string></property>
+         <property name="iconOnly" stdset="0"><bool>true</bool></property>
+         <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
+         <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+         <property name="iconName" stdset="0"><string>folder</string></property>
+         <property name="accessibleName"><string>Show in folder</string></property>
+         <property name="toolTip"><string>Show in folder</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="feedShareButton">
+         <property name="text"><string></string></property>
+         <property name="iconOnly" stdset="0"><bool>true</bool></property>
+         <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
+         <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+         <property name="iconName" stdset="0"><string>share</string></property>
+         <property name="accessibleName"><string>Share copy</string></property>
+         <property name="toolTip"><string>Share copy: save a copy without the prompt, workflow or other hidden data, ready to share. The original is not changed</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="feedNoteButton">
+         <property name="text"><string>+ Note</string></property>
+         <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+         <property name="toolTip"><string>Put a copy of the selected files in a note on the Notes &amp; Ideas page, or start a new note with them</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="feedPromptButton">
+         <property name="text"><string>+ Prompt</string></property>
+         <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+         <property name="toolTip"><string>Save the prompt stored in the selected files as a new prompt on the Prompts page, with copies of the files. Files with the same prompt go together</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="feedQuickClipButton">
+         <property name="text"><string>Quick-Clip…</string></property>
+         <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+         <property name="toolTip"><string>Save the selected clips at once with one of your presets from the Video page. The Video page itself is not changed</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="feedDeleteButton">
+         <property name="text"><string></string></property>
+         <property name="iconOnly" stdset="0"><bool>true</bool></property>
+         <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
+         <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+         <property name="iconName" stdset="0"><string>bin</string></property>
+         <property name="accessibleName"><string>Delete</string></property>
+         <property name="toolTip"><string>Delete: move the selected files to the Recycle Bin (Trash on Mac and Linux). Undo puts them back. Copies in a gallery or a note are not touched</string></property>
+         <property name="gapBefore" stdset="0"><number>12</number></property>
+        </widget>
+       </item>
        </layout>
-      </item>
-      <item>
-       <layout class="QHBoxLayout" name="feedQuickRow">
-        <property name="spacing"><number>6</number></property>
-        <item>
-         <widget class="QPushButton" name="feedQuickClipButton">
-          <property name="text"><string>Quick-Clip…</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Save the selected clips at once with one of your presets from the Video page. The Video page itself is not changed</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedPromptButton">
-          <property name="text"><string>+ Prompt</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Save the prompt stored in the selected files as a new prompt on the Prompts page, with copies of the files. Files with the same prompt go together</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="feedShareButton">
-          <property name="text"><string>Share copy…</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-          <property name="toolTip"><string>Save a copy without the prompt, workflow or other hidden data, ready to share. The original is not changed</string></property>
-         </widget>
-        </item>
-        <item>
-         <spacer name="feedQuickSpacer">
-          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
-         </spacer>
-        </item>
-       </layout>
+       </widget>
       </item>
       <item>
        <widget class="QLabel" name="feedPositiveLabel">

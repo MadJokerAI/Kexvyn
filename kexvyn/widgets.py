@@ -3,11 +3,11 @@ import html
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import (QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, QUrl,
+from PySide6.QtCore import (QEvent, QFile, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QFrame, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
+from PySide6.QtWidgets import QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 
 from . import icons, theme
 from .color import LUMA, apply
@@ -36,6 +36,78 @@ def load_ui(name, parent=None):
         raise RuntimeError(f"Could not load {path}: {loader.errorString()}")
     theme.restyle(window)
     return window
+
+
+class WrapLayout(QLayout):
+    """Buttons in a row that wraps like the words in a text: one row when there is room, more when it is narrow.
+    A button with the property gapBefore gets that many pixels of extra space in front of it."""
+    def __init__(self, parent, gap=6):
+        super().__init__(parent)
+        self.rows = []  # the layout's items, in order
+        self.gap = gap
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self.rows.append(item)
+
+    def count(self):
+        return len(self.rows)
+
+    def itemAt(self, index):
+        return self.rows[index] if 0 <= index < len(self.rows) else None
+
+    def takeAt(self, index):
+        return self.rows.pop(index) if 0 <= index < len(self.rows) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self.arrange(QRect(0, 0, width, 0), move=False)
+
+    def minimumSize(self):  # as narrow as the widest button
+        size = QSize()
+        for item in self.rows:
+            if not item.isEmpty():
+                size = size.expandedTo(item.minimumSize().expandedTo(item.sizeHint()))
+        return size
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self.arrange(rect, move=True)
+
+    def arrange(self, rect, move):
+        """Put each button after the one before it, or first on a new row when it doesn't fit. Returns the height."""
+        x = y = tallest = 0
+        for item in self.rows:
+            if item.isEmpty():  # a hidden button takes no room
+                continue
+            size = item.sizeHint().expandedTo(item.minimumSize())
+            before = int(item.widget().property("gapBefore") or 0) if x else 0
+            if x and x + before + size.width() > rect.width():
+                x, y, before, tallest = 0, y + tallest + self.gap, 0, 0
+            if move:
+                item.setGeometry(QRect(QPoint(rect.x() + x + before, rect.y() + y), size))
+            x += before + size.width() + self.gap
+            tallest = max(tallest, size.height())
+        return y + tallest
+
+
+def wrap_buttons(box):
+    """Let the buttons in box wrap. In Designer they stand in an ordinary row, so they can still be moved there."""
+    row = box.layout()
+    buttons = [row.itemAt(i).widget() for i in range(row.count())]
+    gap = row.spacing()
+    shiboken6.delete(row)  # a widget has one layout at a time
+    wrapped = WrapLayout(box, gap)
+    for button in filter(None, buttons):
+        wrapped.addWidget(button)
 
 
 CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state, as an enum or as a number

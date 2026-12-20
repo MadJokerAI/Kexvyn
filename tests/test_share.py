@@ -228,7 +228,7 @@ class ShareButtonsTest(ShareTest):
     def test_several_files_go_in_a_folder(self):
         button = self.feed.ui.feedShareButton
         self.feed.ui.feedList.selectAll()
-        self.assertEqual(button.text(), "Share copy (2)…")
+        self.assertTrue(button.toolTip().startswith("Share 2 copies"))
         button.click()
         self.wait(lambda: self.feed.ui.feedStatus.text().startswith("Saved 2"))
         self.assertEqual(self.copies(), ["fox1_share.png", "fox2_share.png"])
