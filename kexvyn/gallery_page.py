@@ -416,14 +416,18 @@ class GalleryPage(QObject):
         task.start()
 
     # ----- folder
-    def choose_folder(self):
-        """Add folder: a new gallery folder joins the list and is shown."""
+    def choose_folder(self, _clicked=False, window=None):
+        """Add folder: a new gallery folder joins the list and is shown. window: the one asking, when it isn't this page."""
         start = str(self.gallery.root.parent) if self.gallery else ""
-        folder = QFileDialog.getExistingDirectory(self.ui, "Add a gallery folder", start)
+        folder = QFileDialog.getExistingDirectory(window or self.ui, "Add a gallery folder", start)
         if folder:
-            if not self.listed(folder):
-                self.folders.append(str(Path(folder)))
-            self.switch_to(self.listed(folder))
+            self.use_folder(folder)
+
+    def use_folder(self, folder):
+        """Put a folder on the list, if it isn't there, and show it."""
+        if not self.listed(folder):
+            self.folders.append(str(Path(folder)))
+        self.switch_to(self.listed(folder))
 
     def gallery_of(self, item):
         """The gallery an item belongs to: the one shown, or, while searching All folders, another one."""

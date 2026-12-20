@@ -2788,6 +2788,16 @@ class AppTest(unittest.TestCase):
             with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
                 pick_choice(dialog.mergeWhereCombo, "custom")
         dialog.settingsSections.setCurrentRow(4)
+        self.assertEqual(dialog.galleryFolderPath.text(), "Not chosen yet")
+        first, second = self.dir / "first gallery", self.dir / "second gallery"
+        for folder in (first, second):
+            folder.mkdir()
+            pick(dialog.galleryFolderChange, folder)
+            self.assertEqual((dialog.galleryFolderPath.toolTip(), window.gallery.gallery.root), (str(folder), folder))
+        self.assertEqual(window.gallery.folders, [str(first), str(second)])  # the one before stays on the list
+        self.assertTrue(dialog.mergeWhereCombo.model().item(2).isEnabled())  # merged clips can go there now
+        window.gallery.folders, window.gallery.gallery = [], None
+        window.show_folders()
         self.assertEqual(dialog.notesFolderPath.toolTip(), str(old))
         pick(dialog.notesFolderChange, "")  # cancelled
         self.assertEqual(window.notes.root(), old)

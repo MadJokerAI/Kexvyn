@@ -156,6 +156,12 @@ class PromptsTest(unittest.TestCase):
         self.page.save_now()
         self.assertEqual(prompts.load(prompt.folder).category, "Places")
 
+    def test_made_at_the_same_moment(self):
+        """The clock can stand still between two prompts; the newer one still goes first."""
+        with patch("time.time", lambda: 1000.0):
+            made = [prompts.new_prompt(self.root).folder for _ in range(3)]
+        self.assertEqual([prompt.folder for prompt in prompts.load_all(self.root)], made[::-1])
+
     def test_files_are_copied_into_the_prompt(self):
         first, second, text = self.picture(), self.picture("b.png", "#00ff00"), self.dir / "words.txt"
         text.write_text("x", encoding="utf-8")

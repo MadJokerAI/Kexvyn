@@ -26,6 +26,7 @@ from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, g
 from .find import FindBar, TextFinder
 from .merge_preview import Preview
 from .feed_page import FeedPage
+from .first_start import FirstStart
 from .notes_page import NotesPage
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
@@ -871,6 +872,13 @@ class MainWindow(QObject):
         if page != self.page_name():
             self.go_to_page(page)
 
+    def ask_folders(self):
+        """The very first start: ask where everything is kept (first_start.py) and give the pages their folders."""
+        use = {"gallery": self.gallery.use_folder, "notes": self.notes.set_root, "projects": self.projects.set_root,
+               "prompts": self.prompts.set_root}
+        for part, folder in FirstStart(self.ui).ask().items():
+            use[part](folder)
+
     def set_page_order(self, order):
         self.page_order = order
         page_order.put_in_order(self.page_row, [getattr(self.ui, PAGE_BUTTONS[page]) for page in order])
@@ -920,6 +928,7 @@ class MainWindow(QObject):
             label.setToolTip(text if folder else "")
             label.ensurePolished()  # with its real font, also the first time the window opens
             label.setText(label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 250))
+        show_path(dialog.galleryFolderPath, str(self.gallery.gallery.root) if self.gallery.gallery else "", "Not chosen yet")
         show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
         show_path(dialog.promptsFolderPath, self.prompts.chosen, "Not chosen yet")
@@ -929,6 +938,10 @@ class MainWindow(QObject):
             widget.setVisible(self.merge_where == "custom")  # only when merged clips go to a folder you choose
         # without a gallery folder, "The Gallery" can't be chosen
         settings_choices.allow(dialog.mergeWhereCombo, "gallery", bool(self.gallery.folders) or self.merge_where == "gallery")
+
+    def change_gallery_folder(self):
+        self.gallery.choose_folder(window=self.settings_dialog)
+        self.show_folders()
 
     def change_notes_folder(self):
         self.notes.choose_folder(window=self.settings_dialog)
@@ -1015,6 +1028,7 @@ class MainWindow(QObject):
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
+            dialog.galleryFolderChange.clicked.connect(self.change_gallery_folder)
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
             dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
             dialog.promptsFolderChange.clicked.connect(self.change_prompts_folder)
@@ -3699,8 +3713,13 @@ def main():
     if sys.argv[1:2] == ["--self-test"]:
         from .selftest import run
         return run(sys.argv[2])
-    window = MainWindow()
+    # --settings FILE: use other settings than your own, to try things out (a new file is a first start)
+    settings = Path(sys.argv[2]) if sys.argv[1:2] == ["--settings"] and len(sys.argv) > 2 else state.STATE_FILE
+    first = not settings.exists()  # asked before the window is made, as that soon writes it
+    window = MainWindow(settings)
     app.aboutToQuit.connect(window.shut_down)
     window.ui.show()
     window.open_start_page()
+    if first:
+        QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
     return app.exec()

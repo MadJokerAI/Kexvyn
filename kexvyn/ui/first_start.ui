@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>FirstStartDialog</class>
+ <widget class="QDialog" name="FirstStartDialog">
+  <property name="windowTitle"><string>Welcome to Kexvyn</string></property>
+  <property name="minimumSize"><size><width>600</width><height>0</height></size></property>
+  <property name="styleSheet">
+   <string>QLabel#questionLabel { font-size: 15px; font-weight: bold; }
+QPushButton#oneButton, QPushButton#eachButton { text-align: left; padding: 0px 12px; }
+QPushButton#saveButton { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="dialogLayout">
+   <property name="spacing"><number>8</number></property><property name="leftMargin"><number>18</number></property><property name="topMargin"><number>18</number></property><property name="rightMargin"><number>18</number></property><property name="bottomMargin"><number>18</number></property>
+   <item><widget class="QLabel" name="questionLabel"><property name="text"><string>Where should Kexvyn keep your files?</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+   <item><widget class="QLabel" name="aboutLabel"><property name="text"><string>The Gallery, notes, projects and prompts are saved in folders on your computer. You can change them later in Settings, under Folders. Changing a folder never moves or deletes what is in the old one.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+   <item><spacer name="gapSpacer"><property name="orientation"><enum>Qt::Orientation::Vertical</enum></property><property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property><property name="sizeHint"><size><width>0</width><height>6</height></size></property></spacer></item>
+   <item><widget class="QPushButton" name="oneButton"><property name="text"><string>One folder for everything</string></property><property name="minimumSize"><size><width>0</width><height>36</height></size></property><property name="checkable"><bool>true</bool></property><property name="autoExclusive"><bool>true</bool></property><property name="checked"><bool>true</bool></property></widget></item>
+   <item>
+    <widget class="QWidget" name="onePart">
+     <layout class="QGridLayout" name="oneLayout" columnstretch="0,1">
+      <property name="horizontalSpacing"><number>12</number></property><property name="verticalSpacing"><number>6</number></property><property name="leftMargin"><number>12</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>6</number></property>
+      <item row="0" column="0"><widget class="QPushButton" name="oneChoose"><property name="text"><string>Change…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
+      <item row="0" column="1"><widget class="QLabel" name="onePath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
+      <item row="1" column="0" colspan="2"><widget class="QLabel" name="oneLabel"><property name="text"><string>Gallery, Notes, Projects and Prompts each get a folder of their own in it.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item><widget class="QPushButton" name="eachButton"><property name="text"><string>Choose each folder</string></property><property name="minimumSize"><size><width>0</width><height>36</height></size></property><property name="checkable"><bool>true</bool></property><property name="autoExclusive"><bool>true</bool></property></widget></item>
+   <item>
+    <widget class="QWidget" name="eachPart">
+     <layout class="QGridLayout" name="eachLayout" columnstretch="0,0,1">
+      <property name="horizontalSpacing"><number>12</number></property><property name="verticalSpacing"><number>8</number></property><property name="leftMargin"><number>12</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>6</number></property>
+      <item row="0" column="0"><widget class="QLabel" name="galleryTitle"><property name="text"><string>Gallery</string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
+      <item row="0" column="1"><widget class="QPushButton" name="galleryChoose"><property name="text"><string>Choose…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
+      <item row="0" column="2"><widget class="QLabel" name="galleryPath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item row="1" column="0"><widget class="QLabel" name="notesTitle"><property name="text"><string>Notes &amp; Ideas</string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
+      <item row="1" column="1"><widget class="QPushButton" name="notesChoose"><property name="text"><string>Choose…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
+      <item row="1" column="2"><widget class="QLabel" name="notesPath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="projectsTitle"><property name="text"><string>Projects</string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
+      <item row="2" column="1"><widget class="QPushButton" name="projectsChoose"><property name="text"><string>Choose…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
+      <item row="2" column="2"><widget class="QLabel" name="projectsPath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item row="3" column="0"><widget class="QLabel" name="promptsTitle"><property name="text"><string>Prompts</string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
+      <item row="3" column="1"><widget class="QPushButton" name="promptsChoose"><property name="text"><string>Choose…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
+      <item row="3" column="2"><widget class="QLabel" name="promptsPath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item><spacer name="buttonsGap"><property name="orientation"><enum>Qt::Orientation::Vertical</enum></property><property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property><property name="sizeHint"><size><width>0</width><height>8</height></size></property></spacer></item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonsRow">
+     <property name="spacing"><number>8</number></property>
+     <item><spacer name="buttonsSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint"><size><width>0</width><height>0</height></size></property></spacer></item>
+     <item><widget class="QPushButton" name="laterButton"><property name="text"><string>Later</string></property><property name="minimumSize"><size><width>100</width><height>34</height></size></property><property name="toolTip"><string>Choose nothing now. Each page asks when you open it</string></property></widget></item>
+     <item><widget class="QPushButton" name="saveButton"><property name="text"><string>Use these folders</string></property><property name="minimumSize"><size><width>140</width><height>34</height></size></property><property name="default"><bool>true</bool></property></widget></item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

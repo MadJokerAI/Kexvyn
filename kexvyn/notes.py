@@ -187,7 +187,8 @@ def load_all(root, kind=Note):
     if not root.is_dir():
         return []
     notes = [note for note in (load(folder, kind) for folder in root.iterdir() if folder.is_dir()) if note]
-    return sorted(notes, key=lambda note: note.changed, reverse=True)
+    # two changed at the very same time: the one with the higher number, which is the newer, goes first
+    return sorted(notes, key=lambda note: (note.changed, note.folder.name), reverse=True)
 
 
 def new_note(root, kind=Note):
