@@ -8,20 +8,20 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
-                               QSizePolicy, QStyledItemDelegate, QTreeWidgetItem)
+                               QSizePolicy, QMenu, QStyledItemDelegate, QTreeWidgetItem)
 
-from . import comfy, icons, theme
+from . import comfy, icons, menus, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
-from .widgets import (PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
+from .widgets import (FOLDER_ROLE, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -290,11 +290,19 @@ class GalleryPage(QObject):
         self.picture_timer.timeout.connect(self.load_some_pictures)
 
         self.folders = []  # every gallery folder the user has added, as text; self.gallery is the one shown
-        ui.galleryFolderButton.clicked.connect(self.choose_folder)
+        # the top row's Add button: a menu with the two things that can be added
+        self.add_menu = QMenu(ui.galleryAddButton)
+        self.add_folder_action = self.add_menu.addAction("Folder…")
+        self.add_file_action = self.add_menu.addAction("File…")
+        for action, icon in ((self.add_folder_action, "folder"), (self.add_file_action, "image")):
+            action.setProperty("icon_name", icon)
+        self.add_folder_action.triggered.connect(lambda _checked: self.choose_folder())
+        self.add_file_action.triggered.connect(lambda _checked: self.browse())
         ui.galleryFolderCombo.activated.connect(self.folder_picked)
         # its list draws with the style sheet's item colours, not the white of the blue box
-        ui.galleryFolderCombo.setItemDelegate(QStyledItemDelegate(ui.galleryFolderCombo))
-        ui.galleryAddButton.clicked.connect(self.browse)
+        FolderCombo(ui.galleryFolderCombo, "Gallery…")
+        ui.galleryAddButton.clicked.connect(lambda: menus.open_menu(
+            self.add_menu, ui.galleryAddButton.mapToGlobal(QPoint(0, ui.galleryAddButton.height() + 4))))
         ui.galleryImagesCheck.toggled.connect(self.refresh)
         ui.galleryVideosCheck.toggled.connect(self.refresh)
         ui.galleryEditedCheck.toggled.connect(self.refresh)
@@ -562,7 +570,7 @@ class GalleryPage(QObject):
 
     # ----- folder
     def choose_folder(self, _clicked=False, window=None):
-        """Add folder: a new gallery folder joins the list and is shown. window: the one asking, when it isn't this page."""
+        """Add, Folder: a new gallery folder joins the list and is shown. window: the one asking, when it isn't this page."""
         start = str(self.gallery.root.parent) if self.gallery else ""
         folder = QFileDialog.getExistingDirectory(window or over(self.ui), "Add a gallery folder", start)
         if folder:
@@ -618,6 +626,7 @@ class GalleryPage(QObject):
                 name += "  (not found)"
             combo.addItem(name, folder)
             combo.setItemData(combo.count() - 1, folder, Qt.ItemDataRole.ToolTipRole)
+            combo.setItemData(combo.count() - 1, folder, FOLDER_ROLE)
         shown = self.listed(self.gallery.root) if self.gallery else None
         if shown:
             combo.setCurrentIndex(self.folders.index(shown))
@@ -629,6 +638,13 @@ class GalleryPage(QObject):
         if not self.folders:
             combo.addItem("No folders yet")
         combo.setEnabled(bool(self.folders))
+        metrics = combo.view().fontMetrics()
+        widest = max((metrics.horizontalAdvance(f"{combo.itemText(i)}{combo.itemData(i, FOLDER_ROLE) or ''}") + 50
+                      for i in range(combo.count())), default=0)
+        combo.view().setMinimumWidth(min(widest, 700))
+        # the whole path, when the window cuts it short
+        combo.setToolTip("No folder chosen" if not self.gallery else
+                         str(self.gallery.root) if self.gallery.root.is_dir() else f"Folder not found: {self.gallery.root}")
         combo.blockSignals(False)
 
     def folder_picked(self, index):
@@ -646,7 +662,7 @@ class GalleryPage(QObject):
         answer = QMessageBox.question(
             self.ui, "Remove from the list",
             f"Take this folder off the gallery list?\n\n{shown}\n\n"
-            "Nothing is deleted: its files and gallery stay in the folder, and you can add it again with Add folder.")
+            "Nothing is deleted: its files and gallery stay in the folder, and you can add it again with Add, Folder.")
         if answer != QMessageBox.StandardButton.Yes:
             self.refresh()  # the dropdown goes back to the folder shown
             return
@@ -984,9 +1000,6 @@ class GalleryPage(QObject):
         self.save_text_now()  # first, or the item would be read back without the last typing
         ui = self.ui
         there = bool(self.gallery) and self.gallery.root.is_dir()
-        ui.galleryFolderLabel.setText("No folder chosen" if not self.gallery else
-                                      str(self.gallery.root) if there else f"Folder not found: {self.gallery.root}")
-        ui.galleryFolderLabel.setToolTip(ui.galleryFolderLabel.text())  # in full, when the window cuts it short
         self.show_folders()
         self.data = {"categories": [], "subcategories": {}, "items": []}
         problem = ""
@@ -1007,8 +1020,8 @@ class GalleryPage(QObject):
             self.data["items"] += self.other_folders_items()
         self.problem = problem if not self.everywhere else ""  # the other folders may still have matches
         self.search_texts, self.shown_texts, self.uses = {}, {}, {}
-        for button in (ui.galleryAddButton, ui.newCategoryButton):
-            button.setEnabled(there and not problem)
+        for part in (self.add_file_action, ui.newCategoryButton):
+            part.setEnabled(there and not problem)
         # each folder has its own categories, so they can't be picked while searching them all
         ui.galleryTree.setEnabled(not self.everywhere)
         self.fill_tree()
@@ -1513,7 +1526,7 @@ class GalleryPage(QObject):
         self.changed.emit()
 
     def add_to_item(self):
-        """+ File: other clips or pictures, copied into the selected item, in the background."""
+        """+ To item: other clips or pictures, copied into the selected item, in the background."""
         item = self.current()
         gallery = self.gallery_of(item) if item else None
         if gallery is None:

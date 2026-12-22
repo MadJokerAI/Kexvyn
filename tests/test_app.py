@@ -1486,10 +1486,10 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.folder_choices(), ["Cats", "Dogs", "", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
         self.assertEqual(ui.galleryFolderCombo.currentText(), "Dogs")
-        self.assertEqual(ui.galleryFolderLabel.text(), str(dogs))
+        self.assertEqual(ui.galleryFolderCombo.toolTip(), str(dogs))
         # switching shows the other folder's gallery
         self.pick_folder_choice("Cats")
-        self.assertEqual((len(self.rows()), ui.galleryFolderLabel.text()), (1, str(cats)))
+        self.assertEqual((len(self.rows()), ui.galleryFolderCombo.toolTip()), (1, str(cats)))
         self.assertEqual(self.folder_choices()[-1], "Remove “Cats” from the list…")
         # adding a folder that is already there only switches to it
         self.open_gallery("Dogs")
@@ -1511,12 +1511,30 @@ class AppTest(unittest.TestCase):
         with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
             self.pick_folder_choice("Remove “Cats” from the list…")
         self.assertEqual(self.folder_choices(), ["Dogs", "", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
-        self.assertEqual(self.ui.galleryFolderLabel.text(), str(dogs))  # the next one is shown
+        self.assertEqual(self.ui.galleryFolderCombo.toolTip(), str(dogs))  # the next one is shown
         self.assertTrue(any(cats.iterdir()))  # its files stay
         with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
             self.pick_folder_choice("Remove “Dogs” from the list…")
-        self.assertEqual((self.folder_choices(), self.ui.galleryFolderLabel.text()), (["No folders yet"], "No folder chosen"))
-        self.assertFalse(self.ui.galleryAddButton.isEnabled())
+        self.assertEqual((self.folder_choices(), self.ui.galleryFolderCombo.toolTip()), (["No folders yet"], "No folder chosen"))
+        self.assertFalse(self.window.gallery.add_file_action.isEnabled())
+
+    def test_the_gallerys_controls_in_the_top_row(self):
+        ui = self.ui
+        tools = (ui.galleryFolderCombo, ui.galleryAddButton, ui.galleryModelsButton)
+        self.assertTrue(all(part.isHidden() for part in tools))  # not on the Video page
+        ui.galleryPageButton.click()
+        self.assertFalse(any(part.isHidden() for part in tools))
+        QApplication.processEvents()
+        self.assertLessEqual(ui.minimumSizeHint().width(), 1100)  # still fits the smallest window
+        places = [part.x() for part in (*tools, ui.topSearchButton)]
+        self.assertEqual(places, sorted(places))
+        # a click on Add opens its menu
+        opened = []
+        with patch.object(gallery_page.menus, "open_menu", lambda menu, where: opened.append(menu)):
+            self.click(ui.galleryAddButton)
+        self.assertEqual([action.text() for action in opened[0].actions()], ["Folder…", "File…"])
+        ui.videoPageButton.click()
+        self.assertTrue(all(part.isHidden() for part in tools))
 
     def test_gallery_folders_of_the_same_name_and_missing_ones(self):
         (self.dir / "a").mkdir()
@@ -1529,7 +1547,7 @@ class AppTest(unittest.TestCase):
         self.window.gallery.refresh()
         self.assertEqual(self.folder_choices()[:2], ["Pets  (a)", "Pets  (b)  (not found)"])
         self.pick_folder_choice("Pets  (b)  (not found)")
-        self.assertTrue(self.ui.galleryFolderLabel.text().startswith("Folder not found"))
+        self.assertTrue(self.ui.galleryFolderCombo.toolTip().startswith("Folder not found"))
 
     def test_gallery_folder_saved_before_the_list_is_kept(self):
         old = self.dir / "Old gallery"
@@ -1715,7 +1733,7 @@ class AppTest(unittest.TestCase):
         root.mkdir(exist_ok=True)
         self.click(self.ui.galleryPageButton)
         with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(root)):
-            self.click(self.ui.galleryFolderButton)
+            self.window.gallery.add_folder_action.trigger()
         self.gallery_idle()
         return root
 

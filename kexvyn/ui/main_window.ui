@@ -356,6 +356,57 @@ QDialog { background: #13151a; }</string>
        </spacer>
       </item>
       <item>
+       <widget class="QComboBox" name="galleryFolderCombo">
+        <property name="toolTip">
+         <string>Switch to another gallery folder</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>112</width>
+          <height>32</height>
+         </size>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="galleryAddButton">
+        <property name="text">
+         <string>Add</string>
+        </property>
+        <property name="toolTip">
+         <string>Add a gallery folder, or clips and pictures to the gallery</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>32</height>
+         </size>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="galleryModelsButton">
+        <property name="text">
+         <string>Models</string>
+        </property>
+        <property name="toolTip">
+         <string>The models and LoRAs your files were made with</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="iconName" stdset="0">
+         <string>layers</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="topSearchButton">
         <property name="text">
          <string/>
@@ -5419,7 +5470,7 @@ QDialog { background: #13151a; }</string>
        </layout>
       </widget>
       <widget class="QWidget" name="galleryPage">
-       <layout class="QVBoxLayout" name="galleryPageLayout" stretch="0,0,1,0">
+       <layout class="QVBoxLayout" name="galleryPageLayout" stretch="0,1,0">
         <property name="spacing">
          <number>8</number>
         </property>
@@ -5435,127 +5486,6 @@ QDialog { background: #13151a; }</string>
         <property name="bottomMargin">
          <number>0</number>
         </property>
-        <item>
-         <widget class="QFrame" name="galleryTopCard">
-          <layout class="QHBoxLayout" name="galleryTopLayout">
-           <property name="spacing">
-            <number>10</number>
-           </property>
-           <property name="leftMargin">
-            <number>14</number>
-           </property>
-           <property name="topMargin">
-            <number>14</number>
-           </property>
-           <property name="rightMargin">
-            <number>14</number>
-           </property>
-           <property name="bottomMargin">
-            <number>14</number>
-           </property>
-           <item>
-            <widget class="QLabel" name="galleryFolderTitle">
-             <property name="text">
-              <string>Gallery folder</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QComboBox" name="galleryFolderCombo">
-             <property name="toolTip">
-              <string>Switch to another gallery folder</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>180</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="sizeAdjustPolicy">
-              <enum>QComboBox::SizeAdjustPolicy::AdjustToContents</enum>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="galleryFolderLabel">
-             <property name="text">
-              <string>No folder chosen</string>
-             </property>
-             <property name="muted" stdset="0">
-              <bool>true</bool>
-             </property>
-             <property name="sizePolicy">
-              <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
-               <horstretch>1</horstretch>
-               <verstretch>0</verstretch>
-              </sizepolicy>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <spacer name="spacer1101">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>10</width>
-               <height>10</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-           <item>
-            <widget class="QPushButton" name="galleryModelsButton">
-             <property name="text">
-              <string>Models</string>
-             </property>
-             <property name="toolTip">
-              <string>The models and LoRAs your files were made with</string>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="iconName" stdset="0">
-              <string>layers</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="galleryFolderButton">
-             <property name="text">
-              <string>Add folder…</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="galleryAddButton">
-             <property name="text">
-              <string>+  Add file</string>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </widget>
-        </item>
         <item>
          <widget class="QFrame" name="galleryFindBar">
           <property name="visible">
@@ -6492,7 +6422,7 @@ QDialog { background: #13151a; }</string>
              </item>
              <item>
               <widget class="QPushButton" name="galleryAddFileButton">
-               <property name="text"><string>+ File</string></property>
+               <property name="text"><string>+ To item</string></property>
                <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
                <property name="toolTip"><string>Add other clips or pictures to this item. They are copied into it</string></property>
               </widget>

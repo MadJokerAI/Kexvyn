@@ -16,7 +16,7 @@ from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpressi
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
-                               QListWidgetItem, QMenu, QMessageBox, QToolTip)
+                               QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip)
 
 from . import __version__, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
@@ -506,6 +506,8 @@ class MainWindow(QObject):
         self.prompt_find.toggled.connect(self.show_search_button)
         self.gallery.find.toggled.connect(self.show_search_button)
         self.show_search_button()
+        self.show_gallery_tools()
+        self.fit_page_buttons()
         # on the Video page only; a text box keeps its own S and Ctrl+Z
         # Space plays and pauses the clip, wherever on the page the last click was. Off on the other pages and for
         # pictures, so there it still ticks a box or presses a button. A text box always keeps its own space
@@ -2182,6 +2184,25 @@ class MainWindow(QObject):
         self.prompt_find.close()
         self.gallery.find.close()
         self.show_search_button()
+        self.show_gallery_tools()
+
+    def fit_page_buttons(self):
+        """The page buttons are 96 pixels wide (About 90) when there is room, and narrow down to their text when there isn't:
+        in a small window the Gallery's controls share the top row with them."""
+        for name, width in [(name, 96) for name in PAGE_BUTTONS.values()] + [("aboutButton", 90)]:
+            button = getattr(self.ui, name)
+            button.setMinimumWidth(0)
+            button.setMaximumWidth(max(width, button.sizeHint().width()))
+            policy = button.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Policy.Preferred)
+            policy.setHorizontalStretch(1)  # they are filled up before the empty space beside them
+            button.setSizePolicy(policy)
+
+    def show_gallery_tools(self):
+        """The top row's folder dropdown, Add and Models are the Gallery's: only shown with it."""
+        on = self.ui.pages.currentWidget() is self.ui.galleryPage
+        for part in (self.ui.galleryFolderCombo, self.ui.galleryAddButton, self.ui.galleryModelsButton):
+            part.setVisible(on)
 
     def show_search_button(self):
         """Grey on a page without a search, and pressed while the page's find bar is open."""

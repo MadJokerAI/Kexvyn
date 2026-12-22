@@ -7,7 +7,8 @@ from PySide6.QtCore import (QEvent, QFile, QIODevice, QObject, QPoint, QPointF, 
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QApplication, QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip, QWidget
+from PySide6.QtWidgets import (QApplication, QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionComboBox,
+                               QStyleOptionViewItem, QStylePainter, QToolTip, QWidget)
 
 from . import icons, theme
 from .color import LUMA, apply
@@ -143,6 +144,69 @@ class RowWheel(QObject):
         else:
             row = next((top for top in reversed(rows) if top < now), 0)
             bar.setValue(max(row, now - page))
+
+
+FOLDER_ROLE = Qt.ItemDataRole.UserRole + 1  # in a folder dropdown: the folder's path, shown dimmed beside its name
+DIMMED = "#8b93a3"
+
+
+def draw_name_and_path(painter, box, name, path, ink, dim):
+    """A folder's name, and after it its path, dimmed and cut short in the middle when there is no room."""
+    metrics = painter.fontMetrics()
+    name = metrics.elidedText(name, Qt.TextElideMode.ElideRight, box.width())
+    painter.setPen(ink)
+    painter.drawText(box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
+    rest = box.adjusted(metrics.horizontalAdvance(name) + 12, 0, 0, 0)
+    if path and rest.width() > 40:
+        painter.setPen(dim)
+        painter.drawText(rest, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         metrics.elidedText(path, Qt.TextElideMode.ElideMiddle, rest.width()))
+
+
+class FolderRowDelegate(QStyledItemDelegate):
+    """A row of an open folder dropdown. A row without a path (Rebuild, Remove) is drawn as usual."""
+
+    def paint(self, painter, option, index):
+        path = index.data(FOLDER_ROLE)
+        if not path:
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        name, opt.text = opt.text, ""
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)  # the background
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        ink = QColor("#ffffff") if selected else theme.color(theme.TEXT)
+        dim = QColor("#cbd5e1") if selected else theme.color(DIMMED)
+        painter.save()
+        draw_name_and_path(painter, opt.rect.adjusted(11, 0, -8, 0), name, path, ink, dim)
+        painter.restore()
+
+
+class FolderCombo(QObject):
+    """A dropdown of folders that says title while it is closed; the open list shows each folder's name and path."""
+
+    def __init__(self, combo, title):
+        super().__init__(combo)
+        self.combo, self.title = combo, title
+        combo.setItemDelegate(FolderRowDelegate(combo))
+        combo.installEventFilter(self)
+
+    def eventFilter(self, _watched, event):
+        if event.type() != QEvent.Type.Paint:
+            return False
+        combo = self.combo
+        painter = QStylePainter(combo)
+        option = QStyleOptionComboBox()
+        option.initFrom(combo)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)  # the box and its arrow
+        box = combo.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                           QStyle.SubControl.SC_ComboBoxEditField, combo)
+        ink = theme.color(theme.TEXT if combo.isEnabled() else DIMMED)
+        painter.setPen(ink)
+        painter.drawText(box.adjusted(2, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.title)
+        return True
 
 
 CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state, as an enum or as a number
