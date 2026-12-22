@@ -192,6 +192,7 @@ class FolderCombo(QObject):
         self.combo, self.title = combo, title
         combo.setItemDelegate(FolderRowDelegate(combo))
         combo.installEventFilter(self)
+        combo.view().setMinimumWidth(360)  # the open list is wider than the box, to read the folders
 
     def eventFilter(self, _watched, event):
         if event.type() != QEvent.Type.Paint:

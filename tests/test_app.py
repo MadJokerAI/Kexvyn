@@ -1706,6 +1706,15 @@ class AppTest(unittest.TestCase):
         QApplication.processEvents()
         self.assertLessEqual(ui.minimumSizeHint().width(), 1100)  # still fits the smallest window
         places = [part.x() for part in (*tools, ui.topSearchButton)]
+        # the page buttons are the same size on every page, also in the smallest window
+        def widths():
+            QApplication.processEvents()
+            return [getattr(ui, name).width() for name in kexvyn_app.PAGE_BUTTONS.values()]
+        ui.resize(1100, 760)
+        here = widths()
+        ui.videoPageButton.click()
+        self.assertEqual(widths(), here)
+        ui.galleryPageButton.click()
         self.assertEqual(places, sorted(places))
         # a click on Add opens its menu
         opened = []

@@ -104,9 +104,9 @@ QComboBox#galleryFindScopeCombo[active="true"]::down-arrow { image: url(icon:che
 QComboBox#galleryFindScopeCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#galleryFindScopeCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
 QComboBox#galleryFindScopeCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
-QComboBox#galleryFolderCombo { combobox-popup: 0; padding: 4px 12px; }
+QComboBox#galleryFolderCombo { combobox-popup: 0; padding: 4px 8px; }
 QComboBox#galleryFolderCombo:hover { background: #363b46; }
-QComboBox#galleryFolderCombo::drop-down { width: 28px; border: none; }
+QComboBox#galleryFolderCombo::drop-down { width: 22px; border: none; }
 QComboBox#galleryFolderCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox#galleryFolderCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#galleryFolderCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
@@ -391,7 +391,13 @@ QDialog { background: #13151a; }</string>
         </property>
         <property name="minimumSize">
          <size>
-          <width>112</width>
+          <width>100</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>100</width>
           <height>32</height>
          </size>
         </property>

@@ -2276,9 +2276,13 @@ class MainWindow(QObject):
             button.setSizePolicy(policy)
 
     def show_gallery_tools(self):
-        """The top row's folder dropdown, Add and Models are the Gallery's: only shown with it."""
+        """The top row's folder dropdown, Add and Models are the Gallery's: only shown with it. On the other pages
+        their room stays empty, so the page buttons are the same size on every page."""
         on = self.ui.pages.currentWidget() is self.ui.galleryPage
         for part in (self.ui.galleryFolderCombo, self.ui.galleryAddButton, self.ui.galleryModelsButton):
+            policy = part.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            part.setSizePolicy(policy)
             part.setVisible(on)
 
     def show_search_button(self):
