@@ -416,6 +416,7 @@ class MainWindow(QObject):
         self.piece_count = 1  # for the names of new pieces
         self.audio_blocks = ()  # your audio on the timeline with Merge / Edit (audio_track.Block)
         self.selected_audio = 0  # the number of the chosen block, 0 for none
+        self.copied_audio = None  # the block copied last, when a block was copied after any clip
         self.block_count = 0  # so each block gets a number of its own
         self.sound_shapes = {}  # audio file -> (its length in seconds, the task that reads its shape)
         self.piece_undo = []  # the list as it was before each Split, Trim, Paste, Delete or change of the sound: for Ctrl+Z
@@ -448,6 +449,11 @@ class MainWindow(QObject):
         self.music_audio = QAudioOutput(self)
         self.music_player = QMediaPlayer(self)
         self.music_player.setAudioOutput(self.music_audio)
+        self.block_audio = QAudioOutput(self)  # the timeline's audio in the preview (play_blocks)
+        self.block_player = QMediaPlayer(self)
+        self.block_player.setAudioOutput(self.block_audio)
+        self.block_player.mediaStatusChanged.connect(lambda _status: self.play_blocks())
+        self.clip_starts = {}  # piece -> the second of the merged video it starts at
         self.music_start_timer = QTimer(self, singleShot=True)
         self.music_start_timer.timeout.connect(self.music_player.play)
         self.music_stop_timer = QTimer(self, singleShot=True)
@@ -543,7 +549,7 @@ class MainWindow(QObject):
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), ui.videoPage, self.copy_piece,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), ui.videoPage, self.paste_piece,
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), ui.videoPage, self.paste,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(Qt.Key.Key_Delete), self.timeline, self.delete_piece,  # the list has its own
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -639,6 +645,7 @@ class MainWindow(QObject):
         ui.cancelButton.hide()  # only there while saving
         self.progress = StartProgress(ui.startButton, ui.statusLabel)
         self.player.positionChanged.connect(self.show_time)
+        self.player.positionChanged.connect(lambda _ms: self.play_blocks())
         self.player.durationChanged.connect(self.show_time)
         self.presets = []  # named sets of the Video page's settings; see presets.py
         self.preset_name = ""  # the one picked last
@@ -2558,6 +2565,7 @@ class MainWindow(QObject):
         self.style_play_button()
         self.player.setPosition(int((self.preview_span()[0] if at is None else at) * 1000))
         self.player.play()
+        self.play_blocks()
 
     def play_from_handle(self):
         """The play handle on the timeline: play from where the line is (from the start when it is at the end),
@@ -2784,6 +2792,7 @@ class MainWindow(QObject):
 
     def hold_music(self, hold):
         """Pause the added audio together with the clip, or let it go on: its two timers keep the time they had left."""
+        self.play_blocks()  # paused or going on
         if self.music_player.source().isEmpty():
             return
         timers = (self.music_start_timer, self.music_stop_timer)
@@ -2801,7 +2810,43 @@ class MainWindow(QObject):
         if to_stop >= 0:
             self.music_stop_timer.start(to_stop)
 
+    def play_blocks(self):
+        """The timeline's audio with the preview: the block at this moment of the merged video, at its place in its
+        file and as loud as its sound line says. Called again and again while playing, so it follows from clip to
+        clip with Play all. Play all has no transitions, so there it can be a little off after one."""
+        player, block, at = self.block_player, None, 0.0
+        if self.playing and not self.paused and not self.loading and self.merging():
+            start = self.clip_starts.get(self.current_key())
+            if start is not None:
+                at = start + self.player.position() / 1000 - self.preview_span()[0]
+                block = next((block for block in self.audio_blocks if block.at <= at < block.end), None)
+        if block is None or not Path(block.file).is_file():
+            if player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                player.pause()
+            return
+        source = QUrl.fromLocalFile(block.file)
+        if player.source() != source:
+            player.setSource(source)  # this is called again when it is loaded
+        if player.mediaStatus() in (QMediaPlayer.MediaStatus.NoMedia, QMediaPlayer.MediaStatus.LoadingMedia,
+                                    QMediaPlayer.MediaStatus.InvalidMedia):
+            return
+        seconds = block.start + at - block.at  # into the file
+        going = player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        if not going or abs(player.position() / 1000 - seconds) > 0.25:  # only then, or it would stutter
+            player.setPosition(round(seconds * 1000))
+        self.block_audio.setMuted(self.audio.isMuted())
+        self.block_audio.setVolume(min(1.0, sound_line.level_at(block.line, seconds) / 100))
+        if not going:
+            player.play()
+
     def stop_music(self):
+        if self.next_piece:  # Play all goes on to the next clip: the timeline's audio only waits for it
+            self.block_player.pause()
+        elif not self.block_player.source().isEmpty():
+            self.block_player.blockSignals(True)  # or play_blocks() is called by it and opens the file again
+            self.block_player.stop()
+            self.block_player.setSource(QUrl())  # lets go of the file
+            self.block_player.blockSignals(False)
         self.music_start_timer.stop()
         self.music_stop_timer.stop()
         if self.music_player.source().isEmpty():
@@ -3063,7 +3108,9 @@ class MainWindow(QObject):
         item = self.item_of(key)
         if item is None:
             return
-        self.merge_selected, self.selected_audio = None, 0
+        self.merge_selected = None
+        if self.timeline.strip.scrub is None:  # dragging the handle keeps a chosen audio block, to split it there
+            self.selected_audio = 0
         if self.playing:  # the line was dragged or a clip clicked: stop, and show that moment
             self.stop_playback()
         was_current = item is self.ui.fileList.currentItem()
@@ -3098,6 +3145,8 @@ class MainWindow(QObject):
         """Split the selected piece where the preview is: two pieces, with a plain cut between them."""
         files, item = self.ui.fileList, self.ui.fileList.currentItem()
         if not self.merging() or item is None or self.worker is not None:
+            return
+        if self.split_audio():
             return
         start, end = self.preview_span()
         end = end if end is not None else self.file_seconds(item.data(PATH_ROLE))
@@ -3170,12 +3219,23 @@ class MainWindow(QObject):
 
     def copy_piece(self, key=None):
         """Ctrl+C: remember the selected piece (or the one named), to paste a copy of it."""
+        if key is None and self.merging() and self.selected_audio:
+            self.copy_audio(self.selected_audio)
+            return
         item = self.item_of(key) if key else self.ui.fileList.currentItem()
         if not self.merging() or item is None:
             return
+        self.copied_audio = None  # Ctrl+V pastes what was copied last
         self.copied_piece = (item.data(PATH_ROLE), item.data(SPAN_ROLE), item.data(SOUND_ROLE))
         name = item.text()
         self.ui.statusLabel.setText(f"Copied {name}. Ctrl+V puts it after the selected clip")
+
+    def paste(self):
+        """Ctrl+V: what was copied last, a clip or an audio block."""
+        if self.copied_audio is not None:
+            self.paste_audio()
+        else:
+            self.paste_piece()
 
     def paste_piece(self):
         """Ctrl+V: a copy of the copied piece right after the selected one (at the end when none is selected).
@@ -3355,12 +3415,59 @@ class MainWindow(QObject):
             self.selected_audio = 0
             self.refresh()
 
+    def split_place(self, block):
+        """The playhead's moment when the block can be split there, else None."""
+        at = self.playhead_seconds()
+        return at if block.at + audio_track.SHORTEST <= at <= block.end - audio_track.SHORTEST else None
+
+    def split_audio(self, number=None):
+        """Split the chosen block (or the one numbered) at the playhead. False when there is none there."""
+        block = self.block_of(number or self.selected_audio)
+        at = self.split_place(block) if block else None
+        if at is None or self.worker is not None:
+            return False
+        self.remember_pieces()
+        self.block_count += 1
+        first = replace(block, length=at - block.at)
+        second = replace(block, number=self.block_count, at=at, start=block.start + at - block.at, length=block.end - at)
+        self.audio_blocks = tuple(part for other in self.audio_blocks
+                                  for part in ((first, second) if other.number == block.number else (other,)))
+        self.selected_audio = second.number
+        self.refresh()
+        return True
+
+    def copy_audio(self, number):
+        block = self.block_of(number)
+        if block:
+            self.copied_audio = block
+            self.ui.statusLabel.setText(f"Copied {Path(block.file).name}. Ctrl+V puts it after the selected audio")
+
+    def paste_audio(self):
+        """A copy of the copied block after the chosen one (or at the playhead), where there is room."""
+        copied, chosen = self.copied_audio, self.block_of(self.selected_audio)
+        if not self.merging() or copied is None or self.worker is not None:
+            return
+        at = audio_track.free_place(self.audio_blocks, chosen.end if chosen else self.playhead_seconds(), copied.length)
+        self.remember_pieces()
+        self.block_count += 1
+        self.audio_blocks += (replace(copied, number=self.block_count, at=at),)
+        self.selected_audio, self.merge_selected = self.block_count, None
+        self.refresh()
+
     def audio_menu(self, number, where=None):
         block = self.block_of(number)
         if block is None:
             return
         menu = QMenu(self.ui)
         menu.addAction("Show in folder").triggered.connect(lambda: self.show_in_folder(block.file))
+        menu.addSeparator()
+        split = menu.addAction("Split at the playhead\tS")
+        split.setEnabled(self.worker is None and self.split_place(block) is not None)
+        split.triggered.connect(lambda: self.split_audio(number))
+        menu.addAction("Copy\tCtrl+C").triggered.connect(lambda: self.copy_audio(number))
+        paste = menu.addAction("Paste after\tCtrl+V")
+        paste.setEnabled(self.copied_audio is not None and self.worker is None)
+        paste.triggered.connect(self.paste_audio)
         remove = menu.addAction("Delete\tDel")
         remove.setEnabled(self.worker is None)
         remove.triggered.connect(lambda: self.delete_audio(number))
@@ -3719,7 +3826,9 @@ class MainWindow(QObject):
                             f"{cut.transition}{', ' + detail if detail else ''}\n{hint}\n"
                             f"Click the name to choose another{', or the length to change it' if detail else ''}."))
         lengths = [clip.seconds or DEFAULT_SECONDS for clip in clips]
-        covers, total = finished_spans(lengths, merging.overlaps(lengths, cuts))
+        overlaps = merging.overlaps(lengths, cuts)
+        covers, total = finished_spans(lengths, overlaps)
+        self.clip_starts = {clip.path: sum(lengths[:number]) - sum(overlaps[:number]) for number, clip in enumerate(clips)}
         clips = [replace(clip, covers=span) for clip, span in zip(clips, covers)]
         blocks = [Audio(block.number, Path(block.file).name, block.at, block.start, block.length,
                         sound_line.moved(block.line, -block.start), block.file) for block in self.audio_blocks]

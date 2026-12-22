@@ -540,6 +540,54 @@ class AppTest(unittest.TestCase):
         window.undo_pieces()
         self.assertEqual(len(window.audio_blocks), 1)
 
+    def test_split_copy_and_play_the_timeline_audio(self):
+        window = self.window
+        self.merge_clips()
+        tone = self.dir / "tone.wav"
+        subprocess.run([video.FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+                        str(tone)], check=True, stdin=subprocess.DEVNULL, creationflags=video.NO_WINDOW)
+        strip = window.timeline.strip
+        wait_for(lambda: None not in [clip.seconds for clip in strip.clips] and window.player.duration() > 0)
+        window.add_audio([str(tone)], at=0.0)
+        whole = window.audio_blocks[0]
+        window.still_ms = 1000
+        window.show_still()
+        wait_for(lambda: window.playhead_seconds() > 0.5)
+        at = window.playhead_seconds()
+        window.split_piece()  # S, or the scissors: the chosen block, not the clip
+        first, second = window.audio_blocks
+        self.assertEqual((self.ui.fileList.count(), second.at, second.start), (3, at, at))
+        self.assertAlmostEqual(first.length + second.length, whole.length, places=6)
+        window.copy_piece()  # Ctrl+C, then Ctrl+V
+        window.paste()
+        third = window.audio_blocks[2]
+        self.assertEqual((third.start, third.length, self.ui.fileList.count()), (second.start, second.length, 3))
+        self.assertGreaterEqual(third.at, second.end - 0.001)
+        for _ in range(2):
+            window.undo_pieces()
+        self.assertEqual(window.audio_blocks, (whole,))
+        # it is heard with Play, at the place in its file that the moment asks for
+        window.change_audio_sound(whole.number, ((0.0, 40), (whole.length, 40)))
+        player = window.block_player
+        wait_for(lambda: not window.loading and window.player.duration() > 0)  # Undo loads the clip again
+        window.play_from_handle()
+        wait_for(lambda: player.playbackState() == player.PlaybackState.PlayingState)
+        self.assertEqual(Path(player.source().toLocalFile()), tone)
+        self.assertAlmostEqual(window.block_audio.volume(), 0.4, places=2)
+        window.space_pressed()  # paused: the audio waits too
+        self.assertNotEqual(player.playbackState(), player.PlaybackState.PlayingState)
+        window.space_pressed()
+        wait_for(lambda: player.playbackState() == player.PlaybackState.PlayingState)
+        window.stop_playback()
+        self.assertTrue(player.source().isEmpty())  # the file is let go of
+        # Play all goes on into the next clip
+        window.play_all()
+        second_clip = window.ticked()[1]
+        wait_for(lambda: window.current_key() == second_clip and player.playbackState() == player.PlaybackState.PlayingState)
+        self.assertAlmostEqual(player.position() / 1000, window.clip_starts[second_clip] + window.player.position() / 1000,
+                               delta=0.5)
+        window.stop_playback()
+
     def test_preview_plays_the_added_audio(self):
         self.add(self.clip(seconds=2))
         wait_for(lambda: self.ui.previewButton.isEnabled())
