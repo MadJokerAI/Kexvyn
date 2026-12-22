@@ -1642,6 +1642,67 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="messageTimeLabel">
+             <property name="text">
+              <string>Messages with Undo stay</string>
+             </property>
+             <property name="toolTip">
+              <string>How long the message and its Undo button stay after something is removed, on the Gallery and Feed pages. Ctrl+Z works after that too</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <layout class="QHBoxLayout" name="settingsLineMessageTime">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="messageTimeCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>How long the message and its Undo button stay after something is removed, on the Gallery and Feed pages. Ctrl+Z works after that too</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapMessageTime">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
           </layout>
          </item>
          <item>

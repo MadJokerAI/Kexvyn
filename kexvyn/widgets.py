@@ -538,7 +538,7 @@ class PromptDivider(QWidget):
 class FloatingMessage(QObject):
     """A short message over the bottom of a card, so nothing else has to move for it. It goes away by itself, but not while
     the mouse is on it, and not before the page it is on has been seen. In Designer it stands at the end of the card.
-    keep: a button in it (Undo) that stays, alone, after the message has gone, for as long as it isn't hidden."""
+    keep: a button in it (Undo). It can stand there alone, and goes with the message when the time is up."""
     def __init__(self, box, label, card, keep=None):
         super().__init__(box)
         self.box, self.label, self.card, self.keep = box, label, card, keep
@@ -566,10 +566,9 @@ class FloatingMessage(QObject):
         self.place()
 
     def time_up(self):
-        if self.keep is None:
-            self.box.hide()
-        else:
-            self.show("", 0)
+        if self.keep is not None:
+            self.keep.hide()
+        self.show("", 0)
 
     def count_down(self):
         if self.seconds and self.card.isVisible() and not self.box.isHidden() and not self.box.underMouse():

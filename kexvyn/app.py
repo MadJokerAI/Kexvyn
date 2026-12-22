@@ -730,6 +730,7 @@ class MainWindow(QObject):
                  # a window that was never shown keeps the page that was open before
                  "last_page": self.last_page if self.viewer_only else self.page_name(),
                  "when_done": self.when_done, "back_to_gallery": self.back_to_gallery,
+                 "message_seconds": self.gallery.undo_seconds,
                  "metadata_start": self.metadata_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
                  "merge_also_gallery": self.merge_also_gallery,
@@ -872,6 +873,8 @@ class MainWindow(QObject):
             self.start_page = data["start_page"]
         if data.get("when_done") in settings_choices.values("whenDoneCombo"):
             self.when_done = data["when_done"]
+        if data.get("message_seconds") in settings_choices.values("messageTimeCombo"):
+            self.gallery.undo_seconds = data["message_seconds"]
         if isinstance(data.get("back_to_gallery"), bool):
             self.back_to_gallery = data["back_to_gallery"]
         if data.get("last_page") in PAGE_BUTTONS:
@@ -1093,6 +1096,10 @@ class MainWindow(QObject):
         if what == "sound":
             self.play_done_sound()  # so you hear what it is
 
+    def pick_message_time(self, seconds):
+        self.gallery.undo_seconds = seconds  # the Feed's too
+        self.save_timer.start()
+
     def pick_back_to_gallery(self, on):
         self.back_to_gallery = on
         self.save_timer.start()
@@ -1220,6 +1227,7 @@ class MainWindow(QObject):
             for combo, picked in ((dialog.themeCombo, self.pick_theme),
                                   (dialog.startPageCombo, self.pick_start_page),
                                   (dialog.whenDoneCombo, self.pick_when_done),
+                                  (dialog.messageTimeCombo, self.pick_message_time),
                                   (dialog.metadataStartCombo, self.pick_metadata_start),
                                   (dialog.promptSettingsCombo, self.pick_prompt_settings),
                                   (dialog.gallerySettingsCombo, self.pick_gallery_settings),
@@ -1273,6 +1281,7 @@ class MainWindow(QObject):
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
                              (dialog.whenDoneCombo, self.when_done), (dialog.metadataStartCombo, self.metadata_start),
+                             (dialog.messageTimeCombo, self.gallery.undo_seconds),
                              (dialog.promptSettingsCombo, self.prompt_settings),
                              (dialog.gallerySettingsCombo, self.gallery.settings_mode),
                              (dialog.feedSettingsCombo, self.feed.settings_mode),

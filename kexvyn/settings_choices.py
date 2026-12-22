@@ -22,6 +22,7 @@ CHOICES = {
         ("nothing", "Do nothing", "Only the Start button and the list show that it is done"),
         ("sound", "Play a sound", "A short, soft sound. Choose it to hear it"),
         ("folder", "Open the folder", "Opens the folder with the saved file selected. For several files, the last one's folder")),
+    "messageTimeCombo": tuple((seconds, f"{seconds} seconds", "") for seconds in (5, 10, 20, 30, 60)),
     "metadataStartCombo": (
         ("last", "Same as last time", "As you left it when Kexvyn was closed"),
         ("Keep", "Always Keep", "Starts on Keep: the original metadata stays in the saved files"),

@@ -1393,7 +1393,7 @@ class FeedPage(QObject):
         there is something to put back, and for longer. Ctrl+Z works after that too."""
         undo = undo and bool(self.deleted)
         self.ui.feedUndoButton.setVisible(undo)
-        self.message.show(text, 0 if busy else 10 if undo else 5)
+        self.message.show(text, 0 if busy else self.gallery.undo_seconds if undo else 5)
 
     # ----- the Gallery
     def show_galleries(self):

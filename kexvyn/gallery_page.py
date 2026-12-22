@@ -279,6 +279,8 @@ class GalleryPage(QObject):
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
         self.view = "", ""  # category, subcategory
         self.removed = []  # for undo: (gallery, what its remove() returned)
+        self.undo_offered = False  # the Undo button is there for a while after something was removed
+        self.undo_seconds = 10  # how long, and its message: chosen in Settings
         self.everywhere = False  # searching every gallery folder, with All folders
         self.others = {}  # folder -> Gallery, for the other folders' items found while searching
         self.problem = ""
@@ -417,8 +419,9 @@ class GalleryPage(QObject):
         self.export_how = "file"  # the last choice: "file", "all" or "zip"
         ui.galleryUndoButton.clicked.connect(self.undo)
         ui.galleryUndoButton.hide()
-        # messages float over the bottom of the list; Undo stays there while there is something to put back
+        # messages float over the bottom of the list, with Undo for a while when there is something to put back
         self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton)
+        self.message.timer.timeout.connect(self.undo_time_up)
         self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
@@ -616,8 +619,14 @@ class GalleryPage(QObject):
 
     # ----- helpers
     def say(self, text):
-        """A message for a few seconds, longer with Undo beside it. One ending in … stays until the next."""
-        self.message.show(text, 0 if text.endswith("…") else 10 if self.removed else 5)
+        """A message for a few seconds, with Undo beside it for longer when there is something to put back. One
+        ending in … stays until the next."""
+        self.undo_offered = bool(self.removed)
+        self.ui.galleryUndoButton.setVisible(self.undo_offered)
+        self.message.show(text, 0 if text.endswith("…") else self.undo_seconds if self.undo_offered else 5)
+
+    def undo_time_up(self):
+        self.undo_offered = False  # Ctrl+Z still puts it back
 
     def complain(self, text):
         QMessageBox.warning(over(self.ui), "Gallery", str(text))
@@ -1434,7 +1443,7 @@ class GalleryPage(QObject):
         own = bool(sub) or bool(category) and not same(category, NO_CATEGORY)
         ui.renameCategoryButton.setEnabled(own)
         ui.deleteCategoryButton.setEnabled(own)
-        ui.galleryUndoButton.setVisible(bool(self.removed))
+        ui.galleryUndoButton.setVisible(self.undo_offered and bool(self.removed))
         self.message.update()
         if ui.galleryUndoButton.property("highlight") != bool(self.removed):
             ui.galleryUndoButton.setProperty("highlight", bool(self.removed))
@@ -2172,6 +2181,7 @@ class GalleryPage(QObject):
         if self.selected in ids:
             self.selected = None
         self.change(remove)
+        self.say("")  # the Undo button, on this page
         return done
 
     def undo(self):

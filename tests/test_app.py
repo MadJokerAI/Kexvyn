@@ -2703,11 +2703,13 @@ class AppTest(unittest.TestCase):
         self.assertEqual(card.mapTo(ui.galleryPage, card.rect().bottomLeft()).y(), ui.galleryPage.height() - 1)
         self.assertTrue(box.isVisible() and card.rect().contains(box.geometry()))
         self.assertEqual((message.timer.isActive(), message.timer.interval()), (True, 10000))
-        message.timer.timeout.emit()  # the time is up
-        self.assertTrue(ui.galleryStatus.isHidden() and ui.galleryUndoButton.isVisible())
-        self.assertLess(box.width(), 120)
-        for _ in range(2):
-            self.click(ui.galleryUndoButton)
+        message.timer.timeout.emit()  # the time is up: the message and Undo both go
+        self.assertTrue(box.isHidden() and ui.galleryUndoButton.isHidden())
+        ui.galleryList.setCurrentRow(0)
+        self.assertTrue(ui.galleryUndoButton.isHidden())  # it stays away
+        self.window.gallery.undo()  # as Ctrl+Z does; Undo is back for the one before
+        self.assertTrue(ui.galleryUndoButton.isVisible())
+        self.click(ui.galleryUndoButton)
         self.gallery_idle()
         self.assertEqual(self.rows(), ["0001", "0002", "0003"])
         self.assertEqual(json.loads((root / "gallery.json").read_text()), before)
@@ -2725,6 +2727,26 @@ class AppTest(unittest.TestCase):
         self.assertTrue((root / "0004/c.png").is_file() and (root / "0003/d.png").is_file())
         self.assertEqual(self.boxes, [])
         self.assertEqual(list(self.bin.iterdir()), [])  # taken back, with Windows' notes about them
+
+    def test_the_time_the_undo_message_stays_is_chosen_in_settings(self):
+        window = self.window
+        self.assertEqual(window.gallery.undo_seconds, 10)
+        window.show_app_settings()
+        combo = window.settings_dialog.messageTimeCombo
+        self.assertEqual(combo.currentData(), 10)
+        combo.setCurrentIndex(combo.findData(30))
+        combo.activated.emit(combo.currentIndex())
+        window.settings_dialog.accept()
+        self.open_gallery()
+        self.gallery_add(self.picture("a.png"))
+        self.ui.galleryList.setCurrentRow(0)
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda *a: True):
+            self.click(self.ui.galleryRemoveButton)
+        self.gallery_idle()
+        self.assertEqual(window.gallery.message.timer.interval(), 30_000)
+        window.save_state()
+        self.restart()
+        self.assertEqual(self.window.gallery.undo_seconds, 30)
 
     def test_gallery_without_a_recycle_bin(self):
         ui, root = self.ui, self.open_gallery()
