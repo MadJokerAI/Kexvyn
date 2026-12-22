@@ -1,6 +1,7 @@
 """A picture or clip opened from outside (outside.py): only the viewer shows, and Kexvyn ends when it is closed."""
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from kexvyn import app as kexvyn_app  # noqa: E402
 from kexvyn import gallery_page, outside, widgets  # noqa: E402
+from kexvyn.gallery import IMAGE_EXTS  # noqa: E402
+from kexvyn.video import VIDEO_EXTS  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -167,6 +170,14 @@ class OutsideTest(unittest.TestCase):
         viewer.close()
         QTest.qWait(600)
         self.assertEqual(self.quits, [])
+
+    def test_the_installer_offers_open_with_for_every_type(self):
+        script = (Path(__file__).resolve().parent.parent / "packaging" / "installer.iss").read_text(encoding="utf-8")
+        for progid, types in (("Kexvyn.Picture", IMAGE_EXTS), ("Kexvyn.Clip", VIDEO_EXTS)):
+            listed = re.findall(r'Classes\\(\.\w+)\\OpenWithProgids"; ValueType: string; ValueName: "' + re.escape(progid), script)
+            self.assertEqual(sorted(listed), sorted(types))
+        supported = re.findall(r'SupportedTypes"; ValueType: string; ValueName: "(\.\w+)"', script)
+        self.assertEqual(sorted(supported), sorted(IMAGE_EXTS + VIDEO_EXTS))
 
     def test_the_start_arguments(self):
         picture = str(self.pictures / "p1.png")

@@ -26,6 +26,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 CloseApplications=yes
 RestartApplications=no
+; tells Explorer to read the "Open with" entries again
+ChangesAssociations=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -40,6 +42,53 @@ Source: "..\dist\Kexvyn\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdir
 [Icons]
 Name: "{group}\Kexvyn"; Filename: "{app}\Kexvyn.exe"
 Name: "{autodesktop}\Kexvyn"; Filename: "{app}\Kexvyn.exe"; Tasks: desktopicon
+
+; "Open with": Kexvyn is offered for pictures and clips. It never becomes the default by itself: that is the
+; user's choice in Windows. Uninstalling takes all of it away again. HKA: the registry of this user.
+; The file types are those of IMAGE_EXTS (gallery.py) and VIDEO_EXTS (video.py); a test compares them.
+[Registry]
+Root: HKA; Subkey: "Software\Classes\Kexvyn.Picture"; ValueType: string; ValueData: "Picture"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Kexvyn.Picture\DefaultIcon"; ValueType: string; ValueData: "{app}\Kexvyn.exe,0"
+Root: HKA; Subkey: "Software\Classes\Kexvyn.Picture\shell\open\command"; ValueType: string; ValueData: """{app}\Kexvyn.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Kexvyn.Clip"; ValueType: string; ValueData: "Video clip"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Kexvyn.Clip\DefaultIcon"; ValueType: string; ValueData: "{app}\Kexvyn.exe,0"
+Root: HKA; Subkey: "Software\Classes\Kexvyn.Clip\shell\open\command"; ValueType: string; ValueData: """{app}\Kexvyn.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Kexvyn"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\shell\open\command"; ValueType: string; ValueData: """{app}\Kexvyn.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Picture"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".png"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Picture"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".jpg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Picture"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".jpeg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Picture"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".webp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.bmp\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Picture"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".bmp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.gif\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Picture"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".gif"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".mpg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".mpeg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".flv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "Kexvyn.Clip"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\Kexvyn.exe\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""
 
 [Run]
 Filename: "{app}\Kexvyn.exe"; Description: "{cm:LaunchProgram,Kexvyn}"; Flags: nowait postinstall skipifsilent
