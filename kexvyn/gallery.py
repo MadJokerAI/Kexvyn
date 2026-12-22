@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -593,6 +594,45 @@ class Gallery:
                             self._update_info(item["id"], seconds=seconds)
                             changed = True
         return changed
+
+    def refile(self, item_id, category, subcategory="", times=None):
+        """Move an item to another category, and with times make a clip's thumbnails again from those moments.
+        The file itself is not touched. Returns (category, subcategory) as they are spelled in the list."""
+        folder = self.root / item_id
+        if times:
+            item = next((item for item in self.load()["items"] if item["id"] == item_id), None)
+            if item is None:
+                raise ValueError("That item is no longer in the gallery.")
+            self._new_thumbs(self.media(item), folder, times)
+        with self._lock:
+            data = self.load()
+            item = next((item for item in data["items"] if item["id"] == item_id), None)
+            if item is None:
+                raise ValueError("That item is no longer in the gallery.")
+            category = self._ensure(data["categories"], category or NO_CATEGORY)
+            subs = data["subcategories"].setdefault(category, [])
+            subcategory = self._ensure(subs, subcategory) if subcategory else ""
+            changes = {}
+            if (category, subcategory) != (item["category"], item["subcategory"]):
+                changes = {"category": category, "subcategory": subcategory}
+                item.update(changes)
+                self._save(data)
+            if times:
+                changes["thumb_at"] = times
+            if changes:
+                self._update_info(item_id, **changes)
+        return category, subcategory
+
+    @staticmethod
+    def _new_thumbs(media, folder, times):
+        """All three are made first and only then swapped in, so a failure leaves the old ones."""
+        with tempfile.TemporaryDirectory(prefix="new-thumbs-", dir=folder) as temp:
+            made = [Path(temp) / name for name in THUMBS]
+            for dest, at in zip(made, times):
+                if not (grab_frame(media, dest, at) or grab_frame(media, dest, 0)):
+                    raise ValueError(f"No picture could be taken from {media.name}. Its thumbnails are as they were.")
+            for dest in made:
+                os.replace(dest, folder / dest.name)
 
     def uses_system_trash(self):
         return system_trash_usable(self.root)

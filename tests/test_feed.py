@@ -712,6 +712,66 @@ class FeedTest(unittest.TestCase):
         v.close()
         self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)  # only read
 
+    def test_category_and_thumbnails_of_a_saved_item(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.make_gallery()
+        clip = self.output / "b.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=4", clip)
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", [0.5, 2.0, 3.8])):
+            page.add([str(clip)])
+            self.gallery_idle()
+        folder = root / "0001"
+        self.click(ui.galleryPageButton)
+        self.assertIn("thumbnails", ui.galleryFilingButton.toolTip())
+
+        def files():
+            return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        before, seen = files(), []
+
+        def answer(change):
+            def ask(dialog):
+                seen.append([slider.value() for slider in dialog.sliders])
+                return change(dialog)
+            return patch.object(gallery_page.AddDialog, "ask", ask)
+        with answer(lambda dialog: None):  # Cancel
+            self.click(ui.galleryFilingButton)
+        self.assertEqual(seen[-1], [5, 20, 38])  # starts at the moments picked before
+        with answer(lambda dialog: ("Animals", "", dialog.times())):  # Save with nothing changed
+            self.click(ui.galleryFilingButton)
+        self.assertEqual(files(), before)
+        with answer(lambda dialog: ("Cars", "Red", [1.0, 2.5, 3.0])):
+            self.click(ui.galleryFilingButton)
+        after = files()
+        changed = {name for name in after if after[name] != before.get(name)}
+        self.assertEqual(changed, {"gallery.json", "gallery.json.bak", "0001/info.json", "0001/thumb.jpg",
+                                   "0001/thumb_mid.jpg", "0001/thumb_end.jpg"})
+        self.assertEqual(set(after), set(before))  # nothing added or left over
+        info = json.loads((folder / "info.json").read_text(encoding="utf-8"))
+        self.assertEqual((info["category"], info["subcategory"], info["thumb_at"]), ("Cars", "Red", [1.0, 2.5, 3.0]))
+        item = page.current()
+        self.assertEqual((item["category"], item["subcategory"]), ("Cars", "Red"))  # still selected
+        self.assertIn("Red", page.data["subcategories"]["Cars"])
+        # a frame that can't be taken: the old thumbnails stay
+        with patch.object(gallery, "grab_frame", lambda *a, **k: False), answer(lambda dialog: ("Cars", "", [0.1, 0.2, 0.3])):
+            self.click(ui.galleryFilingButton)
+        self.assertEqual(files(), after)
+        self.assertIn("No picture could be taken", self.boxes.pop())
+
+    def test_a_picture_is_moved_to_another_category(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.make_gallery()
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+            page.add([str(self.picture("a.png"))])
+            self.gallery_idle()
+        self.click(ui.galleryPageButton)
+        page.view = "Animals", ""
+        page.refresh()
+        thumb = (root / "0001" / "thumb.jpg").read_bytes()
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Cars", "", dialog.times())):
+            self.click(ui.galleryFilingButton)
+        self.assertEqual((page.view, page.current()["category"]), (("Cars", ""), "Cars"))  # the view follows it
+        self.assertEqual((root / "0001" / "thumb.jpg").read_bytes(), thumb)
+
     def test_gallery_opens_files_in_the_viewer(self):
         ui, page = self.ui, self.window.gallery
         root = self.make_gallery()

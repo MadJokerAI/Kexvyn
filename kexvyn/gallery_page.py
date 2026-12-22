@@ -136,7 +136,8 @@ class Task(QThread):
 class AddDialog(QObject):
     """Asks for a category, and for one video also which three frames to show."""
 
-    def __init__(self, parent, paths, data, category, subcategory):
+    def __init__(self, parent, paths, data, category, subcategory, at=None):
+        """at: the three moments picked before, for an item that is in the gallery already."""
         super().__init__()
         self.ui = ui = load_ui("gallery_add.ui", parent)
         self.path, self.data = paths[0], data
@@ -160,15 +161,18 @@ class AddDialog(QObject):
         ui.framesBox.setVisible(self.pick_frames)
         self.timers = []
         if self.pick_frames:
-            for index, at in enumerate(default_times(seconds)):
+            if not (isinstance(at, list) and len(at) == 3 and all(isinstance(t, (int, float)) for t in at)):
+                at = default_times(seconds)
+            for index, moment in enumerate(at):
                 timer = QTimer(self, singleShot=True, interval=200)  # wait until the slider rests
                 timer.timeout.connect(lambda i=index: self.grab(i))
                 self.timers.append(timer)
                 slider = self.sliders[index]
                 slider.setRange(0, int(max(0, seconds - 0.1) * 10))  # tenths of a second
-                slider.setValue(round(at * 10))
+                slider.setValue(round(moment * 10))
                 slider.valueChanged.connect(lambda _value, i=index: self.moved(i))
                 self.moved(index)
+        self.first_times = self.times()  # as the window opened, to tell whether a slider was moved
         ui.adjustSize()
 
     def show_subcategories(self, *_):
@@ -271,6 +275,7 @@ class GalleryPage(QObject):
         wrap_buttons(ui.galleryItemButtons)
         ui.galleryOpenButton.clicked.connect(lambda: self.open_item(alone=True))
         ui.galleryEditButton.clicked.connect(self.edit_item)
+        ui.galleryFilingButton.clicked.connect(self.edit_filing)
         ui.galleryNoteButton.clicked.connect(lambda: self.send_item(
             lambda path: self.noteWanted.emit([path], ui.galleryNoteButton)))
         ui.galleryPromptButton.clicked.connect(lambda: self.send_item(
@@ -1125,8 +1130,11 @@ class GalleryPage(QObject):
             ui.galleryUndoButton.style().polish(ui.galleryUndoButton)
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
-                       ui.galleryPromptButton, ui.galleryRemoveButton):
+                       ui.galleryPromptButton, ui.galleryRemoveButton, ui.galleryFilingButton):
             button.setEnabled(item is not None)
+        clip = bool(item) and is_video(item.get("file") or "")
+        ui.galleryFilingButton.setToolTip("Category and thumbnails: move this item, or pick other frames to show"
+                                          if clip else "Category: move this item")
         info = self.gallery_of(item).details(item) if item else {}
         ui.galleryTitle.setText(f"{item['id']}   {item.get('file', '')}" if item else "Nothing selected")
         if item and item.get("root"):  # found in another gallery folder
@@ -1449,6 +1457,42 @@ class GalleryPage(QObject):
             self.fill_versions(self.current())  # read again: the list now has the new name
             self.version_picked()
             self.say(f"Renamed the version to {renamed[0]}")
+
+    def edit_filing(self):
+        """The category and subcategory of the selected item, and for a clip which three frames it shows."""
+        item = self.current()
+        if not item:
+            return
+        gallery = self.gallery_of(item)
+        media = gallery.media(item)
+        if not media.is_file():
+            self.complain(f"{media.name} is no longer there.")
+            return
+        try:
+            data = gallery.load()
+        except (OSError, ValueError) as exc:
+            self.complain(exc)
+            return
+        dialog = AddDialog(over(self.ui), [str(media)], data, item["category"], item["subcategory"],
+                           gallery.info(item["id"]).get("thumb_at"))
+        clip = is_video(media)
+        dialog.ui.setWindowTitle("Category and thumbnails" if clip else "Category")
+        answer = dialog.ask()
+        if answer is None:
+            return
+        category, sub, times = answer
+        folder = gallery.root / item["id"]
+        if times == dialog.first_times and all((folder / name).is_file() for name in THUMBS):
+            times = None  # not moved: the thumbnails stay as they are
+        self.selected = self.key(item)
+
+        def refile():
+            place = gallery.refile(item["id"], category, sub, times)
+            # follow it, when the category shown no longer has it
+            if self.view[0] and place[0] != self.view[0] or self.view[1] and place[1] != self.view[1]:
+                self.view = place
+        if self.change(refile):
+            self.say(f"Saved {item['id']}")
 
     def show_metadata(self):
         item = self.current()
