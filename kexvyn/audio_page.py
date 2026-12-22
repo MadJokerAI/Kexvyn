@@ -6,14 +6,15 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QObject, QSize, QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle
 
-from . import audio_library, category_list, gallery, highlight
+from . import audio_library, category_list, gallery, highlight, theme
 from .category_list import CategoryList
 from .gallery import TRASH_NAME, trash_file, untrash_file
-from .gallery_page import show_in_folder
+from .gallery_page import Task, show_in_folder
 from .notes_page import SAVE_PAUSE, when
 from .timeline import MUSIC_TYPES
 from .widgets import load_ui, over
@@ -27,20 +28,29 @@ def length_text(seconds):
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
-def card_picture(sound):
-    """A dark field with a note and the kind of file."""
+def card_picture(sound, shape=None):
+    """A dark field with the sound's shape, or until that is read a note and the kind of file."""
     field = QPixmap(PICTURE)
     field.fill(QColor("#0e0f12"))
     painter = QPainter(field)
-    painter.setPen(QColor("#2dd4bf"))
-    font = QFont(painter.font())
-    font.setPixelSize(30)
-    painter.setFont(font)
-    painter.drawText(field.rect().adjusted(0, 0, 0, -16), Qt.AlignmentFlag.AlignCenter, "♫")
-    font.setPixelSize(12)
-    painter.setFont(font)
-    painter.setPen(QColor("#8b93a3"))
-    painter.drawText(field.rect().adjusted(0, 40, 0, 0), Qt.AlignmentFlag.AlignCenter, sound.sound().suffix.lstrip(".").upper())
+    colour = QColor("#2dd4bf")
+    if shape:
+        left, width, middle = 8, PICTURE.width() - 16, PICTURE.height() / 2
+        for number, value in enumerate(shape):
+            high = max(1.0, value * (PICTURE.height() - 16))
+            painter.fillRect(QRectF(left + number * width / len(shape), middle - high / 2,
+                                    max(1.0, width / len(shape) - 0.6), high), colour)
+    else:
+        painter.setPen(colour)
+        font = QFont(painter.font())
+        font.setPixelSize(30)
+        painter.setFont(font)
+        painter.drawText(field.rect().adjusted(0, 0, 0, -16), Qt.AlignmentFlag.AlignCenter, "♫")
+        font.setPixelSize(12)
+        painter.setFont(font)
+        painter.setPen(QColor("#8b93a3"))
+        painter.drawText(field.rect().adjusted(0, 40, 0, 0), Qt.AlignmentFlag.AlignCenter,
+                         sound.sound().suffix.lstrip(".").upper())
     painter.end()
     icon = QIcon(field)
     icon.addPixmap(field, QIcon.Mode.Selected)  # not tinted when it is selected
@@ -62,6 +72,11 @@ class AudioPage(CategoryList, QObject):
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.notes_timer.timeout.connect(self.save_notes)
+        self.shapes = {}  # a sound's folder as text -> its shape, for the cards
+        self.wanted = []  # sounds whose shape is still to be read, one at a time
+        self.task = None  # the one being read
+        self.playing_of = ""  # the folder of the sound the player holds, as text; "" when it holds none
+        self.start_at = 0  # where to start in it, in milliseconds, once it is loaded
         ui.audioNotesEdit.textChanged.connect(self.notes_typed)
         for box in (ui.audioNotesEdit, ui.audioSearchEdit):
             box.setAcceptDrops(False)  # a dropped file is added to the page (app.py), not put in as text
@@ -81,6 +96,19 @@ class AudioPage(CategoryList, QObject):
         ui.audioSplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         self.widths = ""  # where the divider was left, as Qt writes it down
         cards.currentItemChanged.connect(lambda *_: self.show_buttons())
+        self.output = QAudioOutput(self)  # its volume is only set while playing: elsewhere it froze Linux
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(self.output)
+        self.player.positionChanged.connect(lambda _ms: self.show_time())
+        self.player.playbackStateChanged.connect(lambda _state: self.show_playing())
+        self.player.mediaStatusChanged.connect(self.status_changed)
+        ui.audioPlayButton.clicked.connect(self.play_pause)
+        ui.audioSeekSlider.valueChanged.connect(self.seek)
+        ui.audioSeekSlider.installEventFilter(self)  # a click goes to that moment
+        ui.audioVolumeSlider.valueChanged.connect(self.set_volume)
+        cards.itemDoubleClicked.connect(lambda _card: self.play_from_start())
+        QShortcut(QKeySequence(Qt.Key.Key_Space), cards, self.play_pause, context=Qt.ShortcutContext.WidgetShortcut)
+        theme.set_icon(ui.audioPlayButton, "play")
         ui.audioAddButton.clicked.connect(self.pick_files)
         ui.audioRenameButton.clicked.connect(self.rename)
         ui.audioFolderButton.clicked.connect(self.show_folder)
@@ -140,7 +168,8 @@ class AudioPage(CategoryList, QObject):
         splitter = self.ui.audioSplitter
         if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
             self.widths = splitter.saveState().toBase64().toStdString()
-        return {"audio_folder": self.chosen, "audio_split": self.widths}
+        return {"audio_folder": self.chosen, "audio_split": self.widths,
+                "audio_volume": self.ui.audioVolumeSlider.value()}
 
     def restore(self, data):
         split = data.get("audio_split")
@@ -149,6 +178,8 @@ class AudioPage(CategoryList, QObject):
             self.ui.audioSplitter.restoreState(QByteArray.fromBase64(split.encode()))
         if isinstance(data.get("audio_folder"), str):
             self.chosen = data["audio_folder"]
+        if type(data.get("audio_volume")) is int:
+            self.ui.audioVolumeSlider.setValue(data["audio_volume"])  # the slider keeps it within 0 to 100
 
     # ----- the cards
     def say(self, text):
@@ -180,7 +211,8 @@ class AudioPage(CategoryList, QObject):
         cards.blockSignals(True)
         cards.clear()
         for sound in shown:
-            item = QListWidgetItem(card_picture(sound), "")
+            shape = self.shape_of(sound)
+            item = QListWidgetItem(card_picture(sound, shape), "")
             item.setData(FOLDER_ROLE, str(sound.folder))
             self.name_card(item, sound)
             cards.addItem(item)
@@ -191,10 +223,12 @@ class AudioPage(CategoryList, QObject):
         cards.blockSignals(False)
         cards.setVisible(bool(shown))
         ui.audioNotesEdit.setVisible(bool(shown))
+        ui.audioPlayer.setVisible(bool(shown))
         ui.audioEmptyLabel.setVisible(not shown)
         ui.audioEmptyLabel.setText("No audio yet. Click + Add audio, or drop sound files here" if not self.sounds else
                                    "No audio found" if self.words else "No audio in this category")
         self.show_buttons()
+        self.read_next()
 
     def name_card(self, item, sound):
         there = sound.sound().is_file()
@@ -218,7 +252,136 @@ class AudioPage(CategoryList, QObject):
         ui.audioFolderButton.setEnabled(there)
         ui.audioFindButton.setVisible(bool(sound and sound.linked) and not there)
         ui.audioUndoButton.setVisible(bool(self.deleted))
+        if self.playing_of and (not sound or str(sound.folder) != self.playing_of):
+            self.stop()  # one sound at a time: the one now selected
+        elif not self.playing_of:
+            self.set_length(sound)
+        ui.audioPlayButton.setEnabled(there)
+        ui.audioSeekSlider.setEnabled(there)
         self.show_notes(sound)
+
+    # ----- the sounds' shapes, read in the background
+    def shape_of(self, sound):
+        """The shape when it is known. Otherwise None, and it is put in the line to be read."""
+        key = str(sound.folder)
+        if key not in self.shapes:
+            shape = audio_library.kept_shape(sound)
+            if shape is None:
+                waiting = self.wanted + ([self.task.sound] if self.task else [])
+                if sound.sound().is_file() and all(str(other.folder) != key for other in waiting):
+                    self.wanted.append(sound)
+                return None
+            self.shapes[key] = shape
+        return self.shapes[key]
+
+    def read_next(self):
+        if self.task is not None or not self.wanted:
+            return
+        sound = self.wanted.pop(0)
+        self.task = Task(lambda: audio_library.read_shape(sound), self)
+        self.task.sound = sound
+        self.task.done.connect(self.shape_read)
+        self.task.start()
+
+    def shape_read(self, task):
+        task.wait()
+        self.task = None
+        key = str(task.sound.folder)
+        self.shapes[key] = task.result or []  # [] when it can't be read: the note stays, and no second try
+        cards = self.ui.audioList
+        for row in range(cards.count()):
+            if cards.item(row).data(FOLDER_ROLE) == key:
+                cards.item(row).setIcon(card_picture(task.sound, self.shapes[key]))
+        self.read_next()
+
+    # ----- the player. It only listens: the file is never changed
+    def play_pause(self):
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.player.pause()
+            return
+        sound = self.current()
+        if not sound or not sound.sound().is_file():
+            return
+        self.output.setVolume(self.ui.audioVolumeSlider.value() / 100)
+        line = self.ui.audioSeekSlider
+        if not self.playing_of:
+            if line.value() >= line.maximum() - 200:  # left at the end: from the start again
+                line.setValue(0)
+            self.start_at = self.ui.audioSeekSlider.value()
+            self.playing_of = str(sound.folder)
+            self.player.setSource(QUrl.fromLocalFile(str(sound.sound())))
+        self.player.play()
+
+    def play_from_start(self):
+        self.stop()
+        self.ui.audioSeekSlider.setValue(0)
+        self.play_pause()
+
+    def stop(self):
+        """Silence, and let go of the file, so it can be deleted or moved."""
+        self.playing_of, self.start_at = "", 0
+        if not self.player.source().isEmpty():
+            self.player.stop()
+            self.player.setSource(QUrl())
+        self.set_length(self.current())
+        self.show_playing()
+
+    def status_changed(self, status):
+        loaded = (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia)
+        if self.start_at and status in loaded:
+            at, self.start_at = self.start_at, 0
+            self.player.setPosition(at)  # it can't be set before the file is loaded
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
+            QTimer.singleShot(0, self.ui, self.ended)  # not from inside the player's own signal
+
+    def ended(self):
+        self.stop()
+        self.ui.audioSeekSlider.setValue(0)
+
+    def set_volume(self, value):
+        self.ui.audioVolumeValue.setText(f"{value}%")
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.output.setVolume(value / 100)
+
+    def set_length(self, sound):
+        """The line at the start, as long as this sound."""
+        line = self.ui.audioSeekSlider
+        length = round(sound.seconds * 1000) if sound else 0
+        kept = line.value() if line.property("of") == (str(sound.folder) if sound else "") else 0
+        line.setProperty("of", str(sound.folder) if sound else "")
+        line.blockSignals(True)
+        line.setRange(0, length)
+        line.setPageStep(10_000)
+        line.setSingleStep(1000)
+        line.setValue(kept)
+        line.blockSignals(False)
+        self.show_clock()
+
+    def seek(self, at):
+        """The user moved the line."""
+        if self.playing_of:
+            if self.start_at:
+                self.start_at = at
+            else:
+                self.player.setPosition(at)
+        self.show_clock()
+
+    def show_time(self):
+        """The player moved on: so does the line, unless it is being dragged."""
+        line = self.ui.audioSeekSlider
+        if self.playing_of and not self.start_at and not line.isSliderDown():
+            line.blockSignals(True)
+            line.setValue(self.player.position())
+            line.blockSignals(False)
+            self.show_clock()
+
+    def show_clock(self):
+        line = self.ui.audioSeekSlider
+        self.ui.audioTimeLabel.setText(f"{length_text(line.value() / 1000)} / {length_text(line.maximum() / 1000)}")
+
+    def show_playing(self):
+        playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        theme.set_icon(self.ui.audioPlayButton, "pause" if playing else "play")
 
     # ----- notes about the selected one
     def show_notes(self, sound):
@@ -256,6 +419,10 @@ class AudioPage(CategoryList, QObject):
     def shut_down(self):
         """The program is closing: keep what was typed in the last moment."""
         self.save_notes()
+        self.stop()
+        self.wanted.clear()
+        if self.task is not None:
+            self.task.wait()
 
     # ----- adding
     def pick_files(self):
@@ -334,6 +501,7 @@ class AudioPage(CategoryList, QObject):
                                               str(sound.sound().parent), FILTER)
         if path:
             sound.linked = str(Path(path).resolve())
+            self.shapes.pop(str(sound.folder), None)
             self.write(sound)
             self.reload(sound.folder)
 
@@ -350,6 +518,7 @@ class AudioPage(CategoryList, QObject):
         if QMessageBox.question(self.ui, "Delete audio", question) != QMessageBox.StandardButton.Yes:
             return
         self.save_notes()  # so it is whole when it is put back
+        self.stop()  # or the file is held, and can't be moved
         try:
             if bin_there:
                 self.deleted.append((trash_file(sound.folder), str(sound.folder), name))
@@ -359,6 +528,7 @@ class AudioPage(CategoryList, QObject):
             QMessageBox.warning(self.ui, "Delete audio", f"{name}: {exc}")
         else:
             self.noted = None
+            self.shapes.pop(str(sound.folder), None)  # a new one may get this number
             self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”")
         self.reload()
 
@@ -402,5 +572,12 @@ class AudioPage(CategoryList, QObject):
         self.sounds = audio_library.load_all(self.chosen) if self.chosen else []
         self.categories = category_list.categories(self.chosen, self.sounds) if self.chosen else {}
 
-    def eventFilter(self, _watched, event):
+    def eventFilter(self, watched, event):
+        line = self.ui.audioSeekSlider
+        if watched is line:
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                # the handle jumps to the click, and is then dragged from there as usual
+                line.setValue(QStyle.sliderValueFromPosition(line.minimum(), line.maximum(),
+                                                             round(event.position().x()), line.width()))
+            return False
         return self.card_over_tree(event)

@@ -10,17 +10,21 @@ the sound, or only where the user's own file is ("linked"). The user's files are
                              its copy's name in "files", or the user's own file in "linked"
             audio.json.bak   a copy of it, so a deleted or damaged audio.json loses nothing
             song.mp3         the copy (not there for a linked sound)
+            shape.json       how loud it is along the way, for drawing it; made again if it is lost
 """
+import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from . import notes, video
+from . import audio_track, notes, video
 from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, free_path
 
 AUDIO_FOLDER = "Audio"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Audio"  # the one suggested the first time, in Documents
+SHAPE_FILE = "shape.json"  # the sound's shape, so it is read from the sound only once
+BARS = 90  # how many bars the shape on a card has
 
 
 @dataclass
@@ -97,3 +101,33 @@ def add(root, source, linked, category="", subcategory=""):
         shutil.rmtree(entry.folder, ignore_errors=True)  # the folder just made, with half a copy in it
         raise
     return entry
+
+
+def bars(peaks, count=BARS):
+    """These loudness values as count bars, the loudest one 1."""
+    if not peaks:
+        return []
+    found = [max(peaks[i * len(peaks) // count:max((i + 1) * len(peaks) // count, i * len(peaks) // count + 1)])
+             for i in range(count)]
+    loudest = max(found) or 1.0
+    return [round(value / loudest, 3) for value in found]
+
+
+def kept_shape(entry):
+    """The shape read before, or None when there is none for the file as it is now."""
+    data = notes.read(entry.folder / SHAPE_FILE)
+    try:
+        if data and data.get("size") == entry.sound().stat().st_size and isinstance(data.get("bars"), list):
+            return [min(1.0, max(0.0, float(value))) for value in data["bars"]]
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def read_shape(entry):
+    """Read the shape from the sound (FFmpeg, a moment for a long one) and keep it. Run in the background."""
+    size = entry.sound().stat().st_size
+    found = bars(audio_track.peaks(entry.sound()))
+    if found and entry.folder.is_dir():  # it may have been deleted meanwhile
+        (entry.folder / SHAPE_FILE).write_text(json.dumps({"size": size, "bars": found}), encoding="utf-8")
+    return found

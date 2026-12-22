@@ -1663,6 +1663,7 @@ class MainWindow(QObject):
             self.audio_page.shown()
         else:
             self.audio_page.save_notes()
+            self.audio_page.stop()  # no sound from a page that isn't seen
         if page is self.notes.ui:
             self.notes.shown()
         else:

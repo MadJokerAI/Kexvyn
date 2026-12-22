@@ -4,6 +4,7 @@
  <widget class="QWidget" name="audioPage">
   <property name="styleSheet">
    <string notr="true">QPlainTextEdit#audioNotesEdit { padding: 6px 8px; }
+QWidget#audioPlayer { background: transparent; }
 QFrame#audioCategoriesCard, QFrame#audioCard { background: #1d2027; border-radius: 14px; }
 QTreeWidget#audioCategoriesTree::item { padding: 6px 4px; }
 QTreeWidget#audioCategoriesTree::item:selected { background: #2563eb; color: #ffffff; }
@@ -170,6 +171,53 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
        <widget class="QListWidget" name="audioList">
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="audioPlayer">
+        <layout class="QHBoxLayout" name="audioPlayerRow">
+         <property name="spacing"><number>10</number></property>
+         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QPushButton" name="audioPlayButton">
+           <property name="minimumSize"><size><width>44</width><height>32</height></size></property>
+           <property name="toolTip"><string>Play or pause (Space, or double-click a sound)</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="audioTimeLabel">
+           <property name="text"><string>0:00 / 0:00</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="audioSeekSlider">
+           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+           <property name="toolTip"><string>Click or drag to any moment</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="audioVolumeLabel">
+           <property name="text"><string>Volume</string></property>
+           <property name="muted" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="audioVolumeSlider">
+           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+           <property name="maximum"><number>100</number></property>
+           <property name="value"><number>80</number></property>
+           <property name="maximumSize"><size><width>110</width><height>16777215</height></size></property>
+           <property name="toolTip"><string>Only for listening: it never changes the file, or how loud it is in a video</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="audioVolumeValue">
+           <property name="text"><string>80%</string></property>
+           <property name="minimumSize"><size><width>38</width><height>0</height></size></property>
+           <property name="alignment"><set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set></property>
+          </widget>
+         </item>
+        </layout>
        </widget>
       </item>
       <item>

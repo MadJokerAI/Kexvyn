@@ -38,12 +38,13 @@ def draw_off_screen():
 
 draw_off_screen()
 
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QWidget
 
-from kexvyn import audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
+from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -3551,6 +3552,56 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(page.sounds), 2)
         self.assertEqual((song.read_bytes(), away.read_bytes()), (own[song], own[tone]))
         self.assertEqual(self.boxes, [])
+
+    def test_audio_page_shapes_and_player(self):
+        ui, window, page = self.ui, self.window, self.window.audio_page
+        self.click(ui.audioPageButton)
+        page.set_root(self.dir / "audio")
+        with patch.object(page, "ask_how", lambda paths: "copy"):
+            page.add_files([str(self.music("first.wav", seconds=20)), str(self.music("second.wav", seconds=4))])
+        wait_for(lambda: len(page.shapes) == 2 and page.task is None)
+        self.assertEqual([len(shape) for shape in page.shapes.values()], [audio_library.BARS] * 2)
+        self.assertEqual(len(list((self.dir / "audio").glob("*/shape.json"))), 2)
+        cards, line, player = page.ui.audioList, page.ui.audioSeekSlider, page.player
+        playing = lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        first = next(row for row in range(2) if cards.item(row).text().startswith("first"))
+        cards.setCurrentRow(first)
+        self.assertEqual((page.ui.audioTimeLabel.text(), player.source().isEmpty()), ("0:00 / 0:20", True))
+        line.setValue(5000)  # dragged before playing: it starts there
+        QTest.keyClick(cards, Qt.Key.Key_Space)
+        wait_for(lambda: playing() and player.position() >= 5000)
+        page.ui.audioVolumeSlider.setValue(30)
+        self.assertEqual(page.ui.audioVolumeValue.text(), "30%")
+        self.assertAlmostEqual(page.output.volume(), 0.3, delta=0.01)
+        line.setValue(12000)
+        wait_for(lambda: player.position() >= 12000)
+        self.click(page.ui.audioPlayButton)
+        self.assertFalse(playing())
+        line.setValue(20000)  # to the very end, then Play: from the start again
+        page.stop()
+        self.click(page.ui.audioPlayButton)
+        wait_for(playing)
+        self.assertLess(line.value(), 19000)
+        line.setValue(19700)  # it plays to its end and stops there, back at the start
+        wait_for(lambda: player.source().isEmpty() and line.value() == 0, 30)
+        self.click(page.ui.audioPlayButton)
+        wait_for(playing)
+        cards.setCurrentRow(1 - first)  # another sound: the first one is let go of
+        self.assertEqual((player.source().isEmpty(), page.ui.audioTimeLabel.text()), (True, "0:00 / 0:04"))
+        page.play_from_start()
+        wait_for(playing)
+        self.click(ui.videoPageButton)  # leaving the page stops it
+        self.assertTrue(player.source().isEmpty())
+        self.click(ui.audioPageButton)
+        page.play_from_start()
+        wait_for(playing)
+        with patch.object(audio_page.QMessageBox, "question", lambda *a: audio_page.QMessageBox.StandardButton.Yes):
+            self.click(page.ui.audioDeleteButton)  # while it plays
+        self.assertEqual((len(page.sounds), player.source().isEmpty(), self.boxes), (1, True, []))
+        window.save_state()
+        self.restart()
+        self.assertEqual(self.window.audio_page.ui.audioVolumeSlider.value(), 30)
+        self.assertEqual(self.window.audio_page.ui.audioVolumeValue.text(), "30%")
 
     def test_folders_in_settings(self):
         """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""
