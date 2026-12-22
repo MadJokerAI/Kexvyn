@@ -672,6 +672,45 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(sent, [([str(path)], self.f.feedPromptButton)])
         self.assertEqual(self.boxes, [])
 
+    def test_a_version_shows_its_own_prompt(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.make_gallery()
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            page.add([str(self.picture("a.png", prompt=json.dumps(GRAPH)))])
+            self.gallery_idle()
+        other = json.dumps(GRAPH).replace("a red fox, {snow}", "a grey wolf")
+        versions = [self.picture("own.png", folder=self.dir / "elsewhere", prompt=other),
+                    self.picture("bare.png", "#ff0000", folder=self.dir / "elsewhere")]
+        for version in versions:
+            page.gallery.add_edit("0001", version)
+        page.refresh()
+        self.click(ui.galleryPageButton)
+        before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        # file name -> the positive prompt shown, and whether it is said to be the original's
+        wanted = {"a.png": ("a red fox, {snow}", False), "own.png": ("a grey wolf", False),
+                  "bare.png": ("a red fox, {snow}", True)}
+        strip = ui.galleryVersionsList
+        for row in [*range(strip.count()), 0]:  # in the strip, and back to the original
+            strip.setCurrentRow(row)
+            text, borrowed = wanted[Path(strip.currentItem().data(gallery_page.ROLE)).name]
+            self.assertEqual(ui.galleryPositiveView.toPlainText(), text)
+            self.assertEqual(ui.galleryNegativeView.toPlainText(), "blurry")
+            self.assertEqual("from the original" in ui.galleryPositiveLabel.text(), borrowed)
+            self.assertEqual("from the original" in ui.galleryNegativeLabel.text(), borrowed)
+        page.open_item(alone=True)
+        v = self.feed.viewer
+        QTest.keyClick(v, Qt.Key.Key_P)
+        panel = v.prompt_panel
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        for _ in v.paths:  # and in the viewer
+            text, borrowed = wanted[Path(v.path()).name]
+            self.assertEqual(panel.positive.toPlainText(), text)
+            self.assertEqual("from the original" in panel.positive_label.text(), borrowed)
+            self.assertEqual(ui.galleryPositiveView.toPlainText(), text)  # the page follows
+            QTest.keyClick(v, Qt.Key.Key_Right)
+        v.close()
+        self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)  # only read
+
     def test_gallery_opens_files_in_the_viewer(self):
         ui, page = self.ui, self.window.gallery
         root = self.make_gallery()

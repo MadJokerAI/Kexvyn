@@ -152,8 +152,8 @@ class PromptPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, EDGE, 14, EDGE + HEADER)  # room for the hidden Settings
         layout.setSpacing(8)
-        self.positive, self.copy_positive = self.part(layout, "Positive", GREEN, 2)
-        self.negative, self.copy_negative = self.part(layout, "Negative", RED, 1)
+        self.positive, self.copy_positive, self.positive_label = self.part(layout, "Positive", GREEN, 2)
+        self.negative, self.copy_negative, self.negative_label = self.part(layout, "Negative", RED, 1)
         self.positive.setPlaceholderText("No prompt found in this file")
         self.negative.setPlaceholderText("No negative prompt found in this file")
         self.settings = SettingsSheet(self)
@@ -176,7 +176,7 @@ class PromptPanel(QWidget):
         row.addWidget(copy)
         layout.addLayout(row)
         layout.addWidget(text, share)
-        return text, copy
+        return text, copy, label
 
     def open_settings(self, on):
         self.settings.set_open(on)
@@ -196,7 +196,10 @@ class PromptPanel(QWidget):
             self.place_settings()
         return False
 
-    def show_prompt(self, positive, negative, rows=()):
+    def show_prompt(self, positive, negative, rows=(), note=""):
+        """note: said beside both titles, when these are not the file's own."""
+        for label, title in ((self.positive_label, "Positive"), (self.negative_label, "Negative")):
+            label.setText(f"{title}  ·  {note}" if note else title)
         self.settings.show_rows(rows)
         self.place_settings()
         for view, button, text in ((self.positive, self.copy_positive, positive),

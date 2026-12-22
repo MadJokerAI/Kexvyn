@@ -29,6 +29,7 @@ KINDS = ("items", "images", "videos")  # the All files dropdown, for the find ba
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
+FROM_ORIGINAL = "from the original"  # beside the titles, when a version has no prompt of its own
 VERSION_THUMB = 84  # the height of the pictures in the Versions strip
 BADGE_SIZES = (22, 33, 44)  # pixels across: Small, Medium and Large
 # The badges on thumbnails: the ring and the symbol in the Kexvyn logo's colours, until changed in Settings
@@ -277,7 +278,7 @@ class GalleryPage(QObject):
             lambda path: self.promptWanted.emit([path], ui.galleryPromptButton)))
         self.item_title = ""  # the title line of the selected item, before a version is picked
         self.picked = (None, "")  # (the item, the version picked in its strip), kept when the list is filled again
-        ui.galleryVersionsList.currentRowChanged.connect(lambda _row: self.version_picked())
+        ui.galleryVersionsList.currentRowChanged.connect(lambda _row: (self.version_picked(), self.show_prompts()))
         strip = ui.galleryVersionsList
         strip.setIconSize(QSize(VERSION_WIDTH - 8, VERSION_THUMB))
         strip.setSpacing(4)
@@ -1138,6 +1139,18 @@ class GalleryPage(QObject):
         self.show_info_warning(item, info)
         ui.galleryMeta.setText("   ·   ".join(
             str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
+        self.show_prompts()
+
+    def show_prompts(self):
+        """The prompts and settings of the picked version, or of the item while the original is picked."""
+        ui, item, path = self.ui, self.current(), self.version()
+        info, borrowed = {}, False
+        if item:
+            gallery = self.gallery_of(item)
+            info, borrowed = gallery.version_details(item, path) if path else (gallery.details(item), False)
+        note = f"  ·  {FROM_ORIGINAL}" if borrowed else ""
+        ui.galleryPositiveLabel.setText("Positive" + note)
+        ui.galleryNegativeLabel.setText("Negative" + note)
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
         ui.galleryNegativeView.setPlainText(str(info.get("negative") or ""))
         # greyed out in an empty box, and never copied or searched
@@ -1358,10 +1371,14 @@ class GalleryPage(QObject):
 
         def prompt_of(path):
             gallery, item = items[path]
-            info = gallery.details(item)
+            if path == str(gallery.media(item)):
+                info, borrowed = gallery.details(item), False
+            else:
+                info, borrowed = gallery.version_details(item, path)
             rows = info.get("settings")
             return (str(info.get("positive") or ""), str(info.get("negative") or ""),
-                    [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [])
+                    [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [],
+                    FROM_ORIGINAL if borrowed else "")
 
         def versions_folder(path):
             gallery, item = items[path]
@@ -1443,10 +1460,12 @@ class GalleryPage(QObject):
         there is at least one edited version."""
         view = self.ui.galleryVersionsList
         wanted = self.picked  # clearing the strip picks nothing for a moment, which forgets it
+        view.blockSignals(True)  # filling it is not picking: the caller shows what follows from the pick, once
         view.clear()
         edits = self.edits_of(item) if item else []
         self.ui.galleryVersionsBox.setVisible(bool(edits))
         if not edits:
+            view.blockSignals(False)
             return
         gallery = self.gallery_of(item)
         original = QListWidgetItem(f"Original\n{item.get('file', '')}", view)
@@ -1470,6 +1489,7 @@ class GalleryPage(QObject):
         again = wanted[0] == self.key(item) and wanted[1] in rows
         # the original, so the buttons work on the item, unless a version of it was picked before
         view.setCurrentRow(rows.index(wanted[1]) if again else 0)
+        view.blockSignals(False)
         self.show_version_arrows()
 
     def show_version_thumb(self, row, item, original=False):

@@ -282,18 +282,33 @@ class Gallery:
         info = self.info(item["id"])
         if info:
             return info
-        media = self.media(item)
-        try:
-            key = (os.path.normcase(str(media)), media.stat().st_mtime)
-        except OSError:
+        found = self._read_file(self.media(item))
+        if found is None:
             return {}
-        if key not in _FROM_FILE:  # reading a file again is slow, so once
-            positive, negative, rows = comfy.read(media)
-            _FROM_FILE[key] = {"positive": positive, "negative": negative, "settings": [list(row) for row in rows]}
-        found = dict(_FROM_FILE[key], from_file=True)  # so the Gallery page can say its info file needs repair
+        found["from_file"] = True  # so the Gallery page can say its info file needs repair
         if isinstance(item.get("made_from"), list):
             found["made_from"] = item["made_from"]
         return found
+
+    def version_details(self, item, path):
+        """What to show for an edited version: (the prompts and settings, True when they are the original's).
+        Its own file is read; one without any, as after saving with the metadata removed, shows the item's."""
+        own = self._read_file(path)
+        if own and (own["positive"] or own["negative"] or own["settings"]):
+            return own, False
+        info = self.details(item)
+        return info, bool(info.get("positive") or info.get("negative") or info.get("settings"))
+
+    def _read_file(self, path):
+        """The prompts and settings stored in a picture or clip, or None when it can't be read."""
+        try:
+            key = (os.path.normcase(str(path)), Path(path).stat().st_mtime)
+            if key not in _FROM_FILE:  # reading a file again is slow, so once
+                positive, negative, rows = comfy.read(path)
+                _FROM_FILE[key] = {"positive": positive, "negative": negative, "settings": [list(row) for row in rows]}
+        except Exception:  # noqa: BLE001  not there, or not readable
+            return None
+        return dict(_FROM_FILE[key])
 
     def _update_info(self, item_id, **changes):
         info = self.info(item_id)
