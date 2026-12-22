@@ -10,7 +10,7 @@ from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QToolTip
 
-from . import notes
+from . import highlight, notes
 from .add_window import NoteWindow
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, show_in_folder
@@ -302,6 +302,14 @@ class NotesPage(QObject):
         ui.deleteNoteButton.setEnabled(note is not None)
         ui.addNoteFileButton.setEnabled(note is not None)
         self.fill_files()
+        self.mark_search()
+
+    def mark_search(self):
+        """Colour what is searched for in the note's title and text."""
+        ui = self.ui
+        words = ui.notesSearchEdit.text().split()
+        highlight.widget(ui.noteTitleEdit, highlight.has(words, ui.noteTitleEdit.text()))
+        highlight.boxes(words, ui.noteTextEdit)
 
     def typed(self):
         if self.note is None:
@@ -309,6 +317,7 @@ class NotesPage(QObject):
         self.note.title = self.ui.noteTitleEdit.text()
         self.note.text = self.ui.noteTextEdit.toPlainText()
         self.note.changed = time.time()
+        self.mark_search()
         item = self.ui.notesList.currentItem()
         if item:
             item.setText(self.list_text(self.note))

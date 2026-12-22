@@ -3408,6 +3408,60 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(kexvyn_prompts.load_all(root)), 1)  # nothing was moved
         self.assertEqual(self.boxes, [])
 
+    def test_searched_words_are_highlighted(self):
+        ui, window = self.ui, self.window
+        marked = lambda box: [mark.cursor.selectedText() for mark in box.extraSelections()]
+        found = lambda widget: bool(widget.property("found"))
+        notes_page = window.notes
+        self.click(ui.notesPageButton)
+        notes_page.chosen = str(self.dir / "notes")
+        notes_page.shown()
+        self.click(notes_page.ui.newNoteButton)
+        notes_page.ui.noteTitleEdit.setText("Red fox")
+        notes_page.ui.noteTextEdit.setPlainText("A fox in the snow. FOX!")
+        notes_page.typed()
+        notes_page.ui.notesSearchEdit.setText("fox snow")
+        self.assertEqual(sorted(marked(notes_page.ui.noteTextEdit)), ["FOX", "fox", "snow"])
+        self.assertTrue(found(notes_page.ui.noteTitleEdit))
+        notes_page.ui.notesSearchEdit.clear()
+        self.assertEqual((marked(notes_page.ui.noteTextEdit), found(notes_page.ui.noteTitleEdit)), ([], False))
+
+        page = window.prompts
+        self.click(ui.promptsPageButton)
+        page.set_root(self.dir / "prompts")
+        window.drop([str(self.logo)])
+        wait_for(lambda: page.prompt is not None and page.prompt.files)
+        page.ui.promptPositiveEdit.setPlainText("a castle at night")
+        page.ui.promptNegativeEdit.setPlainText("no castle")
+        page.add_setting()
+        page.ui.promptSettingsTable.item(0, 0).setText("sampler")
+        page.ui.promptSettingsTable.item(0, 1).setText("euler")
+        window.prompts.ui.promptsSearchEdit.setText("castle euler")
+        self.assertEqual((marked(page.ui.promptPositiveEdit), marked(page.ui.promptNegativeEdit)), (["castle"], ["castle"]))
+        self.assertTrue(found(page.ui.promptSettingsButton))
+        self.assertIsNotNone(page.ui.promptSettingsTable.item(0, 1).data(Qt.ItemDataRole.BackgroundRole))
+        self.assertIsNone(page.ui.promptSettingsTable.item(0, 0).data(Qt.ItemDataRole.BackgroundRole))
+        if len(sys.argv) > 1 and sys.argv[1].endswith(".png"):
+            page.open_settings(True)
+            ui.resize(1300, 800)
+            QTest.qWait(500)
+            ui.grab().save(sys.argv[1])
+        page.ui.promptsSearchEdit.clear()
+        self.assertEqual((marked(page.ui.promptPositiveEdit), found(page.ui.promptSettingsButton)), ([], False))
+
+        bar, projects_page = window.projects, window.projects_page
+        self.click(ui.videoPageButton)
+        self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        self.save_project("One")
+        self.click(ui.projectsPageButton)
+        QTest.keyClicks(projects_page.ui.projectNotesEdit, "Shorter end")
+        projects_page.save_notes()
+        projects_page.ui.projectsSearchEdit.setText("end")
+        self.assertEqual(marked(projects_page.ui.projectNotesEdit), ["end"])
+        projects_page.ui.projectsSearchEdit.clear()
+        self.assertEqual(marked(projects_page.ui.projectNotesEdit), [])
+
     def test_folders_in_settings(self):
         """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""
         old, new, merged = self.dir / "old notes", self.dir / "new notes", self.dir / "merged"

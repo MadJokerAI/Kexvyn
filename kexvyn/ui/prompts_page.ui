@@ -11,6 +11,7 @@
  QLineEdit#promptTitleEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
  QPlainTextEdit { padding: 6px 8px; }
  QPushButton#promptSettingsButton { background: transparent; border: none; text-align: left; padding: 2px 0; font-weight: bold; }
+QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2px 6px; border-radius: 6px; }
  QTableWidget#promptSettingsTable { background: #2a2e37; border: none; border-radius: 8px; padding: 2px; outline: none; }
  QTableWidget#promptSettingsTable::item:selected { background: #2563eb; color: #ffffff; }
  QComboBox#promptCategoryCombo, QComboBox#promptSubcategoryCombo { combobox-popup: 0; padding: 4px 10px; }

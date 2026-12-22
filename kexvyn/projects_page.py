@@ -11,7 +11,7 @@ from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QTimer, Signa
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
 
-from . import category_list, gallery, projects
+from . import category_list, gallery, highlight, projects
 from .category_list import CategoryList
 from .gallery import TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
@@ -250,9 +250,11 @@ class ProjectsPage(CategoryList, QObject):
             box.blockSignals(True)  # filling it in isn't typing
             box.setPlainText(text)
             box.blockSignals(False)
+        highlight.boxes(self.words.split(), box)  # what is searched for
 
     def notes_typed(self):
         self.typed = True
+        highlight.boxes(self.words.split(), self.ui.projectNotesEdit)
         self.notes_timer.start()  # again with every key, so it saves in the first pause
 
     def save_notes(self):

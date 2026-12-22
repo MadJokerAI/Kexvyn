@@ -14,7 +14,7 @@ from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImag
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyledItemDelegate, QTreeWidgetItem, QWidget)
 
-from . import comfy, icons, menus, theme
+from . import comfy, highlight, icons, menus, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
@@ -1015,6 +1015,7 @@ class GalleryPage(QObject):
         self.ui.galleryCommentsEdit.setVisible(self.comments_open or inside)
         self.fit_boxes()
         found = self.finder.search(term)
+        highlight.widget(self.ui.galleryNameEdit, bool(term) and highlight.has([term], self.ui.galleryNameEdit.text()))
         if self.land_on_last:
             self.land_on_last = False
             self.finder.go_to(-1)

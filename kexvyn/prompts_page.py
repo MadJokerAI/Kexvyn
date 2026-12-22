@@ -12,7 +12,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixma
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHeaderView, QListView,
                                QListWidgetItem, QMenu, QMessageBox, QTableWidgetItem, QToolTip)
 
-from . import comfy, gallery, menus, notes, prompts, theme
+from . import comfy, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList  # noqa: F401
 from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
@@ -458,6 +458,18 @@ class PromptsPage(CategoryList, QObject):
         ui.promptSubcategoryCombo.setEnabled(bool(category))
         self.fill_settings()
         self.fill_files()
+        self.mark_search()
+
+    def mark_search(self):
+        """Colour what is searched for in the title, the prompts and the settings."""
+        ui, words = self.ui, self.words.split()
+        title, positive, negative = self.boxes
+        highlight.widget(title, highlight.has(words, title.text()))
+        highlight.boxes(words, positive, negative)
+        highlight.cells(words, ui.promptSettingsTable)
+        # the settings may be folded away: their button says a match is in there
+        highlight.widget(ui.promptSettingsButton,
+                         any(highlight.has(words, text) for row in self.table_rows() for text in row))
 
     def typed(self):
         if self.prompt is None:
@@ -465,6 +477,7 @@ class PromptsPage(CategoryList, QObject):
         ui, prompt = self.ui, self.prompt
         prompt.title, prompt.text = ui.promptTitleEdit.text(), ui.promptPositiveEdit.toPlainText()
         prompt.negative, prompt.changed = ui.promptNegativeEdit.toPlainText(), time.time()
+        self.mark_search()
         if ui.promptsList.currentItem():
             self.name_card(ui.promptsList.currentItem(), prompt)
         self.show_buttons()

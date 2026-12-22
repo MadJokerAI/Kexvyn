@@ -111,6 +111,7 @@ QComboBox#galleryFolderCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#galleryFolderCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
 QComboBox#galleryFolderCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
 QLineEdit[noMatch="true"] { border: 1px solid #f87171; }
+QLineEdit[found="true"], QPushButton[found="true"] { background: #854d0e; }
 QPushButton[iconOnly="true"] { padding: 4px 9px; }
 QPushButton[copyButton="true"] { background: transparent; padding: 0px 6px; border-radius: 6px; color: #8b93a3; }
 QPushButton[copyButton="true"]:hover { background: #363b46; }
