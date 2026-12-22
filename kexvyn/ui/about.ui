@@ -70,14 +70,7 @@
       <bool>true</bool>
      </property>
      <property name="markdown">
-      <string>**K** — Keep. Metadata.\
-**E** — Edit. Logo, text, color and sound.\
-**X** — Export. Format, size, quality and motion.\
-**V** — Visuals. Videos and images.\
-**Y** — Yours. Your clips and pictures.\
-**N** — Notes. The prompt and the gallery.
-
-Kexvyn is free software under the GNU General Public License version 3 (GPL-3.0). You can use it, share it and change it, at no cost; a changed version you share must stay under the same license. Its source code is at [github.com/MadJokerAI/Kexvyn](https://github.com/MadJokerAI/Kexvyn).
+      <string>Kexvyn is free software under the GNU General Public License version 3 (GPL-3.0). You can use it, share it and change it, at no cost; a changed version you share must stay under the same license. Its source code is at [github.com/MadJokerAI/Kexvyn](https://github.com/MadJokerAI/Kexvyn).
 
 © MadJokerAI 2026 · GPL-3.0
 
