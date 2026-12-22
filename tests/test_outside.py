@@ -1,4 +1,5 @@
 """A picture or clip opened from outside (outside.py): only the viewer shows, and Kexvyn ends when it is closed."""
+import importlib.util
 import json
 import os
 import re
@@ -178,6 +179,27 @@ class OutsideTest(unittest.TestCase):
             self.assertEqual(sorted(listed), sorted(types))
         supported = re.findall(r'SupportedTypes"; ValueType: string; ValueName: "(\.\w+)"', script)
         self.assertEqual(sorted(supported), sorted(IMAGE_EXTS + VIDEO_EXTS))
+
+    def test_the_linux_desktop_file_has_every_type(self):
+        spec = importlib.util.spec_from_file_location("kexvyn_build", Path(__file__).parent.parent / "packaging" / "build.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        self.assertEqual(sorted(build.MIME_TYPES), sorted(IMAGE_EXTS + VIDEO_EXTS))
+        line = next(line for line in build.desktop_file().splitlines() if line.startswith("MimeType="))
+        self.assertEqual(sorted(line[9:].split(";")[:-1]), sorted(set(build.MIME_TYPES.values())))
+
+    def test_a_file_from_finder_waits_for_the_window(self):
+        got = []
+
+        class Stand:  # stands in for the program: there is only one QApplication, and the tests have made it
+            opened, show_opened = "", None
+        picture = str(self.pictures / "p1.png")
+        outside.KexvynApp.file_opened(Stand, str(self.pictures / "notes.txt"))
+        outside.KexvynApp.file_opened(Stand, picture)
+        self.assertEqual(Stand.opened, picture)
+        Stand.show_opened = got.append
+        outside.KexvynApp.file_opened(Stand, picture)
+        self.assertEqual(got, [picture])
 
     def test_the_start_arguments(self):
         picture = str(self.pictures / "p1.png")

@@ -166,11 +166,12 @@ class FirstStartTest(unittest.TestCase):
             windows.append(real(settings))
             return windows[-1]
         fake_app = type("App", (), {"__init__": lambda *_: None, "exec": lambda _self: run(),
-                                    "setApplicationName": lambda *_: None, "setStyle": lambda *_: None,
+                                    "setApplicationName": lambda *_: None, "opened": "", "setStyle": lambda *_: None,
                                     "aboutToQuit": APP.aboutToQuit})
-        with patch.object(kexvyn_app, "MainWindow", make), patch.object(kexvyn_app, "QApplication", fake_app), \
+        with patch.object(kexvyn_app, "MainWindow", make), patch.object(kexvyn_app, "KexvynApp", fake_app), \
                 patch.object(kexvyn_app.sys, "argv", ["main.py", "--settings", str(file)]), \
-                patch.object(real, "ask_folders", lambda _window: asked.append(1)):
+                patch.object(real, "ask_folders", lambda _window: asked.append(1)), \
+                patch.object(kexvyn_app, "MAC_FILE_WAIT", 0):  # a Mac waits for Finder before showing the window
             kexvyn_app.main()
             self.assertTrue(file.is_file())
             kexvyn_app.main()

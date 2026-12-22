@@ -6,6 +6,9 @@ import os
 import re
 from pathlib import Path
 
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QApplication
+
 from .gallery import is_image, is_video
 
 
@@ -21,6 +24,27 @@ def read_arguments(arguments, usual_settings):
         settings, arguments = Path(arguments[1]), arguments[2:]
     file = arguments[0] if arguments else ""
     return settings, os.path.abspath(file) if file and is_media(file) else ""
+
+
+class KexvynApp(QApplication):
+    """Qt's application, which also takes files opened on a Mac: Finder doesn't start Kexvyn with the file's name
+    but sends it an event (QFileOpenEvent), also while it is running."""
+    opened = ""  # a file that came before there was a window to show it
+    show_opened = None  # once there is one: called with each file
+
+    def event(self, event):
+        if event.type() == QEvent.Type.FileOpen:
+            self.file_opened(event.file())
+            return True
+        return super().event(event)
+
+    def file_opened(self, path):
+        if not path or not is_media(path):
+            return
+        if self.show_opened is None:
+            self.opened = os.path.abspath(path)
+        else:
+            self.show_opened(os.path.abspath(path))
 
 
 def name_order(path):

@@ -20,6 +20,21 @@ MAC = sys.platform == "darwin"
 APP = DIST / "Kexvyn.app"  # Mac: the program, as one app
 
 
+# Linux: what the desktop file offers Kexvyn for, by file ending (IMAGE_EXTS and VIDEO_EXTS; a test compares them)
+MIME_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+              ".bmp": "image/bmp", ".gif": "image/gif", ".mp4": "video/mp4", ".mov": "video/quicktime",
+              ".m4v": "video/x-m4v", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".webm": "video/webm",
+              ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg", ".flv": "video/x-flv",
+              ".ts": "video/mp2t"}
+
+
+def desktop_file():
+    """Linux: kexvyn.desktop, which names the program in menus and in "Open With"."""
+    types = "".join(f"{kind};" for kind in dict.fromkeys(MIME_TYPES.values()))
+    return ("[Desktop Entry]\nType=Application\nName=Kexvyn\nComment=Finish videos and pictures before sharing them\n"
+            f"Exec=Kexvyn %F\nIcon=kexvyn\nCategories=AudioVideo;Video;Graphics;\nMimeType={types}\nTerminal=false\n")
+
+
 def tool(name):
     """FFmpeg's shared build in tools/ffmpeg (small programs and their DLLs), or else one on PATH."""
     own = ROOT / "tools" / "ffmpeg" / (f"{name}.exe" if WINDOWS else name)
@@ -244,9 +259,7 @@ def appimage():
     run = appdir / "AppRun"  # what starts when the AppImage is opened
     run.write_text('#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/lib/kexvyn/Kexvyn" "$@"\n')
     run.chmod(0o755)
-    (appdir / "kexvyn.desktop").write_text(
-        "[Desktop Entry]\nType=Application\nName=Kexvyn\nComment=Finish videos and pictures before sharing them\n"
-        "Exec=Kexvyn %F\nIcon=kexvyn\nCategories=AudioVideo;Video;Graphics;\nTerminal=false\n")
+    (appdir / "kexvyn.desktop").write_text(desktop_file())
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     application = QGuiApplication.instance() or QGuiApplication([])  # needed to draw the icon
     QIcon(str(ROOT / "kexvyn" / "assets" / "app.ico")).pixmap(256, 256).save(str(appdir / "kexvyn.png"))

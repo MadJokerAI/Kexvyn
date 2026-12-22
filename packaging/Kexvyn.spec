@@ -6,6 +6,8 @@ from pathlib import Path
 ROOT = Path(SPECPATH).parent
 sys.path.insert(0, str(ROOT))
 from kexvyn import __version__
+from kexvyn.gallery import IMAGE_EXTS
+from kexvyn.video import VIDEO_EXTS
 
 ICON = str(ROOT / "kexvyn" / "assets" / "app.ico")
 version = None
@@ -63,6 +65,10 @@ exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="Kexvyn", cons
           icon=ICON if sys.platform == "win32" else None, version=version)
 folder = COLLECT(exe, a.binaries, a.datas, name="Kexvyn", upx=False)
 if sys.platform == "darwin":  # the Mac app, Kexvyn.app, made from that folder
+    # what Finder offers Kexvyn for under "Open With". Alternate: it never makes itself the default
+    types = [{"CFBundleTypeName": name, "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+              "CFBundleTypeExtensions": [ext[1:] for ext in exts]}
+             for name, exts in (("Picture", IMAGE_EXTS), ("Video clip", VIDEO_EXTS))]
     BUNDLE(folder, name="Kexvyn.app", icon=os.environ.get("KEXVYN_ICNS"), bundle_identifier="com.madjokerai.kexvyn",
            version=__version__, info_plist={"CFBundleDisplayName": "Kexvyn", "NSHighResolutionCapable": True,
-                                            "LSMinimumSystemVersion": "12.0"})
+                                            "LSMinimumSystemVersion": "12.0", "CFBundleDocumentTypes": types})

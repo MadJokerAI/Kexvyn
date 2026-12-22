@@ -28,7 +28,7 @@ from .merge_preview import Preview
 from .feed_page import FeedPage
 from .first_start import FirstStart
 from .notes_page import NotesPage
-from .outside import files_beside, is_media, read_arguments
+from .outside import KexvynApp, files_beside, is_media, read_arguments
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
 from .prompt_panel import EDGE, HEADER, SettingsSheet
@@ -3952,8 +3952,10 @@ class MainWindow(QObject):
         self.temp.cleanup()
 
 
+MAC_FILE_WAIT = 300  # ms: how long a Mac start without a file waits for Finder to send one
+
 def main():
-    app = QApplication(sys.argv)
+    app = KexvynApp(sys.argv)
     app.setApplicationName("Kexvyn")
     app.setStyle("Fusion")  # the same base look on Windows, Mac and Linux
     if sys.argv[1:2] == ["--self-test"]:
@@ -3972,14 +3974,22 @@ def main():
         window = MainWindow(settings)
         app.aboutToQuit.connect(only.stop_listening)  # before shut_down, which may take a while
         app.aboutToQuit.connect(window.shut_down)
-        if file:  # only the viewer; the folders are asked about when Kexvyn's window first opens
-            window.folders_unasked = first or window.folders_unasked
-            window.open_outside(file)
+
+        def begin():
+            wanted = file or app.opened
+            app.show_opened = window.open_outside  # a Mac's files are opened as they come, from now on
+            if wanted:  # only the viewer; the folders are asked about when Kexvyn's window first opens
+                window.folders_unasked = first or window.folders_unasked
+                window.open_outside(wanted)
+            else:
+                window.ui.show()
+                window.open_start_page()
+                if first or window.folders_unasked:
+                    QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
+        if sys.platform == "darwin" and not file:
+            QTimer.singleShot(MAC_FILE_WAIT, begin)  # a moment for Finder to say which file, so no window flashes by
         else:
-            window.ui.show()
-            window.open_start_page()
-            if first or window.folders_unasked:
-                QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
+            begin()
         only.listen(window.asked_again)
         return app.exec()
     finally:
