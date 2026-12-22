@@ -3865,7 +3865,7 @@ class AppTest(unittest.TestCase):
         with patch.object(project_bar.ProjectBar, "where_dialog", lambda *_: "choose"), \
                 patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *_: str(self.dir / "Projects")):
             self.save_project("Trip & more")
-        self.assertIn("Trip & more · 3 clips", ui.mergeSummaryLabel.text())
+        self.assertIn("Trip & more (linked files) · 3 clips", ui.mergeSummaryLabel.text())
         self.assertTrue((self.dir / "Projects/0001/picture.jpg").is_file())
         self.assertFalse(bar.unsaved())
         # Clear, other settings, and open it again: after a restart everything is as it was

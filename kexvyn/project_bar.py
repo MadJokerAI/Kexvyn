@@ -187,12 +187,19 @@ class ProjectBar(QObject):
 
     # ----- the open project
     def short_name(self):
-        """The open project's name for the line with the number of clips, or "". A long one ends in …"""
-        name = self.project.name if self.project else ""
-        return self.ui.mergeSummaryLabel.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 150)
+        """The open project for the line with the number of clips: its name and whether it has copies of its files or
+        uses the user's own, or "". A long name ends in …"""
+        if not self.project:
+            return ""
+        name = self.ui.mergeSummaryLabel.fontMetrics().elidedText(self.project.name, Qt.TextElideMode.ElideRight, 110)
+        return f"{name} ({'own copies' if self.project.copies else 'linked files'})"
 
     def show_name(self):
-        tip = f"The open project: {self.project.name}\n{self.project.folder}" if self.project else ""
+        tip = ""
+        if self.project:
+            kind = ("It has copies of its files, so your own can be moved or deleted." if self.project.copies else
+                    "It uses your own files. If you move them, it asks where they are.")
+            tip = f"The open project: {self.project.name}\n{kind}\n{self.project.folder}"
         self.ui.mergeSummaryLabel.setToolTip(tip)
         self.window.refresh()
 
