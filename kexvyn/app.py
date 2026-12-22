@@ -36,8 +36,8 @@ from .prompts_page import PromptsPage
 from .share import ShareCopy
 from .single import OnlyOne
 from .viewer import SAVED, SIZE_PICTURE, SIZE_WINDOW
-from .gallery_page import (BADGE_DEFAULT, GALLERY_DRAG, GalleryPage, Task, badge_picture, same_folder,
-                           show_in_folder)
+from .gallery_page import (BADGE_DEFAULT, FRAME_DEFAULT, GALLERY_DRAG, GalleryPage, Task, badge_picture, frame_picture,
+                           same_folder, show_in_folder)
 from .update_window import Updater
 from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
@@ -1201,6 +1201,10 @@ class MainWindow(QObject):
                 mark.clicked.connect(lambda _=False, k=kind: self.pick_badge_colour(k, "mark"))
                 size.activated.connect(lambda _row, k=kind, s=size: self.change_badge(k, size=s.currentData()))
                 default.clicked.connect(lambda _=False, k=kind: self.change_badge(k, **BADGE_DEFAULT))
+            dialog.frameColourButton.clicked.connect(self.pick_thumb_frame_colour)
+            dialog.frameSizeCombo.activated.connect(
+                lambda _row: self.change_thumb_frame(size=dialog.frameSizeCombo.currentData()))
+            dialog.frameDefaultButton.clicked.connect(lambda: self.change_thumb_frame(**FRAME_DEFAULT))
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
@@ -1222,6 +1226,7 @@ class MainWindow(QObject):
         dialog = self.settings_dialog
         dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
         self.show_badges()
+        self.show_thumb_frame()
         dialog.backToGalleryCheck.setChecked(self.back_to_gallery)
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
@@ -1272,6 +1277,22 @@ class MainWindow(QObject):
             preview.setPixmap(badge_picture(kind, look))
             settings_choices.show(size, look["size"])
             default.setEnabled(look != BADGE_DEFAULT)
+
+    def pick_thumb_frame_colour(self):
+        colour = QColorDialog.getColor(QColor(self.gallery.frame["colour"]), self.settings_dialog, "Frame colour")
+        if colour.isValid():
+            self.change_thumb_frame(colour=colour.name())
+
+    def change_thumb_frame(self, **look):
+        self.gallery.set_frame(**look)
+        self.show_thumb_frame()
+
+    def show_thumb_frame(self):
+        dialog, look = self.settings_dialog, self.gallery.frame
+        dialog.framePreview.setPixmap(frame_picture(look))
+        settings_choices.show(dialog.frameSizeCombo, look["size"])
+        dialog.frameColourButton.setEnabled(look["size"] > 0)
+        dialog.frameDefaultButton.setEnabled(look != FRAME_DEFAULT)
 
     def pick_update_check(self, on):
         if on != self.check_updates_at_start:

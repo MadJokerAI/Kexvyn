@@ -4982,6 +4982,37 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.window.gallery.badges["merge"], gallery_page.BADGE_DEFAULT)  # remembered
         self.assertEqual(self.window.gallery.badges["edit"], gallery_page.BADGE_DEFAULT | {"ring": "#ff0000", "size": 22})
 
+    def test_thumbnail_frame(self):
+        window = self.window
+        window.show_app_settings()
+        dialog, page = window.settings_dialog, window.gallery
+        self.assertEqual(page.frame, {"colour": "#3e88ff", "size": 1})
+        self.assertFalse(dialog.frameDefaultButton.isEnabled())
+        before = dialog.framePreview.pixmap().toImage()
+        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor("#ff0000")):
+            self.click(dialog.frameColourButton)
+        dialog.frameSizeCombo.setCurrentIndex(3)
+        dialog.frameSizeCombo.activated.emit(3)
+        self.assertEqual(page.frame, {"colour": "#ff0000", "size": 3})
+        self.assertNotEqual(dialog.framePreview.pixmap().toImage(), before)
+        window.save_state()
+        self.restart()
+        page = self.window.gallery
+        self.assertEqual(page.frame, {"colour": "#ff0000", "size": 3})
+        page.restore({"gallery_frame_colour": "no colour", "gallery_frame_size": 99})
+        self.assertEqual(page.frame, {"colour": "#ff0000", "size": 3})  # a bad one is left out
+        # around the thumbnail: the colour just inside the edge, the height as before, nothing when Off
+        self.ui.gallerySizeSlider.setValue(100)
+        page.gallery = gallery.Gallery(self.dir)
+        item = {"id": "0001", "file": "a.png"}
+        picture = page.picture(item).toImage()
+        ratio = self.ui.devicePixelRatioF()
+        self.assertEqual(picture.height(), round(100 * ratio))
+        middle = picture.width() // 2
+        self.assertEqual(picture.pixelColor(middle, round(ratio) + 1).name(), "#ff0000")
+        page.frame["size"] = 0
+        self.assertNotEqual(page.picture(item).toImage().pixelColor(middle, round(ratio) + 1).name(), "#ff0000")
+
     def test_badge_settings_from_0_8_0_and_bad_ones(self):
         page = self.window.gallery
         page.restore({"merge_badge_ring": "#00ff00", "merge_badge_mark": "#112233"})  # all that 0.8.0 saved

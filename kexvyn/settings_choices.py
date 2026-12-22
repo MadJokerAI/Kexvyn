@@ -59,6 +59,8 @@ CHOICES = {
     "feedSettingsCombo": UNDER_PROMPTS,
     "badgeSizeCombo": BADGE_CHOICES,
     "editBadgeSizeCombo": BADGE_CHOICES,
+    "frameSizeCombo": ((0, "Off", "No frame"),
+                       *((size, f"{size} px", f"A frame {size} pixels wide") for size in (1, 2, 3, 4))),
     "mergeWhereCombo": (
         ("original", "First clip's folder", "Beside the first of the clips you merge"),
         ("custom", "A folder I choose", "Always the same folder: the one below"),

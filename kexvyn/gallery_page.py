@@ -34,6 +34,42 @@ BADGE_SIZES = (22, 33, 44)  # pixels across: Small, Medium and Large
 # The badges on thumbnails: the ring and the symbol in the Kexvyn logo's colours, until changed in Settings
 BADGE_DEFAULT = {"ring": "#3e88ff", "mark": "#3b82f6", "size": 44}
 BADGE_ICONS = {"merge": "merge", "edit": "pencil"}  # a merged clip, and a file with edited versions
+# The thin frame around each thumbnail: its colour, and its width in pixels (0 is off), until changed in Settings
+FRAME_DEFAULT = {"colour": "#3e88ff", "size": 1}
+FRAME_SIZES = (0, 1, 2, 3, 4)
+
+
+def frame_edge(look, ratio):
+    """How much room the frame takes on each side: its own width, and a pixel outside it in the background's colour,
+    so a blue frame still shows on the blue of a selected item."""
+    return round((look["size"] + 1) * ratio) if look["size"] else 0
+
+
+def draw_frame(painter, width, height, look, ratio):
+    """The frame just inside width x height."""
+    if not look["size"]:
+        return
+    outer, inner = round(ratio), round(look["size"] * ratio)
+    for inset, thick, colour in ((0, outer, theme.color("#1d2027")), (outer, inner, QColor(look["colour"]))):
+        for x, y, w, h in ((inset, inset, width - 2 * inset, thick),
+                           (inset, height - inset - thick, width - 2 * inset, thick),
+                           (inset, inset, thick, height - 2 * inset),
+                           (width - inset - thick, inset, thick, height - 2 * inset)):
+            painter.fillRect(x, y, w, h, colour)
+
+
+def frame_picture(look, ratio=2.0):
+    """A small framed square, as Settings shows it."""
+    side = round(max(BADGE_SIZES) * ratio)
+    picture = QPixmap(side, side)
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    edge = frame_edge(look, ratio)
+    painter.fillRect(edge, edge, side - 2 * edge, side - 2 * edge, QColor("#6b7280"))
+    draw_frame(painter, side, side, look, ratio)
+    painter.end()
+    picture.setDevicePixelRatio(ratio)
+    return picture
 
 
 def ring_gradient(colour, start, end):
@@ -247,6 +283,7 @@ class GalleryPage(QObject):
         self.closing = False
         self.waiting = []  # list rows whose pictures are still to be loaded
         self.badges = {kind: dict(BADGE_DEFAULT) for kind in BADGE_ICONS}  # their colours and sizes, set in Settings
+        self.frame = dict(FRAME_DEFAULT)  # the thumbnails' frame, set in Settings
         self.picture_timer = QTimer(self, interval=0)
         self.picture_timer.timeout.connect(self.load_some_pictures)
 
@@ -370,7 +407,8 @@ class GalleryPage(QObject):
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
                 "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
-                **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()}}
+                **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()},
+                **{f"gallery_frame_{part}": value for part, value in self.frame.items()}}
 
     def restore(self, data):
         self.divider.set_share(data.get("gallery_prompt_split"))
@@ -381,6 +419,11 @@ class GalleryPage(QObject):
                     look[part] = colour
             if data.get(f"{kind}_badge_size") in BADGE_SIZES:
                 look["size"] = int(data[f"{kind}_badge_size"])
+        colour = data.get("gallery_frame_colour")
+        if isinstance(colour, str) and QColor.isValidColorName(colour):
+            self.frame["colour"] = colour
+        if data.get("gallery_frame_size") in FRAME_SIZES:
+            self.frame["size"] = int(data["gallery_frame_size"])
         if isinstance(data.get("gallery_export_folder"), str):
             self.export_folder = data["gallery_export_folder"]
         if data.get("gallery_export_how") in ("file", "all", "zip"):
@@ -1040,19 +1083,24 @@ class GalleryPage(QObject):
         folder, ratio = self.gallery_of(item).root / item["id"], self.ui.devicePixelRatioF()
         height = round(self.ui.gallerySizeSlider.value() * ratio)
         names = THUMBS if is_video(item.get("file") or "") else THUMBS[:1]
-        images = [image.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation)
+        edge = frame_edge(self.frame, ratio)
+        inside = height - 2 * edge  # the pictures are a little smaller, so the frame covers nothing of them
+        images = [image.scaledToHeight(inside, Qt.TransformationMode.SmoothTransformation)
                   for image in (QImage(str(folder / name)) for name in names) if not image.isNull()]
         if not images:
-            images = [QImage(round(height * 16 / 9), height, QImage.Format.Format_RGB32)]
+            images = [QImage(round(inside * 16 / 9), inside, QImage.Format.Format_RGB32)]
             images[0].fill(theme.color("#1d2027"))
         gap = round(4 * ratio)
-        whole = QPixmap(sum(image.width() + gap for image in images) - gap, height)
+        width = sum(image.width() + gap for image in images) - gap
+        whole = QPixmap(width + 2 * edge, height)
         whole.fill(Qt.GlobalColor.transparent)
-        painter, x = QPainter(whole), 0
+        painter, x = QPainter(whole), edge
         for image in images:
-            painter.drawImage(x, 0, image)
+            painter.drawImage(x, edge, image)
             x += image.width() + gap
-        self.draw_badges(painter, item, whole.width(), height, ratio)
+        draw_frame(painter, whole.width(), height, self.frame, ratio)  # one around a clip's three together
+        painter.translate(edge, edge)  # the badges sit inside the frame
+        self.draw_badges(painter, item, width, inside, ratio)
         painter.end()
         whole.setDevicePixelRatio(ratio)
         return whole
@@ -1094,6 +1142,13 @@ class GalleryPage(QObject):
         """A badge's new ring, mark or size, from Settings: the thumbnails are drawn again."""
         if self.badges[kind] != self.badges[kind] | look:
             self.badges[kind] |= look
+            self.fill_list()
+            self.changed.emit()
+
+    def set_frame(self, **look):
+        """The frame's new colour or size, from Settings: the thumbnails are drawn again."""
+        if self.frame != self.frame | look:
+            self.frame |= look
             self.fill_list()
             self.changed.emit()
 
