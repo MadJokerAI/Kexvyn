@@ -1855,6 +1855,44 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002 - 2s"])
         self.assertEqual(self.ui.gallerySizeSlider.value(), 160)
 
+    def test_gallery_thumbnail_sizes(self):
+        ui, page = self.ui, self.window.gallery
+        self.open_gallery()
+        self.gallery_add(self.picture("a.png"))
+        slider = ui.gallerySizeSlider
+        self.assertTrue(ui.galleryMediumButton.isChecked())
+        self.assertTrue(slider.isHidden() and ui.gallerySizeLabel.isHidden())
+        heights = []
+        for button, size in ((ui.gallerySmallButton, 70), (ui.galleryMediumButton, 100), (ui.galleryLargeButton, 170)):
+            self.click(button)
+            self.gallery_idle()
+            self.assertEqual(slider.value(), size)
+            self.assertTrue(slider.isHidden())
+            heights.append(ui.galleryList.visualItemRect(ui.galleryList.item(0)).height())
+        self.assertEqual(heights, sorted(set(heights)))  # each larger than the one before
+        self.click(ui.galleryCustomButton)  # the first time: the size shown now
+        self.assertEqual((slider.value(), slider.isHidden()), (170, False))
+        slider.setValue(220)
+        self.click(ui.gallerySmallButton)
+        self.click(ui.galleryCustomButton)
+        self.assertEqual(slider.value(), 220)
+        # in the smallest window the four buttons are whole
+        self.ui.resize(1100, 700)
+        ui.gallerySplitter.setSizes([600, 10, 600])  # and the list as narrow as it goes
+        QTest.qWait(100)
+        for button in (ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton, ui.galleryCustomButton):
+            self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
+        # remembered, also the custom size while another is chosen
+        self.click(ui.galleryLargeButton)
+        self.restart()
+        ui, page = self.ui, self.window.gallery
+        self.assertTrue(ui.galleryLargeButton.isChecked())
+        self.assertEqual((ui.gallerySizeSlider.value(), page.custom_size), (170, 220))
+        # settings from before the buttons: 100 was the usual size, any other had been chosen with the slider
+        for size, button in ((100, ui.galleryMediumButton), (170, ui.galleryCustomButton), (130, ui.galleryCustomButton)):
+            page.restore_size({"gallery_thumb": size})
+            self.assertTrue(button.isChecked(), size)
+
     def test_gallery_models_and_loras(self):
         ui = self.ui
         self.open_gallery()

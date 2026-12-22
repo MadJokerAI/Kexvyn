@@ -67,6 +67,7 @@ QTreeWidget::item { padding: 4px; }
 QTreeWidget::item:hover { background: #363b46; }
 QTreeWidget::item:selected { background: #1e3a8a; color: #ffffff; }
 QListWidget#galleryList { outline: none; }
+QPushButton[sizeChoice="true"] { padding: 3px 7px; }
 QFrame#galleryMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
 QListWidget#settingsSections { outline: none; }
 QListWidget#settingsSections::item { padding: 9px 10px; }
@@ -6041,11 +6042,11 @@ QDialog { background: #13151a; }</string>
            </property>
            <property name="minimumSize">
             <size>
-             <width>260</width>
+             <width>300</width>
              <height>0</height>
             </size>
            </property>
-           <layout class="QVBoxLayout" name="galleryListLayout" stretch="0,1,1">
+           <layout class="QVBoxLayout" name="galleryListLayout" stretch="0,0,1,1">
             <property name="spacing">
              <number>8</number>
             </property>
@@ -6061,6 +6062,77 @@ QDialog { background: #13151a; }</string>
             <property name="bottomMargin">
              <number>12</number>
             </property>
+            <item>
+             <layout class="QHBoxLayout" name="gallerySizeButtons">
+              <property name="spacing">
+               <number>6</number>
+              </property>
+              <item>
+               <widget class="QLabel" name="gallerySizeTitle">
+                <property name="text">
+                 <string>Size</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="gallerySmallButton">
+                <property name="text"><string>Small</string></property>
+                <property name="toolTip"><string>Small thumbnails: more items at once</string></property>
+                <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+                <property name="checkable"><bool>true</bool></property>
+                <property name="autoExclusive"><bool>true</bool></property>
+                <property name="checked"><bool>false</bool></property>
+                <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="galleryMediumButton">
+                <property name="text"><string>Medium</string></property>
+                <property name="toolTip"><string>Medium thumbnails</string></property>
+                <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+                <property name="checkable"><bool>true</bool></property>
+                <property name="autoExclusive"><bool>true</bool></property>
+                <property name="checked"><bool>true</bool></property>
+                <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="galleryLargeButton">
+                <property name="text"><string>Large</string></property>
+                <property name="toolTip"><string>Large thumbnails</string></property>
+                <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+                <property name="checkable"><bool>true</bool></property>
+                <property name="autoExclusive"><bool>true</bool></property>
+                <property name="checked"><bool>false</bool></property>
+                <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="galleryCustomButton">
+                <property name="text"><string>Custom</string></property>
+                <property name="toolTip"><string>Choose any size with a slider</string></property>
+                <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+                <property name="checkable"><bool>true</bool></property>
+                <property name="autoExclusive"><bool>true</bool></property>
+                <property name="checked"><bool>false</bool></property>
+                <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="gallerySizeSpacer">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </item>
             <item>
              <layout class="QHBoxLayout" name="gallerySizeRow">
               <property name="spacing">
@@ -6078,13 +6150,6 @@ QDialog { background: #13151a; }</string>
               <property name="bottomMargin">
                <number>0</number>
               </property>
-              <item>
-               <widget class="QLabel" name="gallerySizeTitle">
-                <property name="text">
-                 <string>Size</string>
-                </property>
-               </widget>
-              </item>
               <item>
                <widget class="QSlider" name="gallerySizeSlider">
                 <property name="minimum">

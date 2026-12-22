@@ -255,6 +255,9 @@ class AddDialog(QObject):
         return answer if accepted else None
 
 
+SIZES = {"gallerySmallButton": 70, "galleryMediumButton": 100, "galleryLargeButton": 170}  # thumbnail heights
+
+
 class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
@@ -416,6 +419,11 @@ class GalleryPage(QObject):
         ui.galleryUndoButton.hide()
         # messages float over the bottom of the list; Undo stays there while there is something to put back
         self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton)
+        self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
+        for name in SIZES:
+            getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
+        ui.galleryCustomButton.clicked.connect(self.pick_custom)
+        self.show_size_slider(False)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
         self.widths = ""  # of the page's three parts, as the settings file keeps them
         ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
@@ -442,13 +450,35 @@ class GalleryPage(QObject):
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
+                "gallery_thumb_custom": self.ui.galleryCustomButton.isChecked(), "gallery_custom_size": self.custom_size,
                 "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
                 "gallery_comments_open": self.comments_open,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
                 **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()},
                 **{f"gallery_frame_{part}": value for part, value in self.frame.items()}}
 
+    def restore_size(self, data):
+        """Which of Small, Medium, Large and Custom was chosen. The size itself is restored with the other sliders.
+        A settings file from before the buttons: 100 is Medium, any other size Custom."""
+        ui, slider = self.ui, self.ui.gallerySizeSlider
+        inside = lambda size: max(slider.minimum(), min(slider.maximum(), size))  # noqa: E731
+        size = data.get("gallery_thumb")
+        if type(size) is not int:
+            return
+        size = inside(size)
+        preset = next((name for name, side in SIZES.items() if side == size), None)
+        old = "gallery_thumb_custom" not in data
+        custom = data.get("gallery_thumb_custom") is True or preset is None or old and size != SIZES["galleryMediumButton"]
+        getattr(ui, "galleryCustomButton" if custom else preset).setChecked(True)
+        self.show_size_slider(custom)
+        kept = data.get("gallery_custom_size")
+        if custom:
+            self.custom_size = size
+        elif type(kept) is int and kept > 0:
+            self.custom_size = inside(kept)
+
     def restore(self, data):
+        self.restore_size(data)
         self.divider.set_share(data.get("gallery_prompt_split"))
         self.open_comments(data.get("gallery_comments_open") is True)
         for kind, look in self.badges.items():
@@ -1307,8 +1337,33 @@ class GalleryPage(QObject):
             self.fill_list()
             self.changed.emit()
 
+    def pick_size(self, name):
+        """Small, Medium or Large: that size at once, without the slider."""
+        self.show_size_slider(False)
+        self.set_size(SIZES[name])
+
+    def pick_custom(self):
+        """Custom: the slider, at the size it had last. The first time, at the size shown now."""
+        if self.custom_size:
+            self.set_size(self.custom_size)
+        self.show_size_slider(True)
+
+    def set_size(self, size):
+        slider = self.ui.gallerySizeSlider
+        slider.blockSignals(True)  # one redraw, below
+        slider.setValue(size)
+        slider.blockSignals(False)
+        self.resize_thumbs(slider.value())
+
+    def show_size_slider(self, shown):
+        """The slider and its number are only shown for Custom."""
+        self.ui.gallerySizeSlider.setVisible(shown)
+        self.ui.gallerySizeLabel.setVisible(shown)
+
     def resize_thumbs(self, value):
         self.ui.gallerySizeLabel.setText(f"{value} px")
+        if self.ui.galleryCustomButton.isChecked():
+            self.custom_size = value
         self.fill_list()
         self.changed.emit()
 
