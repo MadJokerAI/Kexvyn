@@ -1273,7 +1273,7 @@ class Viewer(QDialog):
         if not self.leave_ok():
             event.ignore()  # Cancel: the viewer stays open
             return
-        self.feed.keep_viewer_place()
+        self.feed.keep_viewer_place(self)
         self.player.stop()
         self.player.setSource(QUrl())
         super().closeEvent(event)

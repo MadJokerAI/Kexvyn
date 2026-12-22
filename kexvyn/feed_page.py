@@ -273,7 +273,7 @@ class FeedPage(QObject):
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
         self.save_mode = SAVE_NEW  # where Save puts it when it doesn't ask
-        self.viewer = None
+        self.viewers = []  # the open viewers, the one in front last
         self.delete_ask = False  # Delete asks before one file too (several at once always ask)
         self.message = FloatingMessage(ui.feedMessage, ui.feedStatus, ui.feedListCard)
         # the ComfyUI settings: "show" (a box under the prompts), "hide", or "expand" (a bar that opens upwards)
@@ -461,10 +461,15 @@ class FeedPage(QObject):
         self.show_folders()
         self.watch()
 
+    @property
+    def viewer(self):
+        """The viewer in front, or None when none is open."""
+        return self.viewers[-1] if self.viewers else None
+
     def shut_down(self):
         self.closing = True
-        if self.viewer is not None:
-            self.viewer.close()
+        for viewer in list(self.viewers):
+            viewer.close()
         self.scan_timer.stop()
         self.sharp_timer.stop()
         self.maker.stop()
@@ -1113,18 +1118,19 @@ class FeedPage(QObject):
         self.use_viewer_sound()
 
     def use_viewer_sound(self):
-        if self.viewer is not None:
-            self.viewer.volume = self.viewer_volume
-            self.viewer.set_sound(self.viewer_sound)
+        for viewer in self.viewers:
+            viewer.volume = self.viewer_volume
+            viewer.set_sound(self.viewer_sound)
         self.changed.emit()
 
     def keep_viewer_volume(self, percent):
         self.viewer_volume = percent
         self.changed.emit()
 
-    def keep_viewer_place(self):
-        """Remember the open viewer's size and place, for Last used."""
-        place = self.viewer.place() if self.viewer is not None and self.viewer.isVisible() else None
+    def keep_viewer_place(self, viewer=None):
+        """Remember this viewer's size and place (else the one in front's), for Last used."""
+        viewer = viewer or self.viewer
+        place = viewer.place() if viewer is not None and viewer.isVisible() else None
         if place and place != self.viewer_place:
             self.viewer_place = place
             self.changed.emit()
@@ -1159,20 +1165,29 @@ class FeedPage(QObject):
         return True
 
     def close_kept_viewer(self):
-        """The Gallery or the Notes page is about to move or rename files: Windows can't do that with one the viewer holds open.
-        False when the viewer has unsaved changes and Cancel was picked: then they must leave the files alone."""
-        return self.viewer is None or not self.viewer.kept or self.viewer.close()
+        """The Gallery or the Notes page is about to move or rename files: Windows can't do that with one a viewer holds open.
+        False when a viewer has unsaved changes and Cancel was picked: then they must leave the files alone."""
+        return all(viewer.close() for viewer in list(self.viewers) if viewer.kept)
 
     def show_viewer(self, paths, start, kept=None, outside=False):
-        if self.viewer is not None and not self.viewer.close():
-            return  # it has unsaved changes, and Cancel was picked
-        self.viewer = viewer = Viewer(self, paths, start, kept, outside)
+        """A viewer that takes the place of the one that is open."""
+        for viewer in list(self.viewers):
+            if not viewer.close():
+                return  # it has unsaved changes, and Cancel was picked
+        self.viewers.clear()  # closed ones are only destroyed a moment later
+        self.new_viewer(paths, start, kept, outside)
+
+    def new_viewer(self, paths, start, kept=None, outside=False):
+        """One more viewer, in front of any that are open."""
+        viewer = Viewer(self, paths, start, kept, outside)
+        self.viewers.append(viewer)
 
         def gone():
-            if self.viewer is viewer:  # not when a newer one has taken its place
-                self.viewer = None
+            if viewer in self.viewers:  # not when a newer one has taken its place
+                self.viewers.remove(viewer)
         viewer.destroyed.connect(gone)
         viewer.show_sized(self.viewer_size, self.viewer_place, self.viewer_side)
+        return viewer
 
     def select_only(self, path):
         """Select this file alone (the viewer shows it), so the details and buttons are about it."""
@@ -1199,8 +1214,8 @@ class FeedPage(QObject):
 
     def share_said(self, text, state):
         self.say(text, busy=state in ("saving", "copying"))
-        if self.viewer is not None:
-            self.viewer.share_said(text, state)
+        for viewer in self.viewers:
+            viewer.share_said(text, state)
 
     # ----- deleting files
     def sure(self, text):
@@ -1222,8 +1237,8 @@ class FeedPage(QObject):
             if not self.sure(f"Delete {what}?\n\nMoved to the {TRASH_NAME}. Undo puts "
                              f"{'it' if len(paths) == 1 else 'them'} back."):
                 return
-        if self.viewer is not None and not self.viewer.let_go(paths):
-            return  # it has unsaved changes, and Cancel was picked
+        if not self.let_go(paths):
+            return  # a viewer has unsaved changes, and Cancel was picked
         gone, failed = [], []
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -1243,10 +1258,25 @@ class FeedPage(QObject):
             self.deleted.append(gone)
             self.forget_files({path for _where, path in gone})
             self.say(f"Moved {Path(gone[0][1]).name if len(gone) == 1 else f'{len(gone)} files'} to the {TRASH_NAME}.", undo=True)
-        if self.viewer is not None and not self.viewer.kept:
-            self.viewer.files_gone([path for _where, path in gone])
+        for viewer in list(self.viewers):
+            if not viewer.kept:
+                viewer.files_gone([path for _where, path in gone])
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Feed", "Not deleted:\n\n" + "\n".join(failed[:10]))
+
+    def let_go(self, paths):
+        """Every viewer closes these files, as they are about to be deleted. False when one has unsaved changes and
+        Cancel was picked: then all of them show their files again."""
+        released = []
+        for viewer in list(self.viewers):
+            had = viewer.shown in paths
+            if not viewer.let_go(paths):
+                for other in released:
+                    other.go(other.index)
+                return False
+            if had:
+                released.append(viewer)
+        return True
 
     def forget_files(self, gone):
         """Take deleted files off the list, and select the file that comes after them."""
@@ -1272,8 +1302,11 @@ class FeedPage(QObject):
         if back:
             self.select_only(back[0][1])
             self.say(f"Put {Path(back[0][1]).name if len(back) == 1 else f'{len(back)} files'} back.", undo=True)
-            if self.viewer is not None and not self.viewer.kept:
-                self.viewer.files_back(back)
+            # each viewer that lost one of them gets it back; with none that did, the one in front shows it
+            open_ones = [viewer for viewer in self.viewers if not viewer.kept]
+            lost = [viewer for viewer in open_ones if any(old in viewer.gone for old, _new in back)]
+            for viewer in lost or open_ones[-1:]:
+                viewer.files_back([(old, new) for old, new in back if old in viewer.gone] if lost else back)
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
 
@@ -1405,8 +1438,8 @@ class FeedPage(QObject):
                 self.fill_list()  # files come and go
             else:
                 self.show_known()
-            if self.viewer is not None:
-                self.viewer.show_buttons()
+            for viewer in self.viewers:
+                viewer.show_buttons()
 
     def show_known(self):
         """Put the green ticks where they belong, without building the grid again."""

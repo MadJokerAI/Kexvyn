@@ -908,8 +908,9 @@ class MainWindow(QObject):
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
                        *filter(None, (self.settings_dialog, self.about_dialog)))
-        if self.feed.viewer is not None and self.feed.viewer.parent() is None:  # opened from outside: styled by hand
-            self.feed.viewer.setStyleSheet(self.ui.styleSheet())
+        for viewer in self.feed.viewers:
+            if viewer.parent() is None:  # opened from outside: styled by hand
+                viewer.setStyleSheet(self.ui.styleSheet())
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -1006,8 +1007,8 @@ class MainWindow(QObject):
         self.quit_timer.stop()
         QApplication.setQuitOnLastWindowClosed(True)
         self.ui.show()
-        if self.feed.viewer is not None:
-            self.feed.viewer.open_button.hide()
+        for viewer in self.feed.viewers:
+            viewer.open_button.hide()
         self.open_start_page()
         if self.folders_unasked:
             QTimer.singleShot(0, self.ask_folders)
@@ -1809,8 +1810,9 @@ class MainWindow(QObject):
 
     def go_to_video_page(self):
         self.show_main()  # it may not be shown: only the viewer was opened
-        if self.feed.viewer is not None and not self.feed.viewer.close():  # it lies over Kexvyn's window
-            return  # Cancel, because of unsaved changes
+        for viewer in list(self.feed.viewers):
+            if not viewer.close():  # it lies over Kexvyn's window
+                return  # Cancel, because of unsaved changes
         self.ui.videoPageButton.click()
         self.come_forward()
 
@@ -1902,8 +1904,8 @@ class MainWindow(QObject):
 
     def quick_clip_progress(self, name, percent):
         self.feed.say(f"Quick-Clip with “{name}”: {percent}%", busy=True)
-        if self.feed.viewer is not None:
-            self.feed.viewer.quick_said(f"{percent}%")
+        for viewer in self.feed.viewers:
+            viewer.quick_said(f"{percent}%")
 
     def quick_clip_saved(self, source, made, saved):
         saved.append(made)
@@ -1924,8 +1926,8 @@ class MainWindow(QObject):
         if skipped:
             words += f". {skipped} {'picture was' if skipped == 1 else 'pictures were'} left out: Quick-Clip is for clips"
         self.feed.say(words)
-        if self.feed.viewer is not None:
-            self.feed.viewer.quick_said(SAVED if saved and not failed and not worker.cancelled else "")
+        for viewer in self.feed.viewers:
+            viewer.quick_said(SAVED if saved and not failed and not worker.cancelled else "")
         if not worker.cancelled:
             self.job_done(saved[-1] if saved else "")
         if any(self.gallery_item_of(path) for path in worker.files):

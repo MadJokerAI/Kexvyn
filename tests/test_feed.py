@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however t
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
 from test_app import ffmpeg, pick_choice, wait_for
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QKeyEvent, QKeySequence, QMouseEvent,
                            QPainter, QWheelEvent)
@@ -2045,6 +2046,42 @@ class FeedTest(unittest.TestCase):
         self.click(v.undo_button)
         self.assertEqual((v.name.text(), v.count.text()), ("a.png", "1 / 1"))
         v.close()
+
+    def test_several_viewers_are_all_looked_after(self):
+        a, b, c = self.three_files()
+        self.feed.show_viewer([str(a), str(b), str(c)], 1)
+        first = self.feed.viewer
+        second = self.feed.new_viewer([str(b), str(c)], 0)  # both show b
+        self.assertEqual(self.feed.viewers, [first, second])
+        self.assertIs(self.feed.viewer, second)  # the one in front
+        # Cancel in one of them: the file stays, and both still show it
+        self.click(second.edit_button)
+        self.click(second.panel.flip_h_button)
+        with patch.object(viewer_module.QMessageBox, "question", lambda *a: viewer_module.QMessageBox.StandardButton.Cancel):
+            self.feed.delete_files([str(b)])
+        self.assertTrue(b.is_file() and second.edit.unsaved())
+        self.assertEqual((first.shown, second.shown), (str(b), str(b)))
+        with patch.object(viewer_module.QMessageBox, "question", lambda *a: viewer_module.QMessageBox.StandardButton.Discard):
+            self.feed.delete_files([str(b)])
+        self.assertFalse(b.exists())
+        self.assertEqual((first.name.text(), second.name.text()), ("c.png", "c.png"))
+        self.feed.undo_delete()  # each gets it back where it had it
+        self.assertEqual((first.count.text(), second.count.text()), ("2 / 3", "1 / 2"))
+        self.assertEqual((first.name.text(), second.name.text()), ("b.png", "b.png"))
+        # a viewer that never had the file doesn't get it on Undo
+        other = self.feed.new_viewer([str(c)], 0)
+        self.feed.delete_files([str(a)])
+        self.feed.undo_delete()
+        self.assertEqual(other.paths, [str(c)])
+        self.assertEqual(len(first.paths), 3)
+        other.close()
+        wait_for(lambda: self.feed.viewers == [first, second])
+        self.feed.show_viewer([str(a)], 0)  # opening as usual still leaves one viewer
+        self.assertEqual(len(self.feed.viewers), 1)
+        self.assertFalse(shiboken6.isValid(first) and first.isVisible())
+        self.feed.viewer.close()
+        wait_for(lambda: self.feed.viewers == [])
+        self.assertIsNone(self.feed.viewer)
 
     def test_ask_before_delete_setting(self):
         a, b, c = self.three_files()
