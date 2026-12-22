@@ -48,6 +48,8 @@ SAVE_NEW, SAVE_ORIGINAL = "new", "original"  # where Save puts an edited picture
 SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "picture", "last"
 # where it opens with Kexvyn's or the picture's size: a place on the screen, or over the middle of Kexvyn's window
 SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN = "left", "center", "right", "kexvyn"
+AGAIN_SAME, AGAIN_ANOTHER, AGAIN_ASK = "same", "another", "ask"  # opening a file while a viewer is open
+STEP_ASIDE = 32  # how far to the side of the one before a new viewer opens, in pixels
 CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
@@ -515,9 +517,6 @@ class Viewer(QDialog):
         # only when this file was opened from outside and Kexvyn's own window isn't there
         self.open_button = self.button("Open Kexvyn", "Show Kexvyn's own window", feed.kexvynWanted.emit)
         self.open_button.setVisible(outside and not feed.ui.window().isVisible())
-        for button in (self.remove_button, self.delete_button):
-            button.setVisible(kept is None)  # the Gallery and the Notes page have their own Remove
-        self.add_button.setVisible(kept is None or kept.can_add)
         self.gone = {}  # deleted file -> its place among the files, for Undo
 
         bar = QHBoxLayout()
@@ -576,10 +575,8 @@ class Viewer(QDialog):
         panel.redoWanted.connect(lambda: self.changed(self.edit.redo))
         panel.resetWanted.connect(lambda: self.changed(self.edit.reset))
         panel.saveWanted.connect(self.save_pressed)
-        if self.kept:
-            panel.save_button.setToolTip(f"Save the edited picture as {self.kept.saved_as} (Ctrl+S)")
-            panel.gallery_button.setToolTip(f"Save it as {self.kept.saved_as}, then add it to the gallery folder too")
-            panel.gallery_button.setVisible(self.kept.can_add)
+        self.save_tips = panel.save_button.toolTip(), panel.gallery_button.toolTip()  # for the Feed's files
+        self.show_for_kind()
         panel.saveAsWanted.connect(self.save_edit_as)
         panel.saveToGalleryWanted.connect(self.save_to_gallery)
         panel.brushChanged.connect(self.brush_changed)
@@ -638,6 +635,42 @@ class Viewer(QDialog):
         self.go(start)
         self.prompt_button.setChecked(feed.viewer_prompt)  # open when it was open the last time
 
+    def show_for_kind(self):
+        """The buttons and their texts for the Feed's files, or for those the Gallery or a note keeps (self.kept)."""
+        kept, panel = self.kept, self.panel
+        for button in (self.remove_button, self.delete_button):
+            button.setVisible(kept is None)  # the Gallery and the Notes page have their own Remove
+        self.add_button.setVisible(kept is None or kept.can_add)
+        save, gallery = self.save_tips
+        if kept:
+            save = f"Save the edited picture as {kept.saved_as} (Ctrl+S)"
+            gallery = f"Save it as {kept.saved_as}, then add it to the gallery folder too"
+        panel.save_button.setToolTip(save)
+        panel.gallery_button.setToolTip(gallery)
+        panel.gallery_button.setVisible(kept is None or kept.can_add)
+
+    def take(self, paths, start, kept, size):
+        """Show other files in this window, which stays where it is. size: Settings' size of the viewer.
+        False when the picture has unsaved changes and Cancel was picked."""
+        if not self.leave_ok():
+            return False
+        self.canvas.stop_crop()
+        self.panel.set_brush(None)
+        self.edit = None
+        self.edit_button.setChecked(False)
+        self.kept, self.paths, self.index = kept, list(paths), start
+        self.shown = self.last_saved = None
+        self.gone = {}
+        self.end_told = False
+        self.show_for_kind()
+        self.go(start)
+        if size == SIZE_PICTURE and not (self.isMaximized() or self.isFullScreen()):  # fitted around the new one
+            if is_video(self.path() or ""):
+                self.fit_wanted = True
+            else:
+                self.fit_window(self.picture.size())
+        return True
+
     # ----- how large the window is
     def show_sized(self, size, place, side=SIDE_CENTER):
         """Show the window. size: one of the SIZE_ choices; place: what place() gave the last time, or "";
@@ -648,6 +681,7 @@ class Viewer(QDialog):
             if size == SIZE_WINDOW and main.windowState() & Qt.WindowState.WindowMaximized:
                 size = SIZE_MAXIMIZED  # as large as Kexvyn's window will be
         self.side = side
+        self.corner = None
         self.ensurePolished()
         if size == SIZE_LAST and place:
             self.restoreGeometry(QByteArray.fromBase64(place.encode("utf-8")))  # kept on a screen by Qt
@@ -686,6 +720,22 @@ class Viewer(QDialog):
         self.move(max(screen.left() + 8, min(screen.right() - size.width() - 8, corner.x())),
                   max(screen.top() + 8, min(screen.bottom() - size.height() - 40, corner.y())))
         self.move_to_side()
+        if self.corner is not None:
+            self.move(self.corner)  # beside the viewer before it, as when it opened
+
+    def step_aside(self, other):
+        """A little to the right of and below the other viewer, so both can be reached. At the screen's edge it starts
+        again from the other side. A maximized window stays."""
+        if self.isMaximized() or self.isFullScreen():
+            return
+        screen = self.feed.ui.window().screen().availableGeometry()
+        corner = other.pos() + QPoint(STEP_ASIDE, STEP_ASIDE)
+        if corner.x() + self.width() > screen.right() - 8:
+            corner.setX(screen.left())
+        if corner.y() + self.height() > screen.bottom() - 40:
+            corner.setY(screen.top())
+        self.corner = corner
+        self.move(corner)
 
     def move_to_side(self):
         """To the left, the middle or the right of the screen Kexvyn is on, halfway up. Over Kexvyn: it stays."""
@@ -751,7 +801,8 @@ class Viewer(QDialog):
         self.player.stop()
         self.player.setSource(QUrl())  # Windows keeps a playing file locked
         self.clip_bar.put_away()
-        (self.kept.follow if self.kept else self.feed.select_only)(path)  # the page's details are about this file too
+        if self.feed.is_front(self):
+            self.follow()
         self.setWindowTitle(f"{Path(path).name} – Kexvyn")
         self.name.setText(Path(path).name)
         self.name.setToolTip(path)
@@ -775,6 +826,11 @@ class Viewer(QDialog):
             self.picture = reader.read()
             self.canvas.set_image(self.picture, "" if not self.picture.isNull() else "This file can't be shown")
         self.show_buttons()
+
+    def follow(self):
+        """The page's details are about the file shown here too."""
+        if self.shown:
+            (self.kept.follow if self.kept else self.feed.select_only)(self.shown)
 
     def show_size(self):
         """The picture's size and the zoom, in the top bar."""
@@ -817,6 +873,7 @@ class Viewer(QDialog):
             self.clip_bar.wake()
 
     def set_sound(self, on):
+        on = on and self.feed.is_front(self)  # one viewer at a time is heard
         if on and self.audio is None:
             self.audio = QAudioOutput(self)
         wanted = self.audio if on else None
@@ -883,6 +940,11 @@ class Viewer(QDialog):
     def set_editing(self, on):
         """The Edit button: the panel opens; closing it asks first when there are unsaved changes."""
         if on:
+            other = self.feed.editing(self.shown, but=self)
+            if other is not None:  # never the same picture in two
+                self.edit_button.setChecked(False)
+                self.feed.bring_forward(other)
+                return
             self.panel_area.show()
             if self.edit is None:
                 self.start_edit()
@@ -1254,7 +1316,9 @@ class Viewer(QDialog):
             self.showFullScreen()
 
     def changeEvent(self, event):
-        """Into or out of full screen, also when Windows does it."""
+        """Into or out of full screen, also when Windows does it. Clicked: it is the one in front now."""
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.feed.came_forward(self)
         if event.type() == QEvent.Type.WindowStateChange:
             self.name.setVisible(self.isFullScreen())
         super().changeEvent(event)
@@ -1277,3 +1341,4 @@ class Viewer(QDialog):
         self.player.stop()
         self.player.setSource(QUrl())
         super().closeEvent(event)
+        self.feed.forget_viewer(self)

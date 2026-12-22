@@ -1188,6 +1188,7 @@ class MainWindow(QObject):
                                   (dialog.openWithCombo, self.feed.set_open_with),
                                   (dialog.viewerSizeCombo, self.pick_viewer_size),
                                   (dialog.viewerSideCombo, self.feed.set_viewer_side),
+                                  (dialog.viewerAgainCombo, self.feed.set_viewer_again),
                                   (dialog.volumeStartCombo, self.pick_volume_start),
                                   (dialog.endSoundCombo, self.pick_end_sound),
                                   (dialog.saveModeCombo, lambda mode: self.feed.set_save_choice(mode=mode)),
@@ -1237,7 +1238,8 @@ class MainWindow(QObject):
                              (dialog.gallerySettingsCombo, self.gallery.settings_mode),
                              (dialog.feedSettingsCombo, self.feed.settings_mode),
                              (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
-                             (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode)):
+                             (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode),
+                             (dialog.viewerAgainCombo, self.feed.viewer_again)):
             settings_choices.show(combo, value)
         dialog.order_list.show(self.page_order)
         dialog.site_list.show(self.share.websites)

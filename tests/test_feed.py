@@ -14,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however t
 import test_app  # noqa: E402  draws windows off-screen, as all the tests do; also gives ffmpeg() and wait_for()
 from test_app import ffmpeg, pick_choice, wait_for
 
-import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QCloseEvent, QColor, QImage, QImageIOHandler, QImageWriter, QKeyEvent, QKeySequence, QMouseEvent,
                            QPainter, QWheelEvent)
@@ -2076,12 +2075,98 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(len(first.paths), 3)
         other.close()
         wait_for(lambda: self.feed.viewers == [first, second])
-        self.feed.show_viewer([str(a)], 0)  # opening as usual still leaves one viewer
-        self.assertEqual(len(self.feed.viewers), 1)
-        self.assertFalse(shiboken6.isValid(first) and first.isVisible())
-        self.feed.viewer.close()
-        wait_for(lambda: self.feed.viewers == [])
+        behind = self.feed.viewers[0]
+        self.feed.show_viewer([str(c)], 0)  # "the same window" takes the place of the one in front only
+        self.assertIs(self.feed.viewers[0], behind)
+        self.assertEqual(len(self.feed.viewers), 2)
+        for viewer in list(self.feed.viewers):
+            viewer.close()
+        self.assertEqual(self.feed.viewers, [])
         self.assertIsNone(self.feed.viewer)
+
+    def test_opening_with_a_viewer_already_open(self):
+        a, b, c = self.three_files()
+        files = [str(a), str(b), str(c)]
+        self.assertEqual(self.feed.viewer_again, "same")  # as before this setting
+        self.window.show_app_settings()
+        combo = self.window.settings_dialog.viewerAgainCombo
+        combo.setCurrentIndex(combo.findData("another"))
+        combo.activated.emit(combo.currentIndex())
+        self.window.settings_dialog.accept()
+        self.feed.show_viewer(files, 0)
+        first = self.feed.viewer
+        self.feed.show_viewer(files, 1)
+        second = self.feed.viewer
+        self.assertEqual(self.feed.viewers, [first, second])
+        self.assertNotEqual(first.pos(), second.pos())  # a little to the side
+        self.feed.show_viewer(files, 0)  # already in one: that one comes forward
+        self.assertEqual(self.feed.viewers, [second, first])
+        self.assertEqual(self.feed.chosen(), [str(a)])  # the page is about the one in front
+        # the same picture is never edited in two
+        self.click(first.edit_button)
+        self.feed.came_forward(second)
+        QTest.keyClick(second, Qt.Key.Key_Left)
+        self.assertEqual(second.name.text(), "a.png")
+        self.click(second.edit_button)
+        self.assertIsNone(second.edit)
+        self.assertFalse(second.edit_button.isChecked())
+        self.assertIs(self.feed.viewer, first)
+        # Ask each time
+        self.feed.set_viewer_again("ask")
+        for answer, count in ((None, 2), ("another", 3), ("same", 3)):
+            with patch.object(self.feed, "ask_again", lambda: answer):
+                self.feed.show_viewer(files, {None: 2, "another": 1, "same": 2}[answer])
+            self.assertEqual(len(self.feed.viewers), count, answer)
+        for viewer in list(self.feed.viewers):
+            viewer.close()
+        self.assertEqual(self.feed.viewers, [])
+        self.restart()
+        self.assertEqual(self.feed.viewer_again, "ask")  # remembered
+
+    def test_the_same_window_stays_and_changes_file(self):
+        a, b, c = self.three_files()
+        self.feed.show_viewer([str(a), str(b)], 0)
+        viewer = self.feed.viewer
+        tip = viewer.panel.save_button.toolTip()
+        viewer.move(40, 50)
+        where = viewer.pos()
+        self.click(viewer.edit_button)
+        self.click(viewer.panel.flip_h_button)
+        asked = []
+        for answer, shown in (("Cancel", "a.png"), ("Discard", "c.png")):
+            button = getattr(viewer_module.QMessageBox.StandardButton, answer)
+            with patch.object(viewer_module.QMessageBox, "question", lambda *args: asked.append(1) or button):
+                self.feed.show_viewer([str(c)], 0)
+            self.assertEqual(viewer.name.text(), shown)
+        self.assertEqual(len(asked), 2)  # once each time
+        self.assertEqual(self.feed.viewers, [viewer])
+        self.assertEqual((viewer.pos(), viewer.count.text(), viewer.isVisible()), (where, "1 / 1", True))
+        self.assertIsNone(viewer.edit)
+        self.assertFalse(viewer.edit_button.isChecked())
+        # the Gallery's and the notes' files have fewer buttons, the Feed's have them all
+        kept = viewer_module.Kept(lambda path: None, lambda path: ("", "", []), lambda *args: None, "a new file", can_add=False)
+        self.feed.open_kept([str(a)], 0, kept)
+        self.assertTrue(viewer.delete_button.isHidden() and viewer.add_button.isHidden())
+        self.assertNotEqual(viewer.panel.save_button.toolTip(), tip)
+        self.feed.show_viewer([str(b)], 0)
+        self.assertFalse(viewer.delete_button.isHidden() or viewer.add_button.isHidden())
+        self.assertEqual(viewer.panel.save_button.toolTip(), tip)
+        viewer.close()
+
+    def test_only_the_viewer_in_front_is_heard(self):
+        for name in ("one.mp4", "two.mp4"):
+            ffmpeg("-f", "lavfi", "-i", "testsrc=s=160x120:r=10:d=3", "-f", "lavfi", "-i", "sine=d=3", "-shortest",
+                   self.output / name)
+        self.feed.viewer_sound = True
+        self.feed.show_viewer([str(self.output / "one.mp4")], 0)
+        first = self.feed.viewer
+        second = self.feed.new_viewer([str(self.output / "two.mp4")], 0)
+        self.assertEqual((first.player.audioOutput(), second.player.audioOutput()), (None, second.audio))
+        self.feed.came_forward(first)
+        self.assertEqual((first.player.audioOutput(), second.player.audioOutput()), (first.audio, None))
+        first.close()
+        self.assertIs(second.player.audioOutput(), second.audio)
+        second.close()
 
     def test_ask_before_delete_setting(self):
         a, b, c = self.three_files()

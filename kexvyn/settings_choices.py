@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS
 from .sounds import OFF
-from .viewer import (SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE,
+from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE,
                      SIZE_WINDOW)
 
 BADGE_CHOICES = tuple((size, name, f"{size} pixels across. Smaller on a small thumbnail, so the picture still shows")
@@ -40,6 +40,10 @@ CHOICES = {
         (SIDE_CENTER, "Centered", "In the middle of the screen Kexvyn is on"),
         (SIDE_RIGHT, "Right", "At the right edge of the screen Kexvyn is on"),
         (SIDE_KEXVYN, "Over Kexvyn", "Over the middle of Kexvyn's own window, wherever that is")),
+    "viewerAgainCombo": (
+        (AGAIN_SAME, "Use the same window", "One viewer at a time: it shows the new file"),
+        (AGAIN_ANOTHER, "Open another window", "Each time a new viewer, a little to the side of the one before"),
+        (AGAIN_ASK, "Ask each time", "A question: another window, or the same one")),
     "volumeStartCombo": (
         ("last", "Last used", "The volume you last set in the viewer"),
         ("fixed", "Always the same", "The volume you pick below, whatever it was the last time")),
