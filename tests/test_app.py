@@ -191,6 +191,25 @@ class AppTest(unittest.TestCase):
                 self.check_logo(self.frame(out), video.logo_layer(self.window.settings(), 640, 360).box())
                 self.assertEqual(video.probe(out)["audio_codec"], "aac")
 
+    def test_saved_video_keeps_the_key_frames(self):
+        """Windows takes a clip's thumbnail from a key frame, so a saved copy has them where the original has."""
+        src = self.clip("keys.mp4", seconds=6, extra=("-sc_threshold", "0", "-g", "1000", "-force_key_frames", "0,2.4,4"))
+        self.assertEqual([round(t, 2) for t in video.key_times(src)], [0, 2.4, 4])
+        for smooth in ("Off", "2x"):
+            out = self.dir / f"saved {smooth}.mp4"
+            video.Exporter().export(src, out, video.Settings(use_logo=False, smooth=smooth, smooth_engine="FFmpeg"))
+            found = video.key_times(out)
+            for moment in (0, 2.4, 4):
+                self.assertTrue(any(abs(t - moment) < 0.05 for t in found), (smooth, moment, found))
+            self.assertLess(len(found), 7, smooth)
+        # a merged video has no single original: a key frame every 2 seconds
+        out = self.dir / "joined.mp4"
+        video.Exporter().export(src, out, video.Settings(use_logo=False), metadata_from=src)
+        self.assertEqual([round(t) for t in video.key_times(out)], [0, 2, 4])
+        # a video with only key frames doesn't get them all: the file would be several times larger
+        src = self.clip("all.mp4", seconds=2, extra=("-g", "1"))
+        self.assertLessEqual(len(video.key_times(src)), 5)
+
     def test_preview_matches_export(self):
         self.add(self.clip())
         self.add_logo()

@@ -179,6 +179,34 @@ def ffprobe(path):
     return json.loads(r.stdout)
 
 
+def key_times(path):
+    """When the video's key frames (the complete pictures) are, in seconds from the first one.
+    Windows makes a clip's thumbnail from one of them, so a saved copy gets them at the same moments.
+    Only the list of packets is read, nothing is decoded, so it is quick. Empty when it can't be read."""
+    r = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    times = []
+    for line in r.stdout.splitlines():
+        time, _, flags = line.partition(",")
+        if "K" in flags:
+            try:
+                times.append(float(time))
+            except ValueError:  # "N/A": this one has no time
+                pass
+    if not times:
+        return []
+    times.sort()
+    # Some formats have only key frames. Those closer than about half a second are left out: all of them
+    # would make the file several times larger, and the list too long to hand to FFmpeg.
+    gap = max(0.45, (times[-1] - times[0]) / 800)
+    kept = [0.0]
+    for time in times:
+        if time - times[0] - kept[-1] >= gap:
+            kept.append(time - times[0])
+    return kept
+
+
 def read_tags(path):
     return visible(ffprobe(path))
 
@@ -516,6 +544,11 @@ def build_command(src, dst, s, info, text_file="", frames=None):
         cmd += ["-i", str(info["tags_file"])]
     cmd += ["-filter_complex", graph, "-map", "[v]",
             "-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf), "-pix_fmt", "yuv420p"]
+    # key frames where Windows will look for a thumbnail (FFmpeg still adds its own where the picture changes)
+    if info.get("tags_file"):  # a merged video has no single original: one every 2 seconds
+        cmd += ["-force_key_frames", "expr:gte(t,n_forced*2)"]
+    elif info.get("key_times"):  # the original's, a millisecond early so rounding can't push one a frame later
+        cmd += ["-force_key_frames", ",".join(f"{max(0.0, t - 0.001):.3f}" for t in info["key_times"])]
     if change_volume:
         cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
     elif keep_audio and info["audio_codec"] in ("aac", "mp3"):
@@ -588,6 +621,8 @@ class Exporter:
                 return self.export(cut, dst, s, lambda f: outer(0.1 + f * 0.9))
             finally:
                 temp_part.cleanup()
+        if not metadata_from:
+            info["key_times"] = key_times(src)
         dst = Path(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         part = dst.with_name(f"{dst.stem}.kexvyn-part.mp4")
