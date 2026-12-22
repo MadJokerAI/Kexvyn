@@ -28,6 +28,7 @@ from .merge_preview import Preview
 from .feed_page import FeedPage
 from .first_start import FirstStart
 from .notes_page import NotesPage
+from .outside import files_beside, is_media, read_arguments
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
 from .prompt_panel import EDGE, HEADER, SettingsSheet
@@ -459,6 +460,9 @@ class MainWindow(QObject):
         # lasting reference to it they would count as deleted a moment later.
         self.page_row_widget = self.page_row.parentWidget()
         self.start_page, self.last_page = "video", "video"  # last_page: the one open when Kexvyn was closed
+        self.viewer_only = False  # opened for one file from outside: this window stays hidden
+        self.kept_window = ""  # the window's size and place from last time, as text
+        self.folders_unasked = False  # the first start was such a file: the folders are asked about later
         self.metadata_start = "last"  # or "Keep" or "Remove": what the Metadata tab is on when Kexvyn starts
         self.back_to_gallery = False  # Settings: open the Gallery after editing one of its files
         self.edited = None  # (file, its gallery folder, its item id) of the one Gallery file saved last, or None
@@ -614,7 +618,7 @@ class MainWindow(QObject):
             self.set_mode("merge")
         self.refresh()
         if self.check_updates_at_start:
-            QTimer.singleShot(3000, lambda: self.updater.check(quiet=True))
+            QTimer.singleShot(3000, self.check_at_start)
 
     # ----- remembered settings
     def remembered(self):
@@ -683,7 +687,9 @@ class MainWindow(QObject):
         data |= self.parts()
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start,
-                 "page_order": self.page_order, "start_page": self.start_page, "last_page": self.page_name(),
+                 "page_order": self.page_order, "start_page": self.start_page,
+                 # a window that was never shown keeps the page that was open before
+                 "last_page": self.last_page if self.viewer_only else self.page_name(),
                  "when_done": self.when_done, "back_to_gallery": self.back_to_gallery,
                  "metadata_start": self.metadata_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
@@ -692,7 +698,10 @@ class MainWindow(QObject):
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "video_merge": self.video_kind == "merge",
                  "presets": self.presets, "preset": self.preset_name,
-                 "window": self.ui.saveGeometry().toBase64().toStdString()}
+                 "window": self.kept_window if self.viewer_only
+                 else self.ui.saveGeometry().toBase64().toStdString()}
+        if self.folders_unasked:
+            data["ask_folders"] = True
         state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save()
                    | self.projects.save() | self.prompts.save())
 
@@ -827,9 +836,11 @@ class MainWindow(QObject):
             self.back_to_gallery = data["back_to_gallery"]
         if data.get("last_page") in PAGE_BUTTONS:
             self.last_page = data["last_page"]
+        self.folders_unasked = data.get("ask_folders") is True
         if isinstance(data.get("check_updates_at_start"), bool):
             self.check_updates_at_start = data["check_updates_at_start"]
         if isinstance(data.get("window"), str) and data["window"]:
+            self.kept_window = data["window"]
             self.ui.restoreGeometry(QByteArray.fromBase64(data["window"].encode("utf-8")))
 
     def start_metadata(self):
@@ -896,6 +907,8 @@ class MainWindow(QObject):
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
                        *filter(None, (self.settings_dialog, self.about_dialog)))
+        if self.feed.viewer is not None and self.feed.viewer.parent() is None:  # opened from outside: styled by hand
+            self.feed.viewer.setStyleSheet(self.ui.styleSheet())
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -934,6 +947,77 @@ class MainWindow(QObject):
                "prompts": self.prompts.set_root}
         for part, folder in FirstStart(self.ui).ask().items():
             use[part](folder)
+        if self.folders_unasked:
+            self.folders_unasked = False
+            self.save_timer.start()
+
+    def check_at_start(self):
+        """The update check Settings asks for. Not when only the viewer was opened."""
+        if not self.viewer_only:
+            self.updater.check(quiet=True)
+
+    # ----- a picture or clip opened from outside (outside.py)
+    def open_outside(self, path):
+        """Show this file in a viewer of its own, with the other pictures and clips of its folder. When Kexvyn's window
+        isn't shown, Kexvyn ends once that viewer is closed."""
+        if QApplication.activeModalWidget() is not None:  # a question is open: the file waits for its answer
+            self.come_forward_question()
+            QTimer.singleShot(500, self, lambda: self.open_outside(path))
+            return
+        if not is_media(path):
+            return  # moved or deleted since
+        if not self.ui.isVisible() and not self.viewer_only:
+            self.viewer_only = True
+            QApplication.setQuitOnLastWindowClosed(False)  # a copy may still be saving: quit_when_done() sees to it
+            self.idle_ticks = 0
+            self.quit_timer = QTimer(self, interval=200)
+            self.quit_timer.timeout.connect(self.quit_when_done)
+            self.quit_timer.start()
+        self.feed.show_galleries()
+        files, at = files_beside(path)
+        self.feed.show_viewer(files, at, outside=True)
+        self.feed.find_known()  # which of them are in a gallery already
+        if self.feed.viewer is not None:
+            self.feed.viewer.setWindowState(self.feed.viewer.windowState() & ~Qt.WindowState.WindowMinimized)
+            self.feed.viewer.raise_()
+            self.feed.viewer.activateWindow()
+
+    def busy(self):
+        """Something that must finish before Kexvyn ends is still going on."""
+        return self.worker is not None or self.quick is not None or any(
+            not task.isFinished() for task in self.gallery.tasks + self.share.tasks)
+
+    def quit_when_done(self):
+        """Only the viewer was opened: end when it is closed and nothing is being copied or saved."""
+        if self.feed.viewer is not None or QApplication.activeModalWidget() is not None or self.busy():
+            self.idle_ticks = 0
+            return
+        self.idle_ticks += 1
+        if self.idle_ticks > 1:  # once more, so what the last task had to say has been heard
+            self.quit_timer.stop()
+            QApplication.quit()
+
+    def show_main(self):
+        """Kexvyn's own window, after only the viewer was opened."""
+        if not self.viewer_only:
+            return
+        self.viewer_only = False
+        self.quit_timer.stop()
+        QApplication.setQuitOnLastWindowClosed(True)
+        self.ui.show()
+        self.open_start_page()
+        if self.folders_unasked:
+            QTimer.singleShot(0, self.ask_folders)
+        if self.check_updates_at_start:
+            QTimer.singleShot(3000, self.check_at_start)
+
+    def asked_again(self, path):
+        """Kexvyn was started again, with a file to open or without."""
+        if path:
+            self.open_outside(path)
+        else:
+            self.show_main()
+            self.come_forward()
 
     def set_page_order(self, order):
         self.page_order = order
@@ -1695,6 +1779,7 @@ class MainWindow(QObject):
         self.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
 
     def go_to_video_page(self):
+        self.show_main()  # it may not be shown: only the viewer was opened
         if self.feed.viewer is not None and not self.feed.viewer.close():  # it lies over Kexvyn's window
             return  # Cancel, because of unsaved changes
         self.ui.videoPageButton.click()
@@ -3818,6 +3903,9 @@ class MainWindow(QObject):
         ui.show()
         ui.raise_()
         ui.activateWindow()
+        self.come_forward_question()
+
+    def come_forward_question(self):
         top = QApplication.activeModalWidget()  # a question that is open stays in front
         if top is not None:
             top.raise_()
@@ -3863,8 +3951,8 @@ def main():
         from .selftest import run
         return run(sys.argv[2])
     # --settings FILE: use other settings than your own, to try things out (a new file is a first start)
-    settings = Path(sys.argv[2]) if sys.argv[1:2] == ["--settings"] and len(sys.argv) > 2 else state.STATE_FILE
-    only = OnlyOne(settings)
+    settings, file = read_arguments(sys.argv[1:], state.STATE_FILE)
+    only = OnlyOne(settings, file)
     if not only.claim():
         if not only.answered:
             QMessageBox.information(None, "Kexvyn", "Kexvyn is already open, but it doesn't answer.\n"
@@ -3875,11 +3963,15 @@ def main():
         window = MainWindow(settings)
         app.aboutToQuit.connect(only.stop_listening)  # before shut_down, which may take a while
         app.aboutToQuit.connect(window.shut_down)
-        window.ui.show()
-        window.open_start_page()
-        only.listen(window.come_forward)
-        if first:
-            QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
+        if file:  # only the viewer; the folders are asked about when Kexvyn's window first opens
+            window.folders_unasked = first or window.folders_unasked
+            window.open_outside(file)
+        else:
+            window.ui.show()
+            window.open_start_page()
+            if first or window.folders_unasked:
+                QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
+        only.listen(window.asked_again)
         return app.exec()
     finally:
         only.release()

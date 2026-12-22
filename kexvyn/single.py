@@ -1,11 +1,13 @@
 """Only one Kexvyn at a time for each settings file, so two can never write the same settings or gallery list.
 
 The first one holds a lock file beside its settings and listens for others (QLocalServer: a private line between
-programs on this computer, not the network). A second start asks the first to show its window, and closes.
+programs on this computer, not the network). A second start asks the first to show its window, or to open the file it
+was started with, and closes.
 --settings FILE gives another settings file, so a test copy of Kexvyn runs beside your own.
 """
 import getpass
 import hashlib
+import json
 import os
 import sys
 import time
@@ -23,10 +25,12 @@ def line_name(settings):
 
 
 class OnlyOne(QObject):
-    """claim() says whether this start goes on. If so: listen(show) once the window is there, and release() at the end."""
+    """claim() says whether this start goes on. If so: listen(show) once the window is there, and release() at the end.
+    file: the picture or clip this start is to open, "" for none."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, file=""):
         super().__init__()
+        self.file = file
         self.name = line_name(settings)
         self.lock = QLockFile(f"{os.path.abspath(settings)}.lock")
         self.lock.setStaleLockTime(0)  # it may be held for days; one left by a crash is still noticed
@@ -52,7 +56,7 @@ class OnlyOne(QObject):
         return True
 
     def hand_over(self):
-        """Ask the one that runs to show itself. True when it says it has."""
+        """Ask the one that runs to show itself, or the file. True when it says it has."""
         line = QLocalSocket()
         line.connectToServer(self.name)
         if not line.waitForConnected(500) or not line.waitForReadyRead(5000):
@@ -61,14 +65,14 @@ class OnlyOne(QObject):
         if sys.platform == "win32" and number.isdigit():
             import ctypes  # Windows only lets the program just started bring a window to the front, so it passes that on
             ctypes.windll.user32.AllowSetForegroundWindow(int(number))
-        line.write(b"show\n")
+        line.write((json.dumps({"open": self.file}) + "\n").encode())
         line.flush()
         answered = line.waitForReadyRead(5000) and bytes(line.readLine()).strip() == b"ok"
         line.disconnectFromServer()
         return answered
 
     def listen(self, show):
-        """show() is called each time another start asks for the window."""
+        """show(file) is called each time another start asks: file is what it wants opened, "" for only the window."""
         if self.server is None:
             return
 
@@ -81,10 +85,15 @@ class OnlyOne(QObject):
                 line.flush()
 
         def answer(line):
-            if line.canReadLine() and bytes(line.readLine()).strip() == b"show":
-                show()
-                line.write(b"ok\n")
-                line.flush()
+            if not line.canReadLine():
+                return
+            try:
+                file = str(json.loads(bytes(line.readLine()))["open"])
+            except (ValueError, KeyError, TypeError):
+                return  # not from Kexvyn
+            show(file)
+            line.write(b"ok\n")
+            line.flush()
         self.server.newConnection.connect(greet)
         greet()  # one may have knocked while the window was being made
 

@@ -445,8 +445,13 @@ class Kept:
 class Viewer(QDialog):
     """Files one at a time and large. paths: the files the Feed shows, in its order, or with kept the Gallery's or a note's."""
 
-    def __init__(self, feed, paths, start, kept=None):
-        super().__init__(feed.ui.window())
+    def __init__(self, feed, paths, start, kept=None, outside=False):
+        # outside: opened for a file from outside Kexvyn (outside.py). A window with no parent, so it has its own
+        # button on the taskbar and shows also while Kexvyn's window is hidden or minimized
+        super().__init__(None if outside else feed.ui.window())
+        if outside:
+            self.setStyleSheet(feed.ui.window().styleSheet())
+            self.setWindowIcon(feed.ui.window().windowIcon())
         self.kept = kept
         self.feed, self.paths, self.index = feed, list(paths), start
         self.setWindowTitle("Kexvyn viewer")
@@ -634,6 +639,11 @@ class Viewer(QDialog):
     def show_sized(self, size, place, side=SIDE_CENTER):
         """Show the window. size: one of the SIZE_ choices; place: what place() gave the last time, or "";
         side: one of the SIDE_ choices."""
+        main = self.feed.ui.window()
+        if not main.isVisible():
+            side = SIDE_CENTER if side == SIDE_KEXVYN else side  # there is no window to be over
+            if size == SIZE_WINDOW and main.windowState() & Qt.WindowState.WindowMaximized:
+                size = SIZE_MAXIMIZED  # as large as Kexvyn's window will be
         self.side = side
         self.ensurePolished()
         if size == SIZE_LAST and place:

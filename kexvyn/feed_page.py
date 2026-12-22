@@ -1162,10 +1162,10 @@ class FeedPage(QObject):
         False when the viewer has unsaved changes and Cancel was picked: then they must leave the files alone."""
         return self.viewer is None or not self.viewer.kept or self.viewer.close()
 
-    def show_viewer(self, paths, start, kept=None):
+    def show_viewer(self, paths, start, kept=None, outside=False):
         if self.viewer is not None and not self.viewer.close():
             return  # it has unsaved changes, and Cancel was picked
-        self.viewer = viewer = Viewer(self, paths, start, kept)
+        self.viewer = viewer = Viewer(self, paths, start, kept, outside)
 
         def gone():
             if self.viewer is viewer:  # not when a newer one has taken its place
@@ -1404,6 +1404,8 @@ class FeedPage(QObject):
                 self.fill_list()  # files come and go
             else:
                 self.show_known()
+            if self.viewer is not None:
+                self.viewer.show_buttons()
 
     def show_known(self):
         """Put the green ticks where they belong, without building the grid again."""

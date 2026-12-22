@@ -23,7 +23,7 @@ import sys
 from PySide6.QtCore import QCoreApplication
 from kexvyn.single import OnlyOne
 app = QCoreApplication([])
-only = OnlyOne(sys.argv[1])
+only = OnlyOne(sys.argv[1], *sys.argv[4:])
 print(only.claim(float(sys.argv[2])), only.answered, flush=True)
 if sys.argv[3:] == ["crash"]:
     import os
@@ -56,23 +56,30 @@ class OnlyOneTest(unittest.TestCase):
 
     def test_a_second_start_asks_the_first_to_show_itself(self):
         only, shown = self.claim(), []
-        only.listen(lambda: shown.append(1))
+        only.listen(shown.append)
         self.assertEqual(self.second(), "False True")
         self.assertEqual(self.second(), "False True")  # every time
-        self.assertEqual(shown, [1, 1])
+        self.assertEqual(shown, ["", ""])
+
+    def test_the_file_is_handed_over(self):
+        only, shown = self.claim(), []
+        only.listen(shown.append)
+        file = str(self.settings.with_name("räv 1.png"))
+        self.assertEqual(self.second(10, None, "open", file), "False True")
+        self.assertEqual(shown, [file])
 
     def test_one_that_is_still_starting_answers_once_it_listens(self):
         only, shown = self.claim(), []
         other = subprocess.Popen([sys.executable, "-c", SECOND, str(self.settings), "20"], cwd=ROOT,
                                  stdout=subprocess.PIPE, text=True)
         time.sleep(1.5)  # it knocks while nobody listens for it yet
-        only.listen(lambda: shown.append(1))
+        only.listen(shown.append)
         end = time.monotonic() + 30
         while other.poll() is None:
             self.assertLess(time.monotonic(), end, "timed out")
             APP.processEvents()
             time.sleep(0.01)
-        self.assertEqual((other.communicate()[0].strip(), shown), ("False True", [1]))
+        self.assertEqual((other.communicate()[0].strip(), shown), ("False True", [""]))
 
     def test_one_that_is_closing_is_waited_for(self):
         only = self.claim()
