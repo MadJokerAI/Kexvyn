@@ -2434,6 +2434,14 @@ class AppTest(unittest.TestCase):
         self.assertTrue((self.bin / "$RTEST01/b.png").is_file())  # 0002 went to the Recycle Bin
         self.assertIn(gallery.TRASH_NAME, ui.galleryStatus.text())  # "Recycle Bin" on Windows, "Trash" elsewhere
         self.assertFalse((root / "Trash").exists())
+        # the message floats over the bottom of the list, which reaches the bottom of the page; Undo stays after it
+        box, card, message = ui.galleryMessage, ui.galleryListCard, self.window.gallery.message
+        self.assertEqual(card.mapTo(ui.galleryPage, card.rect().bottomLeft()).y(), ui.galleryPage.height() - 1)
+        self.assertTrue(box.isVisible() and card.rect().contains(box.geometry()))
+        self.assertEqual((message.timer.isActive(), message.timer.interval()), (True, 10000))
+        message.timer.timeout.emit()  # the time is up
+        self.assertTrue(ui.galleryStatus.isHidden() and ui.galleryUndoButton.isVisible())
+        self.assertLess(box.width(), 120)
         for _ in range(2):
             self.click(ui.galleryUndoButton)
         self.gallery_idle()
@@ -2441,6 +2449,8 @@ class AppTest(unittest.TestCase):
         self.assertEqual(json.loads((root / "gallery.json").read_text()), before)
         self.assertFalse(ui.galleryUndoButton.isVisible())
         self.assertFalse(ui.galleryUndoButton.property("highlight"))
+        message.timer.timeout.emit()
+        self.assertTrue(box.isHidden())  # nothing to say and nothing to put back
         # the number was used again meanwhile
         ui.galleryList.setCurrentRow(2)
         self.click(ui.galleryRemoveButton)

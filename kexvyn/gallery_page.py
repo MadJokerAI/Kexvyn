@@ -21,7 +21,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
-from .widgets import (FOLDER_ROLE, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
+from .widgets import (FOLDER_ROLE, FloatingMessage, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -413,6 +413,9 @@ class GalleryPage(QObject):
         self.export_folder = ""  # where the last export went; the next one starts there
         self.export_how = "file"  # the last choice: "file", "all" or "zip"
         ui.galleryUndoButton.clicked.connect(self.undo)
+        ui.galleryUndoButton.hide()
+        # messages float over the bottom of the list; Undo stays there while there is something to put back
+        self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
         self.widths = ""  # of the page's three parts, as the settings file keeps them
         ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
@@ -538,7 +541,8 @@ class GalleryPage(QObject):
 
     # ----- helpers
     def say(self, text):
-        self.ui.galleryStatus.setText(text)
+        """A message for a few seconds, longer with Undo beside it. One ending in … stays until the next."""
+        self.message.show(text, 0 if text.endswith("…") else 10 if self.removed else 5)
 
     def complain(self, text):
         QMessageBox.warning(over(self.ui), "Gallery", str(text))
@@ -1330,6 +1334,7 @@ class GalleryPage(QObject):
         ui.renameCategoryButton.setEnabled(own)
         ui.deleteCategoryButton.setEnabled(own)
         ui.galleryUndoButton.setVisible(bool(self.removed))
+        self.message.update()
         if ui.galleryUndoButton.property("highlight") != bool(self.removed):
             ui.galleryUndoButton.setProperty("highlight", bool(self.removed))
             ui.galleryUndoButton.style().unpolish(ui.galleryUndoButton)  # so the style sheet sees the change

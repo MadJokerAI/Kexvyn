@@ -537,15 +537,16 @@ class PromptDivider(QWidget):
 
 class FloatingMessage(QObject):
     """A short message over the bottom of a card, so nothing else has to move for it. It goes away by itself, but not while
-    the mouse is on it, and not before the page it is on has been seen. In Designer it stands at the end of the card."""
-    def __init__(self, box, label, card):
+    the mouse is on it, and not before the page it is on has been seen. In Designer it stands at the end of the card.
+    keep: a button in it (Undo) that stays, alone, after the message has gone, for as long as it isn't hidden."""
+    def __init__(self, box, label, card, keep=None):
         super().__init__(box)
-        self.box, self.label, self.card = box, label, card
+        self.box, self.label, self.card, self.keep = box, label, card, keep
         card.layout().removeWidget(box)  # from now on it floats
         box.hide()
         self.seconds = 0
         self.timer = QTimer(self, singleShot=True)
-        self.timer.timeout.connect(box.hide)
+        self.timer.timeout.connect(self.time_up)
         box.installEventFilter(self)
         card.installEventFilter(self)
 
@@ -554,9 +555,21 @@ class FloatingMessage(QObject):
         self.timer.stop()
         self.label.setText(text)
         self.seconds = seconds
-        self.box.setVisible(bool(text))
-        self.place()
+        self.update()
         self.count_down()
+
+    def update(self):
+        """Show what there is: the text, the kept button, both or nothing. Also called when that button comes or goes."""
+        text, kept = bool(self.label.text()), self.keep is not None and not self.keep.isHidden()
+        self.label.setVisible(text)
+        self.box.setVisible(text or kept)
+        self.place()
+
+    def time_up(self):
+        if self.keep is None:
+            self.box.hide()
+        else:
+            self.show("", 0)
 
     def count_down(self):
         if self.seconds and self.card.isVisible() and not self.box.isHidden() and not self.box.underMouse():
