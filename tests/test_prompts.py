@@ -85,6 +85,34 @@ class PromptsTest(unittest.TestCase):
         self.assertTrue(button.isEnabled(), button.objectName())
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 
+    def test_the_categories_can_be_made_wider(self):
+        def shown(page):
+            self.parent.resize(1100, 600)
+            self.parent.show()
+            page.ui.resize(1100, 600)
+            page.ui.show()
+            QTest.qWait(20)
+            self.addCleanup(page.ui.close)
+            return page.ui.promptsSplitter, page.ui.promptCategoriesCard
+        splitter, categories = shown(self.page)
+        self.assertLess(categories.width(), 220)  # narrow, until it is dragged (180 in the whole app)
+        splitter.moveSplitter(300, 1)
+        self.assertEqual(categories.width(), 300)
+        self.page.ui.resize(1400, 600)
+        QTest.qWait(20)
+        self.assertEqual(categories.width(), 300)  # a wider window leaves it
+        self.page.ui.resize(1100, 600)
+        splitter.moveSplitter(900, 1)  # the cards and the editing side keep their room
+        self.assertGreaterEqual(self.ui.promptsCard.width(), 300)
+        self.assertGreaterEqual(self.ui.promptEditCard.width(), 420)
+        splitter.moveSplitter(300, 1)
+        saved = self.page.save()
+        other = prompts_page.PromptsPage(self.parent)
+        self.page.ui.hide()
+        other.restore(saved)
+        self.assertEqual(other.save()["prompts_split"], saved["prompts_split"])  # kept when the page isn't opened
+        self.assertEqual(shown(other)[1].width(), 300)
+
     def test_the_folder_is_asked_for_with_the_first_prompt(self):
         self.assertEqual(self.places, [])
         self.where = "later"

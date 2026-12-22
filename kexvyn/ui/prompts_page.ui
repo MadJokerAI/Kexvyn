@@ -22,9 +22,13 @@
   <layout class="QHBoxLayout" name="promptsPageLayout">
    <property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
    <item>
+    <widget class="QSplitter" name="promptsSplitter">
+     <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+     <property name="childrenCollapsible"><bool>false</bool></property>
+     <property name="handleWidth"><number>8</number></property>
     <widget class="QFrame" name="promptCategoriesCard">
      <property name="minimumSize"><size><width>180</width><height>0</height></size></property>
-     <property name="maximumSize"><size><width>180</width><height>16777215</height></size></property>
+     <property name="maximumSize"><size><width>500</width><height>16777215</height></size></property>
      <layout class="QVBoxLayout" name="promptCategoriesLayout">
       <property name="spacing"><number>8</number></property><property name="leftMargin"><number>10</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>10</number></property><property name="bottomMargin"><number>14</number></property>
       <item>
@@ -35,6 +39,7 @@
       </item>
       <item>
        <widget class="QTreeWidget" name="promptCategoriesTree">
+        <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
         <attribute name="headerVisible"><bool>false</bool></attribute>
         <property name="indentation"><number>14</number></property>
         <column><property name="text"><string>Category</string></property></column>
@@ -77,9 +82,12 @@
       </item>
      </layout>
     </widget>
-   </item>
+    <widget class="QWidget" name="promptsRest">
+     <layout class="QHBoxLayout" name="promptsRestLayout">
+      <property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
    <item>
     <widget class="QFrame" name="promptsCard">
+     <property name="minimumSize"><size><width>300</width><height>0</height></size></property>
      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>3</horstretch><verstretch>0</verstretch></sizepolicy></property>
      <layout class="QVBoxLayout" name="promptsLayout">
       <property name="spacing"><number>10</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
@@ -156,6 +164,7 @@
         <property name="spacing"><number>8</number></property>
         <item>
          <widget class="QLabel" name="promptsFolderLabel">
+          <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
           <property name="text"><string></string></property>
           <property name="muted" stdset="0"><bool>true</bool></property>
          </widget>
@@ -326,6 +335,10 @@
        </layout>
       </item>
      </layout>
+    </widget>
+   </item>
+     </layout>
+    </widget>
     </widget>
    </item>
   </layout>

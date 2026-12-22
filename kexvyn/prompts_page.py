@@ -7,7 +7,7 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QItemSelectionModel, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
 from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox,
                                QToolTip, QTreeWidgetItem)
@@ -64,8 +64,15 @@ class PromptsPage(QObject):
         categories = ui.promptCategoriesTree
         categories.viewport().setAcceptDrops(True)
         categories.viewport().installEventFilter(self)
+        ui.promptsFolderLabel.installEventFilter(self)  # its text follows its width
         files.setWrapping(False)  # one row that scrolls sideways
         files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+
+        # the divider beside the categories: a window made wider or narrower leaves their width alone
+        ui.promptsSplitter.setStretchFactor(0, 0)
+        ui.promptsSplitter.setStretchFactor(1, 1)
+        ui.promptsSplitter.splitterMoved.connect(lambda *_: self.changed.emit())
+        self.widths = ""  # where the divider was left, as Qt writes it down
 
         self.boxes = (ui.promptTitleEdit, ui.promptPositiveEdit, ui.promptNegativeEdit)
         ui.promptTitleEdit.textEdited.connect(self.typed)
@@ -154,11 +161,18 @@ class PromptsPage(QObject):
         return "documents" if clicked is documents else "choose" if clicked is choose else "later"
 
     def save(self):
-        return {"prompts_folder": self.chosen, "prompt_category": self.last_place[0],
+        splitter = self.ui.promptsSplitter
+        if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
+            self.widths = splitter.saveState().toBase64().toStdString()
+        return {"prompts_folder": self.chosen, "prompts_split": self.widths, "prompt_category": self.last_place[0],
                 "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share}
 
     def restore(self, data):
         self.divider.set_share(data.get("prompts_prompt_split"))
+        split = data.get("prompts_split")
+        if isinstance(split, str):
+            self.widths = split
+            self.ui.promptsSplitter.restoreState(QByteArray.fromBase64(split.encode()))
         if isinstance(data.get("prompts_folder"), str):
             self.chosen = data["prompts_folder"]
         last = data.get("prompt_category"), data.get("prompt_subcategory", "")
@@ -190,11 +204,17 @@ class PromptsPage(QObject):
         if recovered:
             self.say(f"Recovered {len(recovered)} with a missing or damaged prompt file. Nothing was deleted.")
         self.categories = prompts.categories(self.chosen, self.prompts) if self.chosen else {}
-        where = self.ui.promptsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
-        where.setText("Saved in " + where.fontMetrics().elidedText(self.chosen, Qt.TextElideMode.ElideMiddle, 200)
-                      if self.chosen else "You choose the folder with your first prompt.")
-        where.setToolTip(self.chosen)
+        self.ui.promptsFolderLabel.setToolTip(self.chosen)
+        self.show_folder()
         self.fill(keep, always=True)  # typing may have taken the open prompt out of the search, but it stays open
+
+    def show_folder(self):
+        """Where the prompts are saved. A long folder is shortened in the middle to the room there is."""
+        where = self.ui.promptsFolderLabel
+        measure = where.fontMetrics()
+        room = where.width() - measure.horizontalAdvance("Saved in ")
+        where.setText("Saved in " + measure.elidedText(self.chosen, Qt.TextElideMode.ElideMiddle, room)
+                      if self.chosen else "You choose the folder with your first prompt.")
 
     def fill(self, keep=None, always=False):
         """Show the prompts of the chosen category that fit the search. keep: the folder of the one to select, or else
@@ -509,6 +529,10 @@ class PromptsPage(QObject):
     def eventFilter(self, watched, event):
         """A card dragged over the categories: the one under the mouse is marked, and takes it when it is let go."""
         kind = event.type()
+        if watched is self.ui.promptsFolderLabel:
+            if kind == QEvent.Type.Resize:
+                self.show_folder()
+            return False
         if kind == QEvent.Type.DragLeave:
             self.mark_category(None)
         elif (kind in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop)
