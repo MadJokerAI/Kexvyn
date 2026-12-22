@@ -512,6 +512,9 @@ class Viewer(QDialog):
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
         self.keys_button = self.button("?", "Show all the keys (? or F1)", self.show_keys)
+        # only when this file was opened from outside and Kexvyn's own window isn't there
+        self.open_button = self.button("Open Kexvyn", "Show Kexvyn's own window", feed.kexvynWanted.emit)
+        self.open_button.setVisible(outside and not feed.ui.window().isVisible())
         for button in (self.remove_button, self.delete_button):
             button.setVisible(kept is None)  # the Gallery and the Notes page have their own Remove
         self.add_button.setVisible(kept is None or kept.can_add)
@@ -529,7 +532,7 @@ class Viewer(QDialog):
         bar.addSpacing(12)
         for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button,
                        self.save_prompt_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
-                       self.keys_button):
+                       self.keys_button, self.open_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)

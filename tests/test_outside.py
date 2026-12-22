@@ -16,7 +16,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from kexvyn import app as kexvyn_app  # noqa: E402
-from kexvyn import gallery_page, outside  # noqa: E402
+from kexvyn import gallery_page, outside, widgets  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -137,6 +137,36 @@ class OutsideTest(unittest.TestCase):
             QTest.qWait(100)
         self.assertFalse(window.feed.viewer.tick.isHidden())  # it knows the file is in the gallery
         window.feed.viewer.close()
+
+    def test_delete_and_undo(self):
+        window = self.window()
+        window.open_outside(str(self.pictures / "p1.png"))
+        viewer = window.feed.viewer
+        with patch("kexvyn.feed_page.trash_file", lambda path: os.replace(path, str(self.dir / "bin.png"))), \
+                patch("kexvyn.feed_page.untrash_file", lambda _where, path: os.replace(self.dir / "bin.png", path) or path):
+            viewer.delete_button.click()
+            self.assertFalse((self.pictures / "p1.png").exists())
+            self.assertEqual(Path(viewer.path()).name, "P2.png")
+            self.assertFalse(viewer.undo_button.isHidden())
+            viewer.undo_button.click()
+        self.assertTrue((self.pictures / "p1.png").exists())
+        self.assertEqual(Path(viewer.path()).name, "p1.png")
+        viewer.close()
+
+    def test_open_kexvyn_and_where_questions_open(self):
+        window = self.window()
+        window.open_outside(str(self.pictures / "p1.png"))
+        viewer = window.feed.viewer
+        self.assertIs(widgets.over(window.ui), viewer)  # Kexvyn's window isn't shown
+        self.assertFalse(viewer.open_button.isHidden())
+        viewer.open_button.click()
+        self.assertTrue(window.ui.isVisible())
+        self.assertTrue(viewer.isVisible())
+        self.assertTrue(viewer.open_button.isHidden())
+        self.assertFalse(window.viewer_only)
+        viewer.close()
+        QTest.qWait(600)
+        self.assertEqual(self.quits, [])
 
     def test_the_start_arguments(self):
         picture = str(self.pictures / "p1.png")

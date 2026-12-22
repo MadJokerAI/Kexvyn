@@ -21,7 +21,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet
-from .widgets import (PromptDivider, copy_setting, copy_text, load_ui, settings_text, show_settings, shown_settings,
+from .widgets import (PromptDivider, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -452,12 +452,12 @@ class GalleryPage(QObject):
         self.ui.galleryStatus.setText(text)
 
     def complain(self, text):
-        QMessageBox.warning(self.ui, "Gallery", str(text))
+        QMessageBox.warning(over(self.ui), "Gallery", str(text))
 
     def ready(self):
         if self.gallery and self.gallery.root.is_dir():
             return True
-        QMessageBox.information(self.ui, "Gallery", "Choose a gallery folder first.")
+        QMessageBox.information(over(self.ui), "Gallery", "Choose a gallery folder first.")
         return False
 
     def change(self, action):
@@ -482,7 +482,7 @@ class GalleryPage(QObject):
     def choose_folder(self, _clicked=False, window=None):
         """Add folder: a new gallery folder joins the list and is shown. window: the one asking, when it isn't this page."""
         start = str(self.gallery.root.parent) if self.gallery else ""
-        folder = QFileDialog.getExistingDirectory(window or self.ui, "Add a gallery folder", start)
+        folder = QFileDialog.getExistingDirectory(window or over(self.ui), "Add a gallery folder", start)
         if folder:
             self.use_folder(folder)
 
@@ -1238,7 +1238,7 @@ class GalleryPage(QObject):
         if self.problem:
             self.complain(self.problem)
             return False
-        answer = AddDialog(self.ui, paths, self.data, *self.view).ask()
+        answer = AddDialog(over(self.ui), paths, self.data, *self.view).ask()
         if answer is None:
             return False
         category, sub, times = answer
@@ -1670,7 +1670,7 @@ class GalleryPage(QObject):
         self.say(f"Exported to {target}")
 
     def confirm(self, text, action):
-        box = QMessageBox(QMessageBox.Icon.Warning, "Gallery", text, parent=self.ui)
+        box = QMessageBox(QMessageBox.Icon.Warning, "Gallery", text, parent=over(self.ui))
         chosen = box.addButton(action, QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
         box.exec()

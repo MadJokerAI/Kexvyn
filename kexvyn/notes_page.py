@@ -15,7 +15,7 @@ from .add_window import NoteWindow
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, show_in_folder
 from .viewer import Kept
-from .widgets import flash_saved, load_ui
+from .widgets import flash_saved, load_ui, over
 
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
@@ -121,7 +121,7 @@ class NotesPage(QObject):
     def where_dialog(self, place):
         """The question itself: "gallery", "choose" or "later". Tests answer it in its place."""
         box = QMessageBox(QMessageBox.Icon.Question, "Notes & Ideas", "Where should your notes be saved?",
-                          parent=QApplication.activeWindow() or self.ui)  # + Note can be clicked in the viewer
+                          parent=QApplication.activeWindow() or over(self.ui))  # + Note can be clicked in the viewer
         box.setInformativeText(
             (f"In the Gallery, they get their own Notes folder:\n{place}\n\n" if place else "") +
             "You can change it later with the button at the bottom of the Notes page.")
@@ -238,7 +238,7 @@ class NotesPage(QObject):
         try:
             note = notes.new_note(root)
         except OSError as exc:
-            QMessageBox.warning(self.ui, "New note", f"The note could not be made in\n{root}\n\n{exc}")
+            QMessageBox.warning(over(self.ui), "New note", f"The note could not be made in\n{root}\n\n{exc}")
             return
         self.reload(keep=note.folder)
         self.ui.noteTitleEdit.setFocus()
@@ -327,7 +327,7 @@ class NotesPage(QObject):
         try:
             self.note.save()
         except OSError as exc:
-            QMessageBox.warning(self.ui, "Notes", f"The note could not be saved:\n{self.note.folder}\n\n{exc}")
+            QMessageBox.warning(over(self.ui), "Notes", f"The note could not be saved:\n{self.note.folder}\n\n{exc}")
         else:
             self.ui.noteDateLabel.setText(f"Made {when(self.note.made)}, changed {when(self.note.changed)}")
 
@@ -392,7 +392,7 @@ class NotesPage(QObject):
         if skipped or failed:
             lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only clips and pictures can be added."]
                      if skipped else []) + failed
-            QMessageBox.information(self.ui, "Add to note", "\n".join(lines))
+            QMessageBox.information(over(self.ui), "Add to note", "\n".join(lines))
         return not (skipped or failed)
 
     # ----- "+ Note" from the Gallery, the Feed and the viewer

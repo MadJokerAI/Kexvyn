@@ -35,7 +35,7 @@ from .viewer import (SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEF
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
-from .widgets import (FloatingMessage, PromptDivider, copy_setting, copy_text, flash_saved, load_ui, settings_text, show_settings,
+from .widgets import (FloatingMessage, PromptDivider, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
                       shown_settings, wrap_buttons)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -231,6 +231,7 @@ class FeedPage(QObject):
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(object, object, object)  # the button for the Share menu, what gives the files, what is told how it goes
     letGoWanted = Signal(str)  # a file that is about to be deleted: the other pages close it first
+    kexvynWanted = Signal()  # Open Kexvyn, in a viewer opened from outside
     key = staticmethod(file_key)  # for the viewer
 
     def __init__(self, gallery_page, parent_ui):
@@ -1204,7 +1205,7 @@ class FeedPage(QObject):
     # ----- deleting files
     def sure(self, text):
         """The question before deleting. Cancel is the button Enter presses."""
-        box = QMessageBox(QMessageBox.Icon.Warning, "Feed", text, parent=QApplication.activeWindow() or self.ui)
+        box = QMessageBox(QMessageBox.Icon.Warning, "Feed", text, parent=QApplication.activeWindow() or over(self.ui))
         delete = box.addButton("Delete", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
         box.exec()
@@ -1245,7 +1246,7 @@ class FeedPage(QObject):
         if self.viewer is not None and not self.viewer.kept:
             self.viewer.files_gone([path for _where, path in gone])
         if failed:
-            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not deleted:\n\n" + "\n".join(failed[:10]))
+            QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Feed", "Not deleted:\n\n" + "\n".join(failed[:10]))
 
     def forget_files(self, gone):
         """Take deleted files off the list, and select the file that comes after them."""
@@ -1274,7 +1275,7 @@ class FeedPage(QObject):
             if self.viewer is not None and not self.viewer.kept:
                 self.viewer.files_back(back)
         if failed:
-            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
+            QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
 
     def say(self, text, busy=False, undo=False):
         """A short message over the bottom of the list. busy: it stays until the next one. undo: with the Undo button, when
@@ -1315,7 +1316,7 @@ class FeedPage(QObject):
         if not paths:
             return
         if not self.gallery.gallery:
-            QMessageBox.information(self.ui, "Feed", "Choose a gallery folder to add to first.")
+            QMessageBox.information(over(self.ui), "Feed", "Choose a gallery folder to add to first.")
             self.gallery.choose_folder()
             self.show_galleries()
             if not self.gallery.gallery:

@@ -7,7 +7,7 @@ from PySide6.QtCore import (QEvent, QFile, QIODevice, QObject, QPoint, QPointF, 
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip, QWidget
 
 from . import icons, theme
 from .color import LUMA, apply
@@ -324,6 +324,16 @@ def redraw_settings():
         scroll = view.verticalScrollBar().value()
         show_settings(view, rows)
         view.verticalScrollBar().setValue(scroll)
+
+
+def over(widget):
+    """What a question should open over. Usually widget itself. But a file opened from outside has a viewer of its
+    own (outside.py): when the user is in it, or Kexvyn's window isn't shown, the question opens over that viewer."""
+    own = [window for window in QApplication.topLevelWidgets()
+           if window.objectName() == "viewer" and window.parent() is None and window.isVisible()]
+    if own and (QApplication.activeWindow() in own or not widget.window().isVisible()):
+        return own[0]
+    return widget
 
 
 def copy_text(text, button=None):

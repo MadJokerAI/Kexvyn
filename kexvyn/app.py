@@ -284,6 +284,7 @@ class MainWindow(QObject):
         self.gallery.noteWanted.connect(self.notes.add_from)  # + Note in the Gallery and the Feed
         self.feed.noteWanted.connect(self.notes.add_from)
         self.feed.letGoWanted.connect(self.let_go)
+        self.feed.kexvynWanted.connect(self.open_kexvyn)
         self.gallery.open_in_viewer = self.feed.open_kept
         self.gallery.close_viewer = self.feed.close_kept_viewer
         self.notes.open_in_viewer = self.feed.open_kept
@@ -1005,11 +1006,18 @@ class MainWindow(QObject):
         self.quit_timer.stop()
         QApplication.setQuitOnLastWindowClosed(True)
         self.ui.show()
+        if self.feed.viewer is not None:
+            self.feed.viewer.open_button.hide()
         self.open_start_page()
         if self.folders_unasked:
             QTimer.singleShot(0, self.ask_folders)
         if self.check_updates_at_start:
             QTimer.singleShot(3000, self.check_at_start)
+
+    def open_kexvyn(self):
+        """The viewer's Open Kexvyn button. The viewer stays open, behind Kexvyn's window."""
+        self.show_main()
+        self.come_forward()
 
     def asked_again(self, path):
         """Kexvyn was started again, with a file to open or without."""
@@ -1783,6 +1791,7 @@ class MainWindow(QObject):
         if self.feed.viewer is not None and not self.feed.viewer.close():  # it lies over Kexvyn's window
             return  # Cancel, because of unsaved changes
         self.ui.videoPageButton.click()
+        self.come_forward()
 
     def preset_export_settings(self, preset):
         """The settings a preset saves with, read by setting the page from it for a moment and then back.

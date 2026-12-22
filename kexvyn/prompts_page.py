@@ -20,7 +20,7 @@ from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
 from .prompt_window import PromptWindow
 from .viewer import Kept
-from .widgets import PromptDivider, copy_text, flash_saved, load_ui
+from .widgets import PromptDivider, copy_text, flash_saved, load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
@@ -136,7 +136,7 @@ class PromptsPage(QObject):
 
     def window_used(self):
         """The window the user is in, for questions: + Prompt can be clicked in the viewer, which lies over this page."""
-        return QApplication.activeWindow() or self.ui
+        return QApplication.activeWindow() or over(self.ui)
 
     def where_dialog(self, place):
         """The question itself: "documents", "choose" or "later". Tests answer it in its place."""
@@ -430,7 +430,7 @@ class PromptsPage(QObject):
             change(self.chosen, self.prompts, *args)
             return True
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self.ui, "Prompts", str(exc))
+            QMessageBox.warning(over(self.ui), "Prompts", str(exc))
             return False
         finally:
             self.prompts = prompts.load_all(self.chosen)  # also after a failure: show what is on the disk

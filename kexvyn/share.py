@@ -32,6 +32,7 @@ from .gallery import free_path, in_a_gallery, is_video
 from .gallery_page import Task
 from .images import png_chunks
 from .video import NO_WINDOW
+from .widgets import over
 
 ENDING = "_share"
 COPIES = Path(tempfile.gettempdir()) / "Kexvyn copies"  # the files on the clipboard
@@ -219,7 +220,7 @@ class ShareCopy(QObject):
         """Save a copy...: ask where, and make the copies there."""
         if not paths:
             return
-        window = QApplication.activeWindow() or self.ui
+        window = QApplication.activeWindow() or over(self.ui)
         pairs = self.ask_where(list(paths), window)
         if not pairs:
             return
@@ -236,7 +237,7 @@ class ShareCopy(QObject):
         try:
             folder = clipboard_folder()
         except OSError as exc:
-            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share", f"The copy could not be made:\n\n{exc}")
+            QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Share", f"The copy could not be made:\n\n{exc}")
             return
         self.start([(path, folder / copy_name(path)) for path in paths], report, "copied", then_open)
 
@@ -283,7 +284,7 @@ class ShareCopy(QObject):
             for address in then_open:
                 QDesktopServices.openUrl(QUrl(address))
         if failed:
-            QMessageBox.warning(QApplication.activeWindow() or self.ui, "Share",
+            QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Share",
                                 "No copy could be made of:\n\n" + "\n".join(failed[:10]))
 
     def shut_down(self):
