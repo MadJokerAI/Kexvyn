@@ -35,7 +35,7 @@ from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, SAVE_NEW, SAVE_ORIGIN
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
-from .widgets import (FloatingMessage, PromptDivider, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
+from .widgets import (FloatingMessage, PromptDivider, RowWheel, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
                       shown_settings, wrap_buttons)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -302,6 +302,7 @@ class FeedPage(QObject):
         view.setViewMode(QListView.ViewMode.IconMode)
         view.setResizeMode(QListView.ResizeMode.Adjust)  # the grid reflows when the window is resized
         view.setMovement(QListView.Movement.Static)
+        RowWheel(view)
         view.setWordWrap(False)
         view.setSelectionMode(QListView.SelectionMode.ExtendedSelection)  # Ctrl or Shift to add several at once
         for moved in (view.verticalScrollBar().valueChanged, view.verticalScrollBar().rangeChanged):

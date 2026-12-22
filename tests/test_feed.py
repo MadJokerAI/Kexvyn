@@ -169,6 +169,68 @@ class FeedTest(unittest.TestCase):
         self.f.feedImagesCheck.setChecked(True)  # both: everything
         self.assertEqual(len(self.names()), 3)
 
+    def test_the_wheel_moves_one_row(self):
+        picture = QImage(64, 64, QImage.Format.Format_RGB32)
+        picture.fill(QColor("red"))
+        for i in range(80):
+            picture.save(str(self.output / f"{i:02}.png"))
+        self.open_feed()
+        self.watch(self.output)
+        view = self.f.feedList
+        bar = view.verticalScrollBar()
+        self.thumbs_made()
+        wait_for(lambda: bar.maximum() > 0)
+        QTest.qWait(300)  # laid out again after the thumbnails arrived
+
+        def wheel(angle, target=view.viewport()):
+            event = QWheelEvent(QPointF(20, 20), QPointF(20, 20), QPoint(0, 0), QPoint(0, angle), Qt.MouseButton.NoButton,
+                                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+            QApplication.sendEvent(target, event)
+
+        def tops():
+            return sorted({view.visualItemRect(view.item(i)).top() for i in range(view.count())})
+
+        row = tops()[1] - tops()[0]
+        wheel(-120)
+        self.assertEqual(bar.value(), row)
+        self.assertIn(view.spacing(), tops())  # a whole row at the top
+        wheel(-240)  # two notches at once
+        self.assertEqual(bar.value(), 3 * row)
+        wheel(120, bar)  # over the scroll bar too
+        self.assertEqual(bar.value(), 2 * row)
+        bar.setValue(2 * row + 5)  # dragged to between two rows: up goes to the start of this one
+        wheel(120)
+        self.assertEqual(bar.value(), 2 * row)
+        for _ in range(100):
+            wheel(-120)
+        self.assertEqual(bar.value(), bar.maximum())  # the end can be reached
+        # large and small thumbnails, without names too: every notch stops with a whole row at the top
+        for names, side in ((False, 96), (False, 300), (True, 300), (True, 96)):
+            self.f.feedNamesCheck.setChecked(names)
+            self.f.feedSizeSlider.setValue(side)  # redrawn a moment after the slider stops
+            QTest.qWait(300)
+            bar.setValue(0)
+            for _ in range(3):
+                before = bar.value()
+                wheel(-120)
+                self.assertGreater(bar.value(), before)
+                if bar.value() < bar.maximum():
+                    self.assertIn(view.spacing(), tops(), (names, side))
+        # a row taller than the window is gone through a window's height at a time
+        self.f.feedSizeSlider.setValue(600)
+        QTest.qWait(300)
+        view.setFixedHeight(200)
+        QTest.qWait(300)
+        bar.setValue(0)
+        row, height = tops()[1] - tops()[0], view.viewport().height()
+        self.assertGreater(row, height)
+        height = view.viewport().height()
+        stops = []
+        while bar.value() < row:
+            wheel(-120)
+            stops.append(bar.value())
+        self.assertEqual(stops, [*range(height, row, height), row])  # nothing skipped, then the next row
+
     def test_new_files_show_up_by_themselves(self):
         self.picture("first.png", age=60)
         self.open_feed()

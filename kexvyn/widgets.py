@@ -110,6 +110,41 @@ def wrap_buttons(box):
         wrapped.addWidget(button)
 
 
+class RowWheel(QObject):
+    """One notch of the mouse wheel moves a list of thumbnails by one row, stopping with a whole row at the top.
+    (By itself Qt moves 3 rows for a notch.) A touchpad's small movements are left to Qt, so they scroll smoothly."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        view.viewport().installEventFilter(self)
+        view.verticalScrollBar().installEventFilter(self)  # the wheel over the scroll bar does the same
+
+    def eventFilter(self, watched, event):
+        if event.type() != QEvent.Type.Wheel or event.modifiers() != Qt.KeyboardModifier.NoModifier:
+            return False
+        turned = event.angleDelta().y()
+        if not turned or turned % 120 or not event.pixelDelta().isNull():  # a notch is 120; touchpads send other amounts
+            return False
+        for _notch in range(abs(turned) // 120):
+            self.step(down=turned < 0)
+        return True
+
+    def step(self, down):
+        view, bar = self.view, self.view.verticalScrollBar()
+        now, page = bar.value(), view.viewport().height()
+        # where the scroll bar stands when each row is at the top, with the space above the row in sight
+        rects = (view.visualItemRect(view.item(i)) for i in range(view.count()) if not view.item(i).isHidden())
+        rows = sorted({max(0, rect.top() + now - view.spacing()) for rect in rects})
+        # a row taller than the window is gone through a window's height at a time, so all of it can be seen
+        if down:
+            row = next((top for top in rows if top > now), bar.maximum())
+            bar.setValue(min(row, now + page))
+        else:
+            row = next((top for top in reversed(rows) if top < now), 0)
+            bar.setValue(max(row, now - page))
+
+
 CHECKED = (Qt.CheckState.Checked, Qt.CheckState.Checked.value)  # a check state, as an enum or as a number
 MARK_ROLE = Qt.ItemDataRole.UserRole + 1  # ("saved", saved file) or ("failed", reason), after Start
 WARN_ROLE = Qt.ItemDataRole.UserRole + 4  # Merge / Edit: (width, height) of a clip that isn't the first clip's size

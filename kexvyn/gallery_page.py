@@ -21,7 +21,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
-from .widgets import (PromptDivider, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
+from .widgets import (PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -421,6 +421,7 @@ class GalleryPage(QObject):
         ui.galleryModelsClearButton.clicked.connect(self.show_every_use)
         self.drag_from = None  # where the mouse was pressed on a thumbnail, to drag the file out
         ui.galleryList.viewport().installEventFilter(self)
+        RowWheel(ui.galleryList)
         self.refresh()
 
     # ----- remembered between runs
