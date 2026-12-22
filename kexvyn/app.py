@@ -101,7 +101,8 @@ SOUND_ROLE = Qt.ItemDataRole.UserRole + 5  # its sound line: ((seconds in the fi
 PIECE = "|piece"
 # what a project doesn't keep: where things are saved and how the window looks belong to this computer, and the
 # cuts, the logo and the music have a place of their own in it
-NOT_IN_PROJECTS = ("merge_cuts", "music", "logo_slot", "folder", "timeline_height", "gpu",
+NOT_IN_PROJECTS = ("merge_cuts", "music", "music_volume", "music_start", "music_length", "music_on", "logo_slot",
+                   "folder", "timeline_height", "gpu",
                    "image_size", "image_canvas", "image_format")
 SHORTEST_PIECE = 0.2  # seconds
 VOLUME_PRESETS = (0, 50, 100, 150, 200)
@@ -1544,9 +1545,9 @@ class MainWindow(QObject):
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
             # turned off on the Audio tab: kept there, but left out of the preview and the saved video
-            # with audio on the timeline, a merged video has that and not the Audio tab's
+            # a merged video has the audio on the timeline, and not the Audio tab's
             blocks=self.audio_blocks if self.merging() else (),
-            music=self.music_file if ui.musicOnCheck.isChecked() and not (self.merging() and self.audio_blocks) else "",
+            music=self.music_file if ui.musicOnCheck.isChecked() and not self.merging() else "",
             music_volume=ui.musicVolumeSlider.value(),
             music_start=ui.musicStartSlider.value() / 10,  # the sliders count in tenths of a second
             # all the way to the right means "to the end of the clip", for clips of any length
@@ -2712,18 +2713,21 @@ class MainWindow(QObject):
         self.refresh()
 
     def music_room(self):
-        """Seconds the added audio can play in: the merged video's length with Merge / Edit, else the
-        selected video's. 0 when not known yet."""
-        if self.merging():
-            lengths = [self.piece_seconds(item) for item in self.items() if item.checkState() == Qt.CheckState.Checked]
-            if len(lengths) >= 2 and None not in lengths:
-                cuts = [merging.cut_for(self.merge_options(), *pair) for pair in self.pairs()]
-                return merging.total_length(lengths, cuts)
-            return 0.0
+        """Seconds the added audio can play in: the selected video's length, 0 when not known yet."""
         return self.player.duration() / 1000 if self.current else 0.0
 
     def show_music(self, s):
         ui = self.ui
+        merging_now = self.merging()
+        for widget in (ui.addMusicButton, ui.musicFileLabel, ui.musicOnCheck, ui.removeMusicButton, ui.musicVolumeLabel,
+                       ui.musicVolumeValue, ui.musicVolumeSlider, ui.musicStartLabel, ui.musicStartValue,
+                       ui.musicStartSlider, ui.musicLengthLabel, ui.musicLengthValue, ui.musicLengthSlider):
+            widget.setVisible(not merging_now)
+        if merging_now:
+            ui.musicTimeHint.setText("With Merge / Edit your own audio goes on the timeline: click + Audio, or drop a file "
+                                     "on the row under the clips.")
+            ui.musicTimeHint.setVisible(True)
+            return
         room = self.music_room()
         # the sliders reach to the end of the clip (a minute when its length isn't known yet)
         tenths = max(10, round(room * 10)) if room else 600
@@ -2737,15 +2741,13 @@ class MainWindow(QObject):
                 slider.blockSignals(False)
                 s = self.settings()
         have = bool(self.music_file)  # added, whether it is on or off
-        taken = self.merging() and bool(self.audio_blocks)  # the timeline's audio is used instead
         on = bool(s.music)  # added and on
         name = Path(self.music_file).name
         ui.musicFileLabel.setText(name if have and self.music_seconds else
                                   f"Not found: {name}" if have else "No audio added")
         ui.musicFileLabel.setToolTip(self.music_file)
-        ui.addMusicButton.setEnabled(not taken)
-        ui.removeMusicButton.setEnabled(have and not taken)
-        ui.musicOnCheck.setEnabled(have and not taken)
+        ui.removeMusicButton.setEnabled(have)
+        ui.musicOnCheck.setEnabled(have)
         for widget in (ui.musicVolumeLabel, ui.musicVolumeValue, ui.musicVolumeSlider, ui.musicStartLabel,
                        ui.musicStartValue, ui.musicStartSlider, ui.musicLengthLabel, ui.musicLengthValue,
                        ui.musicLengthSlider):
@@ -2753,21 +2755,16 @@ class MainWindow(QObject):
         ui.musicVolumeValue.setText(volume_text(s.music_volume))
         ui.musicStartValue.setText(f"{s.music_start:.1f} s")
         ui.musicLengthValue.setText("To the end" if s.music_length <= 0 else f"{s.music_length:.1f} s")
-        clip = "the merged video" if self.merging() else "this video"
-        if taken:
-            hint = "The timeline has its own audio, so this isn't used with Merge / Edit."
-        elif have and not on:
+        if have and not on:
             hint = "Turned off: it isn't heard in the preview or the saved video. Tick On to use it again."
         elif not on:
             hint = ""
         elif room:
             start, length = video.music_window(s, room, self.music_seconds)
-            hint = (f"Plays from {start:.1f} s to {start + length:.1f} s of {clip} ({room:.1f} s long)."
-                    if length > 0 else f"Starts after the end of {clip}, so it isn't heard.")
+            hint = (f"Plays from {start:.1f} s to {start + length:.1f} s of this video ({room:.1f} s long)."
+                    if length > 0 else "Starts after the end of this video, so it isn't heard.")
             if self.music_seconds and length >= self.music_seconds - 0.05 and start + length < room - 0.05:
                 hint += f" The audio file is only {self.music_seconds:.1f} s long."
-        elif self.merging():
-            hint = "Tick at least two clips to see where it plays."
         else:
             hint = "" if self.current else "Select a video to see where it plays."
         if on and s.music_volume > 100:
@@ -3308,6 +3305,36 @@ class MainWindow(QObject):
         """The finished video's length as the timeline shows it, 0 with no clips or an unknown length."""
         return self.timeline.strip.total if None not in (clip.seconds for clip in self.timeline.strip.clips) else 0.0
 
+    def block_from_tab(self, path, settings):
+        """A project saved by 0.8.0 or earlier has its audio as set on the Audio tab: the same as a block on the
+        timeline, at the same time, as long, as loud and fading out at the end as it did."""
+        def number(name, usual):
+            return settings[name] if type(settings.get(name)) in (int, float) and settings[name] >= 0 else usual
+        rows = [item for item in self.items() if item.checkState() == Qt.CheckState.Checked]
+        try:
+            lengths = []
+            for item in rows:
+                start, end = self.span_of(item)
+                end = end if end is not None else video.probe(item.data(PATH_ROLE))["duration"]
+                lengths.append(end - (start or 0.0))
+            cuts = [merging.cut_for(self.merge_options(), *pair) for pair in self.pairs()]
+            total = merging.total_length(lengths, cuts)
+        except Exception:  # noqa: BLE001  a clip that can't be read: said when saving
+            total = 0.0
+        try:
+            seconds = video.audio_length(path)
+        except Exception:  # noqa: BLE001  the same
+            seconds = total or 1.0
+        at, wanted = number("music_start", 0) / 10, number("music_length", 0) / 10  # tenths of a second; 0: to the end
+        length = min(wanted, seconds) if wanted > 0 else seconds
+        if total > at:
+            length = min(length, total - at)
+        level = 0 if settings.get("music_on") is False else min(sound_line.LOUDEST, round(number("music_volume", 100)))
+        fade = min(video.MUSIC_FADE, length / 2)
+        line = ((0.0, level), (round(length - fade, 3), level), (round(length, 3), 0))
+        self.block_count += 1
+        return audio_track.Block(self.block_count, path, at, 0.0, length, line)
+
     def playhead_seconds(self):
         """Where the preview is, in seconds of the finished video."""
         strip = self.timeline.strip
@@ -3501,14 +3528,12 @@ class MainWindow(QObject):
                 rows[-1]["sound"] = [list(point) for point in item.data(SOUND_ROLE)]
         files = {row["file"] for row in rows}
         settings = {name: value for name, value in self.page_state().items() if name not in NOT_IN_PROJECTS}
-        if not self.music_file:  # these follow the length of the clips then, and mean nothing
-            settings = {name: value for name, value in settings.items() if name not in ("music_start", "music_length")}
         audio = {"audio": [audio_track.to_data(block) for block in self.audio_blocks]} if self.audio_blocks else {}
         return audio | {"rows": rows,
                 "cuts": [[numbers[a], numbers[b], cut.transition, cut.seconds, cut.frames]
                          for (a, b), cut in self.merge_cuts.items() if a in numbers and b in numbers],
                 "fills": [[path, fill] for path, fill in self.clip_fill.items() if path in files],
-                "logo": self.logo_slots[self.logo_slot], "music": self.music_file, "settings": settings}
+                "logo": self.logo_slots[self.logo_slot], "music": "", "settings": settings}
 
     def use_project(self, content):
         """Put a project on the page: its list in place of the one there, and its settings in the tabs."""
@@ -3538,8 +3563,11 @@ class MainWindow(QObject):
         self.clip_fill |= {path: fill for path, fill in content["fills"] if fill in merging.FILLS}
         cuts = [[keys[a], keys[b], *cut] for a, b, *cut in content["cuts"]]
         # the logo is found as a preset's is: in its slot, or else put in an empty one
-        self.set_from_preset({"settings": content["settings"] | {
-            "merge_cuts": cuts, "music": content["music"], "logo_path": content["logo"]}})
+        # the Audio tab's audio is for Single / Batch: a project leaves it as it is
+        settings = {name: value for name, value in content["settings"].items() if not name.startswith("music")}
+        self.set_from_preset({"settings": settings | {"merge_cuts": cuts, "logo_path": content["logo"]}})
+        if content["music"] and not content.get("audio"):
+            self.audio_blocks = (self.block_from_tab(content["music"], content["settings"]),)
         if not content["logo"]:
             self.ui.useLogoCheck.setChecked(False)  # it had none, or it is gone: never another logo in its place
         self.ui.captionEdit.setPlainText(str(content["settings"].get("caption") or ""))  # an empty one too
@@ -3790,13 +3818,14 @@ class MainWindow(QObject):
         name = self.projects.short_name()  # of the open project
         name, hint = (f"{name} · ", "") if name else ("", " · drag them into order")
         ui.mergeSummaryLabel.setVisible(bool(self.items()))  # an empty list says what to do itself
-        if len(chosen) < 2:
-            ui.mergeSummaryLabel.setText("Tick at least two clips to merge them")
+        counted = f"{len(chosen)} clip{'' if len(chosen) == 1 else 's'}"
+        if not chosen:
+            ui.mergeSummaryLabel.setText("Tick at least one clip")
         elif None not in lengths:
             total = merging.total_length(lengths, cuts)
-            ui.mergeSummaryLabel.setText(f"{name}{len(chosen)} clips · {clock(total)} in all{hint}")
+            ui.mergeSummaryLabel.setText(f"{name}{counted} · {clock(total)} in all{hint}")
         else:
-            ui.mergeSummaryLabel.setText(f"{name}{len(chosen)} clips{hint}")
+            ui.mergeSummaryLabel.setText(f"{name}{counted}{hint}")
         odd = self.check_sizes(rows, facts)
         ui.mergeSizeWarning.setVisible(bool(odd))
         if odd:
@@ -3811,7 +3840,7 @@ class MainWindow(QObject):
                                     "Without a name, the first clip's name and the ending above are used.")
         self.show_timeline(rows, pairs, cuts)
         ui.undoPiecesButton.setEnabled(bool(self.piece_undo) and self.worker is None)
-        ui.previewTransitionsButton.setEnabled(len(chosen) >= 2 and self.worker is None)
+        ui.previewTransitionsButton.setEnabled(bool(chosen) and self.worker is None)
 
     def show_timeline(self, rows, pairs, cuts):
         clips = [Clip(self.key_of(item), Path(item.data(PATH_ROLE)).name, self.piece_seconds(item), item.data(PATH_ROLE),
@@ -4006,8 +4035,8 @@ class MainWindow(QObject):
     def ready_to_merge(self, chosen):
         name = self.ui.mergeNameEdit.text().strip()
         options = self.merge_options()
-        if len(chosen) < 2:
-            QMessageBox.information(self.ui, "Kexvyn", "Tick at least two clips to merge them.")
+        if not chosen:
+            QMessageBox.information(self.ui, "Kexvyn", "Tick at least one clip.")
         elif any(char in NOT_IN_NAMES for char in name):
             QMessageBox.information(self.ui, "Kexvyn", f"The merged video's name can't contain any of these:  "
                                                        f"{' '.join(NOT_IN_NAMES)}")

@@ -91,7 +91,8 @@ def trim_range(blocks, block, side, file_seconds):
 def peaks(file):
     """How loud the file is, moment by moment (0 to 1), PEAKS a second: for drawing its shape."""
     done = subprocess.run([video.FFMPEG, "-v", "error", "-i", str(file), "-map", "0:a:0", "-ac", "1", "-ar", str(RATE),
-                           "-f", "s16le", "-"], capture_output=True, creationflags=video.NO_WINDOW)
+                           "-f", "s16le", "-"], capture_output=True, stdin=subprocess.DEVNULL,
+                          creationflags=video.NO_WINDOW)
     samples = array("h", done.stdout[:len(done.stdout) // 2 * 2])
     step = RATE // PEAKS
     return [max(map(abs, samples[i:i + step])) / 32768 for i in range(0, len(samples), step)]

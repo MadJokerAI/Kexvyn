@@ -443,14 +443,56 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.ui.musicFileLabel.text(), "Not found: music å.wav")
         self.assertEqual(self.boxes, [])
 
-    def test_added_audio_on_merged_clips(self):
+    def test_merge_edit_uses_the_timeline_and_not_the_audio_tab(self):
+        ui = self.ui
         a, _b, _c = self.merge_clips()
-        self.add_music(self.music())
-        self.assertIn("of the merged video (5.0 s long)", self.ui.musicTimeHint.text())
+        self.window.set_music(str(self.music()))
+        self.assertTrue(ui.addMusicButton.isHidden() and ui.musicVolumeSlider.isHidden())
+        self.assertIn("on the timeline", ui.musicTimeHint.text())
+        self.assertEqual(self.window.settings().music, "")
+        ui.muteCheck.setChecked(True)  # without the clips' own sound, nothing is left to hear
         self.export()
         out = self.dir / "a_logo.mp4"
-        self.assertTrue(out.is_file())
-        self.assertGreater(self.loudness_between(out, 2.2, 2.8), -30)  # b.mp4 has no sound of its own
+        self.assertNotIn("Audio:", subprocess.run([video.FFMPEG, "-hide_banner", "-i", str(out)], capture_output=True,
+                                                  text=True, errors="replace").stderr)
+        self.click(ui.saveEachButton)
+        self.assertFalse(ui.addMusicButton.isHidden())
+        self.assertNotEqual(self.window.settings().music, "")
+
+    def test_one_single_clip_can_be_edited(self):
+        window = self.window
+        self.click(self.ui.mergeIntoOneButton)
+        self.add(self.clip("only.mp4", seconds=2, audio=False))
+        self.ui.useLogoCheck.setChecked(False)
+        wait_for(lambda: window.facts_task is None and len(window.clip_facts) == 1)
+        self.assertIn("1 clip · 0:02", self.ui.mergeSummaryLabel.text())
+        self.assertTrue(self.ui.previewTransitionsButton.isEnabled())
+        window.add_audio([str(self.music())], at=0.0)
+        out = self.dir / "merged.mp4"
+        merging.Merger().merge(window.ticked(), out, window.settings(), window.merge_options(), pieces=window.pieces())
+        self.assertAlmostEqual(video.probe(out)["duration"], 2.0, delta=0.15)
+        self.assertGreater(self.loudness_between(out, 0.5, 1.5), -40)
+
+    def test_an_old_projects_audio_becomes_a_block(self):
+        window = self.window
+        a, b, c = self.merge_clips()
+        song = str(self.music())
+        content = window.project_data()
+        self.assertEqual((content["music"], [k for k in content["settings"] if k.startswith("music")]), ("", []))
+        content["music"] = song
+        content["settings"] |= {"music_start": 10, "music_length": 0, "music_volume": 60, "music_on": True}
+        window.use_project(content)
+        (block,) = window.audio_blocks
+        length = video.audio_length(song)
+        self.assertEqual((block.file, block.at, block.start), (song, 1.0, 0.0))
+        self.assertAlmostEqual(block.length, min(length, 4.0), delta=0.1)  # the video is 5 s, and it starts at 1 s
+        self.assertEqual([level for _at, level in block.line], [60, 60, 0])
+        self.assertEqual(window.music_file, "")  # the Audio tab is left as it was
+        window.use_project(content | {"settings": content["settings"] | {"music_on": False, "music_length": 15}})
+        (block,) = window.audio_blocks
+        self.assertEqual(([level for _at, level in block.line], block.length), ([0, 0, 0], 1.5))
+        saved = window.project_data()
+        self.assertEqual((saved["music"], len(saved["audio"])), ("", 1))
 
     def test_audio_on_the_timeline_is_heard_where_it_is(self):
         ui, window = self.ui, self.window
@@ -490,13 +532,13 @@ class AppTest(unittest.TestCase):
         self.assertEqual(window.audio_blocks[1], replace(second, at=0.0))
         # the Audio tab's audio isn't used with it
         window.set_music(str(tone))
-        self.assertEqual((window.settings().music, ui.musicOnCheck.isEnabled()), ("", False))
+        self.assertEqual((window.settings().music, ui.musicOnCheck.isHidden()), ("", True))
         # a project keeps it
         content = window.project_data()
         kept = window.audio_blocks
         window.delete_audio(first.number)
         window.delete_audio(second.number)
-        self.assertEqual((window.audio_blocks, window.settings().music), ((), str(tone)))
+        self.assertEqual((window.audio_blocks, window.settings().music), ((), ""))  # never the Audio tab's
         folder = projects.save(self.dir / "Projects", "Sound", content, copies=True)
         saved = projects.load(folder)
         self.assertEqual([Path(b["file"]).parent.name for b in saved.content["audio"]], ["files", "files"])
@@ -4855,7 +4897,9 @@ class AppTest(unittest.TestCase):
         self.assertFalse((self.dir / "a_logo.mp4").exists())
         for row in (1, 2):
             ui.fileList.item(row).setCheckState(Qt.CheckState.Unchecked)
-        self.assertFalse(button.isEnabled())  # one clip has no transitions
+        self.assertTrue(button.isEnabled())  # one clip too: to hear it with the timeline's audio
+        ui.fileList.item(0).setCheckState(Qt.CheckState.Unchecked)
+        self.assertFalse(button.isEnabled())
         self.click(ui.saveEachButton)
         self.assertTrue(button.isHidden())  # only with Merge / Edit
 
@@ -5203,9 +5247,10 @@ class AppTest(unittest.TestCase):
         self.click(ui.startButton)
         self.assertIn("can't contain", self.boxes.pop())
         ui.mergeNameEdit.setText("")
-        ui.fileList.item(1).setCheckState(Qt.CheckState.Unchecked)
+        for row in (0, 1):  # one clip would be enough; none is not
+            ui.fileList.item(row).setCheckState(Qt.CheckState.Unchecked)
         self.click(ui.startButton)
-        self.assertEqual(self.boxes.pop(), "Tick at least two clips to merge them.")
+        self.assertEqual(self.boxes.pop(), "Tick at least one clip.")
 
     def test_merge_clips_of_nearly_the_same_size(self):
         # fitting 416x608 or 608x416 into 540x540 leaves pixels that aren't quite square: they must match the rest

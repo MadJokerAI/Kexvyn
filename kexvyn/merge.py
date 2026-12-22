@@ -193,8 +193,8 @@ class Merger(video.Exporter):
         when not given). Returns the merged, nearly lossless file."""
         if self._cancel.is_set():
             raise video.Cancelled
-        if len(parts) < 2:
-            raise RuntimeError("Tick at least two clips to merge them.")
+        if not parts:
+            raise RuntimeError("Tick at least one clip.")
         infos = [video.probe(path) for path, _start, _length in parts]
         width, height = infos[0]["width"], infos[0]["height"]  # the merged video is the first clip's size
         if self.longest_side and max(width, height) > self.longest_side:
