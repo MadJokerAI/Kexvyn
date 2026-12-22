@@ -1627,6 +1627,64 @@ class AppTest(unittest.TestCase):
         self.assertNotIn("title", (root / "gallery.json").read_text(encoding="utf-8"))
         self.assertNotIn("comments", (root / first / "info.json").read_text(encoding="utf-8"))
 
+    def test_other_files_can_be_added_to_a_gallery_item(self):
+        root = self.open_gallery()
+        graph = json.dumps({"1": {"class_type": "CLIPTextEncode", "inputs": {"text": "the first fox"}},
+                            "2": {"class_type": "KSampler", "inputs": {"positive": ["1", 0]}}})
+        image = QImage(64, 64, QImage.Format.Format_RGB32)
+        image.fill(QColor("#00ff00"))
+        image.setText("prompt", graph)
+        image.save(str(self.dir / "fox.png"))
+        plain = self.picture("other.png")
+        self.gallery_add(self.dir / "fox.png")
+        ui, page = self.ui, self.window.gallery
+        ui.galleryList.setCurrentRow(0)
+        item = page.current()["id"]
+        self.assertFalse(ui.galleryVersionsBox.isVisible())
+        with patch.object(gallery_page.QFileDialog, "getOpenFileNames", lambda *a: ([str(plain), str(plain)], "")):
+            self.click(ui.galleryAddFileButton)
+        self.gallery_idle()
+        inside = root / item / "versions"
+        self.assertEqual(sorted(path.name for path in inside.iterdir()), ["other.png", "other_2.png"])
+        self.assertTrue(plain.is_file())
+        self.assertEqual(ui.galleryVersionsLabel.text(), "Added")
+        self.assertEqual(ui.galleryVersionsList.count(), 3)
+        self.assertIn("Added", ui.galleryVersionsList.item(1).text())
+        self.assertIn("added other", ui.galleryTitle.text())
+        # its own prompt only: none here, not the item's, and no note about it
+        self.assertEqual(ui.galleryPositiveView.toPlainText(), "")
+        self.assertFalse(ui.galleryVersionNote.isVisible())
+        # not an edit: no pencil, and not found by Edited
+        self.assertEqual(page.versions_of(page.current()), [])
+        ui.galleryEditedCheck.setChecked(True)
+        self.assertEqual(self.rows(), [])
+        ui.galleryEditedCheck.setChecked(False)
+        ui.galleryList.setCurrentRow(0)
+        # an edited version beside them is counted by itself
+        edited = inside / "fox_edit.png"
+        shutil.copy(plain, edited)
+        page.gallery.add_edit(item, edited)
+        page.refresh()
+        self.assertEqual((ui.galleryVersionsLabel.text(), len(page.versions_of(page.current()))), ("Versions", 1))
+        # Delete and Undo, as for a version; it is still "added" afterwards
+        rows = [ui.galleryVersionsList.item(row).data(gallery_page.ROLE) for row in range(ui.galleryVersionsList.count())]
+        ui.galleryVersionsList.setCurrentRow(rows.index(str(inside / "other.png")))
+        with patch.object(gallery_page.GalleryPage, "confirm", lambda _page, _text, _action: True):
+            self.click(ui.galleryRemoveButton)
+        self.assertFalse((inside / "other.png").exists())
+        self.click(ui.galleryUndoButton)
+        self.assertTrue((inside / "other.png").is_file())
+        self.assertTrue(page.gallery.is_added(page.current(), inside / "other.png"))
+        # the viewer says which is which
+        shown = []
+        with patch.object(page, "open_in_viewer", lambda paths, start, kept: shown.append((paths, kept)) or True):
+            page.show_in_viewer(inside / "other.png")
+        paths, kept = shown[0]
+        parts = {Path(path).name: kept.part_of(path) for path in paths}
+        self.assertEqual(parts["fox.png"], "Original")
+        self.assertEqual(parts["fox_edit.png"], "Version 1 of 1")
+        self.assertEqual(sorted([parts["other.png"], parts["other_2.png"]]), ["Added 1 of 2", "Added 2 of 2"])
+
     def open_gallery(self, folder="gallery"):
         root = self.dir / folder
         root.mkdir(exist_ok=True)

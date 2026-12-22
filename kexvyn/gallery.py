@@ -293,8 +293,11 @@ class Gallery:
 
     def version_details(self, item, path):
         """What to show for an edited version: (the prompts and settings, True when they are the original's).
-        Its own file is read; one without any, as after saving with the metadata removed, shows the item's."""
+        Its own file is read; one without any, as after saving with the metadata removed, shows the item's. A file
+        that was added to the item is another picture or clip, so it only ever shows its own."""
         own = self._read_file(path)
+        if self.is_added(item, path):
+            return own or {}, False
         if own and (own["positive"] or own["negative"] or own["settings"]):
             return own, False
         info = self.details(item)
@@ -354,6 +357,41 @@ class Gallery:
                     self._save(data)
                     return True
             return False
+
+    def add_files(self, item_id, paths):
+        """Copy other clips or pictures into an item's versions folder. They are listed with its edited versions, marked
+        "added", so viewing, Rename, Export and Delete work on them too. Returns (the copies' paths, what failed)."""
+        inside = self.root / item_id / VERSIONS
+        copies, failed = [], []
+        if not any(item["id"] == item_id for item in self.load()["items"]):
+            raise ValueError("That item is no longer in the gallery.")
+        inside.mkdir(exist_ok=True)
+        for source in map(Path, paths):
+            target = free_path(inside, source.name)  # never overwrites
+            try:
+                shutil.copy2(source, target)
+                copies.append(target)
+            except OSError as exc:
+                target.unlink(missing_ok=True)  # half a copy
+                failed.append(f"{source.name}: {exc}")
+        with self._lock:
+            data = self.load()
+            item = next((item for item in data["items"] if item["id"] == item_id), None)
+            if item is None:
+                raise ValueError("That item is no longer in the gallery.")
+            edits = item.get("edits") if isinstance(item.get("edits"), list) else []
+            when = time.strftime("%Y-%m-%d %H:%M")
+            edits += [{"path": f"{VERSIONS}/{copy.name}", "saved": when, "added": True} for copy in copies]
+            if edits:
+                item["edits"] = edits
+                self._save(data)
+        return copies, failed
+
+    def is_added(self, item, path):
+        """True for a file that was added to the item, False for an edited version of it."""
+        where = os.path.normcase(str(path))
+        return any(isinstance(edit, dict) and edit.get("added") is True and isinstance(edit.get("path"), str)
+                   and os.path.normcase(str(self.edit_path(item, edit))) == where for edit in item.get("edits") or [])
 
     def _find_edit(self, data, item_id, path):
         """The list entry of an item, and the place in its edits of the version at path."""
