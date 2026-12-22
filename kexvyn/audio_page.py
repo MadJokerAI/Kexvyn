@@ -61,6 +61,7 @@ class AudioPage(CategoryList, QObject):
     NOUN, TITLE, CARDS = "sound", "Audio", "audioList"
 
     changed = Signal()  # something worth remembering: the audio folder
+    useWanted = Signal(str)  # Use as music, with the sound file
 
     def __init__(self, parent_ui):
         super().__init__(parent_ui)
@@ -110,6 +111,7 @@ class AudioPage(CategoryList, QObject):
         QShortcut(QKeySequence(Qt.Key.Key_Space), cards, self.play_pause, context=Qt.ShortcutContext.WidgetShortcut)
         theme.set_icon(ui.audioPlayButton, "play")
         ui.audioAddButton.clicked.connect(self.pick_files)
+        ui.audioUseButton.clicked.connect(self.use)
         ui.audioRenameButton.clicked.connect(self.rename)
         ui.audioFolderButton.clicked.connect(self.show_folder)
         ui.audioFindButton.clicked.connect(self.find_file)
@@ -250,6 +252,7 @@ class AudioPage(CategoryList, QObject):
         ui.audioRenameButton.setEnabled(sound is not None)
         ui.audioDeleteButton.setEnabled(sound is not None)
         ui.audioFolderButton.setEnabled(there)
+        ui.audioUseButton.setEnabled(there)
         ui.audioFindButton.setVisible(bool(sound and sound.linked) and not there)
         ui.audioUndoButton.setVisible(bool(self.deleted))
         if self.playing_of and (not sound or str(sound.folder) != self.playing_of):
@@ -487,6 +490,12 @@ class AudioPage(CategoryList, QObject):
             self.write(sound)
             self.reload(sound.folder)
 
+    def use(self):
+        sound = self.current()
+        if sound and sound.sound().is_file():
+            self.stop()
+            self.useWanted.emit(str(sound.sound()))
+
     def show_folder(self):
         sound = self.current()
         if sound and sound.sound().is_file():
@@ -514,7 +523,8 @@ class AudioPage(CategoryList, QObject):
         question = (f"Move “{name}” to the {TRASH_NAME}?" if bin_there else
                     f"This drive has no {TRASH_NAME}, so “{name}” will be deleted for good. Delete it?")
         question += ("\n\nIt is only taken off this page. Your own file stays where it is." if sound.linked else
-                     "\n\nThis is Kexvyn's copy. Your original file is not touched.")
+                     "\n\nThis is Kexvyn's copy. Your original file is not touched.\n"
+                     "A video project that uses this copy will then miss it.")
         if QMessageBox.question(self.ui, "Delete audio", question) != QMessageBox.StandardButton.Yes:
             return
         self.save_notes()  # so it is whole when it is put back

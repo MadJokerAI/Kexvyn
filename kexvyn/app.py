@@ -321,6 +321,7 @@ class MainWindow(QObject):
         self.audio_page = AudioPage(ui)  # saved sounds (audio_page.py and .ui)
         ui.pages.addWidget(self.audio_page.ui)
         self.audio_page.changed.connect(self.save_timer.start)
+        self.audio_page.useWanted.connect(self.use_as_music)
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
@@ -996,7 +997,7 @@ class MainWindow(QObject):
     def ask_folders(self):
         """The very first start: ask where everything is kept (first_start.py) and give the pages their folders."""
         use = {"gallery": self.gallery.use_folder, "notes": self.notes.set_root, "projects": self.projects.set_root,
-               "prompts": self.prompts.set_root}
+               "prompts": self.prompts.set_root, "audio": self.audio_page.set_root}
         for part, folder in FirstStart(self.ui).ask().items():
             use[part](folder)
         if self.folders_unasked:
@@ -1139,6 +1140,7 @@ class MainWindow(QObject):
         show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
         show_path(dialog.promptsFolderPath, self.prompts.chosen, "Not chosen yet")
+        show_path(dialog.audioFolderPath, self.audio_page.chosen, "Not chosen yet")
         show_path(dialog.mergeFolderPath, self.merge_custom_folder, "Not chosen yet")
         settings_choices.show(dialog.mergeWhereCombo, self.merge_where)
         for widget in (dialog.mergeFolderLabel, dialog.mergeFolderChange, dialog.mergeFolderPath):
@@ -1160,6 +1162,10 @@ class MainWindow(QObject):
 
     def change_prompts_folder(self):
         self.prompts.choose_folder(window=self.settings_dialog)
+        self.show_folders()
+
+    def change_audio_folder(self):
+        self.audio_page.choose_folder(window=self.settings_dialog)
         self.show_folders()
 
     def pick_merge_where(self, where):
@@ -1276,6 +1282,7 @@ class MainWindow(QObject):
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
             dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
             dialog.promptsFolderChange.clicked.connect(self.change_prompts_folder)
+            dialog.audioFolderChange.clicked.connect(self.change_audio_folder)
             dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
             dialog.feedDeleteAskCheck.toggled.connect(self.feed.set_delete_ask)
@@ -3365,6 +3372,22 @@ class MainWindow(QObject):
         strip = self.timeline.strip
         place = strip.playhead_x()
         return strip.t_of(place[1]) if place else 0.0
+
+    def use_as_music(self, path):
+        """Use as music on the Audio page: the sound goes into the video, where the Video page takes audio now."""
+        ui = self.ui
+        self.go_to_page("video")
+        if self.worker is not None:
+            QMessageBox.information(ui, "Audio", "Wait until the saving is done, then click Use as music again.")
+        elif not self.merging():  # Single / Batch: one file for all videos, on the Audio tab
+            ui.settingsTabs.setCurrentWidget(ui.audioTab)
+            self.set_music(path)
+            ui.musicOnCheck.setChecked(True)
+        elif not self.items():
+            QMessageBox.information(ui, "Audio", "Add a video clip first: the audio goes on the timeline under it.\n\n"
+                                                 "Then click Use as music again.")
+        else:
+            self.add_audio([path])  # where the preview is
 
     def add_audio(self, paths, at=None):
         """New blocks: the first at `at` (else where the preview is), or the nearest free moment, the next after it."""

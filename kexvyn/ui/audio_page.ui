@@ -114,6 +114,13 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="audioUseButton">
+          <property name="text"><string>Use as music</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Put it in your video: on the timeline with Merge / Edit, on the Audio tab with Single / Batch</string></property>
+         </widget>
+        </item>
+        <item>
          <widget class="QPushButton" name="audioRenameButton">
           <property name="text"><string>Rename…</string></property>
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>

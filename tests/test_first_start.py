@@ -64,7 +64,8 @@ class FirstStartTest(unittest.TestCase):
     @staticmethod
     def chosen(window):
         gallery = window.gallery.gallery
-        return [str(gallery.root) if gallery else "", window.notes.chosen, window.projects.chosen, window.prompts.chosen]
+        return [str(gallery.root) if gallery else "", window.notes.chosen, window.projects.chosen, window.prompts.chosen,
+                window.audio_page.chosen]
 
     def test_one_folder_for_everything(self):
         window = self.window()
@@ -77,9 +78,9 @@ class FirstStartTest(unittest.TestCase):
             first.dialog.saveButton.click()
         self.answer(window, act)
         root = self.documents / "Kexvyn"
-        expected = [str(root / name) for name in ("Gallery", "Notes", "Projects", "Prompts")]
+        expected = [str(root / name) for name in ("Gallery", "Notes", "Projects", "Prompts", "Audio")]
         self.assertEqual(self.chosen(window), expected)
-        self.assertEqual(sorted(str(path) for path in root.iterdir()), expected)
+        self.assertEqual(sorted(str(path) for path in root.iterdir()), sorted(expected))
         self.assertTrue(window.gallery.ready())
         window.save_state()
         self.assertEqual(self.chosen(self.window()), expected)  # remembered
@@ -87,7 +88,7 @@ class FirstStartTest(unittest.TestCase):
     def test_later_chooses_nothing(self):
         window = self.window()
         self.answer(window, lambda first: first.dialog.laterButton.click())
-        self.assertEqual((self.chosen(window), self.documents.exists()), ([""] * 4, False))
+        self.assertEqual((self.chosen(window), self.documents.exists()), ([""] * 5, False))
 
     def test_choose_each_folder(self):
         window, mine, other = self.window(), self.dir / "mine", self.dir / "other"
@@ -108,7 +109,7 @@ class FirstStartTest(unittest.TestCase):
             dialog.projectsChoose.click()
             dialog.saveButton.click()
         self.answer(window, act)
-        self.assertEqual(self.chosen(window), [str(mine), str(mine / "Notes"), str(other), ""])
+        self.assertEqual(self.chosen(window), [str(mine), str(mine / "Notes"), str(other), "", ""])
 
     def test_a_folder_with_a_gallery_is_used_as_it_is(self):
         old = self.dir / "old gallery"

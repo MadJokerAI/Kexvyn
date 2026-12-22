@@ -3603,6 +3603,38 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.window.audio_page.ui.audioVolumeSlider.value(), 30)
         self.assertEqual(self.window.audio_page.ui.audioVolumeValue.text(), "30%")
 
+    def test_audio_use_as_music_and_folder_in_settings(self):
+        ui, window, page = self.ui, self.window, self.window.audio_page
+        self.click(ui.audioPageButton)
+        page.set_root(self.dir / "audio")
+        with patch.object(page, "ask_how", lambda paths: "copy"):
+            page.add_files([str(self.music("song.wav", seconds=8))])
+        sound = str(page.current().sound())
+        self.click(page.ui.audioUseButton)  # Single / Batch: the Audio tab
+        self.assertEqual((ui.pages.currentWidget(), window.music_file, ui.settingsTabs.currentWidget()),
+                         (ui.videoPage, sound, ui.audioTab))
+        self.click(ui.mergeIntoOneButton)  # Merge / Edit: the timeline, which needs a clip
+        self.click(ui.audioPageButton)
+        self.click(page.ui.audioUseButton)
+        self.assertIn("Add a video clip first", str(self.boxes.pop()))
+        self.add(self.clip("only.mp4", seconds=4))
+        wait_for(lambda: window.facts_task is None and len(window.clip_facts) == 1)
+        self.click(ui.audioPageButton)
+        self.click(page.ui.audioUseButton)
+        (block,) = window.audio_blocks
+        self.assertEqual((block.file, ui.pages.currentWidget()), (sound, ui.videoPage))
+
+        window.show_app_settings()
+        dialog = window.settings_dialog
+        self.assertEqual(dialog.audioFolderPath.toolTip(), str(self.dir / "audio"))
+        new = self.dir / "new audio"
+        new.mkdir()
+        with patch.object(audio_page.QFileDialog, "getExistingDirectory", lambda *a: str(new)):
+            self.click(dialog.audioFolderChange)
+        self.assertEqual((page.chosen, dialog.audioFolderPath.toolTip(), page.sounds), (str(new), str(new), []))
+        self.assertTrue(Path(sound).is_file())  # nothing was moved
+        self.assertEqual(self.boxes, [])
+
     def test_folders_in_settings(self):
         """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""
         old, new, merged = self.dir / "old notes", self.dir / "new notes", self.dir / "merged"

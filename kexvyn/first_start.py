@@ -1,4 +1,4 @@
-"""The window shown the first time Kexvyn starts: where the Gallery, notes, projects and prompts are kept.
+"""The window shown the first time Kexvyn starts: where the Gallery, notes, projects, prompts and audio are kept.
 
 One folder for everything, or a folder for each. Its answer is a folder for each of PARTS; app.py gives them to the
 pages. A part without one is asked for when its page is opened. The layout is ui/first_start.ui.
@@ -8,14 +8,14 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
-from . import notes, projects, prompts
+from . import audio_library, notes, projects, prompts
 from .gallery_page import same_folder
 from .widgets import load_ui
 
 FOLDER = "Kexvyn"  # the one folder suggested, in Documents
 # each part by its name in the layout, and the name of its own folder
 PARTS = {"gallery": "Gallery", "notes": notes.NOTES_FOLDER, "projects": projects.PROJECTS_FOLDER,
-         "prompts": prompts.PROMPTS_FOLDER}
+         "prompts": prompts.PROMPTS_FOLDER, "audio": audio_library.AUDIO_FOLDER}
 
 
 def in_one(folder):
@@ -32,7 +32,7 @@ def for_each(chosen):
     places = {}
     for part, folder in chosen.items():
         places[part] = (Path(folder) if part == "gallery" else prompts.place_for(folder) if part == "prompts" else
-                        notes.place_for(folder, PARTS[part]))
+                        audio_library.place_for(folder) if part == "audio" else notes.place_for(folder, PARTS[part]))
 
     def shared(part):
         return any(other != part and same_folder(places[other], places[part]) for other in places)

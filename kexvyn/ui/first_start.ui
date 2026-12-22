@@ -12,7 +12,7 @@ QPushButton#saveButton { background: #3b82f6; color: #ffffff; padding: 0px 16px;
   <layout class="QVBoxLayout" name="dialogLayout">
    <property name="spacing"><number>8</number></property><property name="leftMargin"><number>18</number></property><property name="topMargin"><number>18</number></property><property name="rightMargin"><number>18</number></property><property name="bottomMargin"><number>18</number></property>
    <item><widget class="QLabel" name="questionLabel"><property name="text"><string>Where should Kexvyn keep your files?</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QLabel" name="aboutLabel"><property name="text"><string>The Gallery, notes, projects and prompts are saved in folders on your computer. You can change them later in Settings, under Folders. Changing a folder never moves or deletes what is in the old one.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+   <item><widget class="QLabel" name="aboutLabel"><property name="text"><string>The Gallery, notes, projects, prompts and audio are saved in folders on your computer. You can change them later in Settings, under Folders. Changing a folder never moves or deletes what is in the old one.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
    <item><spacer name="gapSpacer"><property name="orientation"><enum>Qt::Orientation::Vertical</enum></property><property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property><property name="sizeHint"><size><width>0</width><height>6</height></size></property></spacer></item>
    <item><widget class="QPushButton" name="oneButton"><property name="text"><string>One folder for everything</string></property><property name="minimumSize"><size><width>0</width><height>36</height></size></property><property name="checkable"><bool>true</bool></property><property name="autoExclusive"><bool>true</bool></property><property name="checked"><bool>true</bool></property></widget></item>
    <item>
@@ -21,7 +21,7 @@ QPushButton#saveButton { background: #3b82f6; color: #ffffff; padding: 0px 16px;
       <property name="horizontalSpacing"><number>12</number></property><property name="verticalSpacing"><number>6</number></property><property name="leftMargin"><number>12</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>6</number></property>
       <item row="0" column="0"><widget class="QPushButton" name="oneChoose"><property name="text"><string>Change…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
       <item row="0" column="1"><widget class="QLabel" name="onePath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
-      <item row="1" column="0" colspan="2"><widget class="QLabel" name="oneLabel"><property name="text"><string>Gallery, Notes, Projects and Prompts each get a folder of their own in it.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item row="1" column="0" colspan="2"><widget class="QLabel" name="oneLabel"><property name="text"><string>Gallery, Notes, Projects, Prompts and Audio each get a folder of their own in it.</string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
      </layout>
     </widget>
    </item>
@@ -42,6 +42,9 @@ QPushButton#saveButton { background: #3b82f6; color: #ffffff; padding: 0px 16px;
       <item row="3" column="0"><widget class="QLabel" name="promptsTitle"><property name="text"><string>Prompts</string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
       <item row="3" column="1"><widget class="QPushButton" name="promptsChoose"><property name="text"><string>Choose…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
       <item row="3" column="2"><widget class="QLabel" name="promptsPath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item row="4" column="0"><widget class="QLabel" name="audioTitle"><property name="text"><string>Audio</string></property><property name="wordWrap"><bool>false</bool></property></widget></item>
+      <item row="4" column="1"><widget class="QPushButton" name="audioChoose"><property name="text"><string>Choose…</string></property><property name="minimumSize"><size><width>100</width><height>32</height></size></property></widget></item>
+      <item row="4" column="2"><widget class="QLabel" name="audioPath"><property name="text"><string></string></property><property name="wordWrap"><bool>false</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
      </layout>
     </widget>
    </item>
