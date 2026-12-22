@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDi
 
 from . import __version__, audio_track, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
+from .audio_page import AudioPage
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
                       inside_a_gallery, is_video, seconds_of)
@@ -111,7 +112,7 @@ SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamle
 # the pages are in their default order, the same as in main_window.ui; Settings can change it (page_order.py)
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
                 "feed": "feedPageButton", "projects": "projectsPageButton", "prompts": "promptsPageButton",
-                "notes": "notesPageButton", "metadata": "metadataPageButton"}
+                "audio": "audioPageButton", "notes": "notesPageButton", "metadata": "metadataPageButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -317,6 +318,9 @@ class MainWindow(QObject):
         self.prompts.close_viewer = self.feed.close_kept_viewer
         self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
         self.feed.promptWanted.connect(self.prompts.new_from_files)
+        self.audio_page = AudioPage(ui)  # saved sounds (audio_page.py and .ui)
+        ui.pages.addWidget(self.audio_page.ui)
+        self.audio_page.changed.connect(self.save_timer.start)
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
@@ -470,7 +474,8 @@ class MainWindow(QObject):
                              (ui.feedPageButton, self.feed.ui),
                              (ui.notesPageButton, self.notes.ui),
                              (ui.projectsPageButton, self.projects_page.ui),
-                             (ui.promptsPageButton, self.prompts.ui)):
+                             (ui.promptsPageButton, self.prompts.ui),
+                             (ui.audioPageButton, self.audio_page.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
             # hold a dragged file over a page button and that page opens, so it can be dropped there
             button.setAcceptDrops(True)
@@ -743,7 +748,8 @@ class MainWindow(QObject):
         if self.folders_unasked:
             data["ask_folders"] = True
         state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save()
-                   | self.projects.save() | self.projects_page.save() | self.prompts.save())
+                   | self.projects.save() | self.projects_page.save() | self.prompts.save()
+                   | self.audio_page.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -846,6 +852,7 @@ class MainWindow(QObject):
         self.projects.restore(data)
         self.projects_page.restore(data)
         self.prompts.restore(data)
+        self.audio_page.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
@@ -949,6 +956,7 @@ class MainWindow(QObject):
 
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
+                       self.audio_page.ui,
                        *filter(None, (self.settings_dialog, self.about_dialog)))
         for viewer in self.feed.viewers:
             if viewer.parent() is None:  # opened from outside: styled by hand
@@ -1651,6 +1659,10 @@ class MainWindow(QObject):
             self.prompts.shown()
         else:
             self.prompts.save_now()
+        if page is self.audio_page.ui:
+            self.audio_page.shown()
+        else:
+            self.audio_page.save_notes()
         if page is self.notes.ui:
             self.notes.shown()
         else:
@@ -2075,6 +2087,8 @@ class MainWindow(QObject):
             QTimer.singleShot(0, lambda: self.notes.add_files(paths))
         elif ui.pages.currentWidget() is self.prompts.ui:
             QTimer.singleShot(0, lambda: self.prompts.add_files(paths))  # as above
+        elif ui.pages.currentWidget() is self.audio_page.ui:
+            QTimer.singleShot(0, lambda: self.audio_page.add_files(paths))  # as above
         elif ui.pages.currentWidget() is ui.galleryPage:
             # not inside the drop itself: the dialog would freeze the program the files came from
             QTimer.singleShot(0, lambda: self.gallery.add(paths))
@@ -2210,7 +2224,8 @@ class MainWindow(QObject):
         page = self.ui.pages.currentWidget()
         return {self.notes.ui: self.notes.ui.notesSearchEdit,
                 self.prompts.ui: self.prompts.ui.promptsSearchEdit,
-                self.projects_page.ui: self.projects_page.ui.projectsSearchEdit}.get(page)
+                self.projects_page.ui: self.projects_page.ui.projectsSearchEdit,
+                self.audio_page.ui: self.audio_page.ui.audioSearchEdit}.get(page)
 
     def open_find(self):
         bar, field = self.find_bar(), self.search_field()
@@ -4373,6 +4388,7 @@ class MainWindow(QObject):
         self.projects.shut_down()
         self.notes.shut_down()
         self.prompts.shut_down()
+        self.audio_page.shut_down()
         self.updater.shut_down()
         if self.gpu_task is not None:
             self.gpu_task.wait()

@@ -25,7 +25,8 @@ QPushButton:checked, QPushButton#addVideoButton, QPushButton#startButton { backg
 QPushButton:checked:hover, QPushButton#addVideoButton:hover, QPushButton#startButton:hover { background: #2563eb; }
 QPushButton:disabled, QPushButton#startButton:disabled { background: #2a2e37; color: #6b7280; }
 QPushButton:focus { border: 1px solid #93c5fd; }
-QPushButton#videoPageButton, QPushButton#imagesPageButton, QPushButton#metadataPageButton, QPushButton#galleryPageButton, QPushButton#feedPageButton, QPushButton#notesPageButton, QPushButton#projectsPageButton, QPushButton#promptsPageButton, QPushButton#startButton { font-weight: bold; }
+QPushButton#videoPageButton, QPushButton#imagesPageButton, QPushButton#metadataPageButton, QPushButton#galleryPageButton, QPushButton#feedPageButton, QPushButton#notesPageButton, QPushButton#projectsPageButton, QPushButton#promptsPageButton, QPushButton#audioPageButton, QPushButton#startButton { font-weight: bold; }
+QPushButton#videoPageButton, QPushButton#imagesPageButton, QPushButton#galleryPageButton, QPushButton#feedPageButton, QPushButton#projectsPageButton, QPushButton#promptsPageButton, QPushButton#audioPageButton, QPushButton#notesPageButton, QPushButton#metadataPageButton { padding-left: 7px; padding-right: 7px; }
 QListWidget { background: #2a2e37; border: none; border-radius: 8px; padding: 4px; }
 QListWidget::item { padding: 5px; border-radius: 6px; }
 QListWidget::item:hover { background: #363b46; }
@@ -280,6 +281,31 @@ QDialog { background: #13151a; }</string>
         </property>
         <property name="toolTip">
          <string>Prompts you saved, each with its pictures and clips</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>96</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="autoExclusive">
+         <bool>true</bool>
+        </property>
+        <property name="checked">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="audioPageButton">
+        <property name="text">
+         <string>Audio</string>
+        </property>
+        <property name="toolTip">
+         <string>Music and other sounds you saved, to use in your videos</string>
         </property>
         <property name="minimumSize">
          <size>

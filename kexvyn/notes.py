@@ -31,7 +31,7 @@ from typing import ClassVar
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImageReader
 
-from .gallery import PROMPT_FILE, THUMB_WIDTH, free_path, grab_frame, is_image, is_video, seconds_of
+from .gallery import AUDIO_FILE, PROMPT_FILE, THUMB_WIDTH, free_path, grab_frame, is_image, is_video, seconds_of
 
 NOTE_FILE = "note.json"
 NOTES_FOLDER = "Notes"  # the name of the notes' own folder inside a gallery folder
@@ -155,9 +155,9 @@ def load(folder, kind=Note):
     if data is None:
         data, recovered = read(folder / (kind.FILE + ".bak")), True
     if data is None:
-        other = PROMPT_FILE if kind.FILE == NOTE_FILE else NOTE_FILE
-        if any((folder / name).exists() for name in (other, other + ".bak")):
-            return None  # a prompt among the notes, or a note among the prompts: left alone
+        others = [name for name in (NOTE_FILE, PROMPT_FILE, AUDIO_FILE) if name != kind.FILE]
+        if any((folder / name).exists() for other in others for name in (other, other + ".bak")):
+            return None  # a prompt or a sound among the notes, or a note among those: left alone
         # nothing to read: a numbered folder that was made as a note still shows, with its files
         made_by_us = re.fullmatch(r"\d{4,}", folder.name) and any(
             (folder / name).exists() for name in (kind.FILE, THUMBS, kind.DAMAGED))

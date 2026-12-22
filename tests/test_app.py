@@ -43,7 +43,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, 
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QWidget
 
-from kexvyn import category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
+from kexvyn import audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -101,7 +101,7 @@ class AppTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         # the first-time question of Notes, Projects and Prompts is answered "Later", so it never waits for a click
-        for page in (kexvyn_app.NotesPage, project_bar.ProjectBar, kexvyn_app.PromptsPage):
+        for page in (kexvyn_app.NotesPage, project_bar.ProjectBar, kexvyn_app.PromptsPage, audio_page.AudioPage):
             self.enterContext(patch.object(page, "where_dialog", lambda _page, _place: "later"))
         self.bin = self.dir / "bin"  # never the real Recycle Bin; laid out like Windows' own
         self.bin.mkdir()
@@ -3295,7 +3295,7 @@ class AppTest(unittest.TestCase):
 
         def offered():
             return [combo.itemText(row) for row in range(combo.count())]
-        self.assertEqual(offered(), ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Notes & Ideas", "Metadata",
+        self.assertEqual(offered(), ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Audio", "Notes & Ideas", "Metadata",
                                      "Last used"])
         dialog.pageOrderList.setCurrentRow(1)
         self.click(dialog.pageUpButton)  # the list follows the order of the buttons, and the choice stays
@@ -3369,24 +3369,24 @@ class AppTest(unittest.TestCase):
         def shown():
             names = {getattr(self.ui, button): name for name, button in kexvyn_app.PAGE_BUTTONS.items()}
             return [names[button] for button in sorted(names, key=lambda button: button.x())]
-        default = ["video", "images", "gallery", "feed", "projects", "prompts", "notes", "metadata"]
+        default = ["video", "images", "gallery", "feed", "projects", "prompts", "audio", "notes", "metadata"]
         self.assertEqual(shown(), default)
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
         pages = dialog.pageOrderList
-        self.assertEqual([pages.item(row).text() for row in range(8)],
-                         ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Notes & Ideas", "Metadata"])
+        self.assertEqual([pages.item(row).text() for row in range(9)],
+                         ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Audio", "Notes & Ideas", "Metadata"])
         self.assertFalse(dialog.pageUpButton.isEnabled() or dialog.pageOrderDefaultButton.isEnabled())
-        pages.setCurrentRow(7)
+        pages.setCurrentRow(8)
         self.assertFalse(dialog.pageDownButton.isEnabled())
         self.click(dialog.pageUpButton)
         self.click(dialog.pageUpButton)
         QApplication.processEvents()
-        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "projects", "metadata", "prompts", "notes"])
+        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "projects", "prompts", "metadata", "audio", "notes"])
         self.assertEqual(pages.currentItem().text(), "Metadata")  # still selected, to move it further
         pages.model().moveRow(QModelIndex(), 3, QModelIndex(), 0)  # as a drag does: the Feed first
         QApplication.processEvents()
-        mine = ["feed", "video", "images", "gallery", "projects", "metadata", "prompts", "notes"]
+        mine = ["feed", "video", "images", "gallery", "projects", "prompts", "metadata", "audio", "notes"]
         self.assertEqual(shown(), mine)
         self.click(self.ui.feedPageButton)  # they still open their own pages
         self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
@@ -3399,7 +3399,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(shown(), default)
         # a page that came later goes to its usual place; nonsense is left out
         self.assertEqual(page_order.tidy(["feed", "video", "gallery", 5, "feed", "gone", []], default),
-                         ["feed", "projects", "prompts", "notes", "metadata", "video", "images", "gallery"])
+                         ["feed", "projects", "prompts", "audio", "notes", "metadata", "video", "images", "gallery"])
         self.assertEqual(page_order.tidy("x", default), default)
 
     def test_prompts_page_in_the_window(self):
@@ -3483,6 +3483,74 @@ class AppTest(unittest.TestCase):
         self.assertEqual(marked(projects_page.ui.projectNotesEdit), ["end"])
         projects_page.ui.projectsSearchEdit.clear()
         self.assertEqual(marked(projects_page.ui.projectNotesEdit), [])
+
+    def test_audio_page(self):
+        ui, window, page = self.ui, self.window, self.window.audio_page
+        root, song, tone = self.dir / "audio", self.music(), self.music("tone.wav", seconds=3)
+        own = {path: path.read_bytes() for path in (song, tone)}
+        self.click(ui.audioPageButton)
+        self.assertIs(ui.pages.currentWidget(), page.ui)
+        page.set_root(root)
+        self.assertEqual(page.ui.audioList.count(), 0)
+        with patch.object(page, "ask_how", lambda paths: None):  # Cancel adds nothing
+            page.add_files([str(song)])
+        self.assertEqual(page.sounds, [])
+        with patch.object(page, "ask_how", lambda paths: "copy"):
+            window.drop([str(song), str(self.logo)])  # a picture is skipped
+            wait_for(lambda: page.sounds)
+        self.assertIn("1 file skipped", str(self.boxes.pop()))
+        with patch.object(page, "ask_how", lambda paths: "link"):
+            page.add_files([str(tone)])
+        linked, copy = sorted(page.sounds, key=lambda s: not s.linked)
+        self.assertEqual((copy.files, copy.linked, linked.files, linked.linked), ([song.name], "", [], str(tone.resolve())))
+        self.assertAlmostEqual(linked.seconds, 3.0, delta=0.1)
+        cards = lambda: sorted(page.ui.audioList.item(i).text().split(" · ")[1] for i in range(page.ui.audioList.count()))
+        self.assertEqual(cards(), ["linked file", "own copy"])
+        self.assertEqual(gallery.kept_in(copy.sound()), "a saved sound")  # nothing else may delete it
+
+        # notes, search, categories and Rename are kept after a restart
+        page.ui.audioList.setCurrentRow(0)
+        first = page.current().folder
+        QTest.keyClicks(page.ui.audioNotesEdit, "for the beach")
+        page.ui.audioSearchEdit.setText("beach")
+        self.assertEqual(page.ui.audioList.count(), 1)
+        page.ui.audioSearchEdit.clear()
+        with patch.object(page, "ask_name", lambda *a: "Calm"):
+            page.new_category()
+        page.ui.audioList.setCurrentRow(0)
+        page.move_item(("Calm", ""))
+        with patch.object(page, "ask_name", lambda *a: "Sea song"):
+            page.rename()
+        window.save_state()
+        self.restart()
+        ui, page = self.ui, self.window.audio_page
+        self.click(ui.audioPageButton)
+        self.assertEqual((page.chosen, list(page.categories)), (str(root), ["Calm"]))
+        moved = next(s for s in page.sounds if s.category == "Calm")
+        self.assertEqual(moved.name(), "Sea song")
+        self.assertEqual(sorted(s.text for s in page.sounds), ["", "for the beach"])
+
+        # a linked file that was moved is shown as missing, and can be found again
+        away = tone.rename(self.dir / "moved.wav")
+        page.reload(next(s for s in page.sounds if s.linked).folder)
+        self.assertEqual(cards(), ["missing", "own copy"])
+        self.assertFalse(page.ui.audioFindButton.isHidden())
+        with patch.object(audio_page.QFileDialog, "getOpenFileName", lambda *a: (str(away), "")):
+            self.click(page.ui.audioFindButton)
+        self.assertEqual(cards(), ["linked file", "own copy"])
+
+        # Delete and Undo; the user's own files are never touched
+        yes = lambda *a: audio_page.QMessageBox.StandardButton.Yes
+        for sound in list(page.sounds):
+            page.reload(sound.folder)
+            with patch.object(audio_page.QMessageBox, "question", yes):
+                self.click(page.ui.audioDeleteButton)
+        self.assertEqual(page.sounds, [])
+        self.click(page.ui.audioUndoButton)
+        self.click(page.ui.audioUndoButton)
+        self.assertEqual(len(page.sounds), 2)
+        self.assertEqual((song.read_bytes(), away.read_bytes()), (own[song], own[tone]))
+        self.assertEqual(self.boxes, [])
 
     def test_folders_in_settings(self):
         """Settings shows and changes the notes folder and where merged clips go, and moves nothing."""
