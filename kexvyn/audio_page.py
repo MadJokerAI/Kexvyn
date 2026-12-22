@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle
@@ -21,6 +21,7 @@ from .widgets import load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the sound's folder, as text
 PICTURE = QSize(180, 80)
+BUTTON = 18  # the radius of the pause button on the card of the sound that plays
 FILTER = f"Audio ({' '.join('*' + ending for ending in MUSIC_TYPES)})"
 
 
@@ -28,8 +29,9 @@ def length_text(seconds):
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
-def card_picture(sound, shape=None):
-    """A dark field with the sound's shape, or until that is read a note and the kind of file."""
+def card_picture(sound, shape=None, button=""):
+    """A dark field with the sound's shape, or until that is read a note and the kind of file. button: "pause" or
+    "play" draws that button in the middle."""
     field = QPixmap(PICTURE)
     field.fill(QColor("#0e0f12"))
     painter = QPainter(field)
@@ -51,10 +53,27 @@ def card_picture(sound, shape=None):
         painter.setPen(QColor("#8b93a3"))
         painter.drawText(field.rect().adjusted(0, 40, 0, 0), Qt.AlignmentFlag.AlignCenter,
                          sound.sound().suffix.lstrip(".").upper())
+    if button:
+        draw_button(painter, button)
     painter.end()
     icon = QIcon(field)
     icon.addPixmap(field, QIcon.Mode.Selected)  # not tinted when it is selected
     return icon
+
+
+def draw_button(painter, button):
+    """A round blue button with a pause or play sign."""
+    x, y = PICTURE.width() / 2, PICTURE.height() / 2
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#2563eb"))
+    painter.drawEllipse(QPointF(x, y), BUTTON, BUTTON)
+    painter.setBrush(QColor("#ffffff"))
+    if button == "pause":
+        for left in (x - 7, x + 2):
+            painter.drawRect(QRectF(left, y - 8, 5, 16))
+    else:
+        painter.drawPolygon([QPointF(x - 5, y - 9), QPointF(x + 9, y), QPointF(x - 5, y + 9)])
 
 
 class AudioPage(CategoryList, QObject):
@@ -78,6 +97,7 @@ class AudioPage(CategoryList, QObject):
         self.task = None  # the one being read
         self.playing_of = ""  # the folder of the sound the player holds, as text; "" when it holds none
         self.start_at = 0  # where to start in it, in milliseconds, once it is loaded
+        self.marked = ""  # the folder of the sound whose card has the button
         ui.audioNotesEdit.textChanged.connect(self.notes_typed)
         for box in (ui.audioNotesEdit, ui.audioSearchEdit):
             box.setAcceptDrops(False)  # a dropped file is added to the page (app.py), not put in as text
@@ -97,6 +117,8 @@ class AudioPage(CategoryList, QObject):
         ui.audioSplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         self.widths = ""  # where the divider was left, as Qt writes it down
         cards.currentItemChanged.connect(lambda *_: self.show_buttons())
+        self.card_area = cards.viewport()  # kept: events still come while the window is being closed
+        self.card_area.installEventFilter(self)  # for the button on a card
         self.output = QAudioOutput(self)  # its volume is only set while playing: elsewhere it froze Linux
         self.player = QMediaPlayer(self)
         self.player.setAudioOutput(self.output)
@@ -214,7 +236,7 @@ class AudioPage(CategoryList, QObject):
         cards.clear()
         for sound in shown:
             shape = self.shape_of(sound)
-            item = QListWidgetItem(card_picture(sound, shape), "")
+            item = QListWidgetItem(card_picture(sound, shape, self.button_on(str(sound.folder))), "")
             item.setData(FOLDER_ROLE, str(sound.folder))
             self.name_card(item, sound)
             cards.addItem(item)
@@ -292,10 +314,33 @@ class AudioPage(CategoryList, QObject):
         key = str(task.sound.folder)
         self.shapes[key] = task.result or []  # [] when it can't be read: the note stays, and no second try
         cards = self.ui.audioList
-        for row in range(cards.count()):
-            if cards.item(row).data(FOLDER_ROLE) == key:
-                cards.item(row).setIcon(card_picture(task.sound, self.shapes[key]))
+        self.draw_cards({key})
         self.read_next()
+
+    def draw_cards(self, keys):
+        """Draw these cards' pictures again. keys: their folders, as text."""
+        cards = self.ui.audioList
+        for row in range(cards.count()):
+            key = cards.item(row).data(FOLDER_ROLE)
+            sound = next((s for s in self.sounds if str(s.folder) == key), None) if key in keys else None
+            if sound:
+                cards.item(row).setIcon(card_picture(sound, self.shapes.get(key), self.button_on(key)))
+
+    def button_on(self, key):
+        """The button for this sound's card: pause while it plays, play while it is paused, else none."""
+        if key != self.playing_of:
+            return ""
+        return "pause" if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState else "play"
+
+    def on_button(self, place):
+        """True when this place in the list of cards is on the button."""
+        cards = self.ui.audioList
+        item = cards.itemAt(place)
+        if not item or not self.playing_of or item.data(FOLDER_ROLE) != self.playing_of:
+            return False
+        card = cards.visualItemRect(item)
+        middle = QPointF(card.center().x(), card.top() + 8 + PICTURE.height() / 2)  # 8: the card's padding
+        return (QPointF(place) - middle).manhattanLength() <= BUTTON * 1.4
 
     # ----- the player. It only listens: the file is never changed
     def play_pause(self):
@@ -385,6 +430,8 @@ class AudioPage(CategoryList, QObject):
     def show_playing(self):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         theme.set_icon(self.ui.audioPlayButton, "pause" if playing else "play")
+        self.draw_cards({self.marked, self.playing_of})
+        self.marked = self.playing_of
 
     # ----- notes about the selected one
     def show_notes(self, sound):
@@ -584,6 +631,13 @@ class AudioPage(CategoryList, QObject):
 
     def eventFilter(self, watched, event):
         line = self.ui.audioSeekSlider
+        if watched is self.card_area:
+            # a quick second click comes as a double-click: it is a click on the button too, not Play from the start
+            if (event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
+                    and event.button() == Qt.MouseButton.LeftButton and self.on_button(event.position().toPoint())):
+                self.play_pause()
+                return True
+            return False
         if watched is line:
             if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
                 # the handle jumps to the click, and is then dragged from there as usual

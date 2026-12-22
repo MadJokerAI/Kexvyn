@@ -3577,6 +3577,19 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: player.position() >= 12000)
         self.click(page.ui.audioPlayButton)
         self.assertFalse(playing())
+        # the card of the sound that plays has a button: one click pauses, one more goes on
+        page.play_from_start()
+        wait_for(playing)
+        card = cards.visualItemRect(cards.currentItem())
+        button = QPoint(card.center().x(), card.top() + 8 + audio_page.PICTURE.height() // 2)
+        plain = cards.item(1 - first).icon().pixmap(audio_page.PICTURE).toImage()
+        for goes_on in (False, True, False):
+            QTest.mouseClick(cards.viewport(), Qt.MouseButton.LeftButton, pos=button)
+            wait_for(lambda: playing() == goes_on)
+        self.assertEqual(cards.currentItem().icon().pixmap(audio_page.PICTURE).toImage().pixelColor(90, 25).name(), "#2563eb")
+        self.assertNotEqual(plain.pixelColor(90, 25).name(), "#2563eb")
+        page.stop()
+        self.assertNotEqual(cards.currentItem().icon().pixmap(audio_page.PICTURE).toImage().pixelColor(90, 25).name(), "#2563eb")
         line.setValue(20000)  # to the very end, then Play: from the start again
         page.stop()
         self.click(page.ui.audioPlayButton)
