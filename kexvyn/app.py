@@ -297,6 +297,7 @@ class MainWindow(QObject):
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
         ui.pages.addWidget(self.projects_page.ui)
+        self.projects_page.search_toggled.connect(self.show_search_button)
         self.prompts = PromptsPage(ui)  # saved prompts (prompts_page.py and .ui)
         ui.pages.addWidget(self.prompts.ui)
         self.prompts.changed.connect(self.save_timer.start)
@@ -711,7 +712,7 @@ class MainWindow(QObject):
         if self.folders_unasked:
             data["ask_folders"] = True
         state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save()
-                   | self.projects.save() | self.prompts.save())
+                   | self.projects.save() | self.projects_page.save() | self.prompts.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -812,6 +813,7 @@ class MainWindow(QObject):
         self.share.websites = websites.tidy(data.get("websites"))
         self.notes.restore(data)
         self.projects.restore(data)
+        self.projects_page.restore(data)
         self.prompts.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
@@ -2161,12 +2163,15 @@ class MainWindow(QObject):
         """The search field above the list of the page shown, or None."""
         page = self.ui.pages.currentWidget()
         return {self.notes.ui: self.notes.ui.notesSearchEdit,
-                self.prompts.ui: self.prompts.ui.promptsSearchEdit}.get(page)
+                self.prompts.ui: self.prompts.ui.promptsSearchEdit,
+                self.projects_page.ui: self.projects_page.ui.projectsSearchEdit}.get(page)
 
     def open_find(self):
         bar, field = self.find_bar(), self.search_field()
         if bar:
             bar.open()
+        elif field is self.projects_page.ui.projectsSearchEdit:
+            self.projects_page.open_search()  # hidden until it is asked for
         elif field:
             field.setFocus()
             field.selectAll()
@@ -2175,6 +2180,8 @@ class MainWindow(QObject):
         bar = self.find_bar()
         if bar and not pressed:  # it was open
             bar.close()
+        elif self.ui.pages.currentWidget() is self.projects_page.ui and not pressed:
+            self.projects_page.close_search()
         else:
             self.open_find()
         self.show_search_button()
@@ -2183,6 +2190,7 @@ class MainWindow(QObject):
         """Another page is shown: a find bar left open closes. Its words are there when it is opened again."""
         self.prompt_find.close()
         self.gallery.find.close()
+        self.projects_page.close_search()
         self.show_search_button()
         self.show_gallery_tools()
 
@@ -2208,7 +2216,10 @@ class MainWindow(QObject):
         """Grey on a page without a search, and pressed while the page's find bar is open."""
         bar = self.find_bar()
         self.ui.topSearchButton.setEnabled(bool(bar or self.search_field()))
-        self.ui.topSearchButton.setChecked(bool(bar) and not bar.bar.isHidden())
+        opened = bool(bar) and not bar.bar.isHidden()
+        if self.ui.pages.currentWidget() is self.projects_page.ui:
+            opened = not self.projects_page.ui.projectsSearchEdit.isHidden()
+        self.ui.topSearchButton.setChecked(opened)
 
     def find_prompts(self, *_):
         term = self.prompt_find.term()

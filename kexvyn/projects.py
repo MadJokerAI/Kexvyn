@@ -5,10 +5,13 @@ Each project is a folder inside the projects folder, which the user chooses the 
 
     Projects/
         0001/
-            project.json        its name and notes, the clips and their parts, the cuts, and the settings of the tabs
+            project.json        its name, notes and category, the clips and their parts, the cuts, and the settings of
+                                the tabs
             project.json.bak    a copy of it, so a deleted or damaged project.json loses nothing
             picture.jpg         a small picture of the first clip
             files/              only when the user chose copies: the clips, the music and the logo
+
+The names of the categories are in Projects/categories.json (category_list.py).
 
 The user chooses for each project whether it only remembers where its files are, or keeps copies of them.
 In project.json a copy is written as files/name, so the folder can be moved; any other file by its full path.
@@ -60,6 +63,28 @@ class Project:
     content: dict  # with the files by their full path
     copied: dict = field(default_factory=dict)  # the user's file -> its copy, as files/name
     notes: str = ""  # the user's own, written on the Projects page
+    category: str = ""  # chosen on the Projects page too
+    subcategory: str = ""  # inside its category; without one it has no subcategory either
+
+    def matches(self, words):
+        """True when every word is in its name, notes, category, subcategory or the name of a clip (case doesn't
+        matter)."""
+        found = " ".join([self.name, self.notes, self.category, self.subcategory,
+                          *(Path(row["file"]).name for row in self.content["rows"])]).lower()
+        return all(word in found for word in words.lower().split())
+
+    def save(self):
+        """Write its category in project.json. Nothing else in it changes."""
+        data = read_data(self)
+        data.pop("category", None)
+        data.pop("subcategory", None)
+        write(self.folder, data | category_data(self.category, self.subcategory))
+
+
+def category_data(category, subcategory):
+    """How they are written in project.json: only when there are some."""
+    data = {"category": category} if category else {}
+    return data | {"subcategory": subcategory} if category and subcategory else data
 
 
 def map_files(content, change):
@@ -124,10 +149,13 @@ def load(folder):
     def seconds(name):
         return float(data[name]) if type(data.get(name)) in (int, float) else 0.0
     copied = data.get("copied") if isinstance(data.get("copied"), dict) else {}
+    def text(name):
+        return str(data.get(name) or "").strip()
     return Project(folder, str(data.get("name") or "Untitled"), seconds("made"), seconds("changed"),
                    data.get("copies") is True, map_files(tidy(data), lambda path: full_path(folder, path)),
                    {own: copy for own, copy in copied.items() if isinstance(copy, str)},
-                   data["notes"] if isinstance(data.get("notes"), str) else "")
+                   data["notes"] if isinstance(data.get("notes"), str) else "",
+                   text("category"), text("subcategory") if text("category") else "")
 
 
 def load_all(root):
@@ -296,9 +324,10 @@ def save(where, name, content, copies, old=None, on_progress=lambda fraction: No
         if stopped():
             raise Stopped
         now = time.time()
+        was = load(folder) if old else None  # what the Projects page gave it stays
         data = {"version": VERSION, "name": name, "made": old.made if old else now, "changed": now, "copies": copies,
-                "copied": copied, "notes": load(folder).notes if old else ""} | map_files(content, lambda path: names.get(path, path))
-        write(folder, data)
+                "copied": copied, "notes": was.notes if was else ""} | map_files(content, lambda path: names.get(path, path))
+        write(folder, data | (category_data(was.category, was.subcategory) if was else {}))
     except BaseException:
         if old:
             for copy in made:

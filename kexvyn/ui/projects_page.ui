@@ -4,7 +4,9 @@
  <widget class="QWidget" name="projectsPage">
   <property name="styleSheet">
    <string notr="true">QPlainTextEdit#projectNotesEdit { padding: 6px 8px; }
-QFrame#projectsCard { background: #1d2027; border-radius: 14px; }
+QFrame#projectCategoriesCard, QFrame#projectsCard { background: #1d2027; border-radius: 14px; }
+QTreeWidget#projectCategoriesTree::item { padding: 6px 4px; }
+QTreeWidget#projectCategoriesTree::item:selected { background: #2563eb; color: #ffffff; }
 QListWidget#projectsList { outline: none; }
 QListWidget#projectsList::item { padding: 8px; border-radius: 10px; }
 QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }</string>
@@ -12,6 +14,66 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
   <layout class="QVBoxLayout" name="projectsPageLayout">
    <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
    <item>
+    <widget class="QSplitter" name="projectsSplitter">
+     <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+     <property name="childrenCollapsible"><bool>false</bool></property>
+     <property name="handleWidth"><number>8</number></property>
+    <widget class="QFrame" name="projectCategoriesCard">
+     <property name="minimumSize"><size><width>180</width><height>0</height></size></property>
+     <property name="maximumSize"><size><width>500</width><height>16777215</height></size></property>
+     <layout class="QVBoxLayout" name="projectCategoriesLayout">
+      <property name="spacing"><number>8</number></property><property name="leftMargin"><number>10</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>10</number></property><property name="bottomMargin"><number>14</number></property>
+      <item>
+       <widget class="QLabel" name="projectCategoriesTitle">
+        <property name="text"><string>Categories</string></property>
+        <property name="heading" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QTreeWidget" name="projectCategoriesTree">
+        <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+        <attribute name="headerVisible"><bool>false</bool></attribute>
+        <property name="indentation"><number>14</number></property>
+        <column><property name="text"><string>Category</string></property></column>
+        <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+        <property name="toolTip"><string>Drag a project onto a category or subcategory to put it there</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="newProjectCategoryButton">
+        <property name="text"><string>+ Category</string></property>
+        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+        <property name="toolTip"><string>Make a new category</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="newProjectSubcategoryButton">
+        <property name="text"><string>+ Subcategory</string></property>
+        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+        <property name="toolTip"><string>Make a new subcategory in the selected category</string></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="projectCategoriesRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="renameProjectCategoryButton">
+          <property name="text"><string>Rename</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Rename the selected category or subcategory</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="deleteProjectCategoryButton">
+          <property name="text"><string>Delete</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Delete the selected category or subcategory. Its projects are kept</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
     <widget class="QFrame" name="projectsCard">
      <layout class="QVBoxLayout" name="projectsLayout">
       <property name="spacing"><number>10</number></property>
@@ -110,6 +172,15 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
        </layout>
       </item>
       <item>
+       <widget class="QLineEdit" name="projectsSearchEdit">
+        <property name="placeholderText"><string>Search projects</string></property>
+        <property name="clearButtonEnabled"><bool>true</bool></property>
+        <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+        <property name="toolTip"><string>Looks in names, notes, categories and the names of the clips, in every category. Esc closes it</string></property>
+        <property name="visible"><bool>false</bool></property>
+       </widget>
+      </item>
+      <item>
        <widget class="QListWidget" name="projectsList">
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
@@ -156,6 +227,7 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
        </layout>
       </item>
      </layout>
+    </widget>
     </widget>
    </item>
   </layout>

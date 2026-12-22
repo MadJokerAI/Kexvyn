@@ -16,18 +16,17 @@ Each prompt knows its own category and subcategory, so a lost categories.json on
 
 A prompt.json that is gone or damaged is handled as for notes: read from the backup, or from the files in the folder.
 """
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
 from . import notes
-from .gallery import NO_CATEGORY, PROJECT_FILE, PROMPT_FILE, free_path, same
+from .category_list import (CATEGORIES_FILE, NO_SUBCATEGORY, add_category, categories, check_free, known,  # noqa: F401
+                            rename_category, save_categories)
+from .gallery import PROJECT_FILE, PROMPT_FILE
 
 PROMPTS_FOLDER = "Prompts"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Prompts"  # the one suggested the first time, in Documents
-CATEGORIES_FILE = "categories.json"
-NO_SUBCATEGORY = "No subcategory"
 
 
 @dataclass
@@ -96,83 +95,3 @@ def load_all(root):
 def new_prompt(root):
     """A new, empty prompt in the next free numbered folder (0001, 0002...)."""
     return notes.new_note(root, Prompt)
-
-
-# ----- categories, each with its subcategories. A prompt without one has "" there.
-def known(names, name):
-    """This name in the spelling it has in names, or "" when it isn't there."""
-    return next((other for other in names if same(other, name)), "")
-
-
-def categories(root, found):
-    """{category: [its subcategories]}, all A to Z: those in categories.json and those the prompts (found) have.
-    Never writes."""
-    data = notes.read(Path(root) / CATEGORIES_FILE) or {}
-    listed, inside = data.get("categories"), data.get("subcategories")
-    names = {}
-
-    def add(category, sub=""):
-        category, sub = (text.strip() if isinstance(text, str) else "" for text in (category, sub))
-        if category:
-            subs = names.setdefault(known(names, category) or category, [])
-            if sub and not known(subs, sub):
-                subs.append(sub)
-    for name in listed if isinstance(listed, list) else ():
-        add(name)
-    for name, subs in inside.items() if isinstance(inside, dict) else ():
-        for sub in subs if isinstance(subs, list) else ():
-            add(name, sub)
-    for prompt in found:
-        add(prompt.category, prompt.subcategory)
-    return {name: sorted(names[name], key=str.casefold) for name in sorted(names, key=str.casefold)}
-
-
-def save_categories(root, names):
-    """Written to a new file first and then swapped in. A damaged list is kept, never written over."""
-    target = Path(root) / CATEGORIES_FILE
-    data = notes.read(target)
-    temporary = target.with_name(CATEGORIES_FILE + ".new")
-    new = {"categories": list(names), "subcategories": {name: subs for name, subs in names.items() if subs}}
-    temporary.write_text(json.dumps((data or {}) | new, ensure_ascii=False, indent=1), encoding="utf-8")
-    if data is None and target.exists():
-        target.replace(free_path(root, "categories-damaged.json"))
-    temporary.replace(target)
-
-
-def check_free(name, taken):
-    if known(taken, name):
-        raise ValueError(f"“{name}” already exists.")
-
-
-def add_category(root, found, name, parent=""):
-    """A new category, or with a parent a new subcategory in it."""
-    names = categories(root, found)
-    check_free(name, [NO_SUBCATEGORY, *names[parent]] if parent else [NO_CATEGORY, *names])
-    if parent:
-        names[parent].append(name)
-    else:
-        names[name] = []
-    save_categories(root, names)
-
-
-def rename_category(root, found, category, sub, new):
-    """Rename a category, or with sub that subcategory of it, in the list and in its prompts. With new as "", it is
-    deleted and its prompts stay: those of a subcategory in the category, those of a category without any."""
-    names = categories(root, found)
-    if sub:
-        names[category] = [name for name in names[category] if not same(name, sub)]
-        check_free(new, [NO_SUBCATEGORY, *names[category]])
-        names[category] += [new] if new else []
-    else:
-        subs = names.pop(category)
-        check_free(new, [NO_CATEGORY, *names])
-        if new:
-            names[new] = subs
-    for prompt in found:  # first, so the old name is still listed if the disk stops us halfway
-        if same(prompt.category, category) and (not sub or same(prompt.subcategory, sub)):
-            if sub:
-                prompt.subcategory = new
-            else:
-                prompt.category, prompt.subcategory = new, prompt.subcategory if new else ""
-            prompt.save()
-    save_categories(root, names)

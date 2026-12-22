@@ -43,7 +43,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, 
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QWidget
 
-from kexvyn import feed_page, merge_preview, page_order, project_bar, projects, projects_page
+from kexvyn import category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -4069,6 +4069,87 @@ class AppTest(unittest.TestCase):
         self.click(ui.videoPageButton)
         self.assertEqual(self.names_in_list(), [])
         self.assertTrue(all(Path(clip).is_file() for clip in clips))
+
+    def test_project_categories_and_search(self):
+        ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
+        self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        self.save_project("One")
+        bar.forget()
+        self.save_project("Two")
+        self.click(ui.projectsPageButton)
+        tree, field = page.ui.projectCategoriesTree, page.ui.projectsSearchEdit
+
+        def cards():
+            return [page.ui.projectsList.item(row).text().split("\n")[0] for row in range(page.ui.projectsList.count())]
+
+        def lines():
+            found = []
+            for row in range(tree.topLevelItemCount()):
+                top = tree.topLevelItem(row)
+                found += [top.text(0), *("  " + top.child(i).text(0) for i in range(top.childCount()))]
+            return found
+
+        def named(name):
+            return patch.object(category_list.QInputDialog, "getText", lambda *a, **k: (name, True))
+
+        def pick(name):
+            tree.setCurrentItem(tree.findItems(name + " (", Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)[0])
+            QTest.qWait(30)
+        self.assertEqual(lines(), ["All (2)", "Uncategorized (2)"])
+        self.assertEqual(cards(), ["Two", "One"])
+        with named("Travel"):
+            self.click(page.ui.newProjectCategoryButton)
+        pick("Travel")
+        with named("Summer"):
+            self.click(page.ui.newProjectSubcategoryButton)
+        self.assertEqual((cards(), lines()[2:]), ([], ["Travel (0)", "  Summer (0)"]))
+        self.assertEqual(page.ui.projectsEmptyLabel.text(), "No projects in this category")
+        # drag a card onto the subcategory
+        pick("All")
+        line = tree.findItems("Summer (", Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)[0]
+        cards_list = page.ui.projectsList
+        data = cards_list.model().mimeData([cards_list.currentIndex()])
+        point = QPointF(tree.visualItemRect(line).center())
+        args = (Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(tree.viewport(), QDragEnterEvent(point.toPoint(), *args))
+        QApplication.sendEvent(tree.viewport(), QDropEvent(point, *args))
+        QTest.qWait(50)
+        two = projects.load(bar.chosen + os.sep + "0002")
+        self.assertEqual((two.category, two.subcategory), ("Travel", "Summer"))
+        self.assertEqual(lines()[2:], ["Travel (1)", "  Summer (1)"])
+        # saved again from the Video page, it stays in its category
+        self.click(ui.videoPageButton)
+        window.projects.save_again()
+        wait_for(lambda: not bar.busy)
+        self.assertEqual(projects.load(bar.chosen + os.sep + "0002").subcategory, "Summer")
+        self.click(ui.projectsPageButton)
+        # the search icon opens the field; a search looks in every category
+        pick("Uncategorized")
+        self.assertEqual(cards(), ["One"])
+        self.assertTrue(field.isHidden())
+        self.click(ui.topSearchButton)
+        self.assertEqual((field.isHidden(), ui.topSearchButton.isChecked()), (False, True))
+        field.setText("travel")
+        self.assertEqual(cards(), ["Two"])
+        QTest.keyClick(field, Qt.Key.Key_Escape)
+        self.assertEqual((field.isHidden(), field.text(), ui.topSearchButton.isChecked(), cards()),
+                         (True, "", False, ["Two", "One"]))  # the one found stays selected
+        self.click(ui.topSearchButton)
+        field.setText("travel")
+        self.click(ui.videoPageButton)  # leaving the page closes it
+        self.assertTrue(field.isHidden())
+        self.click(ui.projectsPageButton)
+        # rename, then delete: the projects are kept
+        pick("Travel")
+        with named("Trips"):
+            self.click(page.ui.renameProjectCategoryButton)
+        self.assertEqual(projects.load(bar.chosen + os.sep + "0002").category, "Trips")
+        yes = kexvyn_app.QMessageBox.StandardButton.Yes
+        with patch.object(category_list.QMessageBox, "question", lambda *a: yes):
+            self.click(page.ui.deleteProjectCategoryButton)
+        self.assertEqual(lines(), ["All (2)", "Uncategorized (2)"])
+        self.assertEqual(len(cards()), 2)
 
     def test_project_notes(self):
         ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page

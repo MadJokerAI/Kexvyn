@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import test_app  # noqa: F401  draws windows off-screen, as all the tests do
 
-from kexvyn import gallery, notes, projects
+from kexvyn import category_list, gallery, notes, projects
 
 
 class ProjectsTest(unittest.TestCase):
@@ -201,6 +201,31 @@ class ProjectsTest(unittest.TestCase):
         self.assertEqual(projects.load(folder).notes, after.notes)
         projects.rename(after, "Journey")
         self.assertEqual(projects.load(projects.duplicate(after, self.root, "x")).notes, after.notes)
+
+    def test_categories(self):
+        folder = projects.save(self.root, "Trip", self.content(), copies=False)
+        old = (folder / "project.json").read_bytes()
+        project = projects.load(folder)
+        self.assertEqual((project.category, project.subcategory), ("", ""))
+        self.assertNotIn(b"category", old)  # one without a category is written as before
+        self.assertEqual(category_list.categories(self.root, [project]), {})
+        self.assertEqual((folder / "project.json").read_bytes(), old)  # loading writes nothing
+        category_list.add_category(self.root, [project], "Travel")
+        project.category, project.subcategory = "Travel", "Summer"
+        project.save()
+        after = projects.load(folder)
+        self.assertEqual((after.category, after.subcategory, after.content, after.changed),
+                         ("Travel", "Summer", project.content, project.changed))
+        projects.save(self.root, "Trip", self.content(), False, project)  # saved again on the Video page: it stays
+        projects.write_notes(after, "note")
+        projects.rename(after, "Journey")
+        again = projects.load(projects.duplicate(after, self.root, "x"))
+        self.assertEqual((again.category, again.subcategory), ("Travel", "Summer"))
+        self.assertEqual((projects.load(folder).category, projects.load(folder).subcategory), ("Travel", "Summer"))
+        self.assertTrue(after.matches("trav summer clip"))
+        self.assertFalse(after.matches("winter"))
+        category_list.rename_category(self.root, projects.load_all(self.root), "Travel", "", "")
+        self.assertEqual([p.category for p in projects.load_all(self.root)], ["", ""])
 
     def test_delete_for_good_is_all_or_nothing(self):
         project = projects.load(projects.save(self.root, "Trip", self.content(), copies=True))

@@ -1,4 +1,5 @@
-"""The Projects page: the saved projects of Merge / Edit as cards, to open, rename, duplicate and delete.
+"""The Projects page: the categories, and the saved projects of Merge / Edit as cards, to open, rename, duplicate and
+delete.
 
 How projects are kept is in projects.py. The projects folder, the open project and the copying in the background
 belong to project_bar.py ("bar" here), which the Video page's buttons use too.
@@ -6,11 +7,12 @@ belong to project_bar.py ("bar" here), which the Video page's buttons use too.
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
 
-from . import gallery, projects
+from . import category_list, gallery, projects
+from .category_list import CategoryList
 from .gallery import TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .widgets import load_ui
@@ -43,7 +45,11 @@ def card_tip(project):
     return tip + (f"\n\n{notes[:TIP_NOTES]}{'…' if len(notes) > TIP_NOTES else ''}" if notes else "")
 
 
-class ProjectsPage(QObject):
+class ProjectsPage(CategoryList, QObject):
+    NOUN, TITLE, CARDS = "project", "Projects", "projectsList"
+
+    search_toggled = Signal()  # the search field was opened or closed
+
     def __init__(self, bar, parent_ui):
         super().__init__(parent_ui)
         self.bar = bar
@@ -63,6 +69,17 @@ class ProjectsPage(QObject):
         cards.setIconSize(PICTURE)
         cards.setSpacing(8)
         cards.setWordWrap(False)
+        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
+        self.set_up_categories(ui.projectCategoriesTree, ui.newProjectCategoryButton, ui.newProjectSubcategoryButton,
+                               ui.renameProjectCategoryButton, ui.deleteProjectCategoryButton)
+        self.shown_root = ""  # the folder the categories shown belong to
+        ui.projectsSearchEdit.textChanged.connect(self.search)
+        ui.projectsSearchEdit.installEventFilter(self)  # Esc closes it
+        # the divider beside the categories: a window made wider or narrower leaves their width alone
+        ui.projectsSplitter.setStretchFactor(0, 0)
+        ui.projectsSplitter.setStretchFactor(1, 1)
+        ui.projectsSplitter.splitterMoved.connect(lambda *_: bar.window.save_timer.start())
+        self.widths = ""  # where the divider was left, as Qt writes it down
         cards.itemDoubleClicked.connect(lambda _item: self.open())
         cards.currentItemChanged.connect(lambda *_: self.show_buttons())
         ui.projectOpenButton.clicked.connect(self.open)
@@ -89,16 +106,46 @@ class ProjectsPage(QObject):
         if not self.bar.chosen:
             self.bar.ask_where()
 
+    # ----- remembered between runs
+    def save(self):
+        splitter = self.ui.projectsSplitter
+        if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
+            self.widths = splitter.saveState().toBase64().toStdString()
+        return {"projects_split": self.widths}
+
+    def restore(self, data):
+        split = data.get("projects_split")
+        if isinstance(split, str):
+            self.widths = split
+            self.ui.projectsSplitter.restoreState(QByteArray.fromBase64(split.encode()))
+
     # ----- the cards
     def reload(self, keep=None):
         """Read the projects again. keep: the folder of the one to select, or else the one selected now."""
         self.save_notes()
+        keep = str(keep or "")
+        if self.bar.chosen != self.shown_root:  # another folder has its own categories
+            self.shown_root, self.view, self.view_before = self.bar.chosen, None, None
+        self.reread_items()
+        wanted = next((p for p in self.projects if str(p.folder) == keep), None)
+        if wanted and not (self.in_view(wanted) and wanted.matches(self.words)):
+            self.view = self.view_before = None  # or the one asked for would be hidden
+            self.ui.projectsSearchEdit.clear()
+        self.fill(keep)
+        where = self.ui.projectsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
+        where.setText("Saved in " + where.fontMetrics().elidedText(self.bar.chosen, Qt.TextElideMode.ElideMiddle, 500)
+                      if self.bar.chosen else "You choose the folder when you save your first project.")
+        where.setToolTip(self.bar.chosen)
+
+    def fill(self, keep=None):
+        """Show the projects of the chosen category that fit the search."""
         cards = self.ui.projectsList
         keep = str(keep or (self.current().folder if self.current() else ""))
-        self.projects = projects.load_all(self.bar.chosen) if self.bar.chosen else []
+        self.fill_categories()
+        shown = [p for p in self.projects if p.matches(self.words) and self.in_view(p)]
         cards.blockSignals(True)
         cards.clear()
-        for project in self.projects:
+        for project in shown:
             rows = len(project.content["rows"])
             name = cards.fontMetrics().elidedText(project.name, Qt.TextElideMode.ElideRight, PICTURE.width() - 10)
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(project.changed))
@@ -113,14 +160,66 @@ class ProjectsPage(QObject):
         if cards.currentItem() is None and cards.count():
             cards.setCurrentRow(0)
         cards.blockSignals(False)
-        cards.setVisible(bool(self.projects))
-        self.ui.projectNotesEdit.setVisible(bool(self.projects))
-        self.ui.projectsEmptyLabel.setVisible(not self.projects)
-        where = self.ui.projectsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
-        where.setText("Saved in " + where.fontMetrics().elidedText(self.bar.chosen, Qt.TextElideMode.ElideMiddle, 600)
-                      if self.bar.chosen else "You choose the folder when you save your first project.")
-        where.setToolTip(self.bar.chosen)
+        cards.setVisible(bool(shown))
+        self.ui.projectNotesEdit.setVisible(bool(shown))
+        empty = self.ui.projectsEmptyLabel
+        empty.setVisible(not shown)
+        empty.setText("No projects yet. On the Video page, choose Merge / Edit, add some clips and click Save project…"
+                      if not self.projects else "No projects found" if self.words else "No projects in this category")
         self.show_buttons()
+
+    # ----- categories and search: the tree itself is category_list.py
+    def category_root(self):
+        return self.bar.chosen
+
+    def ask_where(self):
+        return self.bar.ask_where()
+
+    def save_now(self):
+        self.save_notes()
+
+    def say(self, text):
+        self.bar.say(text)
+
+    def name_of(self, project):
+        return project.name
+
+    def listed(self):
+        return self.projects
+
+    def shown_item(self):
+        return self.current()
+
+    def reread_items(self):
+        root = self.bar.chosen
+        self.projects = projects.load_all(root) if root else []
+        self.categories = category_list.categories(root, self.projects) if root else {}
+
+    def categories_locked(self):
+        return self.bar.busy  # a project.json is being written in the background
+
+    def open_search(self):
+        field = self.ui.projectsSearchEdit
+        field.show()
+        field.setFocus()
+        field.selectAll()
+        self.search_toggled.emit()
+
+    def close_search(self):
+        field = self.ui.projectsSearchEdit
+        if field.isHidden():
+            return
+        field.clear()  # every project of the category is shown again
+        field.hide()
+        self.search_toggled.emit()
+
+    def eventFilter(self, watched, event):
+        if watched is self.ui.projectsSearchEdit:
+            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                self.close_search()
+                return True
+            return False
+        return self.card_over_tree(event)
 
     def current(self):
         """The selected project, or None."""
@@ -138,6 +237,7 @@ class ProjectsPage(QObject):
         ui.projectFolderButton.setEnabled(project is not None)
         ui.projectCopiesButton.setEnabled(project is not None and free and not project.copies)
         ui.projectsFolderButton.setEnabled(free)
+        self.enable_category_buttons()
         ui.projectUndoButton.setVisible(bool(self.deleted))
         ui.projectUndoButton.setEnabled(free)
 
