@@ -485,7 +485,7 @@ class MainWindow(QObject):
             lambda: copy_text(settings_text(shown_settings(ui.promptSettingsView)), ui.copySettingsButton))
         ui.promptSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.promptSettingsView, url))
         self.enable_prompt_copies()
-        self.prompt_find = FindBar(ui, "prompt", ui.promptSearchButton, self)
+        self.prompt_find = FindBar(ui, "prompt", self)
         # the ComfyUI settings: "show" (a box beside the prompts), "hide", or "expand" (a bar at the bottom that opens upwards)
         self.prompt_settings = "show"
         self.prompt_sheet = SettingsSheet(ui.promptCard, "promptSettingsSheet")
@@ -501,6 +501,11 @@ class MainWindow(QObject):
         self.prompt_find.changed.connect(self.find_prompts)
         self.prompt_find.stepped.connect(self.step_prompts)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), ui, self.open_find)
+        ui.topSearchButton.clicked.connect(self.search_clicked)
+        ui.pages.currentChanged.connect(lambda _index: self.close_searches())
+        self.prompt_find.toggled.connect(self.show_search_button)
+        self.gallery.find.toggled.connect(self.show_search_button)
+        self.show_search_button()
         # on the Video page only; a text box keeps its own S and Ctrl+Z
         # Space plays and pauses the clip, wherever on the page the last click was. Off on the other pages and for
         # pictures, so there it still ticks a box or presses a button. A text box always keeps its own space
@@ -2144,11 +2149,45 @@ class MainWindow(QObject):
             self.find_prompts()
 
     # ----- find
+    # ----- searching: the button in the top row, and Ctrl+F, search the page that is shown
+    def find_bar(self):
+        """The find bar of the page shown, or None."""
+        page = self.ui.pages.currentWidget()
+        return {self.ui.metadataPage: self.prompt_find, self.ui.galleryPage: self.gallery.find}.get(page)
+
+    def search_field(self):
+        """The search field above the list of the page shown, or None."""
+        page = self.ui.pages.currentWidget()
+        return {self.notes.ui: self.notes.ui.notesSearchEdit,
+                self.prompts.ui: self.prompts.ui.promptsSearchEdit}.get(page)
+
     def open_find(self):
-        if self.ui.pages.currentWidget() is self.ui.metadataPage:
-            self.prompt_find.open()
-        elif self.ui.pages.currentWidget() is self.ui.galleryPage:
-            self.gallery.find.open()
+        bar, field = self.find_bar(), self.search_field()
+        if bar:
+            bar.open()
+        elif field:
+            field.setFocus()
+            field.selectAll()
+
+    def search_clicked(self, pressed):
+        bar = self.find_bar()
+        if bar and not pressed:  # it was open
+            bar.close()
+        else:
+            self.open_find()
+        self.show_search_button()
+
+    def close_searches(self):
+        """Another page is shown: a find bar left open closes. Its words are there when it is opened again."""
+        self.prompt_find.close()
+        self.gallery.find.close()
+        self.show_search_button()
+
+    def show_search_button(self):
+        """Grey on a page without a search, and pressed while the page's find bar is open."""
+        bar = self.find_bar()
+        self.ui.topSearchButton.setEnabled(bool(bar or self.search_field()))
+        self.ui.topSearchButton.setChecked(bool(bar) and not bar.bar.isHidden())
 
     def find_prompts(self, *_):
         term = self.prompt_find.term()

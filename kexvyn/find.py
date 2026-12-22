@@ -1,4 +1,5 @@
-"""The find bar (Ctrl+F) on the Metadata and Gallery pages. Layout: the *FindBar frames in main_window.ui."""
+"""The find bar (Ctrl+F) on the Metadata and Gallery pages. Layout: the *FindBar frames in main_window.ui.
+It is opened by the search button in the top row (app.py)."""
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QTextEdit
@@ -11,27 +12,25 @@ class FindBar(QObject):
 
     changed = Signal(str)  # the words to find; empty when the bar is closed
     stepped = Signal(int)  # +1 next, -1 previous
+    toggled = Signal()  # opened or closed
 
-    def __init__(self, ui, prefix, toggle, parent=None):
+    def __init__(self, ui, prefix, parent=None):
         super().__init__(parent)
         self.bar, self.edit = getattr(ui, f"{prefix}FindBar"), getattr(ui, f"{prefix}FindEdit")
-        self.count, self.toggle = getattr(ui, f"{prefix}FindCount"), toggle
+        self.count = getattr(ui, f"{prefix}FindCount")
         self.edit.textChanged.connect(lambda: self.changed.emit(self.term()))
         self.edit.returnPressed.connect(lambda: self.stepped.emit(1))
         self.edit.installEventFilter(self)
         getattr(ui, f"{prefix}FindNextButton").clicked.connect(lambda: self.stepped.emit(1))
         getattr(ui, f"{prefix}FindPreviousButton").clicked.connect(lambda: self.stepped.emit(-1))
         getattr(ui, f"{prefix}FindCloseButton").clicked.connect(self.close)
-        toggle.toggled.connect(lambda on: self.open() if on else self.close())
 
     def term(self):
         return self.edit.text().strip() if not self.bar.isHidden() else ""
 
     def open(self):
         self.bar.show()
-        self.toggle.blockSignals(True)
-        self.toggle.setChecked(True)
-        self.toggle.blockSignals(False)
+        self.toggled.emit()
         self.edit.setFocus()
         self.edit.selectAll()
         self.changed.emit(self.term())
@@ -40,9 +39,7 @@ class FindBar(QObject):
         if self.bar.isHidden():
             return
         self.bar.hide()
-        self.toggle.blockSignals(True)
-        self.toggle.setChecked(False)
-        self.toggle.blockSignals(False)
+        self.toggled.emit()
         self.changed.emit("")  # the words stay in the field for next time
 
     def show_count(self, text, found):

@@ -353,7 +353,7 @@ class GalleryPage(QObject):
         ui.galleryCopySettingsButton.clicked.connect(
             lambda: copy_text(settings_text(shown_settings(ui.gallerySettingsView)), ui.galleryCopySettingsButton))
         ui.gallerySettingsView.anchorClicked.connect(lambda url: copy_setting(ui.gallerySettingsView, url))
-        self.find = FindBar(ui, "gallery", ui.gallerySearchButton, self)
+        self.find = FindBar(ui, "gallery", self)
         # an item's own title and comments: saved after a short pause, as on the Notes page
         self.pending = None  # typing that isn't saved yet: (gallery, item id, title, comments)
         self.text_of = None  # (gallery folder, item id) of the item in the two boxes

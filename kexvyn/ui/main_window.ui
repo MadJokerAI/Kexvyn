@@ -356,15 +356,61 @@ QDialog { background: #13151a; }</string>
        </spacer>
       </item>
       <item>
+       <widget class="QPushButton" name="topSearchButton">
+        <property name="text">
+         <string/>
+        </property>
+        <property name="toolTip">
+         <string>Search (Ctrl+F)</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>40</width>
+          <height>32</height>
+         </size>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>18</width>
+          <height>18</height>
+         </size>
+        </property>
+        <property name="iconName" stdset="0">
+         <string>search</string>
+        </property>
+        <property name="iconOnly" stdset="0">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="appSettingsButton">
         <property name="text">
+         <string/>
+        </property>
+        <property name="toolTip">
          <string>Settings</string>
         </property>
         <property name="minimumSize">
          <size>
-          <width>90</width>
+          <width>40</width>
           <height>32</height>
          </size>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>18</width>
+          <height>18</height>
+         </size>
+        </property>
+        <property name="iconName" stdset="0">
+         <string>gear</string>
+        </property>
+        <property name="iconOnly" stdset="0">
+         <bool>true</bool>
         </property>
        </widget>
       </item>
@@ -4922,28 +4968,6 @@ QDialog { background: #13151a; }</string>
             </spacer>
            </item>
            <item>
-            <widget class="QPushButton" name="promptSearchButton">
-             <property name="text">
-              <string>Search</string>
-             </property>
-             <property name="toolTip">
-              <string>Search (Ctrl+F)</string>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="iconName" stdset="0">
-              <string>search</string>
-             </property>
-            </widget>
-           </item>
-           <item>
             <widget class="QPushButton" name="promptMetadataButton">
              <property name="text">
               <string>Metadata</string>
@@ -5500,28 +5524,6 @@ QDialog { background: #13151a; }</string>
              </property>
              <property name="iconName" stdset="0">
               <string>layers</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="gallerySearchButton">
-             <property name="text">
-              <string>Search</string>
-             </property>
-             <property name="toolTip">
-              <string>Search (Ctrl+F)</string>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>32</height>
-              </size>
-             </property>
-             <property name="iconName" stdset="0">
-              <string>search</string>
              </property>
             </widget>
            </item>

@@ -1548,7 +1548,7 @@ class AppTest(unittest.TestCase):
         dogs = self.open_gallery("Dogs")
         self.gallery_add(self.picture("plain.png"), fox)
         self.pick_folder_choice("Cats")
-        self.click(ui.gallerySearchButton)
+        self.click(ui.topSearchButton)
         self.assertFalse(ui.galleryFindFoldersButton.isChecked())  # off at first: only the folder shown
         QTest.keyClicks(ui.galleryFindEdit, "fox")
         self.assertEqual(self.rows(), ["0001"])
@@ -1622,7 +1622,7 @@ class AppTest(unittest.TestCase):
         # found by a search, in the title and in comments that are folded away
         self.click(ui.galleryCommentsButton)
         ui.galleryList.setCurrentRow(1)
-        self.click(ui.gallerySearchButton)
+        self.click(ui.topSearchButton)
         ui.galleryFindThisButton.setChecked(False)
         for word in ("red fox", "snow"):
             ui.galleryFindEdit.setText(word)
@@ -5341,7 +5341,7 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: ui.copySettingsButton.isEnabled())
         QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))
         self.assertFalse(ui.promptFindBar.isHidden())
-        self.assertTrue(ui.promptSearchButton.isChecked())
+        self.assertTrue(ui.topSearchButton.isChecked())
         QTest.keyClicks(ui.promptFindEdit, "SAFETENSORS")  # case is ignored
         self.assertEqual(ui.promptFindCount.text(), "Match 1 of 2")
         self.assertEqual(len(ui.promptSettingsView.extraSelections()), 2)
@@ -5359,11 +5359,11 @@ class AppTest(unittest.TestCase):
         self.assertTrue(ui.promptFindEdit.property("noMatch"))
         QTest.keyClick(ui.promptFindEdit, Qt.Key.Key_Escape)
         self.assertTrue(ui.promptFindBar.isHidden())
-        self.assertFalse(ui.promptSearchButton.isChecked())
+        self.assertFalse(ui.topSearchButton.isChecked())
         self.assertEqual(ui.positiveView.extraSelections(), [])
-        self.click(ui.promptSearchButton)  # opens it again, with the same words
+        self.click(ui.topSearchButton)  # opens it again, with the same words
         self.assertEqual(ui.promptFindEdit.text(), "zebra")
-        self.click(ui.promptSearchButton)
+        self.click(ui.topSearchButton)
         self.assertTrue(ui.promptFindBar.isHidden())
 
     def test_find_in_the_gallery(self):
@@ -5371,7 +5371,7 @@ class AppTest(unittest.TestCase):
         self.open_gallery()
         fox = self.picture("fox.png", prompt=json.dumps(self.GRAPH))
         self.gallery_add(fox, self.picture("plain.png"), fox, category="X")
-        self.click(ui.gallerySearchButton)
+        self.click(ui.topSearchButton)
         self.assertFalse(ui.galleryFindThisButton.isChecked())
         self.assertEqual(ui.galleryFindScopeCombo.currentText(), "All files")
         QTest.keyClicks(ui.galleryFindEdit, "Fox")
@@ -5442,6 +5442,32 @@ class AppTest(unittest.TestCase):
         ui.videoPageButton.click()
         QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))  # nothing to search on the Video page
         self.assertTrue(ui.galleryFindBar.isHidden() and ui.promptFindBar.isHidden())
+        self.assertFalse(ui.topSearchButton.isEnabled())  # grey there
+        ui.galleryPageButton.click()
+        self.assertTrue(ui.topSearchButton.isEnabled())
+        self.assertFalse(ui.topSearchButton.isChecked())
+        self.click(ui.topSearchButton)
+        ui.metadataPageButton.click()  # changing page ends the search
+        self.assertFalse(ui.topSearchButton.isChecked())
+        self.assertTrue(ui.galleryFindBar.isHidden())
+        ui.galleryPageButton.click()
+        self.assertTrue(ui.galleryFindBar.isHidden())
+        self.assertFalse(ui.topSearchButton.isChecked())
+        self.assertEqual(len(self.rows()), 3)  # and the whole list is back
+        # Notes & Ideas and Prompts have their field already: the cursor goes there
+        for button, page, field in ((ui.notesPageButton, self.window.notes, "notesSearchEdit"),
+                                    (ui.promptsPageButton, self.window.prompts, "promptsSearchEdit")):
+            with patch.object(type(page), "shown", lambda self: None):  # no question about a folder
+                button.click()
+            edit = getattr(page.ui, field)
+            edit.setText("old words")
+            self.click(ui.topSearchButton)
+            self.assertIs(QApplication.focusWidget(), edit)
+            self.assertEqual(edit.selectedText(), "old words")
+            self.assertFalse(ui.topSearchButton.isChecked())
+            ui.startButton.setFocus()
+            QTest.keySequence(ui, QKeySequence(QKeySequence.StandardKey.Find))
+            self.assertIs(QApplication.focusWidget(), edit)
 
     # ----- Image page
     def photo(self, name="photo.jpg", size=(300, 200), color="#00ff00", **tags):
@@ -5617,7 +5643,7 @@ class AppTest(unittest.TestCase):
         tree = ui.galleryTree
         tree.setCurrentItem(tree.findItems("A (1)", Qt.MatchFlag.MatchExactly)[0])
         self.assertEqual(self.rows(), ["0001"])
-        self.click(ui.gallerySearchButton)
+        self.click(ui.topSearchButton)
         QTest.keyClicks(ui.galleryFindEdit, "fox")
         self.assertEqual([row.split(" ")[0] for row in self.rows()], ["0001", "0003"])  # from both categories
         self.assertEqual(self.tree(), ["All (2)", "A (1)", "B (1)"])
