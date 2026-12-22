@@ -6264,7 +6264,7 @@ QDialog { background: #13151a; }</string>
              <height>0</height>
             </size>
            </property>
-           <layout class="QVBoxLayout" name="galleryDetailLayout" stretch="0,0,0,0,0,0,0,0,3,0,2,0,3,0,0">
+           <layout class="QVBoxLayout" name="galleryDetailLayout" stretch="0,0,0,0,0,0,0,100000,0,0,2,0,3,0,3">
             <property name="spacing">
              <number>4</number>
             </property>

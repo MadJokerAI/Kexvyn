@@ -1651,6 +1651,12 @@ class AppTest(unittest.TestCase):
         self.assertEqual(ui.galleryVersionsList.count(), 3)
         self.assertIn("Added", ui.galleryVersionsList.item(1).text())
         self.assertIn("added other", ui.galleryTitle.text())
+        # in the smallest window the strip still has room for the text under its pictures
+        self.ui.resize(1100, 700)
+        QTest.qWait(100)
+        strip = ui.galleryVersionsList
+        self.assertGreaterEqual(strip.viewport().height(), strip.item(0).sizeHint().height())
+        self.assertGreaterEqual(ui.galleryVersionsBox.height(), strip.geometry().bottom())
         # its own prompt only: none here, not the item's, and no note about it
         self.assertEqual(ui.galleryPositiveView.toPlainText(), "")
         self.assertFalse(ui.galleryVersionNote.isVisible())

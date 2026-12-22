@@ -12,7 +12,7 @@ from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPointF, QRec
 from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
-                               QStyledItemDelegate, QTreeWidgetItem)
+                               QSizePolicy, QStyledItemDelegate, QTreeWidgetItem)
 
 from . import comfy, icons, theme
 from .find import FindBar, TextFinder
@@ -30,6 +30,7 @@ NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
 VERSION_THUMB = 84  # the height of the pictures in the Versions strip
+VERSION_THUMB_SMALLEST = 44  # and in a small window
 TEXT_PAUSE = 600  # ms after the last typing before a title or comments are saved, as on the Notes page
 BADGE_SIZES = (22, 33, 44)  # pixels across: Small, Medium and Large
 # The badges on thumbnails: the ring and the symbol in the Kexvyn logo's colours, until changed in Settings
@@ -324,7 +325,16 @@ class GalleryPage(QObject):
         strip = ui.galleryVersionsList
         strip.setIconSize(QSize(VERSION_WIDTH - 8, VERSION_THUMB))
         strip.setSpacing(4)
-        strip.setFixedHeight(VERSION_THUMB + 68)
+        strip.setMinimumHeight(VERSION_THUMB_SMALLEST + 68)  # lower in a small window, with smaller pictures
+        strip.setMaximumHeight(VERSION_THUMB + 68)
+        strip.installEventFilter(self)
+        policy = ui.galleryVersionsBox.sizePolicy()  # no higher than its largest pictures need
+        policy.setVerticalPolicy(QSizePolicy.Policy.Maximum)
+        ui.galleryVersionsBox.setSizePolicy(policy)
+        # the prompts and settings ask for no height of their own: the strip gets its share first (its stretch in the
+        # layout is far the largest), then they share the rest, by their own stretch
+        for view in (ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView):
+            view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         ui.galleryVersionsLeftButton.clicked.connect(lambda: self.scroll_versions(-1))
         ui.galleryVersionsRightButton.clicked.connect(lambda: self.scroll_versions(1))
         strip.horizontalScrollBar().rangeChanged.connect(lambda *_: self.show_version_arrows())
@@ -476,6 +486,10 @@ class GalleryPage(QObject):
         if watched in self.sheet_over:
             if kind in (QEvent.Type.Resize, QEvent.Type.Move):
                 self.place_sheet()
+            return False
+        if watched is self.ui.galleryVersionsList:
+            if kind == QEvent.Type.Resize:
+                QTimer.singleShot(0, self, self.fit_strip)
             return False
         if kind == QEvent.Type.Resize:
             QTimer.singleShot(0, self, self.fit)
@@ -1098,11 +1112,16 @@ class GalleryPage(QObject):
         theme.set_icon(self.ui.galleryCommentsButton, "chevron-down" if on else "chevron-up")
 
     def fit_boxes(self):
-        """In a small window the prompts and settings give up height for the comments box and the amber note."""
+        """In a small window the prompts and settings give up height for the Versions strip, the comments box and
+        the amber note."""
         ui = self.ui
         comments = not ui.galleryCommentsEdit.isHidden()
+        strip = not ui.galleryVersionsBox.isHidden()
         for view in (ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView):
-            view.setMinimumHeight(22 if comments and self.borrowed else 36 if comments or self.borrowed else 50)
+            view.setMinimumHeight(22 if comments + self.borrowed + strip > 1 else 36 if comments or self.borrowed or strip
+                                  else 50)
+        if strip and not comments and not self.borrowed:  # room to read at least one setting
+            ui.gallerySettingsView.setMinimumHeight(50)
 
     def mark_comments(self):
         """A dot on the button, and the text on the mouse, when there are comments."""
@@ -1735,15 +1754,23 @@ class GalleryPage(QObject):
                 row.setForeground(theme.color("#6b7280"))
                 row.setToolTip(f"Not found any more:\n{path}")
         for index in range(view.count()):
-            view.item(index).setSizeHint(QSize(VERSION_WIDTH, VERSION_THUMB + 56))  # two lines of text below
             self.show_version_thumb(view.item(index), item, original=index == 0)
-        view.doItemsLayout()  # place them with those sizes, side by side
+        self.fit_strip()  # their sizes, and side by side
         rows = [view.item(index).data(ROLE) for index in range(view.count())]
         again = wanted[0] == self.key(item) and wanted[1] in rows
         # the original, so the buttons work on the item, unless a version of it was picked before
         view.setCurrentRow(rows.index(wanted[1]) if again else 0)
         view.blockSignals(False)
         self.show_version_arrows()
+
+    def fit_strip(self):
+        """The strip's pictures are as high as the room it has, so the text under them is never cut off."""
+        view = self.ui.galleryVersionsList
+        height = max(VERSION_THUMB_SMALLEST, min(VERSION_THUMB, view.height() - 68))
+        view.setIconSize(QSize(VERSION_WIDTH - 8, height))
+        for index in range(view.count()):
+            view.item(index).setSizeHint(QSize(VERSION_WIDTH, height + 56))  # two lines of text below
+        view.doItemsLayout()
 
     def show_version_thumb(self, row, item, original=False):
         """A small picture before each version. Pictures are read at once; for a video one frame from the
