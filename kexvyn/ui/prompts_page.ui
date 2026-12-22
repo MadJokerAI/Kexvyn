@@ -10,6 +10,9 @@
  QListWidget#promptsList::item:selected, QListWidget#promptFilesList::item:selected, QTreeWidget#promptCategoriesTree::item:selected { background: #2563eb; color: #ffffff; }
  QLineEdit#promptTitleEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
  QPlainTextEdit { padding: 6px 8px; }
+ QPushButton#promptSettingsButton { background: transparent; border: none; text-align: left; padding: 2px 0; font-weight: bold; }
+ QTableWidget#promptSettingsTable { background: #2a2e37; border: none; border-radius: 8px; padding: 2px; outline: none; }
+ QTableWidget#promptSettingsTable::item:selected { background: #2563eb; color: #ffffff; }
  QComboBox#promptCategoryCombo, QComboBox#promptSubcategoryCombo { combobox-popup: 0; padding: 4px 10px; }
  QComboBox#promptCategoryCombo:hover, QComboBox#promptSubcategoryCombo:hover { background: #363b46; }
  QComboBox#promptCategoryCombo::drop-down, QComboBox#promptSubcategoryCombo::drop-down { width: 28px; border: none; }
@@ -274,6 +277,58 @@
         <property name="tabChangesFocus"><bool>true</bool></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>2</verstretch></sizepolicy></property>
         <property name="minimumSize"><size><width>0</width><height>60</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptSettingsRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="promptSettingsButton">
+          <property name="text"><string>Settings</string></property>
+          <property name="minimumSize"><size><width>0</width><height>26</height></size></property>
+          <property name="toolTip"><string>Model, LoRA, sampler, steps, CFG, seed and so on</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptSettingsSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="addPromptSettingButton">
+          <property name="text"><string>Add</string></property>
+          <property name="minimumSize"><size><width>0</width><height>26</height></size></property>
+          <property name="toolTip"><string>Add a setting: type its name and its value</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removePromptSettingButton">
+          <property name="text"><string>Remove</string></property>
+          <property name="minimumSize"><size><width>0</width><height>26</height></size></property>
+          <property name="toolTip"><string>Remove the selected setting (Delete)</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptSettingsCopy">
+          <property name="text"><string></string></property>
+          <property name="minimumSize"><size><width>26</width><height>22</height></size></property>
+          <property name="maximumSize"><size><width>16777215</width><height>22</height></size></property>
+          <property name="toolTip"><string>Copy all the settings</string></property>
+          <property name="copyButton" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QTableWidget" name="promptSettingsTable">
+        <property name="minimumSize"><size><width>0</width><height>96</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>150</height></size></property>
+        <property name="columnCount"><number>2</number></property>
+        <property name="showGrid"><bool>false</bool></property>
+        <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::SingleSelection</enum></property>
+        <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+        <attribute name="horizontalHeaderVisible"><bool>false</bool></attribute>
+        <attribute name="verticalHeaderVisible"><bool>false</bool></attribute>
+        <column/>
+        <column/>
        </widget>
       </item>
       <item>

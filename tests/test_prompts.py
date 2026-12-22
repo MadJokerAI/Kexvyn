@@ -85,6 +85,74 @@ class PromptsTest(unittest.TestCase):
         self.assertTrue(button.isEnabled(), button.objectName())
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 
+    def comfy_picture(self, name="made.png", seed=7):
+        """A picture with ComfyUI's data in it, as ComfyUI saves one."""
+        graph = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux.safetensors"}},
+                 "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a red fox"}},
+                 "3": {"class_type": "KSampler", "inputs": {"seed": seed, "steps": 20, "cfg": 3.5, "sampler_name": "euler",
+                                                            "scheduler": "simple", "positive": ["2", 0]}}}
+        image = QImage(64, 64, QImage.Format.Format_RGB32)
+        image.fill(QColor("#00ff00"))
+        image.setText("prompt", json.dumps(graph))
+        image.save(str(self.dir / name))
+        return self.dir / name
+
+    def table(self):
+        return dict(self.page.table_rows())
+
+    def test_settings_are_typed_saved_and_found(self):
+        self.page.new()
+        self.assertTrue(self.ui.promptSettingsTable.isHidden())  # folded away
+        self.click(self.ui.promptSettingsButton)
+        self.assertFalse(self.ui.promptSettingsTable.isHidden())
+        self.assertFalse(self.ui.promptSettingsCopy.isEnabled() or self.ui.removePromptSettingButton.isEnabled())
+        for name, value in (("Model", "flux"), ("Seed", "123")):
+            self.click(self.ui.addPromptSettingButton)
+            row = self.ui.promptSettingsTable.rowCount() - 1
+            self.ui.promptSettingsTable.item(row, 0).setText(name)
+            self.ui.promptSettingsTable.item(row, 1).setText(value)
+        self.click(self.ui.addPromptSettingButton)  # a row left empty isn't saved
+        self.page.save_now()
+        folder = self.page.prompt.folder
+        self.assertEqual(prompts.load(folder).settings, [["Model", "flux"], ["Seed", "123"]])
+        self.assertEqual(self.ui.promptSettingsButton.text(), "Settings (2)")
+        self.click(self.ui.promptSettingsCopy)
+        self.assertEqual(self.copied, ["Model: flux\nSeed: 123"])
+        self.assertTrue(prompts.load(folder).matches("flux 123"))
+        self.ui.promptSettingsTable.setCurrentCell(0, 0)
+        self.click(self.ui.removePromptSettingButton)
+        self.page.save_now()
+        self.assertEqual(prompts.load(folder).settings, [["Seed", "123"]])
+        self.assertTrue(self.page.save()["prompts_settings_open"])
+        self.page.new()  # another prompt has its own, here none
+        self.assertEqual(self.table(), {})
+
+    def test_an_old_prompt_is_not_given_settings(self):
+        self.page.new()
+        data = json.loads((self.page.prompt.folder / "prompt.json").read_text(encoding="utf-8"))
+        self.assertNotIn("settings", data)
+
+    def test_the_settings_come_from_the_file(self):
+        self.page.shown()
+        self.page.new_from_files([str(self.comfy_picture())])
+        prompt = self.page.prompt
+        self.assertEqual(prompt.text, "a red fox")
+        self.assertEqual((self.table()["Model"], self.table()["Seed"]), ("flux.safetensors", "7"))
+        # settings that are there are asked about; Add below keeps them and adds what is missing
+        prompt.settings = [["Seed", "1"], ["Mine", "kept"]]
+        self.over = "add"
+        self.ui.promptFilesList.setCurrentRow(0)
+        self.page.use_its_prompts()
+        self.assertEqual((self.table()["Seed"], self.table()["Mine"], self.table()["Model"]), ("1", "kept", "flux.safetensors"))
+        self.over = "cancel"
+        before = list(prompt.settings)
+        self.page.use_its_prompts()
+        self.assertEqual(prompt.settings, before)
+        self.over = "overwrite"
+        self.page.use_its_prompts()
+        self.assertEqual((self.table()["Seed"], "Mine" in self.table()), ("7", False))
+        self.assertEqual(prompts.load(prompt.folder).settings, prompt.settings)
+
     def test_the_categories_can_be_made_wider(self):
         def shown(page):
             self.parent.resize(1100, 600)
@@ -273,7 +341,7 @@ class PromptsTest(unittest.TestCase):
         self.click(self.ui.newPromptButton)
         self.page.add_files([str(self.picture()), self.with_prompts("a.png", "a green field, å", "people"),
                              self.with_prompts("b.png", "a hill", "")])
-        self.assertEqual(self.questions, ["Use the prompts stored in this file?\n\na.png"])  # one, for the first with any
+        self.assertEqual(self.questions, ["Use the prompts and settings stored in this file?\n\na.png"])  # one, for the first with any
         self.assertEqual(self.texts(), ("a green field, å", "people"))
         self.assertEqual(prompts.load(self.page.prompt.folder).negative, "people")
         self.ui.promptPositiveEdit.undo()

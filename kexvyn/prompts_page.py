@@ -1,5 +1,5 @@
 """The Prompts page: the categories, the saved prompts as cards, and the selected one beside them with its positive and
-negative prompt and its pictures and clips.
+negative prompt, its settings (model, seed and so on) and its pictures and clips.
 
 How prompts are kept is in prompts.py. As on the Notes page, typing is saved after a short pause.
 """
@@ -9,8 +9,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QItemSelectionModel, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
-from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox,
-                               QToolTip, QTreeWidgetItem)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHeaderView, QInputDialog, QListView,
+                               QListWidgetItem, QMenu, QMessageBox, QTableWidgetItem, QToolTip, QTreeWidgetItem)
 
 from . import comfy, gallery, menus, notes, prompts, theme
 from .add_window import CategoryWindow
@@ -20,7 +20,7 @@ from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
 from .prompt_window import PromptWindow
 from .viewer import Kept
-from .widgets import PromptDivider, copy_text, flash_saved, load_ui, over
+from .widgets import PromptDivider, copy_text, flash_saved, load_ui, over, settings_text
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
@@ -51,6 +51,8 @@ class PromptsPage(QObject):
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
         self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.save_timer.timeout.connect(self.write)
+        self.settings_open = False  # the settings are folded away until the user opens them
+        self.table_of = None  # the folder of the prompt whose settings are in the table
 
         cards, files = ui.promptsList, ui.promptFilesList
         for view, size in ((cards, PICTURE), (files, FILE_PICTURE)):
@@ -107,6 +109,23 @@ class PromptsPage(QObject):
         files.customContextMenuRequested.connect(self.file_menu)
         self.divider = PromptDivider(ui.promptEditLayout, ui.promptPositiveEdit, ui.promptNegativeEdit)
         self.divider.moved.connect(self.changed)
+        table = ui.promptSettingsTable
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        table.verticalHeader().setMinimumSectionSize(24)
+        table.verticalHeader().setDefaultSectionSize(24)  # low rows, to see more at once
+        table.setAcceptDrops(False)
+        table.viewport().setAcceptDrops(False)
+        table.itemChanged.connect(lambda _item: self.settings_typed())
+        table.currentCellChanged.connect(lambda *_: self.show_buttons())
+        theme.set_icon(ui.promptSettingsCopy, "copy", "#8b93a3")
+        ui.promptSettingsCopy.clicked.connect(
+            lambda: copy_text(settings_text(self.prompt.settings), ui.promptSettingsCopy))
+        ui.promptSettingsButton.clicked.connect(lambda: self.open_settings(not self.settings_open))
+        ui.addPromptSettingButton.clicked.connect(self.add_setting)
+        ui.removePromptSettingButton.clicked.connect(self.remove_setting)
+        QShortcut(QKeySequence(Qt.Key.Key_Delete), table, self.remove_setting, context=Qt.ShortcutContext.WidgetShortcut)
+        self.open_settings(False)
         page = Qt.ShortcutContext.WidgetWithChildrenShortcut
         QShortcut(QKeySequence.StandardKey.New, ui, self.new, context=page)
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete, context=page)  # a text box keeps its own
@@ -165,10 +184,12 @@ class PromptsPage(QObject):
         if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"prompts_folder": self.chosen, "prompts_split": self.widths, "prompt_category": self.last_place[0],
-                "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share}
+                "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share,
+                "prompts_settings_open": self.settings_open}
 
     def restore(self, data):
         self.divider.set_share(data.get("prompts_prompt_split"))
+        self.open_settings(data.get("prompts_settings_open") is True)
         split = data.get("prompts_split")
         if isinstance(split, str):
             self.widths = split
@@ -294,12 +315,14 @@ class PromptsPage(QObject):
         try:
             for path in paths:
                 try:
-                    positive, negative = (text.strip() for text in comfy.read(path)[:2])
+                    positive, negative, rows = comfy.read(path)
+                    positive, negative = positive.strip(), negative.strip()
                     found = (positive, negative) if positive or negative else path
                     if found not in made:
                         prompt = prompts.new_prompt(self.chosen)
                         prompt.text, prompt.negative = positive, negative
                         prompt.category, prompt.subcategory = place
+                        prompt.settings = prompts.rows_from(rows)
                         prompt.save()
                         made[found] = prompt
                     texts = texts or found != path
@@ -581,6 +604,7 @@ class PromptsPage(QObject):
         ui.promptSubcategoryCombo.addItems([prompts.NO_SUBCATEGORY, *subs, "New subcategory…"])
         ui.promptSubcategoryCombo.setCurrentIndex(subs.index(sub) + 1 if sub else 0)
         ui.promptSubcategoryCombo.setEnabled(bool(category))
+        self.fill_settings()
         self.fill_files()
 
     def typed(self):
@@ -593,6 +617,77 @@ class PromptsPage(QObject):
             self.name_card(ui.promptsList.currentItem(), prompt)
         self.show_buttons()
         self.save_timer.start()
+
+    # ----- its settings
+    def open_settings(self, on):
+        """Show or fold away the table of settings, with its buttons."""
+        ui = self.ui
+        self.settings_open = on
+        for widget in (ui.promptSettingsTable, ui.addPromptSettingButton, ui.removePromptSettingButton,
+                       ui.promptSettingsCopy):
+            widget.setVisible(on)
+        theme.set_icon(ui.promptSettingsButton, "chevron-down" if on else "chevron-up")
+
+    def table_rows(self):
+        """The settings in the table as [name, value] rows. Rows with nothing in them are left out."""
+        table = self.ui.promptSettingsTable
+        rows = [[table.item(row, column).text().strip() for column in (0, 1)] for row in range(table.rowCount())
+                if table.item(row, 0) and table.item(row, 1)]
+        return [row for row in rows if any(row)]
+
+    def fill_settings(self):
+        table, prompt = self.ui.promptSettingsTable, self.prompt
+        folder, rows = (prompt.folder, prompt.settings) if prompt else (None, [])
+        if folder != self.table_of or rows != self.table_rows():  # or a cell being typed in would be closed
+            self.table_of = folder
+            table.blockSignals(True)
+            table.setRowCount(0)
+            for row in rows:
+                self.add_row(*row)
+            table.blockSignals(False)
+        self.count_settings()
+
+    def add_row(self, name="", value=""):
+        table = self.ui.promptSettingsTable
+        row = table.rowCount()
+        table.insertRow(row)
+        for column, text in enumerate((name, value)):
+            table.setItem(row, column, QTableWidgetItem(text))
+            table.item(row, column).setToolTip(text)
+
+    def count_settings(self):
+        count = len(self.prompt.settings) if self.prompt else 0
+        self.ui.promptSettingsButton.setText(f"Settings ({count})" if count else "Settings")
+
+    def add_setting(self):
+        table = self.ui.promptSettingsTable
+        table.blockSignals(True)
+        self.add_row()
+        table.blockSignals(False)
+        table.setCurrentCell(table.rowCount() - 1, 0)
+        table.editItem(table.currentItem())  # the name is typed straight away
+
+    def remove_setting(self):
+        row = self.ui.promptSettingsTable.currentRow()
+        if self.prompt is not None and row >= 0:
+            self.ui.promptSettingsTable.removeRow(row)
+            self.settings_typed()
+
+    def settings_typed(self):
+        if self.prompt is None:
+            return
+        rows = self.table_rows()
+        if rows != self.prompt.settings:
+            self.prompt.settings, self.prompt.changed = rows, time.time()
+            self.save_timer.start()
+        self.count_settings()
+        self.show_buttons()
+
+    def finish_cell(self):
+        """Take what is being typed in a cell of the table, as if Enter had been pressed."""
+        table, editor = self.ui.promptSettingsTable, QApplication.focusWidget()
+        if table.state() == QAbstractItemView.State.EditingState and editor is not None and table.isAncestorOf(editor):
+            table.commitData(editor)
 
     def save_now(self):
         """Write the shown prompt, if there is typing that isn't saved yet."""
@@ -632,6 +727,10 @@ class PromptsPage(QObject):
         ui.addPromptFileButton.setEnabled(self.prompt is not None)
         ui.promptPositiveCopy.setEnabled(bool(ui.promptPositiveEdit.toPlainText()))
         ui.promptNegativeCopy.setEnabled(bool(ui.promptNegativeEdit.toPlainText()))
+        ui.promptSettingsButton.setEnabled(self.prompt is not None)
+        ui.addPromptSettingButton.setEnabled(self.prompt is not None)
+        ui.removePromptSettingButton.setEnabled(ui.promptSettingsTable.currentRow() >= 0)
+        ui.promptSettingsCopy.setEnabled(bool(self.prompt and self.prompt.settings))
         ui.promptUndoButton.setVisible(bool(self.deleted))
 
     def file_path(self):
@@ -674,18 +773,19 @@ class PromptsPage(QObject):
             self.offer_prompts()
 
     def offer_prompts(self):
-        """Ask, once, whether to use the prompts stored in the first of the prompt's files that has any."""
+        """Ask, once, whether to use the prompts (and settings) stored in the first of the prompt's files that has
+        prompts."""
         for row, name in enumerate(self.prompt.files):
             self.ui.setCursor(Qt.CursorShape.WaitCursor)  # a long clip takes a moment
             try:
-                positive, negative, _settings = comfy.read(self.prompt.path(name))
+                positive, negative, rows = comfy.read(self.prompt.path(name))
             except Exception:  # noqa: BLE001  not readable: it has nothing to offer
                 continue
             finally:
                 self.ui.unsetCursor()
             if positive.strip() or negative.strip():
                 buttons = QMessageBox.StandardButton
-                if QMessageBox.question(self.ui, "Prompts", f"Use the prompts stored in this file?\n\n{name}",
+                if QMessageBox.question(self.ui, "Prompts", f"Use the prompts{' and settings' if rows else ''} stored in this file?\n\n{name}",
                                         buttons.Yes | buttons.No, buttons.Yes) == buttons.Yes:
                     self.ui.promptFilesList.setCurrentRow(row)
                     self.use_its_prompts()
@@ -701,7 +801,7 @@ class PromptsPage(QObject):
         menu = QMenu(self.ui)
         menu.setToolTipsVisible(True)
         use = menu.addAction("Use its prompts")
-        use.setToolTip("Put the prompts stored in this file in Positive and Negative")
+        use.setToolTip("Put the prompts stored in this file in Positive and Negative, and its settings in Settings")
         use.triggered.connect(self.use_its_prompts)
         show = menu.addAction("Show its prompts")
         show.setToolTip("Open them in a window of their own, to copy what you want from them")
@@ -716,33 +816,39 @@ class PromptsPage(QObject):
         """Open a menu where the mouse is. The tests answer it in its place."""
         menus.open_menu(menu, QCursor.pos())
 
-    def its_prompts(self):
-        """(positive, negative) stored in the selected file, or None when it has none, and then that is said."""
+    def stored(self):
+        """(positive, negative, settings rows) stored in the selected file, each empty when it has none."""
         path = self.file_path()
-        positive, negative = "", ""
+        positive, negative, rows = "", "", []
         if path is not None and path.is_file():
             self.ui.setCursor(Qt.CursorShape.WaitCursor)  # a long clip takes a moment
             try:
-                positive, negative, _settings = comfy.read(path)
+                positive, negative, rows = comfy.read(path)
             finally:
                 self.ui.unsetCursor()
-        if not positive.strip() and not negative.strip():
-            QMessageBox.information(self.ui, "Prompts", f"No prompts were found in {path.name if path else 'this file'}.")
-            return None
-        return positive.strip(), negative.strip()
+        return positive.strip(), negative.strip(), prompts.rows_from(rows)
+
+    def none_found(self):
+        path = self.file_path()
+        QMessageBox.information(self.ui, "Prompts", f"No prompts were found in {path.name if path else 'this file'}.")
 
     def use_its_prompts(self):
-        """Fill in Positive and Negative from the selected file. Text that is there already is asked about; a prompt
-        the file doesn't have leaves its box as it is."""
-        found = self.its_prompts()
-        if found is None:
+        """Fill in Positive, Negative and Settings from the selected file. Text or settings that are there already are
+        asked about; what the file doesn't have is left as it is."""
+        positive, negative, rows = self.stored()
+        if not (positive or negative or rows):
+            self.none_found()
             return
-        changes = [(box, text) for box, text in zip(self.boxes[1:], found) if text and text != box.toPlainText().strip()]
-        if not changes:
-            self.say("These prompts are here already")
+        self.finish_cell()
+        changes = [(box, text) for box, text in zip(self.boxes[1:], (positive, negative))
+                   if text and text != box.toPlainText().strip()]
+        mine = self.prompt.settings
+        new_rows = bool(rows) and rows != mine
+        if not changes and not new_rows:
+            self.say("These are here already")
             return
         add = False
-        if any(box.toPlainText().strip() for box, _text in changes):
+        if any(box.toPlainText().strip() for box, _text in changes) or new_rows and mine:
             answer = self.overwrite_dialog()
             if answer == "cancel":
                 return
@@ -752,14 +858,24 @@ class PromptsPage(QObject):
             cursor = QTextCursor(box.document())  # as typing does it, so Ctrl+Z in the box takes it back
             cursor.select(QTextCursor.SelectionType.Document)
             cursor.insertText(f"{before}\n\n{text}" if add and before else text)
+        if new_rows:
+            if add:  # settings that are there stay; only names that are missing are added
+                have = {name.casefold() for name, _value in mine}
+                rows = mine + [row for row in rows if row[0].casefold() not in have]
+            self.prompt.settings, self.prompt.changed = rows, time.time()
+            self.save_timer.start()
+            self.fill_settings()
+            self.show_buttons()
         self.save_now()
-        self.say(f"Took the prompts from {self.file_path().name[:40]}")
+        self.say(f"Took {'the prompts' if changes else 'the settings'} from {self.file_path().name[:40]}")
 
     def overwrite_dialog(self):
         """There is text already: "overwrite", "add" or "cancel". Tests answer it in its place."""
-        box = QMessageBox(QMessageBox.Icon.Question, "Prompts", "This prompt already has text. What should happen to it?",
+        box = QMessageBox(QMessageBox.Icon.Question, "Prompts",
+                          "This prompt already has text or settings. What should happen to them?",
                           parent=self.ui)
-        box.setInformativeText("Add below keeps it and puts the new text under it.")
+        box.setInformativeText("Add below keeps it and puts the new text under it. Settings you have are kept, and "
+                               "only missing ones are added.")
         add = box.addButton("Add below", QMessageBox.ButtonRole.AcceptRole)
         overwrite = box.addButton("Overwrite", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
@@ -769,8 +885,9 @@ class PromptsPage(QObject):
         return "add" if clicked is add else "overwrite" if clicked is overwrite else "cancel"
 
     def show_its_prompts(self):
-        found = self.its_prompts()
-        if found is None:
+        found = self.stored()[:2]
+        if not any(found):
+            self.none_found()
             return
         if self.window is None:
             self.window = PromptWindow(self.ui.window())  # of Kexvyn's window, so it stays when another page is shown
@@ -780,6 +897,7 @@ class PromptsPage(QObject):
     def shut_down(self):
         """Kexvyn is closing: keep what was typed in the last moment, and close the window with prompts, which would
         otherwise keep the program running."""
+        self.finish_cell()
         self.save_now()
         if self.window is not None:
             self.window.close()
