@@ -20,7 +20,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .viewer import Kept
-from .prompt_panel import EDGE, HEADER, SettingsSheet
+from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
 from .widgets import (PromptDivider, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
@@ -29,7 +29,6 @@ KINDS = ("items", "images", "videos")  # the All files dropdown, for the find ba
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
-FROM_ORIGINAL = "from the original"  # beside the titles, when a version has no prompt of its own
 VERSION_THUMB = 84  # the height of the pictures in the Versions strip
 BADGE_SIZES = (22, 33, 44)  # pixels across: Small, Medium and Large
 # The badges on thumbnails: the ring and the symbol in the Kexvyn logo's colours, until changed in Settings
@@ -1148,9 +1147,10 @@ class GalleryPage(QObject):
         if item:
             gallery = self.gallery_of(item)
             info, borrowed = gallery.version_details(item, path) if path else (gallery.details(item), False)
-        note = f"  ·  {FROM_ORIGINAL}" if borrowed else ""
-        ui.galleryPositiveLabel.setText("Positive" + note)
-        ui.galleryNegativeLabel.setText("Negative" + note)
+        show_borrowed(ui.galleryVersionNote, (ui.galleryPositiveView, ui.galleryNegativeView), borrowed)
+        for view in (ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView):
+            view.setMinimumHeight(36 if borrowed else 50)  # a small window has the room for the note this way
+        ui.galleryDetailLayout.activate()  # the boxes are in their new places before Settings is put over them
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
         ui.galleryNegativeView.setPlainText(str(info.get("negative") or ""))
         # greyed out in an empty box, and never copied or searched
@@ -1378,7 +1378,7 @@ class GalleryPage(QObject):
             rows = info.get("settings")
             return (str(info.get("positive") or ""), str(info.get("negative") or ""),
                     [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [],
-                    FROM_ORIGINAL if borrowed else "")
+                    borrowed)
 
         def versions_folder(path):
             gallery, item = items[path]

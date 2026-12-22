@@ -695,8 +695,8 @@ class FeedTest(unittest.TestCase):
             text, borrowed = wanted[Path(strip.currentItem().data(gallery_page.ROLE)).name]
             self.assertEqual(ui.galleryPositiveView.toPlainText(), text)
             self.assertEqual(ui.galleryNegativeView.toPlainText(), "blurry")
-            self.assertEqual("from the original" in ui.galleryPositiveLabel.text(), borrowed)
-            self.assertEqual("from the original" in ui.galleryNegativeLabel.text(), borrowed)
+            self.assertEqual(ui.galleryVersionNote.isVisibleTo(ui.galleryDetailCard), borrowed)
+            self.assertEqual(bool(ui.galleryPositiveView.styleSheet()), borrowed)  # dimmed
         page.open_item(alone=True)
         v = self.feed.viewer
         QTest.keyClick(v, Qt.Key.Key_P)
@@ -705,7 +705,8 @@ class FeedTest(unittest.TestCase):
         for _ in v.paths:  # and in the viewer
             text, borrowed = wanted[Path(v.path()).name]
             self.assertEqual(panel.positive.toPlainText(), text)
-            self.assertEqual("from the original" in panel.positive_label.text(), borrowed)
+            self.assertEqual(panel.note.isVisibleTo(panel), borrowed)
+            self.assertEqual(bool(panel.positive.styleSheet()), borrowed)
             self.assertEqual(ui.galleryPositiveView.toPlainText(), text)  # the page follows
             QTest.keyClick(v, Qt.Key.Key_Right)
         v.close()

@@ -15,6 +15,17 @@ WIDTH = 320
 EDGE = 12  # pixels between the panel's edge and what is in it, above and below
 HEADER = 42  # the height of the arrow with Settings under it
 GREEN, RED = "#4ade80", "#f87171"  # as on the Feed
+# said above the prompts when a version has none of its own
+BORROWED_NOTE = "⚠ This version has no prompt saved in it. Shown below: the original's."
+
+
+def show_borrowed(label, views, borrowed):
+    """The amber note, and the prompts under it dimmed, so they aren't taken for the version's own."""
+    label.setText(BORROWED_NOTE)
+    label.setStyleSheet("color: %s;" % ("#b45309" if theme.light() else "#fbbf24"))  # readable in both modes
+    label.setVisible(borrowed)
+    for view in views:
+        view.setStyleSheet("QPlainTextEdit { color: #8b93a3; }" if borrowed else "")
 
 
 class PromptText(QPlainTextEdit):
@@ -152,8 +163,12 @@ class PromptPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, EDGE, 14, EDGE + HEADER)  # room for the hidden Settings
         layout.setSpacing(8)
-        self.positive, self.copy_positive, self.positive_label = self.part(layout, "Positive", GREEN, 2)
-        self.negative, self.copy_negative, self.negative_label = self.part(layout, "Negative", RED, 1)
+        self.note = QLabel(self)
+        self.note.setWordWrap(True)
+        self.note.hide()
+        layout.addWidget(self.note)
+        self.positive, self.copy_positive = self.part(layout, "Positive", GREEN, 2)
+        self.negative, self.copy_negative = self.part(layout, "Negative", RED, 1)
         self.positive.setPlaceholderText("No prompt found in this file")
         self.negative.setPlaceholderText("No negative prompt found in this file")
         self.settings = SettingsSheet(self)
@@ -176,7 +191,7 @@ class PromptPanel(QWidget):
         row.addWidget(copy)
         layout.addLayout(row)
         layout.addWidget(text, share)
-        return text, copy, label
+        return text, copy
 
     def open_settings(self, on):
         self.settings.set_open(on)
@@ -196,10 +211,10 @@ class PromptPanel(QWidget):
             self.place_settings()
         return False
 
-    def show_prompt(self, positive, negative, rows=(), note=""):
-        """note: said beside both titles, when these are not the file's own."""
-        for label, title in ((self.positive_label, "Positive"), (self.negative_label, "Negative")):
-            label.setText(f"{title}  ·  {note}" if note else title)
+    def show_prompt(self, positive, negative, rows=(), borrowed=False):
+        """borrowed: these are not the file's own, but the original's."""
+        show_borrowed(self.note, (self.positive, self.negative), borrowed)
+        self.layout().activate()  # so Negative is in its new place before Settings is put there
         self.settings.show_rows(rows)
         self.place_settings()
         for view, button, text in ((self.positive, self.copy_positive, positive),

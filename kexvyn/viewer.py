@@ -437,7 +437,7 @@ class Kept:
     saved: Callable  # called with the file and its edited copy, so the page adds that copy. Returns the file the copy
     # comes after in the viewer, or None for the last place
     saved_as: str  # what the copy is, in words: "a new version of this Gallery item"
-    prompt_of: Callable | None = None  # a file -> (positive, negative, settings[, note]), when not read from the file itself
+    prompt_of: Callable | None = None  # a file -> (positive, negative, settings[, borrowed]), when not read from the file itself
     can_add: bool = False  # + Gallery: for a note's files
     part_of: Callable | None = None  # a file -> which version it is, in words: "Version 1 of 2"
 

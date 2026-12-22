@@ -6264,7 +6264,7 @@ QDialog { background: #13151a; }</string>
              <height>0</height>
             </size>
            </property>
-           <layout class="QVBoxLayout" name="galleryDetailLayout" stretch="0,0,0,0,0,3,0,2,0,3">
+           <layout class="QVBoxLayout" name="galleryDetailLayout" stretch="0,0,0,0,0,0,3,0,2,0,3">
             <property name="spacing">
              <number>6</number>
             </property>
@@ -6596,6 +6596,19 @@ QDialog { background: #13151a; }</string>
                 </layout>
                </item>
               </layout>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="galleryVersionNote">
+              <property name="visible">
+               <bool>false</bool>
+              </property>
+              <property name="text">
+               <string />
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
              </widget>
             </item>
             <item>
