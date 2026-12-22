@@ -650,6 +650,9 @@ class PromptsPage(QObject):
             return
         self.save_now()
         failed = []
+        # the first files of a prompt with nothing written yet: their own prompts are offered
+        empty = bool(usable) and not self.prompt.files and not any(
+            box.toPlainText().strip() for box in self.boxes[1:])
         self.ui.setCursor(Qt.CursorShape.WaitCursor)  # copying a long clip takes a moment
         try:
             for path in usable:
@@ -667,6 +670,26 @@ class PromptsPage(QObject):
             lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only pictures and clips can be added."]
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Prompts", "\n".join(lines))
+        if empty:
+            self.offer_prompts()
+
+    def offer_prompts(self):
+        """Ask, once, whether to use the prompts stored in the first of the prompt's files that has any."""
+        for row, name in enumerate(self.prompt.files):
+            self.ui.setCursor(Qt.CursorShape.WaitCursor)  # a long clip takes a moment
+            try:
+                positive, negative, _settings = comfy.read(self.prompt.path(name))
+            except Exception:  # noqa: BLE001  not readable: it has nothing to offer
+                continue
+            finally:
+                self.ui.unsetCursor()
+            if positive.strip() or negative.strip():
+                buttons = QMessageBox.StandardButton
+                if QMessageBox.question(self.ui, "Prompts", f"Use the prompts stored in this file?\n\n{name}",
+                                        buttons.Yes | buttons.No, buttons.Yes) == buttons.Yes:
+                    self.ui.promptFilesList.setCurrentRow(row)
+                    self.use_its_prompts()
+                return
 
     # ----- right-click on a picture or clip
     def file_menu(self, place):

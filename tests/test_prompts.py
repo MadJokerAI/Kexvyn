@@ -268,7 +268,33 @@ class PromptsTest(unittest.TestCase):
     def texts(self):
         return self.ui.promptPositiveEdit.toPlainText(), self.ui.promptNegativeEdit.toPlainText()
 
+    def test_the_files_prompts_are_offered_for_an_empty_prompt(self):
+        no = QMessageBox.StandardButton.No
+        self.click(self.ui.newPromptButton)
+        self.page.add_files([str(self.picture()), self.with_prompts("a.png", "a green field, å", "people"),
+                             self.with_prompts("b.png", "a hill", "")])
+        self.assertEqual(self.questions, ["Use the prompts stored in this file?\n\na.png"])  # one, for the first with any
+        self.assertEqual(self.texts(), ("a green field, å", "people"))
+        self.assertEqual(prompts.load(self.page.prompt.folder).negative, "people")
+        self.ui.promptPositiveEdit.undo()
+        self.assertEqual(self.texts()[0], "")  # Ctrl+Z takes it back
+        self.page.add_files([self.with_prompts("c.png", "a lake", "")])  # not its first file: not asked
+        self.assertEqual(len(self.questions), 1)
+        self.click(self.ui.newPromptButton)
+        self.answer = no
+        self.page.add_files([self.with_prompts("d.png", "a road", "")])
+        self.assertEqual((len(self.questions), self.texts()), (2, ("", "")))
+        for text in (("written", ""), ("", "written")):  # something written already: not asked
+            self.click(self.ui.newPromptButton)
+            self.fill("", *text)
+            self.page.add_files([self.with_prompts("e.png", "a road", "cars")])
+            self.assertEqual((len(self.questions), self.texts()), (2, text))
+        self.click(self.ui.newPromptButton)
+        self.page.add_files([str(self.picture())])  # a file without prompts: nothing to ask
+        self.assertEqual((len(self.questions), self.messages), (2, []))
+
     def test_use_the_prompts_of_a_file(self):
+        self.answer = QMessageBox.StandardButton.No  # not filled in by itself when they are added
         self.page.add_files([self.with_prompts("a.png", "a green field, å", "people"),
                              self.with_prompts("b.png", "a hill", ""), str(self.picture())])
         self.choose(0, "Use its prompts")  # empty boxes: filled in without a question, and saved
@@ -299,6 +325,7 @@ class PromptsTest(unittest.TestCase):
         self.assertFalse(menu.called)
 
     def test_the_window_with_a_files_prompts_stays(self):
+        self.answer = QMessageBox.StandardButton.No  # not filled in when the files are added
         self.page.add_files([self.with_prompts("a.png", "a green field", "people"),
                              self.with_prompts("b.png", "a hill", ""), str(self.picture())])
         self.choose(0, "Show its prompts")
