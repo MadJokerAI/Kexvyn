@@ -452,6 +452,94 @@ class AppTest(unittest.TestCase):
         self.assertTrue(out.is_file())
         self.assertGreater(self.loudness_between(out, 2.2, 2.8), -30)  # b.mp4 has no sound of its own
 
+    def test_audio_on_the_timeline_is_heard_where_it_is(self):
+        ui, window = self.ui, self.window
+        self.merge_clips()
+        tone = self.dir / "tone.wav"
+        subprocess.run([video.FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                        str(tone)], check=True, stdin=subprocess.DEVNULL, creationflags=video.NO_WINDOW)
+        wait_for(lambda: None not in [clip.seconds for clip in window.timeline.strip.clips])
+        ui.muteCheck.setChecked(True)  # only the timeline's audio is left
+        self.assertFalse(ui.addAudioButton.isHidden())
+        window.add_audio([str(tone)], at=1.0)
+        block = window.audio_blocks[0]
+        self.assertEqual((block.at, round(block.length, 1)), (1.0, 1.0))
+        out = self.dir / "merged.mp4"
+        merging.Merger().merge(window.ticked(), out, window.settings(), window.merge_options(), pieces=window.pieces())
+        silent, heard = self.loudness_between(out, 0.1, 0.9), self.loudness_between(out, 1.1, 1.9)
+        self.assertLess(silent, -60)
+        self.assertGreater(heard, -30)
+        # half as loud is about 6 dB less
+        window.change_audio_sound(block.number, ((0.0, 50), (block.length, 50)))
+        merging.Merger().merge(window.ticked(), out, window.settings(), window.merge_options(), pieces=window.pieces())
+        self.assertAlmostEqual(heard - self.loudness_between(out, 1.1, 1.9), 6, delta=1)
+        # two blocks can't overlap: the second goes after the first
+        window.add_audio([str(tone)], at=1.0)
+        first, second = window.audio_blocks
+        self.assertEqual(second.at, first.end)
+        window.move_audio(second.number, 1.5)
+        self.assertGreaterEqual(window.audio_blocks[1].at, first.end)
+        window.move_audio(second.number, 0.0)
+        self.assertEqual(window.audio_blocks[1].at, 0.0)
+        window.trim_audio(second.number, "start", 0.4)
+        trimmed = window.audio_blocks[1]
+        self.assertEqual((round(trimmed.at, 2), round(trimmed.start, 2), round(trimmed.length, 2)), (0.4, 0.4, 0.6))
+        window.trim_audio(second.number, "end", 5)  # no further than the next block
+        self.assertLessEqual(window.audio_blocks[1].end, first.at + 0.001)
+        window.undo_pieces()  # the trim (at the next block, so the other trim changed nothing)
+        self.assertEqual(window.audio_blocks[1], replace(second, at=0.0))
+        # the Audio tab's audio isn't used with it
+        window.set_music(str(tone))
+        self.assertEqual((window.settings().music, ui.musicOnCheck.isEnabled()), ("", False))
+        # a project keeps it
+        content = window.project_data()
+        kept = window.audio_blocks
+        window.delete_audio(first.number)
+        window.delete_audio(second.number)
+        self.assertEqual((window.audio_blocks, window.settings().music), ((), str(tone)))
+        folder = projects.save(self.dir / "Projects", "Sound", content, copies=True)
+        saved = projects.load(folder)
+        self.assertEqual([Path(b["file"]).parent.name for b in saved.content["audio"]], ["files", "files"])
+        window.use_project(saved.content)
+        self.assertEqual([(b.at, b.length, b.line) for b in window.audio_blocks], [(b.at, b.length, b.line) for b in kept])
+        window.clear_videos()
+        self.assertEqual(window.audio_blocks, ())
+
+    def test_audio_row_on_the_timeline(self):
+        window = self.window
+        self.merge_clips()
+        tone = self.dir / "tone.wav"
+        subprocess.run([video.FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                        str(tone)], check=True, stdin=subprocess.DEVNULL, creationflags=video.NO_WINDOW)
+        strip = window.timeline.strip
+        wait_for(lambda: None not in [clip.seconds for clip in strip.clips])
+        for seconds in (0.0, 0.5, 1.5, strip.total, strip.total + 2):
+            self.assertAlmostEqual(strip.t_of(strip.x_of(seconds)), seconds, delta=0.05)
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(tone))])
+        args = (Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        point = QPointF(strip.x_of(2.0), strip.audio_top() + 5)
+        QApplication.sendEvent(strip, QDragEnterEvent(point.toPoint(), *args))
+        QApplication.sendEvent(strip, QDropEvent(point, *args))
+        self.assertAlmostEqual(window.audio_blocks[0].at, 2.0, delta=0.05)
+        wait_for(lambda: strip.peaks)  # the shape of its sound, read in the background
+        (shape,) = strip.peaks.values()
+        self.assertEqual((len(shape), max(shape) > 0.1), (20, True))
+        # drag it to the left with the mouse
+        rect = strip.audio_rects[0]
+        start = rect.center().toPoint()
+        QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=start)
+        self.assertEqual(window.selected_audio, window.audio_blocks[0].number)
+        move = QPoint(round(strip.x_of(0.5) - rect.left()), 0)
+        QApplication.sendEvent(strip, QMouseEvent(QEvent.Type.MouseMove, QPointF(start + move), QPointF(start + move),
+                               Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=start + move)
+        self.assertAlmostEqual(window.audio_blocks[0].at, 0.5, delta=0.1)
+        window.delete_piece()  # the Delete key: the chosen block, not a clip
+        self.assertEqual((window.audio_blocks, self.ui.fileList.count()), ((), 3))
+        window.undo_pieces()
+        self.assertEqual(len(window.audio_blocks), 1)
+
     def test_preview_plays_the_added_audio(self):
         self.add(self.clip(seconds=2))
         wait_for(lambda: self.ui.previewButton.isEnabled())

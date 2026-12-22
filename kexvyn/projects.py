@@ -22,6 +22,7 @@ The user's own files are only read, never moved or changed.
               sound was changed: [[seconds in the file, percent], ...]
     cuts      [[row, row, transition, seconds, frames], ...] the rows by their number, from 0
     fills     [[file, how it is fitted in], ...]
+    audio     your audio on the timeline (audio_track.to_data), only when there is some
     logo, music   a file, or ""
     settings  the tabs, as in the settings file
 """
@@ -35,6 +36,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEventLoop
 
+from .audio_track import tidy as tidy_audio
 from .gallery import PROJECT_FILE, free_path
 from .notes import make_thumb, read
 from .sound_line import tidy as tidy_sound
@@ -91,6 +93,8 @@ def map_files(content, change):
     """The same content with every file name changed by change(name)."""
     def new(path):
         return change(path) if path else ""
+    if content.get("audio"):
+        content = content | {"audio": [block | {"file": new(block["file"])} for block in content["audio"]]}
     return content | {"rows": [row | {"file": new(row["file"])} for row in content["rows"]],
                       "fills": [[new(path), fill] for path, fill in content["fills"]],
                       "logo": new(content["logo"]), "music": new(content["music"])}
@@ -99,6 +103,7 @@ def map_files(content, change):
 def files_of(content):
     """Every file the project uses, each once."""
     files = [row["file"] for row in content["rows"]] + [content["music"], content["logo"]]
+    files += [block["file"] for block in content.get("audio", ())]
     return list(dict.fromkeys(path for path in files if path))
 
 
@@ -126,12 +131,14 @@ def tidy(data):
             and all(type(row) is int and 0 <= row < len(rows) for row in cut[:2])]
     if len(rows) != len(items("rows")):
         cuts = []  # a row was unusable, so the numbers no longer fit
-    return {"rows": rows, "cuts": cuts,
+    content = {"rows": rows, "cuts": cuts,
             "fills": [fill for fill in items("fills") if isinstance(fill, list) and len(fill) == 2
                       and all(isinstance(text, str) for text in fill)],
             "logo": data["logo"] if isinstance(data.get("logo"), str) else "",
             "music": data["music"] if isinstance(data.get("music"), str) else "",
             "settings": data["settings"] if isinstance(data.get("settings"), dict) else {}}
+    audio = tidy_audio(data.get("audio"))
+    return content | {"audio": audio} if audio else content
 
 
 def full_path(folder, path):
@@ -398,6 +405,8 @@ def for_opening(project):
     for number, row in enumerate(content["rows"]):
         if row["file"] not in missing:
             kept[number] = len(kept)  # its old number -> its new one, for the cuts
+    if content.get("audio"):
+        content = content | {"audio": [block for block in content["audio"] if block["file"] not in missing]}
     return content | {
         "rows": [content["rows"][number] for number in kept],
         "cuts": [[kept[cut[0]], kept[cut[1]], *cut[2:]] for cut in content["cuts"] if cut[0] in kept and cut[1] in kept],

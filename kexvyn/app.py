@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip)
 
-from . import __version__, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
+from . import __version__, audio_track, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
 from .color import Grade
 from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
@@ -43,7 +43,7 @@ from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import SHAPES, TextStyle
-from .timeline import Clip, Gap, Timeline
+from .timeline import DEFAULT_SECONDS, MUSIC_TYPES, Audio, Clip, Gap, Timeline
 from .sounds import OFF
 from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text,
                       draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
@@ -148,6 +148,17 @@ def warmth_text(value):
 
 def same_file(one, other):
     return os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other))
+
+
+def finished_spans(lengths, overlaps):
+    """(for each clip the moments of the merged video it is shown for, the video's length). In a transition the first
+    half belongs to the clip before and the second to the clip after."""
+    spans, at, before = [], 0.0, 0.0
+    for length, after in zip(lengths, [*overlaps, 0.0]):
+        spans.append((at + before / 2, at + length - after / 2))
+        at += length - after
+        before = after
+    return spans, at
 
 
 class ExportThread(QThread):
@@ -403,11 +414,22 @@ class MainWindow(QObject):
         ui.previewTransitionsButton.clicked.connect(self.preview_transitions)
         ui.undoPiecesButton.clicked.connect(self.undo_pieces)
         self.piece_count = 1  # for the names of new pieces
+        self.audio_blocks = ()  # your audio on the timeline with Merge / Edit (audio_track.Block)
+        self.selected_audio = 0  # the number of the chosen block, 0 for none
+        self.block_count = 0  # so each block gets a number of its own
+        self.sound_shapes = {}  # audio file -> (its length in seconds, the task that reads its shape)
         self.piece_undo = []  # the list as it was before each Split, Trim, Paste, Delete or change of the sound: for Ctrl+Z
         self.copied_piece = None  # Ctrl+C on a piece: (its file, its (start, end) or None, its sound line). Kexvyn's own, not the clipboard
         self.timeline.cutMenuRequested.connect(self.cut_menu)
         self.timeline.lengthMenuRequested.connect(self.length_menu)
         self.timeline.clipMenuRequested.connect(self.clip_menu)
+        self.timeline.audioClicked.connect(self.pick_audio)
+        self.timeline.audioMoved.connect(self.move_audio)
+        self.timeline.audioTrimmed.connect(self.trim_audio)
+        self.timeline.audioSoundChanged.connect(self.change_audio_sound)
+        self.timeline.audioMenuRequested.connect(self.audio_menu)
+        self.timeline.audioDropped.connect(self.add_audio)
+        ui.addAudioButton.clicked.connect(self.choose_audio)
         ui.fileList.model().rowsMoved.connect(lambda *_: self.refresh())
         ui.fileList.itemChanged.connect(lambda _item: self.refresh() if self.merging() else None)  # ticked or not
         ui.dropLocationCheck.hide()  # pictures only
@@ -1515,7 +1537,10 @@ class MainWindow(QObject):
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
             # turned off on the Audio tab: kept there, but left out of the preview and the saved video
-            music=self.music_file if ui.musicOnCheck.isChecked() else "", music_volume=ui.musicVolumeSlider.value(),
+            # with audio on the timeline, a merged video has that and not the Audio tab's
+            blocks=self.audio_blocks if self.merging() else (),
+            music=self.music_file if ui.musicOnCheck.isChecked() and not (self.merging() and self.audio_blocks) else "",
+            music_volume=ui.musicVolumeSlider.value(),
             music_start=ui.musicStartSlider.value() / 10,  # the sliders count in tenths of a second
             # all the way to the right means "to the end of the clip", for clips of any length
             music_length=0.0 if ui.musicLengthSlider.value() >= ui.musicLengthSlider.maximum()
@@ -1532,7 +1557,7 @@ class MainWindow(QObject):
         """Everything a saved file depends on, to tell when the marks in the list stop being true."""
         order = [(self.key_of(item), self.span_of(item), item.data(SOUND_ROLE), item.checkState() == Qt.CheckState.Checked)
                  for item in self.items()]
-        return repr((self.mode, self.page_state(), self.logo_slots, order if self.merging() else None))
+        return repr((self.mode, self.page_state(), self.logo_slots, (order, self.audio_blocks) if self.merging() else None))
 
     def clear_marks(self):
         self.marks_with = None
@@ -2041,6 +2066,10 @@ class MainWindow(QObject):
         elif ui.pages.currentWidget() is ui.videoPage:
             found = self.with_folders(paths)
             self.add_paths([path for path in found if path.lower().endswith(video.VIDEO_EXTS)])
+            if self.merging():
+                sounds = [path for path in paths if path.lower().endswith(MUSIC_TYPES)]
+                if sounds:  # not inside the drop itself, as a file that can't be read is told
+                    QTimer.singleShot(0, ui, lambda: self.add_audio(sounds))
             pictures = [path for path in found if images.is_image(path)]
             if pictures:  # not inside the drop itself: the window would freeze the program the files came from
                 QTimer.singleShot(0, ui, lambda: self.ask_about_pictures(pictures))  # not after the window closed
@@ -2374,6 +2403,10 @@ class MainWindow(QObject):
         def inside(other):
             other = os.path.normcase(os.path.abspath(other))
             return other == gone or other.startswith(gone + os.sep)
+        if any(inside(block.file) for block in self.audio_blocks):
+            self.audio_blocks = tuple(block for block in self.audio_blocks if not inside(block.file))
+            self.piece_undo.clear()
+            self.refresh()
         for row in reversed(range(self.ui.fileList.count())):
             if inside(self.ui.fileList.item(row).data(PATH_ROLE)):
                 self.remove_video(row)
@@ -2390,6 +2423,7 @@ class MainWindow(QObject):
 
     def clear_videos(self):
         self.piece_undo.clear()
+        self.audio_blocks, self.selected_audio = (), 0
         self.ui.fileList.clear()
         self.select_video(None)
 
@@ -2695,13 +2729,15 @@ class MainWindow(QObject):
                 slider.blockSignals(False)
                 s = self.settings()
         have = bool(self.music_file)  # added, whether it is on or off
+        taken = self.merging() and bool(self.audio_blocks)  # the timeline's audio is used instead
         on = bool(s.music)  # added and on
         name = Path(self.music_file).name
         ui.musicFileLabel.setText(name if have and self.music_seconds else
                                   f"Not found: {name}" if have else "No audio added")
         ui.musicFileLabel.setToolTip(self.music_file)
-        ui.removeMusicButton.setEnabled(have)
-        ui.musicOnCheck.setEnabled(have)
+        ui.addMusicButton.setEnabled(not taken)
+        ui.removeMusicButton.setEnabled(have and not taken)
+        ui.musicOnCheck.setEnabled(have and not taken)
         for widget in (ui.musicVolumeLabel, ui.musicVolumeValue, ui.musicVolumeSlider, ui.musicStartLabel,
                        ui.musicStartValue, ui.musicStartSlider, ui.musicLengthLabel, ui.musicLengthValue,
                        ui.musicLengthSlider):
@@ -2710,7 +2746,9 @@ class MainWindow(QObject):
         ui.musicStartValue.setText(f"{s.music_start:.1f} s")
         ui.musicLengthValue.setText("To the end" if s.music_length <= 0 else f"{s.music_length:.1f} s")
         clip = "the merged video" if self.merging() else "this video"
-        if have and not on:
+        if taken:
+            hint = "The timeline has its own audio, so this isn't used with Merge / Edit."
+        elif have and not on:
             hint = "Turned off: it isn't heard in the preview or the saved video. Tick On to use it again."
         elif not on:
             hint = ""
@@ -2895,7 +2933,7 @@ class MainWindow(QObject):
         """What is only there with Merge / Edit."""
         ui, merging_now = self.ui, self.merging()
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
-                       ui.projectRow, ui.splitButton, ui.soundButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
+                       ui.projectRow, ui.splitButton, ui.soundButton, ui.addAudioButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
             widget.setVisible(merging_now)
         if not merging_now:  # shown again by show_merge() when needed
             ui.mergeSizeWarning.hide()
@@ -2955,8 +2993,8 @@ class MainWindow(QObject):
         self.refresh()
 
     def select_all_cuts(self):
-        if self.merge_selected is not None:
-            self.merge_selected = None
+        if self.merge_selected is not None or self.selected_audio:
+            self.merge_selected, self.selected_audio = None, 0
             self.refresh()
 
     def restore_cuts(self, data):
@@ -3025,7 +3063,7 @@ class MainWindow(QObject):
         item = self.item_of(key)
         if item is None:
             return
-        self.merge_selected = None
+        self.merge_selected, self.selected_audio = None, 0
         if self.playing:  # the line was dragged or a clip clicked: stop, and show that moment
             self.stop_playback()
         was_current = item is self.ui.fileList.currentItem()
@@ -3167,6 +3205,9 @@ class MainWindow(QObject):
 
     def delete_piece(self, key=None):
         """Delete on the timeline: the selected piece (or the one named) off the list. Ctrl+Z brings it back."""
+        if key is None and self.selected_audio:
+            self.delete_audio(self.selected_audio)
+            return
         item = self.item_of(key) if key else self.ui.fileList.currentItem()
         if self.merging() and item is not None:
             self.remove_video(self.ui.fileList.row(item), undoable=True)
@@ -3174,14 +3215,14 @@ class MainWindow(QObject):
     def remember_pieces(self):
         rows = [(item.data(PATH_ROLE), self.key_of(item), item.data(SPAN_ROLE), item.checkState(), item.data(SOUND_ROLE))
                 for item in self.items()]
-        self.piece_undo.append((rows, self.ui.fileList.currentRow(), dict(self.merge_cuts)))
+        self.piece_undo.append((rows, self.ui.fileList.currentRow(), dict(self.merge_cuts), self.audio_blocks))
         del self.piece_undo[:-50]
 
     def undo_pieces(self):
         """Ctrl+Z: the list as it was before the last Split, Trim, Paste, Delete or change of the sound."""
         if not self.piece_undo or self.worker is not None or not self.merging():
             return
-        rows, current, self.merge_cuts = self.piece_undo.pop()
+        rows, current, self.merge_cuts, self.audio_blocks = self.piece_undo.pop()
         files = self.ui.fileList
         files.blockSignals(True)
         files.clear()
@@ -3196,6 +3237,149 @@ class MainWindow(QObject):
         self.merge_selected = None
         self.select_video(files.currentItem())
         self.refresh()
+
+    # ----- your audio on the timeline (audio_track.py has what a block is)
+    def choose_audio(self):
+        start = str(Path(self.audio_blocks[-1].file).parent) if self.audio_blocks else ""
+        paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add audio", start, MUSIC_FILTER)
+        self.add_audio(paths)
+
+    def video_seconds(self):
+        """The finished video's length as the timeline shows it, 0 with no clips or an unknown length."""
+        return self.timeline.strip.total if None not in (clip.seconds for clip in self.timeline.strip.clips) else 0.0
+
+    def playhead_seconds(self):
+        """Where the preview is, in seconds of the finished video."""
+        strip = self.timeline.strip
+        place = strip.playhead_x()
+        return strip.t_of(place[1]) if place else 0.0
+
+    def add_audio(self, paths, at=None):
+        """New blocks: the first at `at` (else where the preview is), or the nearest free moment, the next after it."""
+        if not paths or not self.merging() or self.worker is not None:
+            return
+        at = self.playhead_seconds() if at is None else at
+        remembered = False
+        for path in paths:
+            try:
+                seconds = video.audio_length(path)
+            except Exception as exc:  # noqa: BLE001  not a sound file, or gone
+                QMessageBox.warning(self.ui, "Add audio", f"This file can't be used as audio:\n\n{exc}")
+                continue
+            if not remembered:
+                self.remember_pieces()
+                remembered = True
+            at = audio_track.spot_for(self.audio_blocks, at)
+            length, total = seconds, self.video_seconds()
+            if total - at >= 1:  # it ends with the video; drag its side to make it longer
+                length = min(length, total - at)
+            room = audio_track.room_at(self.audio_blocks, at)
+            if room is not None:
+                length = min(length, room)
+            self.block_count += 1
+            self.audio_blocks += (audio_track.Block(self.block_count, str(Path(path)), at, 0.0, length),)
+            self.selected_audio = self.block_count
+            at += length
+        self.merge_selected = None
+        self.refresh()
+
+    def read_shape(self, file):
+        """Read the shape of a file's sound in the background, once, for drawing it."""
+        if file in self.sound_shapes or not Path(file).is_file():
+            return
+        try:
+            seconds = video.audio_length(file)
+        except Exception:  # noqa: BLE001  said when saving
+            seconds = 0.0
+        task = Task(lambda: audio_track.peaks(file), self)
+        task.done.connect(self.shape_read)
+        task.file = file
+        self.sound_shapes[file] = seconds, task
+        task.start()
+
+    def shape_read(self, task):
+        if not task.error:
+            self.timeline.set_peaks(task.file, task.result)
+
+    def block_of(self, number):
+        return next((block for block in self.audio_blocks if block.number == number), None)
+
+    def pick_audio(self, number):
+        if self.playing:
+            self.stop_playback()
+        self.selected_audio, self.merge_selected = number, None
+        self.refresh()
+
+    def set_block(self, block, **changes):
+        """Change a block, so that Ctrl+Z brings back how it was."""
+        new = replace(block, **changes)
+        if new == block or self.worker is not None:
+            return
+        self.remember_pieces()
+        self.audio_blocks = tuple(new if other.number == block.number else other for other in self.audio_blocks)
+        self.refresh()
+
+    def move_audio(self, number, at):
+        block = self.block_of(number)
+        if block:
+            others = [other for other in self.audio_blocks if other.number != number]
+            self.set_block(block, at=audio_track.free_place(others, max(0.0, at), block.length))
+
+    def trim_audio(self, number, side, moved):
+        block = self.block_of(number)
+        if block is None:
+            return
+        self.read_shape(block.file)
+        seconds = self.sound_shapes.get(block.file, (0.0, None))[0] or block.start + block.length
+        low, high = audio_track.trim_range(self.audio_blocks, block, side, seconds)
+        moved = max(low, min(high, moved))
+        if side == "start":
+            self.set_block(block, at=block.at + moved, start=block.start + moved, length=block.length - moved)
+        else:
+            self.set_block(block, length=block.length + moved)
+
+    def change_audio_sound(self, number, points):
+        """A block's sound line was changed: points in seconds of the block, kept in seconds of its file."""
+        block = self.block_of(number)
+        if block is None:
+            return
+        line = tuple((round(at, 3), level) for at, level in sound_line.moved(points, block.start))
+        if len(line) <= 2 and all(level == sound_line.NORMAL for _at, level in line):
+            line = ()
+        self.set_block(block, line=line)
+
+    def delete_audio(self, number):
+        if self.block_of(number) and self.worker is None:
+            self.remember_pieces()
+            self.audio_blocks = tuple(block for block in self.audio_blocks if block.number != number)
+            self.selected_audio = 0
+            self.refresh()
+
+    def audio_menu(self, number, where=None):
+        block = self.block_of(number)
+        if block is None:
+            return
+        menu = QMenu(self.ui)
+        menu.addAction("Show in folder").triggered.connect(lambda: self.show_in_folder(block.file))
+        remove = menu.addAction("Delete\tDel")
+        remove.setEnabled(self.worker is None)
+        remove.triggered.connect(lambda: self.delete_audio(number))
+        menu.addSeparator()
+        line, seconds = sound_line.moved(block.line, -block.start), block.length
+        for text, action in (("Fade in", lambda: self.change_audio_sound(number, sound_line.faded(line, seconds))),
+                             ("Fade out", lambda: self.change_audio_sound(number, sound_line.faded(line, seconds, at_end=True))),
+                             ("Set volume…", lambda: self.ask_audio_volume(number, line, seconds)),
+                             ("Reset sound", lambda: self.change_audio_sound(number, ()))):
+            entry = menu.addAction(text)
+            entry.setEnabled(self.worker is None and (bool(line) or text != "Reset sound"))
+            entry.triggered.connect(action)
+        self.show_menu(menu, where)
+
+    def ask_audio_volume(self, number, line, seconds):
+        level, ok = QInputDialog.getInt(self.ui, "Set volume", "Volume of the whole audio, in percent (100 is normal):",
+                                        round(sound_line.level_at(line, 0)), 0, sound_line.LOUDEST, 10)
+        if ok:
+            self.change_audio_sound(number, ((0.0, level), (seconds, level)))
 
     # ----- projects (project_bar.py has the buttons; projects.py has the files, and tells what "content" holds)
     def project_data(self):
@@ -3212,7 +3396,8 @@ class MainWindow(QObject):
         settings = {name: value for name, value in self.page_state().items() if name not in NOT_IN_PROJECTS}
         if not self.music_file:  # these follow the length of the clips then, and mean nothing
             settings = {name: value for name, value in settings.items() if name not in ("music_start", "music_length")}
-        return {"rows": rows,
+        audio = {"audio": [audio_track.to_data(block) for block in self.audio_blocks]} if self.audio_blocks else {}
+        return audio | {"rows": rows,
                 "cuts": [[numbers[a], numbers[b], cut.transition, cut.seconds, cut.frames]
                          for (a, b), cut in self.merge_cuts.items() if a in numbers and b in numbers],
                 "fills": [[path, fill] for path, fill in self.clip_fill.items() if path in files],
@@ -3236,6 +3421,11 @@ class MainWindow(QObject):
             keys.append(key)
         files.setCurrentRow(0)
         files.blockSignals(False)
+        self.audio_blocks, self.selected_audio = (), 0
+        for block in content.get("audio", ()):
+            self.block_count += 1
+            self.audio_blocks += (audio_track.Block(self.block_count, block["file"], block["at"], block["start"],
+                                                    block["length"], sound_line.tidy(block.get("line"))),)
         for row in content["rows"]:
             self.clip_fill.pop(row["file"], None)
         self.clip_fill |= {path: fill for path, fill in content["fills"] if fill in merging.FILLS}
@@ -3528,10 +3718,20 @@ class MainWindow(QObject):
             gaps.append(Gap(SHORT_NAMES.get(cut.transition, cut.transition), detail,
                             f"{cut.transition}{', ' + detail if detail else ''}\n{hint}\n"
                             f"Click the name to choose another{', or the length to change it' if detail else ''}."))
-        self.timeline.set_clips(clips, gaps)
+        lengths = [clip.seconds or DEFAULT_SECONDS for clip in clips]
+        covers, total = finished_spans(lengths, merging.overlaps(lengths, cuts))
+        clips = [replace(clip, covers=span) for clip, span in zip(clips, covers)]
+        blocks = [Audio(block.number, Path(block.file).name, block.at, block.start, block.length,
+                        sound_line.moved(block.line, -block.start), block.file) for block in self.audio_blocks]
+        for block in self.audio_blocks:
+            self.read_shape(block.file)
+        self.timeline.set_clips(clips, gaps, blocks, total)
+        if self.selected_audio not in [block.number for block in self.audio_blocks]:
+            self.selected_audio = 0
         current = self.current_key()
-        self.timeline.select(current if any(clip.path == current for clip in clips) else "",
-                             pairs.index(self.merge_selected) if self.merge_selected in pairs else -1)
+        self.timeline.select(current if any(clip.path == current for clip in clips) and not self.selected_audio else "",
+                             pairs.index(self.merge_selected) if self.merge_selected in pairs else -1,
+                             self.selected_audio)
         self.show_time()  # a piece split or trimmed: its time and playhead
 
     def ask_where_to_save_versions(self, chosen):
@@ -3727,6 +3927,7 @@ class MainWindow(QObject):
         start = max(0.0, min(where, length - self.SAMPLE_SECONDS)) if length else 0.0
         self.sample_count = getattr(self, "sample_count", 0) + 1
         target = Path(self.temp.name) / f"sample {self.sample_count} - {settings.smooth}.mp4"
+        settings = replace(settings, blocks=())  # the timeline's audio has its place in the merged video, not in a clip
         exporter = video.Exporter()
         task = Task(lambda: exporter.export(source, target, settings, start=start, length=self.SAMPLE_SECONDS), self)
         task.target, task.exporter, task.settings = target, exporter, settings
@@ -4041,6 +4242,8 @@ class MainWindow(QObject):
             self.metadata_window.shut_down()
         self.player.setSource(QUrl())
         self.stop_music()  # also lets go of the added audio file
+        for _seconds, task in self.sound_shapes.values():
+            task.wait()  # a sound's shape being read
         for worker in (self.worker, self.quick[0] if self.quick else None):
             if worker is not None:
                 worker.cancel()

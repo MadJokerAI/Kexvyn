@@ -4824,6 +4824,23 @@ QDialog { background: #13151a; }</string>
                 </widget>
                </item>
                <item>
+                <widget class="QPushButton" name="addAudioButton">
+                 <property name="visible"><bool>false</bool></property>
+                 <property name="text">
+                  <string>+ Audio</string>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>32</height>
+                  </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Put your own audio in the row under the clips: it starts where the preview is. You can also drop an audio file on that row</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
                 <widget class="QPushButton" name="undoPiecesButton">
                  <property name="text">
                   <string></string>

@@ -175,6 +175,7 @@ class Merger(video.Exporter):
     def sample(self, first, second, dst, s, options, around=2.0, on_progress=lambda fraction: None, pieces=None):
         """The cut between two clips, with a little of each: to try a transition before saving it all."""
         self.model, self.gpu = s.smooth_model, s.gpu
+        s = replace(s, blocks=())  # the audio on the timeline has its place in the whole video, not in this sample
         (file_a, start_a, length_a), (file_b, start_b, length_b) = part_of(first, pieces), part_of(second, pieces)
         a = length_a or video.probe(file_a)["duration"] - (start_a or 0)
         b = length_b or video.probe(file_b)["duration"] - (start_b or 0)

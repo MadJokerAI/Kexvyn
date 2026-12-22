@@ -12,6 +12,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import sound_line
 from .color import Grade, filters, luma_weights
 from .metadata import Metadata, arguments, visible
 from .text import TextStyle, render
@@ -68,6 +69,7 @@ class Settings:
     music_volume: float = 100.0  # percent
     music_start: float = 0.0  # seconds into the clip where the added audio begins
     music_length: float = 0.0  # seconds it plays; 0 plays it to the end of the clip
+    blocks: tuple = ()  # your audio on the timeline of a merged video (audio_track.Block)
     crf: int = QUALITY["High"]
     smooth: str = "Off"  # one of SMOOTH
     smooth_engine: str = "Auto"  # one of ENGINES
@@ -316,6 +318,30 @@ def music_filters(s, index, info, clip_sound, clip_gain):
     return ";".join(steps)
 
 
+def block_filters(blocks, first_input, info, clip_sound, clip_gain):
+    """The sound part of the filter graph for the audio on the timeline: the blocks' files are the inputs from
+    number first_input on. Each block is its part of the file, with its sound line, moved to its moment; they are
+    mixed with the video's own sound (or silence), which sets the length. Ends in [a]."""
+    duration = info["duration"]
+    own = (f"[0:a:0]{to_stereo(info.get('audio_channels', 2))},volume={clip_gain:.3f},apad" if clip_sound
+           else "anullsrc=r=48000:cl=stereo")
+    steps, labels = [f"{own},atrim=0:{duration:.3f}[own]"], "[own]"
+    for number, block in enumerate(blocks):
+        chain = (f"[{first_input + number}:a:0]atrim={block.start:.3f}:{block.start + block.length:.3f},"
+                 f"asetpts=PTS-STARTPTS,{to_stereo(info['block_channels'][block.file])}")
+        if block.line:
+            chain += "," + sound_line.audio_filter(sound_line.moved(block.line, -block.start))
+        fade = min(0.02, block.length / 2)  # so a block doesn't click where it begins or ends
+        chain += f",afade=t=in:d={fade:.3f},afade=t=out:st={block.length - fade:.3f}:d={fade:.3f}"
+        if block.at > 0:
+            chain += f",adelay=delays={round(block.at * 1000)}:all=1"
+        steps.append(f"{chain}[block{number}]")
+        labels += f"[block{number}]"
+    steps.append(f"{labels}amix=inputs={len(blocks) + 1}:duration=first:dropout_transition=0:normalize=0,"
+                 "alimiter=limit=0.97:level=false[a]")
+    return ";".join(steps)
+
+
 def rotated_size(w, h, angle):
     """The space a w*h box needs once it is turned."""
     turn = math.radians(angle)
@@ -528,7 +554,14 @@ def build_command(src, dst, s, info, text_file="", frames=None):
     keep_audio = info["audio_codec"] and not s.mute and gain > 0
     change_volume = keep_audio and gain != 1
     music = info.get("music_seconds", 0) > 0 and s.music_volume > 0  # export() checks the file
-    if music:
+    blocks = [block for block in s.blocks if block.at < info["duration"]]  # what starts after the end isn't heard
+    if blocks:
+        first = len(pictures) + (2 if frames else 1)
+        for block in blocks:
+            cmd += ["-i", block.file]
+        graph += ";" + block_filters(blocks, first, info, keep_audio, gain)
+        change_volume = True
+    elif music:
         cmd += ["-i", s.music]
         index = len(pictures) + (2 if frames else 1)
         graph += ";" + music_filters(s, index, info, keep_audio, gain)
@@ -605,6 +638,12 @@ class Exporter:
             if not Path(s.music).is_file():
                 raise RuntimeError(f"The added audio file was not found:\n{s.music}")
             info["music_seconds"], info["music_channels"] = audio_facts(s.music)
+        info["block_channels"] = {}
+        for block in s.blocks:
+            if not Path(block.file).is_file():
+                raise RuntimeError(f"An audio file on the timeline was not found:\n{block.file}")
+            if block.file not in info["block_channels"]:
+                info["block_channels"][block.file] = audio_facts(block.file)[1]
         if metadata_from:
             info["tags"], info["tags_file"] = read_tags(metadata_from), metadata_from
         self.engine = ""  # which smoothing was used: "RIFE", "FFmpeg" or ""

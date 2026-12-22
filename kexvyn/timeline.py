@@ -5,6 +5,9 @@ Click a clip or a gap to select it, drag a clip to move it, drag a clip's edge t
 menus. The window decides what the clicks do: this widget only draws and reports.
 With Sound on, each block shows its sound line instead (see sound_line.py): click the line for a new point, drag a
 point, right-click it to remove it. The points at a clip's start and end are always there, and only go up and down.
+Under the clips is a row for your own audio (audio_track.py): blocks to move and trim, each with a sound line of its
+own. The strip isn't drawn to an exact time scale (short clips are wider, and there is a gap at each cut), so x_of()
+and t_of() turn a moment of the finished video into a place on the strip and back.
 """
 from dataclasses import dataclass
 
@@ -12,7 +15,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QWidget
 
-from . import icons, sound_line, theme
+from . import audio_track, icons, sound_line, theme
 
 BLOCK_HEIGHT = 62  # the smallest: the blocks grow with the timeline (drag the handle above the control bar)
 MAX_BLOCK_HEIGHT = 180  # the frames are about this tall; bigger would only blur them
@@ -31,6 +34,11 @@ NEAR = 9  # this close to a point or the sound line, a click is for it
 INSIDE = 0.02  # seconds: a point between the first and the last stays this far from them
 SOUND_COLOUR = "#fbbf24"
 SCROLLBAR = 14  # room below the blocks for the scroll bar
+AUDIO_HEIGHT = 40  # the row for your own audio, under the clips
+AUDIO_GAP = 6  # between the clips and that row
+AUDIO_ROOM = AUDIO_GAP + AUDIO_HEIGHT
+AUDIO_COLOUR = "#2dd4bf"
+MUSIC_TYPES = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma")
 
 
 @dataclass(frozen=True)
@@ -41,6 +49,24 @@ class Clip:
     file: str = ""  # the file it is part of, for its frames; empty: path is the file
     part: str = ""  # which part of the file, when it isn't all of it: "0.0–2.4 s"
     sound: tuple = ()  # its sound line: (seconds into the clip, percent)
+    covers: tuple = (0.0, 0.0)  # the moments of the finished video it is shown for: (from, to)
+
+
+@dataclass(frozen=True)
+class Audio:
+    """A block in the audio row. It has seconds and sound as a Clip does, so its sound line is handled the same way."""
+    number: int
+    name: str
+    at: float  # seconds into the finished video
+    start: float  # seconds into its file
+    seconds: float
+    sound: tuple = ()  # its sound line: (seconds into the block, percent)
+    file: str = ""
+
+    @property
+    def path(self):
+        return f"audio:{self.number}"
+
 
 
 @dataclass(frozen=True)
@@ -67,18 +93,24 @@ class Strip(QWidget):
         self.sounding = False  # Sound is on: the blocks show their sound line, and the mouse changes it
         self.bend = None  # [clip index, point number, its line as it is now] while a point is being dragged
         self.per_second = 6.0
+        self.audio, self.peaks = [], {}  # the audio row's blocks; file -> the shape of its sound
+        self.total = 0.0  # seconds: the finished video's length
+        self.selected_audio = 0  # its number
+        self.moving = None  # [number, where the mouse went down, its new moment or None] while a block is pressed
+        self.cutting_side = None  # [number, "start" or "end", where the mouse went down, seconds moved]
+        self.setAcceptDrops(True)
         self.block_height = BLOCK_HEIGHT
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # after a click, the arrow keys move the handle
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(TOP + BLOCK_HEIGHT + 2 * PADDING)
+        self.setFixedHeight(TOP + BLOCK_HEIGHT + AUDIO_ROOM + 2 * PADDING)
         self.layout_blocks()
 
     def set_block_height(self, height):
         height = max(BLOCK_HEIGHT, min(MAX_BLOCK_HEIGHT, round(height)))
         if height != self.block_height:
             self.block_height = height
-            self.setFixedHeight(TOP + height + 2 * PADDING)
+            self.setFixedHeight(TOP + height + AUDIO_ROOM + 2 * PADDING)
             self.layout_blocks()
 
     # ----- where everything is
@@ -96,8 +128,70 @@ class Strip(QWidget):
             if index < count - 1:
                 self.gap_rects.append(QRectF(x, TOP + PADDING, GAP_WIDTH, self.block_height))
                 x += GAP_WIDTH
+        self.audio_rects = [self.audio_rect(block.at, block.seconds) for block in self.audio]
+        x = max([x, *(rect.right() for rect in self.audio_rects)])  # a block past the end can be reached too
         self.setMinimumWidth(round(x + PADDING))
         self.update()
+
+    def audio_top(self):
+        return TOP + PADDING + self.block_height + AUDIO_GAP
+
+    def audio_rect(self, at, seconds):
+        left = self.x_of(at)
+        return QRectF(left, self.audio_top(), max(16.0, self.x_of(at + seconds, end=True) - left), AUDIO_HEIGHT)
+
+    def x_of(self, seconds, end=False):
+        """Where a moment of the finished video is. At a cut it is the next clip's left side; with end, for where
+        something ends, the side of the clip before."""
+        last = None
+        for clip, rect in zip(self.clips, self.block_rects):
+            first, after = clip.covers
+            if seconds < after - 0.001 or end and seconds <= after + 0.001:
+                part = (max(first, seconds) - first) / max(0.001, after - first)
+                return rect.left() + part * rect.width()
+            last = rect.right(), after
+        x, after = last or (PADDING, 0.0)
+        return x + (seconds - after) * self.per_second
+
+    def t_of(self, x):
+        """The moment of the finished video at this place. Between two clips it is the moment of the cut."""
+        last = None
+        for clip, rect in zip(self.clips, self.block_rects):
+            first, after = clip.covers
+            if x < rect.left():
+                return first
+            if x <= rect.right():
+                return first + (x - rect.left()) / rect.width() * (after - first)
+            last = rect.right(), after
+        right, after = last or (PADDING, 0.0)
+        return max(0.0, after + (x - right) / self.per_second)
+
+    # ----- a clip or an audio block by number: the clips first, then the audio. Both have a sound line.
+    def item(self, index):
+        return self.clips[index] if index < len(self.clips) else self.audio[index - len(self.clips)]
+
+    def box_of(self, index):
+        return self.block_rects[index] if index < len(self.clips) else self.audio_rects[index - len(self.clips)]
+
+    def x_at(self, index, seconds):
+        """Where that many seconds into a clip or an audio block are."""
+        item, rect = self.item(index), self.box_of(index)
+        if isinstance(item, Audio):
+            return self.x_of(item.at + seconds, end=seconds >= item.seconds)
+        return rect.left() + seconds / (item.seconds or 1) * rect.width()
+
+    def audio_at(self, point):
+        """The number in the list of the audio block there, or -1."""
+        return next((i for i, rect in enumerate(self.audio_rects) if rect.contains(point)), -1)
+
+    def audio_side_at(self, point):
+        index = self.audio_at(point)
+        if index < 0:
+            return None
+        rect = self.audio_rects[index]
+        if point.x() - rect.left() <= GRIP:
+            return index, "start"
+        return (index, "end") if rect.right() - point.x() <= GRIP else None
 
     def clip_rect(self, path):
         return next((self.block_rects[i] for i, clip in enumerate(self.clips) if clip.path == path), QRectF())
@@ -163,12 +257,16 @@ class Strip(QWidget):
         """A clip's sound line, from its start to its end, also while it is being dragged."""
         if self.bend and self.bend[0] == index:
             return tuple(self.bend[2])
-        return sound_line.part(self.clips[index].sound, self.clips[index].seconds)[1]
+        return sound_line.part(self.item(index).sound, self.item(index).seconds)[1]
 
     def changed_line(self, index, points):
-        """Report a clip's new line, with the points outside the clip as they were."""
-        before, _own, after = sound_line.part(self.clips[index].sound, self.clips[index].seconds)
-        self.owner.soundChanged.emit(self.clips[index].path, (*before, *points, *after))
+        """Report a clip's or audio block's new line, with the points outside it as they were."""
+        item = self.item(index)
+        before, _own, after = sound_line.part(item.sound, item.seconds)
+        if isinstance(item, Audio):
+            self.owner.audioSoundChanged.emit(item.number, (*before, *points, *after))
+        else:
+            self.owner.soundChanged.emit(item.path, (*before, *points, *after))
 
     @staticmethod
     def sound_y(rect, level):
@@ -183,13 +281,15 @@ class Strip(QWidget):
         return 100 if abs(level - 100) <= 3 else level  # 100% is easy to hit
 
     def seconds_for(self, index, x):
-        rect = self.block_rects[index]
-        return max(0.0, min(1.0, (x - rect.left()) / rect.width())) * self.clips[index].seconds
+        item, rect = self.item(index), self.box_of(index)
+        if isinstance(item, Audio):
+            return max(0.0, min(item.seconds, self.t_of(x) - item.at))
+        return max(0.0, min(1.0, (x - rect.left()) / rect.width())) * item.seconds
 
     def point_place(self, index, point):
         """Where a point is drawn: at the very start or end just inside the block, so all of it can be seen."""
-        rect = self.block_rects[index]
-        x = rect.left() + point[0] / (self.clips[index].seconds or 1) * rect.width()
+        rect = self.box_of(index)
+        x = self.x_at(index, point[0])
         return QPointF(max(rect.left() + POINT + 1, min(rect.right() - POINT - 1, x)), self.sound_y(rect, point[1]))
 
     def point_at(self, index, place):
@@ -197,7 +297,7 @@ class Strip(QWidget):
         def distance(number):
             away = self.point_place(index, self.line_of(index)[number]) - place
             return max(abs(away.x()), abs(away.y()))
-        if self.clips[index].seconds is None:
+        if self.item(index).seconds is None:
             return -1
         nearest = min(range(len(self.line_of(index))), key=distance)
         return nearest if distance(nearest) <= NEAR else -1
@@ -206,13 +306,13 @@ class Strip(QWidget):
         return number in (0, len(self.line_of(index)) - 1)
 
     def on_line(self, index, place):
-        rect = self.block_rects[index]
+        rect = self.box_of(index)
         level = sound_line.level_at(self.line_of(index), self.seconds_for(index, place.x()))
         return abs(self.sound_y(rect, level) - place.y()) <= NEAR
 
     def sound_press(self, index, place):
         """The left button on a block with Sound on. True when it was for the line."""
-        if self.clips[index].seconds is None:
+        if self.item(index).seconds is None:
             return False
         points, number = list(self.line_of(index)), self.point_at(index, place)
         if number < 0:
@@ -231,8 +331,8 @@ class Strip(QWidget):
         at = points[number][0]
         if 0 < number < len(points) - 1:
             at = min(max(self.seconds_for(index, place.x()), points[number - 1][0], INSIDE),
-                     points[number + 1][0], self.clips[index].seconds - INSIDE)
-        points[number] = (at, self.level_for(self.block_rects[index], place.y()))
+                     points[number + 1][0], self.item(index).seconds - INSIDE)
+        points[number] = (at, self.level_for(self.box_of(index), place.y()))
         self.update()
 
     # ----- what happens
@@ -242,8 +342,102 @@ class Strip(QWidget):
         pill = QRectF(rect.left() + 8, rect.center().y() - 19, rect.width() - 16, 38)
         return QRectF(pill.left(), pill.top(), pill.width(), 19), QRectF(pill.left(), pill.top() + 19, pill.width(), 19)
 
+    def audio_press(self, event):
+        """A click in the audio row."""
+        point = event.position()
+        index = self.audio_at(point)
+        if index < 0:
+            self.owner.emptyClicked.emit()
+            return
+        block, number = self.audio[index], len(self.clips) + index
+        self.owner.audioClicked.emit(block.number)
+        if event.button() == Qt.MouseButton.RightButton:
+            found = self.point_at(number, point) if self.sounding else -1
+            if found >= 0 and not self.is_end(number, found):
+                line = self.line_of(number)
+                self.changed_line(number, line[:found] + line[found + 1:])
+            else:
+                self.owner.audioMenuRequested.emit(block.number, event.globalPosition().toPoint())
+        elif event.button() == Qt.MouseButton.LeftButton:
+            if self.sounding and self.sound_press(number, point):
+                return
+            side = self.audio_side_at(point)
+            if side:
+                self.cutting_side = [block.number, side[1], point.x(), 0.0]
+            else:
+                self.moving = [block.number, point.x(), None]
+
+    def audio_drag(self, point):
+        """The mouse moves with a block or its side held."""
+        if self.moving:
+            number, pressed, at = self.moving
+            if at is None and abs(point.x() - pressed) <= DRAG_DISTANCE:
+                return
+            index = next(i for i, block in enumerate(self.audio) if block.number == number)
+            left = self.audio_rects[index].left() + point.x() - pressed
+            self.moving[2] = self.t_of(left)
+        else:
+            number, side, pressed, _moved = self.cutting_side
+            block = next(block for block in self.audio if block.number == number)
+            edge = block.at + (block.seconds if side == "end" else 0.0)
+            x = self.x_of(edge, end=side == "end") + point.x() - pressed
+            self.cutting_side[3] = self.t_of(x) - edge
+        self.owner.ensureVisible(round(point.x()), round(self.height() / 2), EDGE, 0)
+        self.update()
+
+    def audio_release(self):
+        moving, side = self.moving, self.cutting_side
+        self.moving = self.cutting_side = None
+        self.update()
+        if moving and moving[2] is not None:
+            self.owner.audioMoved.emit(moving[0], moving[2])
+        elif side and abs(side[3]) > 0.01:
+            self.owner.audioTrimmed.emit(side[0], side[1], side[3])
+
+    def hover_audio(self, point):
+        index = self.audio_at(point)
+        if index >= 0 and self.sounding:
+            self.hover_sound(len(self.clips) + index, point)
+            return
+        side = self.audio_side_at(point)
+        self.setCursor(Qt.CursorShape.SizeHorCursor if side else Qt.CursorShape.ArrowCursor)
+        if side:
+            tip = "Drag to trim the audio's " + side[1]
+        elif index >= 0:
+            block = self.audio[index]
+            tip = (f"{block.name}\n{length_text(block.seconds, tenths=True)} long, from {length_text(block.at, tenths=True)}"
+                   "\nDrag to move it, or drag a side to trim it. Right-click for more.")
+        else:
+            tip = "Your own audio: click + Audio, or drop an audio file here"
+        if tip != self.toolTip():
+            self.setToolTip(tip)
+
+    def audio_files(self, event):
+        """The dragged files when all are audio, or none."""
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        return paths if paths and all(path.lower().endswith(MUSIC_TYPES) for path in paths) else []
+
+    def dragEnterEvent(self, event):
+        if self.audio_files(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()  # anything else goes to the window
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event):
+        paths = self.audio_files(event)
+        if paths:
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.owner.audioDropped.emit(paths, self.t_of(event.position().x()))
+
     def mousePressEvent(self, event):
         point = event.position()
+        if point.y() >= self.audio_top() and self.clips:
+            self.audio_press(event)
+            return
         clip, gap = self.clip_at(point), self.gap_at(point)
         if event.button() == Qt.MouseButton.LeftButton and gap >= 0:  # a dropdown opens under the cut
             name, length = self.gap_parts(gap)
@@ -307,6 +501,9 @@ class Strip(QWidget):
             if event.buttons() & Qt.MouseButton.LeftButton:
                 self.bend_to(point)
             return
+        if (self.moving or self.cutting_side) and event.buttons() & Qt.MouseButton.LeftButton:
+            self.audio_drag(point)
+            return
         if self.trim is not None and event.buttons() & Qt.MouseButton.LeftButton:
             index, side, _moved = self.trim
             self.trim = (index, side, (point.x() - self.press[1].x()) / self.per_second)
@@ -322,6 +519,9 @@ class Strip(QWidget):
         if hover != self.hover_gap:
             self.hover_gap = hover
             self.update()
+        if point.y() >= self.audio_top() and self.clips:
+            self.hover_audio(point)
+            return
         clip = self.clip_at(point)
         side = self.side_at(point)
         on_handle = self.handle_rect().contains(point)
@@ -342,7 +542,7 @@ class Strip(QWidget):
 
     def hover_sound(self, clip, point):
         """The cursor and the tip over a block with Sound on."""
-        known = self.clips[clip].seconds is not None
+        known = self.item(clip).seconds is not None
         number = self.point_at(clip, point) if known else -1
         on_line = known and number < 0 and self.on_line(clip, point)
         self.setCursor(Qt.CursorShape.SizeAllCursor if number >= 0 else
@@ -361,6 +561,9 @@ class Strip(QWidget):
             self.update()
             if tuple(points) != self.line_of(index):
                 self.changed_line(index, points)
+            return
+        if self.moving or self.cutting_side:
+            self.audio_release()
             return
         if self.scrub is not None:
             moved = self.scrub[1]
@@ -424,6 +627,7 @@ class Strip(QWidget):
             self.paint_block(p, clip, self.block_rects[index], clip.path == self.selected_clip, index == dragged)
             if (self.sounding or clip.sound) and clip.seconds and index != dragged:
                 self.paint_sound(p, index)
+        self.paint_audio(p)
         for index, gap in enumerate(self.gaps):
             self.paint_gap(p, gap, self.gap_rects[index], index == self.selected_gap, index == self.hover_gap)
         self.paint_playhead(p)
@@ -453,7 +657,7 @@ class Strip(QWidget):
             return
         rect, x = self.block_rects[place[0]], place[1]
         p.setPen(QPen(QColor("#ffffff"), 2))
-        p.drawLine(QPointF(x, rect.top() - 3), QPointF(x, rect.bottom() + 3))
+        p.drawLine(QPointF(x, rect.top() - 3), QPointF(x, self.audio_top() + AUDIO_HEIGHT if self.audio else rect.bottom() + 3))
         handle = self.handle_rect()
         if self.hasFocus():  # a ring: the arrow keys move it now
             p.setPen(QPen(QColor(BLUE), 2))
@@ -467,13 +671,13 @@ class Strip(QWidget):
 
     def paint_sound(self, p, index):
         """A clip's sound line: with Sound on with its points, and else faintly."""
-        rect, line, seconds = self.block_rects[index], self.line_of(index), self.clips[index].seconds
+        rect, line, seconds = self.box_of(index), self.line_of(index), self.item(index).seconds
 
         def place(at):
-            return QPointF(rect.left() + at / seconds * rect.width(), self.sound_y(rect, sound_line.level_at(line, at)))
+            return QPointF(self.x_at(index, at), self.sound_y(rect, sound_line.level_at(line, at)))
         path = QPainterPath(place(0))
         for at, level in line:  # a point's own level, as two at one moment make a jump
-            path.lineTo(QPointF(rect.left() + at / seconds * rect.width(), self.sound_y(rect, level)))
+            path.lineTo(QPointF(self.x_at(index, at), self.sound_y(rect, level)))
         path.lineTo(place(seconds))
         p.save()
         clip = QPainterPath()
@@ -496,10 +700,81 @@ class Strip(QWidget):
             for point in line:
                 p.drawEllipse(self.point_place(index, point), POINT, POINT)
         p.restore()
-        if self.sounding and self.clips[index].path == self.selected_clip:  # its frame, darkened above
+        chosen = (index < len(self.clips) and self.item(index).path == self.selected_clip
+                  or index >= len(self.clips) and self.item(index).number == self.selected_audio)
+        if self.sounding and chosen:  # its frame, darkened above
             p.setPen(QPen(QColor(BLUE), 2.5))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 8, 8)
+
+    def paint_audio(self, p):
+        """The audio row: each block with its name and the shape of its sound. What is past the end of the video
+        is dimmed."""
+        row = QRectF(PADDING, self.audio_top(), self.width() - 2 * PADDING, AUDIO_HEIGHT)
+        font = QFont(p.font())
+        font.setPointSizeF(8.5)
+        if not self.audio:
+            p.save()
+            p.setFont(font)
+            p.setPen(QPen(theme.color("#363b46"), 1, Qt.PenStyle.DashLine))
+            p.drawRoundedRect(row, 8, 8)
+            p.setPen(theme.color("#8b93a3"))
+            p.drawText(row.adjusted(10, 0, -10, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       "Your own audio: click + Audio, or drop an audio file here")
+            p.restore()
+            return
+        end = self.x_of(self.total, end=True) if self.total else None
+        for index, (block, rect) in enumerate(zip(self.audio, self.audio_rects)):
+            path = QPainterPath()
+            path.addRoundedRect(rect, 8, 8)
+            p.save()
+            p.setClipPath(path)
+            p.fillPath(path, QColor("#134e4a"))
+            self.paint_shape(p, block, rect)
+            p.setFont(font)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(rect.adjusted(6, 2, -6, 0), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
+                       QFontMetrics(font).elidedText(block.name, Qt.TextElideMode.ElideRight, round(rect.width() - 12)))
+            if end is not None and block.at + block.seconds > self.total + 0.001:
+                p.fillRect(QRectF(max(rect.left(), end), rect.top(), rect.right(), rect.height()), QColor(0, 0, 0, 165))
+            p.restore()
+            if block.number == self.selected_audio:
+                p.setPen(QPen(QColor(BLUE), 2.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 8, 8)
+            if self.sounding or block.sound:
+                self.paint_sound(p, len(self.clips) + index)
+        if self.moving and self.moving[2] is not None:
+            block = next(b for b in self.audio if b.number == self.moving[0])
+            ghost = self.audio_rect(self.moving[2], block.seconds)
+            p.setPen(QPen(QColor(BLUE), 2))
+            p.setBrush(QColor(59, 130, 246, 70))
+            p.drawRoundedRect(ghost, 8, 8)
+            self.paint_pill(p, ghost.left(), "from " + length_text(self.moving[2], tenths=True))
+        if self.cutting_side and self.cutting_side[3]:
+            number, side, _pressed, moved = self.cutting_side
+            block = next(b for b in self.audio if b.number == number)
+            x = self.x_of(block.at + (block.seconds if side == "end" else 0.0) + moved, end=side == "end")
+            p.setPen(QPen(QColor(BLUE), 3))
+            p.drawLine(QPointF(x, self.audio_top() - 3), QPointF(x, self.audio_top() + AUDIO_HEIGHT + 3))
+            length = block.seconds + (moved if side == "end" else -moved)
+            self.paint_pill(p, x, length_text(max(0.0, length), tenths=True))
+
+    def paint_shape(self, p, block, rect):
+        """How loud the block's file is along it, as upright lines."""
+        peaks = self.peaks.get(block.file)
+        if not peaks:
+            return
+        p.setPen(QPen(QColor(AUDIO_COLOUR), 1))
+        middle, tallest = rect.center().y() + 4, rect.height() / 2 - 8
+        x = max(rect.left(), 0.0)
+        while x < min(rect.right(), self.width()):
+            at = block.start + max(0.0, min(block.seconds, self.t_of(x) - block.at))
+            index = int(at * audio_track.PEAKS)
+            if index < len(peaks):
+                height = max(0.5, peaks[index] * tallest)
+                p.drawLine(QPointF(x, middle - height), QPointF(x, middle + height))
+            x += 2
 
     def paint_trim(self, p):
         """While a side is dragged: where it would go, and the clip's new length."""
@@ -625,6 +900,12 @@ class Timeline(QScrollArea):
     cutMenuRequested = Signal(int, QPoint)
     lengthMenuRequested = Signal(int, QPoint)
     clipMenuRequested = Signal(str, QPoint)
+    audioClicked = Signal(int)  # an audio block, by its number
+    audioMoved = Signal(int, float)  # the block, and the moment it was dragged to
+    audioTrimmed = Signal(int, str, float)  # the block, "start" or "end", and the seconds that side moved
+    audioSoundChanged = Signal(int, object)  # the block, and its new line: (seconds into the block, percent)
+    audioMenuRequested = Signal(int, QPoint)
+    audioDropped = Signal(list, float)  # audio files, and the moment they were dropped at
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -635,12 +916,13 @@ class Timeline(QScrollArea):
         self.strip = Strip(self)
         self.setWidget(self.strip)
         self.setMinimumHeight(self.strip.height() + SCROLLBAR)  # taller when the handle above it is dragged up
-        self.setMaximumHeight(TOP + MAX_BLOCK_HEIGHT + 2 * PADDING + SCROLLBAR)
+        self.setMaximumHeight(TOP + MAX_BLOCK_HEIGHT + AUDIO_ROOM + 2 * PADDING + SCROLLBAR)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.setStyleSheet("QScrollArea { background: transparent; } QWidget { background: transparent; }")
 
-    def set_clips(self, clips, gaps):
+    def set_clips(self, clips, gaps, audio=(), total=0.0):
         self.strip.clips, self.strip.gaps = list(clips), list(gaps)
+        self.strip.audio, self.strip.total = list(audio), total
         self.strip.layout_blocks()
         self.strip.resize(max(self.strip.minimumWidth(), self.viewport().width()), self.strip.height())
 
@@ -648,8 +930,12 @@ class Timeline(QScrollArea):
         self.strip.frames[path] = pictures
         self.strip.update()
 
-    def select(self, clip, gap):
-        self.strip.selected_clip, self.strip.selected_gap = clip, gap
+    def set_peaks(self, file, peaks):
+        self.strip.peaks[file] = peaks
+        self.strip.update()
+
+    def select(self, clip, gap, audio=0):
+        self.strip.selected_clip, self.strip.selected_gap, self.strip.selected_audio = clip, gap, audio
         self.strip.update()
 
     def set_playhead(self, clip, seconds):
@@ -676,6 +962,6 @@ class Timeline(QScrollArea):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.strip.set_block_height(self.height() - SCROLLBAR - TOP - 2 * PADDING)  # the blocks fill the height
+        self.strip.set_block_height(self.height() - SCROLLBAR - TOP - AUDIO_ROOM - 2 * PADDING)  # the blocks fill the height
         self.strip.layout_blocks()
         self.strip.resize(max(self.strip.minimumWidth(), self.viewport().width()), self.strip.height())
