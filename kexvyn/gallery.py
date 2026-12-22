@@ -316,6 +316,26 @@ class Gallery:
         if info:  # an unreadable one is left as it is
             (self.root / item_id / "info.json").write_text(json.dumps(info | changes, indent=2), encoding="utf-8")
 
+    def set_text(self, item_id, title, comments):
+        """An item's title and comments, kept in the list (so its backup has them) and in info.json (so Rebuild finds
+        them). An empty one is left out. The clip or picture itself is not touched."""
+        texts = {"title": title, "comments": comments}
+        with self._lock:
+            data = self.load()
+            item = next((item for item in data["items"] if item["id"] == item_id), None)
+            if item is None:
+                raise ValueError("That item is no longer in the gallery.")
+            info = self.info(item_id)  # an unreadable one is left as it is
+            for entry in (item, info):
+                for name, text in texts.items():
+                    if text.strip():
+                        entry[name] = text
+                    else:
+                        entry.pop(name, None)
+            self._save(data)
+            if len(info) > sum(name in info for name in texts):  # there was a readable one
+                (self.root / item_id / "info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+
     def add_edit(self, item_id, path):
         """Remember an edited version of an item: a file saved from the gallery's copy. Kept in the list
         (gallery.json), so the badges and the Edited filter need no extra reading. One in the item's own
@@ -802,6 +822,9 @@ class Gallery:
         if info.get("made_from"):
             entry["merged"] = True
             entry["made_from"] = info["made_from"]
+        for name in ("title", "comments"):
+            if isinstance(info.get(name), str) and info[name].strip():
+                entry[name] = info[name]
         return entry
 
     def _entry_from_file(self, folder):

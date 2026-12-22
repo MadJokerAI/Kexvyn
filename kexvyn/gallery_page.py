@@ -30,6 +30,7 @@ NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
 NO_SETTINGS = "No settings found in this file"
 VERSION_THUMB = 84  # the height of the pictures in the Versions strip
+TEXT_PAUSE = 600  # ms after the last typing before a title or comments are saved, as on the Notes page
 BADGE_SIZES = (22, 33, 44)  # pixels across: Small, Medium and Large
 # The badges on thumbnails: the ring and the symbol in the Kexvyn logo's colours, until changed in Settings
 BADGE_DEFAULT = {"ring": "#3e88ff", "mark": "#3b82f6", "size": 44}
@@ -343,6 +344,19 @@ class GalleryPage(QObject):
             lambda: copy_text(settings_text(shown_settings(ui.gallerySettingsView)), ui.galleryCopySettingsButton))
         ui.gallerySettingsView.anchorClicked.connect(lambda url: copy_setting(ui.gallerySettingsView, url))
         self.find = FindBar(ui, "gallery", ui.gallerySearchButton, self)
+        # an item's own title and comments: saved after a short pause, as on the Notes page
+        self.pending = None  # typing that isn't saved yet: (gallery, item id, title, comments)
+        self.text_of = None  # (gallery folder, item id) of the item in the two boxes
+        self.borrowed = False  # the prompts shown are the original's, under a picked version
+        self.comments_open = False  # the comments box is folded away until the user opens it
+        self.text_timer = QTimer(self, singleShot=True, interval=TEXT_PAUSE)
+        self.text_timer.timeout.connect(self.save_text_now)
+        for box in (ui.galleryNameEdit, ui.galleryCommentsEdit):
+            box.setAcceptDrops(False)  # files dropped on the page go into the gallery, not as text into a box
+        ui.galleryNameEdit.textEdited.connect(self.text_typed)
+        ui.galleryCommentsEdit.textChanged.connect(self.text_typed)
+        ui.galleryCommentsButton.clicked.connect(lambda: self.open_comments(not self.comments_open))
+        theme.set_icon(ui.galleryCommentsButton, "chevron-up")
         # the ComfyUI settings: "show" (a box under the prompts), "hide", or "expand" (a bar at the bottom that opens upwards)
         self.settings_mode = "show"
         self.sheet = SettingsSheet(ui.galleryDetailCard, "gallerySettingsSheet")
@@ -354,7 +368,7 @@ class GalleryPage(QObject):
         for widget in self.sheet_over:
             widget.installEventFilter(self)  # it keeps its place under the negative prompt's title
         self.sheet.toggled.connect(self.sheet.choose)
-        self.finder = TextFinder([ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView, self.sheet.view],
+        self.finder = TextFinder([ui.galleryCommentsEdit, ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView, self.sheet.view],
                                  self.sheet)
         self.filter = ""  # lower case; with All files, only items whose text has it are shown, from every category
         self.kind = 0  # what All files looks through: 0 every file, 1 images, 2 videos (KINDS)
@@ -406,12 +420,14 @@ class GalleryPage(QObject):
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
                 "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
+                "gallery_comments_open": self.comments_open,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
                 **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()},
                 **{f"gallery_frame_{part}": value for part, value in self.frame.items()}}
 
     def restore(self, data):
         self.divider.set_share(data.get("gallery_prompt_split"))
+        self.open_comments(data.get("gallery_comments_open") is True)
         for kind, look in self.badges.items():
             for part in ("ring", "mark"):
                 colour = data.get(f"{kind}_badge_{part}")
@@ -447,6 +463,7 @@ class GalleryPage(QObject):
         self.refresh()
 
     def shut_down(self):
+        self.save_text_now()
         self.closing = True
         self.picture_timer.stop()
         for task in self.tasks:
@@ -510,6 +527,7 @@ class GalleryPage(QObject):
 
     def change(self, action):
         """Run something that changes the gallery, and show the result. False if it failed."""
+        self.save_text_now()  # before an item can go
         try:
             action()
         except (OSError, ValueError) as exc:
@@ -562,6 +580,7 @@ class GalleryPage(QObject):
 
     def switch_to(self, folder):
         """Show another gallery folder. Nothing in the folder that was shown changes."""
+        self.save_text_now()
         if not (self.gallery and same_folder(self.gallery.root, folder)):
             self.gallery = Gallery(folder)
             self.view, self.selected, self.removed = ("", ""), None, []
@@ -638,6 +657,7 @@ class GalleryPage(QObject):
         if answer != QMessageBox.StandardButton.Yes:
             self.refresh()  # the dropdown goes back to the folder shown
             return
+        self.save_text_now()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             done = self.gallery.rebuild()
@@ -797,19 +817,20 @@ class GalleryPage(QObject):
             info = gallery.details(item) if gallery else {}
             rows = info.get("settings") if isinstance(info.get("settings"), list) else []
             parts = [item["id"], str(item.get("file") or ""), str(info.get("positive") or ""),
-                     str(info.get("negative") or "")]
+                     str(info.get("negative") or ""), str(item.get("title") or ""), str(item.get("comments") or "")]
             settings = [f"{row[0]}\n{row[1]}" for row in rows if isinstance(row, list) and len(row) == 2]
             self.search_texts[key] = "\n".join(parts + settings).casefold()
-            self.shown_texts[key] = (parts[2].casefold(), parts[3].casefold(), "\n".join(settings).casefold())
+            self.shown_texts[key] = (parts[2].casefold(), parts[3].casefold(), "\n".join(settings).casefold(),
+                                     parts[5].casefold())
         return self.search_texts[key]
 
     def matches_in(self, item, term):
         """How many matches the item's boxes would mark, the way the finder counts them."""
         self.search_text(item)
-        positive, negative, settings = self.shown_texts[self.key(item)]
+        positive, negative, settings, comments = self.shown_texts[self.key(item)]
         if self.settings_mode == "hide":
             settings = ""
-        return sum(text.count(term) for text in (positive, negative, settings))
+        return sum(text.count(term) for text in (comments, positive, negative, settings))
 
     def show_settings_as(self, mode):
         """The ComfyUI settings, as chosen in the main Settings: "show", "hide" or "expand"."""
@@ -878,6 +899,10 @@ class GalleryPage(QObject):
 
     def search_selected(self):
         term = self.find.term()
+        # closed comments open for a match in them, and close again afterwards
+        inside = bool(term) and term.casefold() in self.ui.galleryCommentsEdit.toPlainText().casefold()
+        self.ui.galleryCommentsEdit.setVisible(self.comments_open or inside)
+        self.fit_boxes()
         found = self.finder.search(term)
         if self.land_on_last:
             self.land_on_last = False
@@ -940,6 +965,7 @@ class GalleryPage(QObject):
 
     def refresh(self, *_):
         """Read the list again and show it."""
+        self.save_text_now()  # first, or the item would be read back without the last typing
         ui = self.ui
         there = bool(self.gallery) and self.gallery.root.is_dir()
         ui.galleryFolderLabel.setText("No folder chosen" if not self.gallery else
@@ -994,7 +1020,94 @@ class GalleryPage(QObject):
         if self.everywhere:
             root = item.get("root") or (self.gallery.root if self.gallery else "")
             text = f"{Path(root).name} · {text}"
+        title = " ".join(str(item.get("title") or "").split())
+        if title:  # a long one is cut, or its row would get very wide
+            short = self.ui.galleryList.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, 160)
+            text = f"{short} · {text}"
         return text
+
+    @staticmethod
+    def row_tip(item):
+        title = str(item.get("title") or "").strip()
+        return (f"{title}\n" if title else "") + str(item.get("file") or "") + \
+            (f"\nin {item['root']}" if item.get("root") else "")
+
+    # ----- an item's title and comments
+    def show_text(self, item):
+        """Put the item's title and comments in their boxes."""
+        ui = self.ui
+        of = (self.gallery_of(item).root, item["id"]) if item else None
+        if self.pending and of != (self.pending[0].root, self.pending[1]):
+            self.save_text_now()  # the one being left
+        for box in (ui.galleryNameEdit, ui.galleryCommentsEdit, ui.galleryCommentsButton):
+            box.setEnabled(item is not None)
+        if self.pending and of == (self.pending[0].root, self.pending[1]):
+            return  # being typed in: the boxes are newer than the list
+        other, self.text_of = of != self.text_of, of
+        title = str(item.get("title") or "") if item else ""
+        comments = str(item.get("comments") or "") if item else ""
+        if other or ui.galleryNameEdit.text() != title:  # or the cursor would jump
+            ui.galleryNameEdit.setText(title)
+            ui.galleryNameEdit.setCursorPosition(0)  # a long title is read from its start
+        if other or ui.galleryCommentsEdit.toPlainText() != comments:
+            ui.galleryCommentsEdit.blockSignals(True)  # filling it in isn't typing
+            ui.galleryCommentsEdit.setPlainText(comments)
+            ui.galleryCommentsEdit.blockSignals(False)
+        self.mark_comments()
+
+    def text_typed(self, *_):
+        item = self.current()
+        if not item:
+            return
+        ui = self.ui
+        self.pending = self.gallery_of(item), item["id"], ui.galleryNameEdit.text(), ui.galleryCommentsEdit.toPlainText()
+        self.mark_comments()
+        self.text_timer.start()
+
+    def save_text_now(self):
+        """Write the title and comments, if there is typing that isn't saved yet."""
+        self.text_timer.stop()
+        if not self.pending:
+            return
+        (gallery, item_id, title, comments), self.pending = self.pending, None
+        try:
+            gallery.set_text(item_id, title, comments)
+        except (OSError, ValueError) as exc:
+            self.complain(f"The title and comments of {item_id} could not be saved:\n{exc}")
+            return
+        texts = {"title": title if title.strip() else "", "comments": comments if comments.strip() else ""}
+        view = self.ui.galleryList
+        for row in (view.item(number) for number in range(view.count())):
+            item = row.data(ROLE)
+            if item["id"] == item_id and self.gallery_of(item).root == gallery.root:
+                item.update(texts)
+                row.setData(ROLE, item)
+                row.setText(self.row_text(item))
+                row.setToolTip(self.row_tip(item))
+        for item in self.data["items"]:
+            if item["id"] == item_id and self.gallery_of(item).root == gallery.root:
+                item.update(texts)
+                self.search_texts.pop(self.key(item), None)  # searched as it is now
+
+    def open_comments(self, on):
+        """Show or fold away the comments box."""
+        self.comments_open = on
+        self.ui.galleryCommentsEdit.setVisible(on)
+        self.fit_boxes()
+        theme.set_icon(self.ui.galleryCommentsButton, "chevron-down" if on else "chevron-up")
+
+    def fit_boxes(self):
+        """In a small window the prompts and settings give up height for the comments box and the amber note."""
+        ui = self.ui
+        comments = not ui.galleryCommentsEdit.isHidden()
+        for view in (ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView):
+            view.setMinimumHeight(22 if comments and self.borrowed else 36 if comments or self.borrowed else 50)
+
+    def mark_comments(self):
+        """A dot on the button, and the text on the mouse, when there are comments."""
+        text = self.ui.galleryCommentsEdit.toPlainText().strip()
+        self.ui.galleryCommentsButton.setText("Comments •" if text else "Comments")
+        self.ui.galleryCommentsButton.setToolTip(text[:600] or "Write comments about this item")
 
     def fill_tree(self):
         tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
@@ -1041,7 +1154,7 @@ class GalleryPage(QObject):
                 continue
             row = QListWidgetItem(QIcon(blank), self.row_text(item), view)
             row.setData(ROLE, item)
-            row.setToolTip(str(item.get("file") or "") + (f"\nin {item['root']}" if item.get("root") else ""))
+            row.setToolTip(self.row_tip(item))
             self.waiting.append(row)
             if self.key(item) == self.selected:
                 chosen = row
@@ -1195,6 +1308,7 @@ class GalleryPage(QObject):
         if item and item.get("root"):  # found in another gallery folder
             ui.galleryTitle.setText(f"{ui.galleryTitle.text()}   ·   in {Path(item['root']).name}")
         self.item_title = ui.galleryTitle.text()
+        self.show_text(item)
         self.fill_versions(item)
         self.version_picked()  # the buttons, and the Edit button's words, for the item or a picked version
         self.show_made_from_line(info)
@@ -1211,8 +1325,8 @@ class GalleryPage(QObject):
             gallery = self.gallery_of(item)
             info, borrowed = gallery.version_details(item, path) if path else (gallery.details(item), False)
         show_borrowed(ui.galleryVersionNote, (ui.galleryPositiveView, ui.galleryNegativeView), borrowed)
-        for view in (ui.galleryPositiveView, ui.galleryNegativeView, ui.gallerySettingsView):
-            view.setMinimumHeight(36 if borrowed else 50)  # a small window has the room for the note this way
+        self.borrowed = borrowed
+        self.fit_boxes()
         ui.galleryDetailLayout.activate()  # the boxes are in their new places before Settings is put over them
         ui.galleryPositiveView.setPlainText(str(info.get("positive") or ""))
         ui.galleryNegativeView.setPlainText(str(info.get("negative") or ""))

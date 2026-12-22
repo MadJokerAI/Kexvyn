@@ -1578,6 +1578,55 @@ class AppTest(unittest.TestCase):
         self.restart()
         self.assertTrue(self.ui.galleryFindFoldersButton.isChecked())
 
+    def test_gallery_items_have_a_title_and_comments(self):
+        root = self.open_gallery()
+        self.gallery_add(self.picture("plain.png"))
+        self.gallery_add(self.logo)
+        ui, page = self.ui, self.window.gallery
+        ui.galleryList.setCurrentRow(0)
+        first = page.current()["id"]
+        self.assertFalse(ui.galleryCommentsEdit.isVisible())  # folded away
+        ui.galleryNameEdit.setText("Red fox")
+        ui.galleryNameEdit.textEdited.emit("Red fox")  # setText isn't typing, so say it was
+        self.click(ui.galleryCommentsButton)
+        ui.galleryCommentsEdit.setPlainText("try it again with snow")
+        self.assertEqual(ui.galleryCommentsButton.text(), "Comments •")
+        ui.galleryList.setCurrentRow(1)  # leaving the item saves it at once
+        self.assertEqual((ui.galleryNameEdit.text(), ui.galleryCommentsEdit.toPlainText()), ("", ""))
+        for name in ("gallery.json", "gallery.json.bak", f"{first}/info.json"):
+            text = (root / name).read_text(encoding="utf-8")
+            self.assertIn("Red fox", text, name)
+            self.assertIn("with snow", text, name)
+        self.assertTrue(self.rows()[0].startswith("Red fox · "), self.rows())
+        ui.galleryList.setCurrentRow(0)
+        self.assertEqual(ui.galleryNameEdit.text(), "Red fox")
+        # found by a search, in the title and in comments that are folded away
+        self.click(ui.galleryCommentsButton)
+        ui.galleryList.setCurrentRow(1)
+        self.click(ui.gallerySearchButton)
+        ui.galleryFindThisButton.setChecked(False)
+        for word in ("red fox", "snow"):
+            ui.galleryFindEdit.setText(word)
+            self.assertEqual(len(self.rows()), 1, word)
+        self.assertTrue(ui.galleryCommentsEdit.isVisible())
+        self.click(ui.galleryFindCloseButton)
+        self.assertFalse(ui.galleryCommentsEdit.isVisible())
+        # Rebuild finds them again in info.json when the list and its backup are gone
+        (root / "gallery.json").unlink()
+        (root / "gallery.json.bak").unlink()
+        page.gallery.rebuild()
+        item = next(item for item in page.gallery.load()["items"] if item["id"] == first)
+        self.assertEqual((item["title"], item["comments"]), ("Red fox", "try it again with snow"))
+        # emptied boxes leave nothing behind
+        page.refresh()
+        ui.galleryList.setCurrentRow(0)
+        ui.galleryNameEdit.setText("")
+        ui.galleryNameEdit.textEdited.emit("")
+        ui.galleryCommentsEdit.setPlainText("")
+        page.save_text_now()
+        self.assertNotIn("title", (root / "gallery.json").read_text(encoding="utf-8"))
+        self.assertNotIn("comments", (root / first / "info.json").read_text(encoding="utf-8"))
+
     def open_gallery(self, folder="gallery"):
         root = self.dir / folder
         root.mkdir(exist_ok=True)
@@ -2748,7 +2797,8 @@ class AppTest(unittest.TestCase):
                     self.assertIsNone(line.share)
                     self.drag_divider(line, -20 - 5 * number)
                     self.assertAlmostEqual(line.positive.height(), first[0] - 20 - 5 * number, delta=3)
-                    self.assertAlmostEqual(line.positive.height() + line.negative.height(), sum(first), delta=3)
+                    # 8: on the Gallery page the first drag also gives Settings its own fixed part, a few pixels off
+                    self.assertAlmostEqual(line.positive.height() + line.negative.height(), sum(first), delta=8)
                     self.assertGreater(line.geometry().center().y(), line.positive.geometry().bottom())  # it follows
                     self.drag_divider(line, -5000)  # never smaller than its smallest
                     self.assertAlmostEqual(line.positive.height(), line.positive.minimumHeight(), delta=2)
