@@ -12,7 +12,7 @@ from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPoint, QPoin
 from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
-                               QSizePolicy, QMenu, QStyledItemDelegate, QTreeWidgetItem)
+                               QSizePolicy, QLabel, QMenu, QStyledItemDelegate, QTreeWidgetItem, QWidget)
 
 from . import comfy, icons, menus, theme
 from .find import FindBar, TextFinder
@@ -441,7 +441,48 @@ class GalleryPage(QObject):
         self.drag_from = None  # where the mouse was pressed on a thumbnail, to drag the file out
         ui.galleryList.viewport().installEventFilter(self)
         RowWheel(ui.galleryList)
+        self.set_up_details_drop()
         self.refresh()
+
+    # ----- files dropped on the selected item's details
+    def set_up_details_drop(self):
+        card = self.ui.galleryDetailCard
+        for inside in card.findChildren(QWidget):
+            inside.setAcceptDrops(False)  # or a box would take the drop for itself
+        card.setAcceptDrops(True)
+        card.installEventFilter(self)
+        self.drop_mark = QLabel(card)  # covers the details while files are held over them
+        self.drop_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop_mark.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.drop_mark.setStyleSheet("background: rgba(30, 58, 138, 215); color: #ffffff; border: 2px dashed #93c5fd;"
+                                     " border-radius: 14px; font-size: 18px; font-weight: bold;")
+        self.drop_mark.hide()
+
+    def drag_on_details(self, event):
+        """Files held over the details are added to the selected item, like its + To item button does. With nothing
+        selected they become new items, as anywhere else on the page. An item dragged from the Gallery is ignored."""
+        kind = event.type()
+        if kind == QEvent.Type.DragLeave:
+            self.drop_mark.hide()
+            return True
+        data = event.mimeData()
+        paths = [url.toLocalFile() for url in data.urls() if url.isLocalFile()]
+        if not paths or data.hasFormat(GALLERY_DRAG):
+            event.ignore()
+            return True
+        event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are
+        event.accept()
+        item = self.current()
+        if kind == QEvent.Type.Drop:
+            self.drop_mark.hide()
+            # not inside the drop itself: a window that opens would freeze the program the files came from
+            QTimer.singleShot(0, self, (lambda: self.add_to(item, paths)) if item else (lambda: self.add(paths)))
+        elif item:
+            self.drop_mark.setText(f"Add to {item['id']}")
+            self.drop_mark.setGeometry(self.ui.galleryDetailCard.rect())
+            self.drop_mark.raise_()
+            self.drop_mark.show()
+        return True
 
     # ----- remembered between runs
     def save(self):
@@ -524,6 +565,10 @@ class GalleryPage(QObject):
         self.version_temp.cleanup()
 
     def eventFilter(self, watched, event):
+        if watched is self.ui.galleryDetailCard:
+            if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.DragLeave, QEvent.Type.Drop):
+                return self.drag_on_details(event)
+            return False
         kind = event.type()
         if watched in self.sheet_over:
             if kind in (QEvent.Type.Resize, QEvent.Type.Move):
@@ -1586,14 +1631,17 @@ class GalleryPage(QObject):
         self.changed.emit()
 
     def add_to_item(self):
-        """+ To item: other clips or pictures, copied into the selected item, in the background."""
+        """+ To item: choose other clips or pictures for the selected item."""
         item = self.current()
-        gallery = self.gallery_of(item) if item else None
-        if gallery is None:
-            return
-        paths, _ = QFileDialog.getOpenFileNames(self.ui, f"Add files to {item['id']}", "", FILTER)
+        if item:
+            paths, _ = QFileDialog.getOpenFileNames(self.ui, f"Add files to {item['id']}", "", FILTER)
+            self.add_to(item, paths)
+
+    def add_to(self, item, paths):
+        """Copy other clips or pictures into an item, in the background."""
+        gallery = self.gallery_of(item)
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
-        if not paths:
+        if gallery is None or not paths:
             return
         self.save_text_now()
         key, item_id = self.key(item), item["id"]

@@ -39,9 +39,9 @@ def draw_off_screen():
 draw_off_screen()
 
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QWidget
 
 from kexvyn import feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
@@ -1892,6 +1892,54 @@ class AppTest(unittest.TestCase):
         for size, button in ((100, ui.galleryMediumButton), (170, ui.galleryCustomButton), (130, ui.galleryCustomButton)):
             page.restore_size({"gallery_thumb": size})
             self.assertTrue(button.isChecked(), size)
+
+    def test_files_dropped_on_the_details_join_the_item(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.open_gallery()
+        self.gallery_add(self.picture("a.png"))
+        card, other = ui.galleryDetailCard, self.picture("other.png")
+        self.assertTrue(card.acceptDrops())
+        self.assertEqual([w.objectName() for w in card.findChildren(QWidget) if w.acceptDrops()], [])
+
+        def drag(kind, mime):
+            args = (Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            point = QPointF(20, 20)
+            event = {QEvent.Type.DragEnter: lambda: QDragEnterEvent(point.toPoint(), *args),
+                     QEvent.Type.Drop: lambda: QDropEvent(point, *args)}[kind]()
+            event.ignore()
+            QApplication.sendEvent(card, event)
+            return event.isAccepted()
+
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(other))])
+        ui.galleryList.setCurrentRow(0)
+        self.assertTrue(drag(QEvent.Type.DragEnter, mime))
+        self.assertEqual((page.drop_mark.isHidden(), page.drop_mark.text()), (False, "Add to 0001"))
+        self.assertEqual(page.drop_mark.size(), card.size())
+        QApplication.sendEvent(card, QDragLeaveEvent())
+        self.assertTrue(page.drop_mark.isHidden())
+        drag(QEvent.Type.DragEnter, mime)
+        self.assertTrue(drag(QEvent.Type.Drop, mime))
+        QTest.qWait(50)
+        self.gallery_idle()
+        self.assertTrue(page.drop_mark.isHidden())
+        self.assertEqual([p.name for p in (root / "0001" / "versions").iterdir()], ["other.png"])
+        self.assertEqual(self.rows(), ["0001"])
+        # an item dragged from the Gallery itself is ignored
+        own = QMimeData()
+        own.setUrls([QUrl.fromLocalFile(str(other))])
+        own.setData(gallery_page.GALLERY_DRAG, b"1")
+        self.assertFalse(drag(QEvent.Type.DragEnter, own))
+        self.assertTrue(page.drop_mark.isHidden())
+        # nothing selected: a new item, as anywhere else on the page
+        ui.galleryList.setCurrentRow(-1)
+        self.assertTrue(drag(QEvent.Type.DragEnter, mime))
+        self.assertTrue(page.drop_mark.isHidden())
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            drag(QEvent.Type.Drop, mime)
+            QTest.qWait(50)
+        self.gallery_idle()
+        self.assertEqual(self.rows(), ["0001", "0002"])
 
     def test_gallery_models_and_loras(self):
         ui = self.ui
