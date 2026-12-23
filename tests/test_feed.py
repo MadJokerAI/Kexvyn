@@ -259,7 +259,11 @@ class FeedTest(unittest.TestCase):
         self.select("fox.png")
         self.assertEqual(self.f.feedTitle.text(), "fox.png")
         self.assertTrue(self.f.feedMeta.text().startswith("output   ·   "))
-        self.assertRegex(self.f.feedMeta.text(), r" [KM]B   ·   \d+ × \d+")  # its resolution, after its size
+        # as in the Gallery: the picture, then its resolution, then Positive
+        self.assertRegex(self.f.feedFacts.text(), r"^\d+ × \d+$")
+        QApplication.processEvents()
+        tops = [part.y() for part in (self.f.feedFileButtons, self.f.feedPreview, self.f.feedFacts, self.f.feedPositiveLabel)]
+        self.assertEqual(tops, sorted(tops))
         self.assertEqual(self.f.feedPositiveView.toPlainText(), "a red fox, {snow}")
         self.assertEqual(self.f.feedNegativeView.toPlainText(), "blurry")
         self.assertIsNotNone(self.f.feedPreview.pixmap())

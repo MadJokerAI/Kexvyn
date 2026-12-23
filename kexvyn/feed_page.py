@@ -992,6 +992,7 @@ class FeedPage(QObject):
             ui.feedTitle.setToolTip("")
             ui.feedTitleTick.hide()
             ui.feedMeta.setText("")
+            ui.feedFacts.setText("")
             ui.feedPositiveView.setPlainText("")
             ui.feedNegativeView.setPlainText("")
             for view in (ui.feedPositiveView, ui.feedNegativeView):
@@ -1009,11 +1010,11 @@ class FeedPage(QObject):
             parts.append(Path(root).name + ("" if same_folder(inside, root) else f" / {inside.relative_to(root)}"))
             parts.append(strftime("%Y-%m-%d %H:%M", localtime(changed)))
             parts.append(f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} KB")
-        parts += filter(None, [shapes.facts(path)])
         where = self.where(path)
         if where:
             parts.append(f"In the gallery: {where}")
         ui.feedMeta.setText("   ·   ".join(parts))
+        ui.feedFacts.setText(shapes.facts(path))
         positive, negative, settings = self.read_prompt(path)
         self.show_rows(settings, "No settings found in this file")
         ui.feedPositiveView.setPlainText(positive)

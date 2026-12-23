@@ -294,15 +294,6 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
       <property name="rightMargin"><number>14</number></property>
       <property name="bottomMargin"><number>14</number></property>
       <item>
-       <widget class="QLabel" name="feedPreview">
-        <property name="toolTip"><string>Double-click to open it</string></property>
-        <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
-        <property name="maximumSize"><size><width>16777215</width><height>200</height></size></property>
-        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
-        <property name="text"><string/></property>
-       </widget>
-      </item>
-      <item>
        <layout class="QHBoxLayout" name="feedTitleLayout" stretch="0,1">
         <property name="spacing"><number>6</number></property>
         <item>
@@ -402,6 +393,28 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected { background: #1e3a8
         </widget>
        </item>
        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedPreview">
+        <property name="toolTip"><string>Double-click to open it</string></property>
+        <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>200</height></size></property>
+        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+        <property name="text"><string/></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="feedFacts">
+        <property name="text">
+         <string/>
+        </property>
+        <property name="toolTip">
+         <string>Resolution, and for a clip its length</string>
+        </property>
+        <property name="muted" stdset="0">
+         <bool>true</bool>
+        </property>
        </widget>
       </item>
       <item>
