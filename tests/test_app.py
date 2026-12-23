@@ -2045,6 +2045,20 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002 - 2s"])
         self.assertEqual(self.ui.gallerySizeSlider.value(), 160)
 
+    def test_the_file_list_keeps_its_height_on_every_tab(self):
+        tabs, app = self.ui.settingsTabs, QApplication.instance()
+        for size in ((1100, 700), (1280, 760), (1920, 1030)):
+            self.ui.resize(*size)
+            heights = set()
+            for index in range(tabs.count()):
+                if tabs.isTabVisible(index):
+                    tabs.setCurrentIndex(index)
+                    app.processEvents()
+                    app.processEvents()
+                    heights.add((self.ui.fileList.height(), tabs.height()))
+            self.assertEqual(len(heights), 1, f"{size}: {heights}")
+        self.assertLessEqual(self.ui.minimumSizeHint().height(), 700)
+
     def test_wider_fonts_still_fit_the_smallest_window(self):  # as on Linux
         ui, app = self.ui, QApplication.instance()
         before = app.font()

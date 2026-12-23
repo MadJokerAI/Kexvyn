@@ -2293,6 +2293,9 @@ class MainWindow(QObject):
             ui.layout().invalidate()
             return ui.minimumSizeHint().width()
 
+        # The tabs are as high on every tab. Without this, the tabs that can scroll shrink a little in a small window,
+        # and the file list above them changes height from tab to tab
+        ui.settingsTabs.setMinimumHeight(ui.settingsTabs.sizeHint().height())
         for padding in (5, 3, 1):
             if smallest_width() <= 1100:
                 break
