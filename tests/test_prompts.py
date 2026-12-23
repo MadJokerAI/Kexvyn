@@ -487,7 +487,8 @@ class PromptsTest(unittest.TestCase):
         self.assertTrue(Path(first).is_file())  # copied, not moved
         # several: the same texts go together, files without any get their own; typing and the search don't get in the way
         self.fill("Mine", "typed just before")
-        self.ui.promptsSearchEdit.setText("typed")
+        self.page.search_bar.open()
+        self.ui.promptsFindEdit.setText("typed")
         files = [self.with_prompts("b.png", "a hill", ""), self.with_prompts("c.png", "a hill", ""),
                  str(self.picture("d.png")), str(self.picture("e.png"))]
         self.page.new_from_files([*files, str(self.dir / "gone.png")])
@@ -792,9 +793,10 @@ class PromptsTest(unittest.TestCase):
         self.assertTrue(self.drag(2))  # onto the category itself: out of the subcategory
         self.assertEqual(self.placed()["Cat"], ("Places", ""))
         choose(sub_combo, "Sea")
-        self.ui.promptsSearchEdit.setText("sea")
+        self.page.search_bar.open()
+        self.ui.promptsFindEdit.setText("sea")
         self.assertEqual(self.cards(), ["Cat", "Harbour"])
-        self.ui.promptsSearchEdit.clear()
+        self.page.search_bar.close()
         choose(combo, "Uncategorized")
         self.assertEqual((self.placed()["Cat"], sub_combo.isEnabled()), (("", ""), False))
         self.assertEqual(self.messages, [])
@@ -820,7 +822,8 @@ class PromptsTest(unittest.TestCase):
 
     def test_search(self):
         self.three()
-        search = self.ui.promptsSearchEdit
+        search = self.ui.promptsFindEdit
+        self.page.search_bar.open()
         self.pick(2)
         search.setText("NO cat")  # the negative prompt too, in every category
         self.assertEqual((self.cards(), self.categories()), (["Cat"], ["All (1)", "Uncategorized (1)", "Places (0)"]))
@@ -837,11 +840,36 @@ class PromptsTest(unittest.TestCase):
         self.page.add_files([str(self.picture())])
         self.assertEqual((self.page.prompt.title, self.page.prompt.files), ("Other", ["idea å.png"]))
         self.click(self.ui.newPromptButton)
-        self.assertEqual((search.text(), self.page.prompt.category), ("", "Places"))
+        self.assertEqual((self.ui.promptsFindBar.isHidden(), self.page.prompt.category), (True, "Places"))
         self.click(self.ui.promptDeleteButton)
         self.pick(1)
         self.click(self.ui.promptUndoButton)  # put back in another category than the one shown: All
         self.assertEqual((self.page.view, self.page.prompt.category), (None, "Places"))
+
+    def test_search_this_prompt_and_on_to_the_next(self):
+        self.three()
+        ui, page = self.ui, self.page
+        page.search_bar.open()
+        self.assertTrue(ui.promptsFindAllButton.isChecked())
+        self.pick(0)
+        self.fill(page.prompt.title, "sun and sea", "no sun")
+        title, cards = page.prompt.title, self.cards()
+        # This prompt: the list stays, and the matches in the open one are stepped through
+        self.click(ui.promptsFindThisButton)
+        ui.promptsFindEdit.setText("sun")
+        self.assertEqual((self.cards(), ui.promptsFindCount.text()), (cards, "Match 1 of 2"))
+        self.click(ui.promptsFindNextButton)
+        self.assertEqual((page.prompt.title, ui.promptsFindCount.text()), (title, "Match 2 of 2"))
+        ui.promptsFindEdit.setText(title)  # only in the title
+        self.assertEqual(ui.promptsFindCount.text(), "Found outside the prompts")
+        # All categories: after the last match, Next goes on to the next prompt
+        self.click(ui.promptsFindAllButton)
+        ui.promptsFindEdit.setText("a")
+        self.assertGreater(len(self.cards()), 1)
+        first = page.prompt.folder
+        for _ in range(len(page.finder.matches) or 1):
+            self.click(ui.promptsFindNextButton)
+        self.assertNotEqual(page.prompt.folder, first)
 
 
 if __name__ == "__main__":

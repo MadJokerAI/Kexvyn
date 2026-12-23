@@ -1,4 +1,4 @@
-"""The find bar (Ctrl+F) on the Metadata, Gallery and Projects pages. Layout: the *FindBar frames in the .ui files.
+"""The find bar (Ctrl+F) on the Metadata, Gallery, Projects and Prompts pages. Layout: the *FindBar frames in the .ui files.
 It is opened by the search button in the top row (app.py)."""
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor

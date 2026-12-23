@@ -3607,7 +3607,8 @@ class AppTest(unittest.TestCase):
         page.add_setting()
         page.ui.promptSettingsTable.item(0, 0).setText("sampler")
         page.ui.promptSettingsTable.item(0, 1).setText("euler")
-        window.prompts.ui.promptsSearchEdit.setText("castle euler")
+        page.search_bar.open()
+        page.ui.promptsFindEdit.setText("castle euler")
         self.assertEqual((marked(page.ui.promptPositiveEdit), marked(page.ui.promptNegativeEdit)), (["castle"], ["castle"]))
         self.assertTrue(found(page.ui.promptSettingsButton))
         self.assertIsNotNone(page.ui.promptSettingsTable.item(0, 1).data(Qt.ItemDataRole.BackgroundRole))
@@ -3617,7 +3618,7 @@ class AppTest(unittest.TestCase):
             ui.resize(1300, 800)
             QTest.qWait(500)
             ui.grab().save(sys.argv[1])
-        page.ui.promptsSearchEdit.clear()
+        page.search_bar.close()
         self.assertEqual((marked(page.ui.promptPositiveEdit), found(page.ui.promptSettingsButton)), ([], False))
 
         bar, projects_page = window.projects, window.projects_page
@@ -6243,9 +6244,8 @@ class AppTest(unittest.TestCase):
         self.assertTrue(ui.galleryFindBar.isHidden())
         self.assertFalse(ui.topSearchButton.isChecked())
         self.assertEqual(len(self.rows()), 3)  # and the whole list is back
-        # Notes & Ideas and Prompts have their field already: the cursor goes there
-        for button, page, field in ((ui.notesPageButton, self.window.notes, "notesSearchEdit"),
-                                    (ui.promptsPageButton, self.window.prompts, "promptsSearchEdit")):
+        # Notes & Ideas has its field already: the cursor goes there
+        for button, page, field in ((ui.notesPageButton, self.window.notes, "notesSearchEdit"),):
             with patch.object(type(page), "shown", lambda self: None):  # no question about a folder
                 button.click()
             edit = getattr(page.ui, field)

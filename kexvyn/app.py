@@ -545,6 +545,7 @@ class MainWindow(QObject):
         self.prompt_find.toggled.connect(self.show_search_button)
         self.gallery.find.toggled.connect(self.show_search_button)
         self.projects_page.find.toggled.connect(self.show_search_button)
+        self.prompts.search_bar.toggled.connect(self.show_search_button)
         self.show_search_button()
         self.show_gallery_tools()
         self.fit_page_buttons()
@@ -2265,13 +2266,13 @@ class MainWindow(QObject):
         """The find bar of the page shown, or None."""
         page = self.ui.pages.currentWidget()
         return {self.ui.metadataPage: self.prompt_find, self.ui.galleryPage: self.gallery.find,
-                self.projects_page.ui: self.projects_page.find}.get(page)
+                self.projects_page.ui: self.projects_page.find,
+                self.prompts.ui: self.prompts.search_bar}.get(page)
 
     def search_field(self):
         """The search field above the list of the page shown, or None."""
         page = self.ui.pages.currentWidget()
         return {self.notes.ui: self.notes.ui.notesSearchEdit,
-                self.prompts.ui: self.prompts.ui.promptsSearchEdit,
                 self.audio_page.ui: self.audio_page.ui.audioSearchEdit}.get(page)
 
     def open_find(self):
@@ -2295,6 +2296,7 @@ class MainWindow(QObject):
         self.prompt_find.close()
         self.gallery.find.close()
         self.projects_page.find.close()
+        self.prompts.search_bar.close()
         self.show_search_button()
         self.show_gallery_tools()
 

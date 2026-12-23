@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHe
 from . import comfy, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList  # noqa: F401
+from .find import FindBar, TextFinder
 from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
 from .notes_page import SAVE_PAUSE, when
@@ -70,10 +71,12 @@ class PromptsPage(CategoryList, QObject):
         self.widths = ""  # where the divider was left, as Qt writes it down
 
         self.boxes = (ui.promptTitleEdit, ui.promptPositiveEdit, ui.promptNegativeEdit)
+        self.search_bar = FindBar(ui, "prompts", self)  # the search row, as in the Gallery
+        self.finder = TextFinder([ui.promptPositiveEdit, ui.promptNegativeEdit], each_word=True)
         ui.promptTitleEdit.textEdited.connect(self.typed)
         for box in (ui.promptPositiveEdit, ui.promptNegativeEdit):
             box.textChanged.connect(self.typed)
-        for box in (*self.boxes, ui.promptsSearchEdit):
+        for box in (*self.boxes, ui.promptsFindEdit):
             box.setAcceptDrops(False)  # files dropped on the page go into the prompt (app.py), not as text into a box
         for button, box in ((ui.promptPositiveCopy, ui.promptPositiveEdit), (ui.promptNegativeCopy, ui.promptNegativeEdit)):
             theme.set_icon(button, "copy", "#8b93a3")
@@ -83,7 +86,9 @@ class PromptsPage(CategoryList, QObject):
                                ui.renamePromptCategoryButton, ui.deletePromptCategoryButton)
         ui.promptCategoryCombo.activated.connect(self.category_picked)
         ui.promptSubcategoryCombo.activated.connect(self.subcategory_picked)
-        ui.promptsSearchEdit.textChanged.connect(self.search)
+        self.search_bar.changed.connect(self.find_changed)
+        self.search_bar.stepped.connect(self.step_search)
+        ui.promptsFindAllButton.toggled.connect(lambda _on: self.find_changed())
         ui.newPromptButton.clicked.connect(self.new)
         ui.promptDeleteButton.clicked.connect(self.delete)
         ui.promptUndoButton.clicked.connect(self.undo_delete)
@@ -265,7 +270,7 @@ class PromptsPage(CategoryList, QObject):
         """A new, empty prompt, shown to write in. Returns it, or None when there is no folder for it."""
         if not self.ask_where():
             return None
-        self.ui.promptsSearchEdit.clear()  # or the new prompt could be hidden by the search
+        self.search_bar.close()  # or the new prompt could be hidden by the search
         try:
             prompt = prompts.new_prompt(self.chosen)
             if self.view and self.view[0]:  # made while looking at a category: it goes there
@@ -322,7 +327,7 @@ class PromptsPage(CategoryList, QObject):
         finally:
             QApplication.restoreOverrideCursor()
         if made:
-            self.ui.promptsSearchEdit.clear()
+            self.search_bar.close()
             self.view = self.view_before = None  # All, so the new one is seen when the page is opened
             newest = list(made.values())[-1]
             self.reload(newest.folder)
@@ -375,7 +380,7 @@ class PromptsPage(CategoryList, QObject):
             self.show_buttons()
             return
         self.say(f"Put “{name[:40]}” back" + ("" if back.parent == Path(self.chosen) else " in its old folder"))
-        self.ui.promptsSearchEdit.clear()
+        self.search_bar.close()
         prompt = prompts.load(back)
         if prompt and not self.in_view(prompt):
             self.view = None  # All, so it is seen
@@ -460,12 +465,42 @@ class PromptsPage(CategoryList, QObject):
         self.fill_files()
         self.mark_search()
 
+    # ----- the search row
+    def find_changed(self, *_):
+        """All categories: only the matching prompts are shown. This prompt: the list stays, its matches are marked."""
+        everywhere = self.ui.promptsFindAllButton.isChecked()
+        self.search(self.search_bar.term() if everywhere else "")
+        self.mark_search()
+
+    def show_search_count(self):
+        term = self.search_bar.term()
+        text, found = self.finder.position()
+        if not found and self.prompt and self.prompt.matches(term):
+            text, found = "Found outside the prompts", True  # in its title, category, settings or a file name
+        self.search_bar.show_count(text if term else "", found)
+
+    def step_search(self, direction):
+        """The next or previous match. In All categories, on from one prompt to the next."""
+        cards = self.ui.promptsList
+        inside = 0 <= self.finder.index + direction < len(self.finder.matches)
+        if self.search_bar.term() and self.ui.promptsFindAllButton.isChecked() and not inside and cards.count() > 1:
+            cards.setCurrentRow((cards.currentRow() + direction) % cards.count())  # its matches are marked
+            if direction < 0:
+                self.finder.go_to(-1)
+        else:
+            self.finder.step(direction)
+        self.show_search_count()
+
     def mark_search(self):
         """Colour what is searched for in the title, the prompts and the settings."""
-        ui, words = self.ui, self.words.split()
+        ui, words = self.ui, self.search_bar.term().split()
         title, positive, negative = self.boxes
         highlight.widget(title, highlight.has(words, title.text()))
-        highlight.boxes(words, positive, negative)
+        if positive.hasFocus() or negative.hasFocus():  # typing there: the cursor stays where it is
+            highlight.boxes(words, positive, negative)
+        else:
+            self.finder.search(self.search_bar.term())
+            self.show_search_count()
         highlight.cells(words, ui.promptSettingsTable)
         # the settings may be folded away: their button says a match is in there
         highlight.widget(ui.promptSettingsButton,
