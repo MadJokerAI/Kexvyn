@@ -133,6 +133,7 @@ VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then 
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
 REBUILD_FOLDER = "\0rebuild"  # the entry above it
+ADD_FOLDER = "\0add"  # the entry under the folders
 
 
 def same_folder(a, b):
@@ -660,7 +661,7 @@ class GalleryPage(QObject):
 
     # ----- folder
     def choose_folder(self, _clicked=False, window=None):
-        """Add, Folder: a new gallery folder joins the list and is shown. window: the one asking, when it isn't this page."""
+        """Add folder: a new gallery folder joins the list and is shown. window: the one asking, when it isn't this page."""
         start = str(self.gallery.root.parent) if self.gallery else ""
         folder = QFileDialog.getExistingDirectory(window or over(self.ui), "Add a gallery folder", start)
         if folder:
@@ -704,7 +705,8 @@ class GalleryPage(QObject):
         self.changed.emit()
 
     def show_folders(self):
-        """The folder dropdown: each gallery folder by its name, then a way to take the shown one off the list."""
+        """The folder dropdown: each gallery folder by its name, then a way to add one, and to rebuild the shown one
+        or take it off the list."""
         combo = self.ui.galleryFolderCombo
         combo.blockSignals(True)
         combo.clear()
@@ -720,14 +722,14 @@ class GalleryPage(QObject):
         shown = self.listed(self.gallery.root) if self.gallery else None
         if shown:
             combo.setCurrentIndex(self.folders.index(shown))
-            combo.insertSeparator(combo.count())
             name = combo.currentText().split('  (')[0]
+        if self.folders:
+            combo.insertSeparator(combo.count())
+        combo.addItem("Add folder…", ADD_FOLDER)
+        if shown:
             if self.gallery.root.is_dir():
                 combo.addItem(f"Rebuild “{name}”…", REBUILD_FOLDER)
             combo.addItem(f"Remove “{name}” from the list…", REMOVE_FOLDER)
-        if not self.folders:
-            combo.addItem("No folders yet")
-        combo.setEnabled(bool(self.folders))
         metrics = combo.view().fontMetrics()
         widest = max((metrics.horizontalAdvance(f"{combo.itemText(i)}{combo.itemData(i, FOLDER_ROLE) or ''}") + 50
                       for i in range(combo.count())), default=0)
@@ -739,7 +741,10 @@ class GalleryPage(QObject):
 
     def folder_picked(self, index):
         picked = self.ui.galleryFolderCombo.itemData(index)
-        if picked == REMOVE_FOLDER:
+        if picked == ADD_FOLDER:
+            self.choose_folder()
+            self.show_folders()  # also when cancelled: the dropdown goes back to the folder shown
+        elif picked == REMOVE_FOLDER:
             self.remove_folder()
         elif picked == REBUILD_FOLDER:
             self.rebuild_folder()
@@ -752,7 +757,7 @@ class GalleryPage(QObject):
         answer = QMessageBox.question(
             self.ui, "Remove from the list",
             f"Take this folder off the gallery list?\n\n{shown}\n\n"
-            "Nothing is deleted: its files and gallery stay in the folder, and you can add it again with Add, Folder.")
+            "Nothing is deleted: its files and gallery stay in the folder, and you can add it again with “Add folder…” in this list.")
         if answer != QMessageBox.StandardButton.Yes:
             self.refresh()  # the dropdown goes back to the folder shown
             return

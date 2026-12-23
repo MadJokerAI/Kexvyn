@@ -1658,14 +1658,24 @@ class AppTest(unittest.TestCase):
     def test_several_gallery_folders(self):
         ui = self.ui
         self.click(ui.galleryPageButton)
-        self.assertEqual(self.folder_choices(), ["No folders yet"])
-        self.assertFalse(ui.galleryFolderCombo.isEnabled())
+        self.assertEqual(self.folder_choices(), ["Add folder…"])
+        # cancelled: nothing changes. Then a folder is picked
+        with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: ""):
+            self.pick_folder_choice("Add folder…")
+        self.assertEqual(self.folder_choices(), ["Add folder…"])
+        first = self.dir / "First"
+        first.mkdir()
+        with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(first)):
+            self.pick_folder_choice("Add folder…")
+        self.assertEqual(ui.galleryFolderCombo.toolTip(), str(first))
+        with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
+            self.pick_folder_choice("Remove “First” from the list…")
         cats = self.open_gallery("Cats")
         self.gallery_add(self.logo)
         self.assertEqual(len(self.rows()), 1)
         dogs = self.open_gallery("Dogs")
         self.assertEqual(self.rows(), [])
-        self.assertEqual(self.folder_choices(), ["Cats", "Dogs", "", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
+        self.assertEqual(self.folder_choices(), ["Cats", "Dogs", "", "Add folder…", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
         self.assertEqual(ui.galleryFolderCombo.currentText(), "Dogs")
         self.assertEqual(ui.galleryFolderCombo.toolTip(), str(dogs))
         # switching shows the other folder's gallery
@@ -1691,12 +1701,12 @@ class AppTest(unittest.TestCase):
         self.assertEqual((self.folder_choices()[:2], self.ui.galleryFolderCombo.currentText()), (["Cats", "Dogs"], "Cats"))
         with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
             self.pick_folder_choice("Remove “Cats” from the list…")
-        self.assertEqual(self.folder_choices(), ["Dogs", "", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
+        self.assertEqual(self.folder_choices(), ["Dogs", "", "Add folder…", "Rebuild “Dogs”…", "Remove “Dogs” from the list…"])
         self.assertEqual(self.ui.galleryFolderCombo.toolTip(), str(dogs))  # the next one is shown
         self.assertTrue(any(cats.iterdir()))  # its files stay
         with patch.object(gallery_page.QMessageBox, "question", lambda *a: gallery_page.QMessageBox.StandardButton.Yes):
             self.pick_folder_choice("Remove “Dogs” from the list…")
-        self.assertEqual((self.folder_choices(), self.ui.galleryFolderCombo.toolTip()), (["No folders yet"], "No folder chosen"))
+        self.assertEqual((self.folder_choices(), self.ui.galleryFolderCombo.toolTip()), (["Add folder…"], "No folder chosen"))
         self.assertFalse(self.window.gallery.add_file_action.isEnabled())
 
     def test_the_gallerys_controls_in_the_top_row(self):
@@ -1746,7 +1756,7 @@ class AppTest(unittest.TestCase):
         self.ui.close()
         self.state_file.write_text(json.dumps({"gallery": str(old)}), encoding="utf-8")
         self.open_window()
-        self.assertEqual(self.folder_choices(), ["Old gallery", "", "Rebuild “Old gallery”…", "Remove “Old gallery” from the list…"])
+        self.assertEqual(self.folder_choices(), ["Old gallery", "", "Add folder…", "Rebuild “Old gallery”…", "Remove “Old gallery” from the list…"])
 
     def test_search_all_gallery_folders(self):
         ui = self.ui
