@@ -285,6 +285,7 @@ class FeedPage(QObject):
         self.viewer_prompt = False  # the viewer's Prompt panel is open
         self.viewer_settings = False  # and its Settings part
         self.viewer_split = None  # and where the line between its prompts was dragged to
+        self.viewer_top_bar = True  # its row of buttons at the top is shown
         self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
         self.viewer_side = SIDE_CENTER  # where it opens: one of the SIDE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
@@ -415,6 +416,7 @@ class FeedPage(QObject):
                 "viewer_again": self.viewer_again,
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
                 "viewer_settings": self.viewer_settings, "viewer_prompt_split": self.viewer_split,
+                "viewer_top_bar": self.viewer_top_bar,
                 "feed_prompt_split": self.divider.share,
                 "viewer_volume": self.viewer_volume, "viewer_volume_start": self.viewer_volume_start,
                 "viewer_end_sound": self.end_sound.name, "viewer_end_volume": self.end_sound.volume,
@@ -465,6 +467,8 @@ class FeedPage(QObject):
         self.viewer_split = data.get("viewer_prompt_split")  # checked by the divider when the viewer opens
         if isinstance(data.get("viewer_settings"), bool):
             self.viewer_settings = data["viewer_settings"]
+        if isinstance(data.get("viewer_top_bar"), bool):
+            self.viewer_top_bar = data["viewer_top_bar"]
         if isinstance(data.get("viewer_sound"), bool):
             self.viewer_sound = self.viewer_sound_start = data["viewer_sound"]
         if data.get("viewer_end_sound") in SOUNDS:

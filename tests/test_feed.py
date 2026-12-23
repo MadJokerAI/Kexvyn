@@ -1218,6 +1218,35 @@ class FeedTest(unittest.TestCase):
         self.assertFalse(any("deleted file" in text for text in texts) or "Delete" in texts)
         window.close()
 
+    def test_viewer_top_bar_can_be_hidden(self):
+        def move():
+            where = QPointF(60, 50)
+            QApplication.sendEvent(v.canvas, QMouseEvent(
+                QEvent.Type.MouseMove, where, QPointF(v.canvas.mapToGlobal(where.toPoint())),
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+        self.picture("a.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.select("a.png")
+        self.feed.open_viewer()
+        v = self.feed.viewer
+        self.assertTrue(v.top.isVisible())
+        self.click(v.hide_bar_button)
+        self.assertFalse(v.top.isVisible() or v.show_bar_button.isVisible())
+        self.assertFalse(self.feed.save()["viewer_top_bar"])
+        move()
+        self.assertTrue(v.show_bar_button.isVisible())
+        v.show_bar_timer.timeout.emit()  # the mouse rests: the arrow goes away
+        self.assertFalse(v.show_bar_button.isVisible())
+        v.close()
+        self.feed.open_viewer()  # it is remembered for the next viewer
+        v = self.feed.viewer
+        self.assertFalse(v.top.isVisible())
+        move()
+        self.click(v.show_bar_button)
+        self.assertTrue(v.top.isVisible() and self.feed.save()["viewer_top_bar"])
+        self.assertFalse(v.show_bar_button.isVisible())
+
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt
         self.picture("b.png", age=20, prompt=json.dumps(GRAPH))

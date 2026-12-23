@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QF
                                QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
 
 from . import theme
-from .clip_bar import ClipBar
+from .clip_bar import SHOWN_FOR, ClipBar
 from .edit_panel import EditPanel
 from .gallery import free_path, is_image, is_video, kept_in
 from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
@@ -514,6 +514,9 @@ class Viewer(QDialog):
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
         self.keys_button = self.button("?", "Show all the keys (? or F1)", self.show_keys)
+        self.hide_bar_button = self.button("", "Hide this row. Move the mouse over the picture to get it back",
+                                           lambda: self.show_top_bar(False))
+        theme.set_icon(self.hide_bar_button, "chevron-up")
         # only when this file was opened from outside and Kexvyn's own window isn't there
         self.open_button = self.button("Open Kexvyn", "Show Kexvyn's own window", feed.kexvynWanted.emit)
         self.open_button.setVisible(outside and not feed.ui.window().isVisible())
@@ -531,7 +534,7 @@ class Viewer(QDialog):
         bar.addSpacing(12)
         for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button,
                        self.save_prompt_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
-                       self.keys_button, self.open_button):
+                       self.keys_button, self.hide_bar_button, self.open_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
         self.top.setLayout(bar)
@@ -600,6 +603,21 @@ class Viewer(QDialog):
         self.volume = feed.viewer_volume
         self.clip_bar = bar = ClipBar(self.canvas)
         self.canvas.installEventFilter(self)  # the mouse moving over a clip shows the bar
+        # while the top row is hidden: an arrow in the corner, shown while the mouse moves, brings it back
+        self.show_bar_button = QPushButton(self.canvas)
+        self.show_bar_button.setToolTip("Show the row of buttons again")
+        self.show_bar_button.setFixedSize(34, 30)
+        self.show_bar_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.show_bar_button.setAutoDefault(False)
+        # dark in light mode too: it lies on the picture
+        self.show_bar_button.setStyleSheet("QPushButton { background: rgba(0, 0, 0, 160); border: none; "
+                                           "border-radius: 6px; }")
+        theme.set_icon(self.show_bar_button, "chevron-down", "#ffffff")
+        self.show_bar_button.clicked.connect(lambda: self.show_top_bar(True))
+        self.show_bar_button.hide()
+        self.show_bar_timer = QTimer(self, singleShot=True, interval=SHOWN_FOR)
+        self.show_bar_timer.timeout.connect(self.hide_bar_arrow)
+        self.top.setVisible(feed.viewer_top_bar)  # as it was the last time
         bar.pauseWanted.connect(self.toggle_pause)
         bar.soundWanted.connect(self.toggle_sound)
         bar.jumpWanted.connect(self.player.setPosition)
@@ -711,7 +729,7 @@ class Viewer(QDialog):
         room = screen.size() - QSize(16, 48)  # for the window's own frame and title bar
         side = self.prompt_panel.width() if self.prompt_button.isChecked() else 0
         room.setWidth(room.width() - side)
-        top = self.top.sizeHint().height()
+        top = 0 if self.top.isHidden() else self.top.sizeHint().height()
         wide, high = (side / self.devicePixelRatioF() for side in (picture.width(), picture.height()))
         shrink = min(1.0, room.width() / wide, (room.height() - top) / high)
         size = QSize(round(wide * shrink) + side, round(high * shrink) + top).expandedTo(self.minimumSizeHint())
@@ -1263,10 +1281,14 @@ class Viewer(QDialog):
     def eventFilter(self, watched, event):
         """The grip button: pressing and moving it drags the file out. The mouse over a clip: its bar shows."""
         if watched is self.canvas:
-            if event.type() == QEvent.Type.MouseMove and self.clip_shown():
-                self.clip_bar.wake()
+            if event.type() == QEvent.Type.MouseMove:
+                if self.clip_shown():
+                    self.clip_bar.wake()
+                if self.top.isHidden():
+                    self.wake_bar_arrow()
             elif event.type() == QEvent.Type.Resize:
                 self.clip_bar.place()
+                self.place_bar_arrow()
             return False
         if watched is self.drag_button and event.type() == QEvent.Type.MouseMove \
                 and event.buttons() & Qt.MouseButton.LeftButton:
@@ -1305,6 +1327,28 @@ class Viewer(QDialog):
             super().keyPressEvent(event)
         else:
             action()
+
+    def show_top_bar(self, on):
+        self.top.setVisible(on)
+        self.show_bar_timer.stop()
+        self.show_bar_button.hide()
+        self.feed.viewer_top_bar = on
+        self.feed.changed.emit()
+
+    def place_bar_arrow(self):
+        self.show_bar_button.move(self.canvas.width() - self.show_bar_button.width() - 10, 10)
+
+    def wake_bar_arrow(self):
+        self.place_bar_arrow()
+        self.show_bar_button.show()
+        self.show_bar_button.raise_()
+        self.show_bar_timer.start()
+
+    def hide_bar_arrow(self):
+        if self.show_bar_button.underMouse():
+            self.show_bar_timer.start()  # not from under the mouse
+        else:
+            self.show_bar_button.hide()
 
     def show_keys(self):
         KeysWindow(self, kept=self.kept is not None).open()
