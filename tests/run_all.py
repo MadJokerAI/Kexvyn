@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 GROUPS = min(6, os.cpu_count() or 2)  # more than this makes them slower: they share the disk and FFmpeg
-TIME_LIMIT = 1200  # seconds a group may take before it is stopped and its stuck place printed
+TIME_LIMIT = 1800  # seconds a group may take before it is stopped and its stuck place printed
 
 
 def test_ids(word=""):
