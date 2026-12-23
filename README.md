@@ -1,5 +1,7 @@
 # Kexvyn
 
+**Pick, save, finish and share your AI clips and pictures.**
+
 Said "KECKS-vin". A Windows, Mac and Linux app for finishing videos and pictures before you share them: add a logo or text,
 adjust colour and sound, clean or set metadata, merge clips with transitions, and keep a gallery of your clips
 with the AI prompts that made them.
@@ -29,7 +31,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   description and creation date. Remove the location (GPS), and add extra tags of your own
 - **Quality & Motion**: High, Balanced or Small file. Smooth motion (2×, 4× or 60 fps) makes in-between frames
   with RIFE on the graphics card, or FFmpeg on the processor. "Try 3 seconds" shows the result before you save
-- **Save**: choose the name ending and the folder; many videos are saved in one go
+- **Save**: choose the name ending and the folder; many videos are saved in one go. A saved clip keeps the original's
+  thumbnail
 - A live preview shows the logo, text and colours while you set them up
 - **Presets** keep all these settings under a name, to pick again from a dropdown
 
@@ -41,10 +44,13 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
 - **Preview with transitions** makes a small, quick version of the merged video and plays it in a window
 - **Play all** plays the ticked clips at once, one after another with plain cuts; drag the ▶ handle on the line across the clips, click it to play
+- **Your own audio on the timeline**: add music or voices as blocks under the clips. Move, trim, split, copy and fade
+  them, and hear them with Play. One clip is enough, to cut and edit the sound of a single video
 - **Sound line**: change how loud a clip is along the timeline, by dragging points on a line. Fade in, Fade out and
   Set volume are in a clip's right-click menu
 - **Split** turns the handle into scissors: click it to split a clip there; drag a clip's side to trim it; Undo takes it back
-- **Save project** keeps your work, to open again later from the Projects page
+- **Save project** keeps your work, to open again later from the Projects page. Beside the project's name you see
+  whether it has its own copies of the files or uses yours
 - The merged video is the first clip's size; a clip of another size is marked, and fits blurred, with black bars or filled
 - The sound can crossfade with the picture
 - Save the merged video straight into the Gallery, where it shows the clips it was made from
@@ -60,10 +66,12 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - See every metadata tag of a video or picture (with ExifTool)
 
 **Gallery**
-- Keep your videos and pictures in categories, with thumbnails
+- Keep your videos and pictures in categories, with thumbnails in the size you like
+- Give an item a title and comments, and add more clips or pictures to it, also by dropping them on its details
 - Keep several gallery folders and switch between them from the dropdown at the top. Search one folder or all of them
 - Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
-- Edited versions and merged clips are kept with the gallery, each with its own mark and filter
+- Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
+  prompt
 - Open a file in the viewer, where pictures can be edited too
 
 ![The Gallery: pictures and clips in categories, and the ComfyUI prompt and settings of the chosen one](docs/screenshots/gallery-prompt.png)
@@ -72,8 +80,9 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
 - See a file's prompt, and add one or several to the Gallery; files already added get a tick
 - **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page
-- **Share copy** saves a copy without the prompt, the workflow and other hidden data. The picture or clip itself stays
-  exactly the same, and so does your own file
+- **Share** makes a copy without the prompt, the workflow and other hidden data: save it, copy it to paste somewhere,
+  or go to your e-mail or your own websites with it. The picture or clip itself stays exactly the same, and so does your
+  own file. Kexvyn uploads nothing itself
 - **+ Gallery**, **+ Note** and **+ Prompt** put a copy of a file where you want to keep it. The button turns green when
   it is saved
 - Choose how large the thumbnails are and the space between them, and hide the file names
@@ -83,7 +92,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   - Play clips, with a bar to jump with, pause and volume
   - Step through the files, zoom, see a picture in its real size, and go full screen. The **?** button lists all the keys
   - Add the file to the Gallery, a note or your prompts, save a copy to share, or drag it out to ComfyUI or a folder
-  - Settings can open your Windows program instead
+  - Open several viewers at once, or set Settings to open your Windows program instead
+  - Open a picture or clip with Kexvyn from File Explorer, and only the viewer opens
 - **Edit pictures in the viewer**: colour, Auto fix, turn, flip and crop, and touch up with the Soften, Smudge,
   Clone and Spot heal brushes. Undo every step, then save over the original, as a new file or into the Gallery.
   A PNG keeps its ComfyUI prompt and workflow
@@ -93,6 +103,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 ![The viewer with its Edit panel: colour, turn, crop and the touch-up brushes](docs/screenshots/viewer-edit.png)
 
 **Projects**
+- Sort projects into categories and subcategories, and search them
 - Save the work in Merge / Edit as a project: the clips and their cuts, the transitions, the sound, the logo and the text.
   It remembers where your clips are, or keeps copies of them: you choose
 - Open, rename, duplicate and delete projects, and write notes for each
@@ -101,7 +112,16 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 **Prompts**
 - Save prompts to use again: a positive and a negative one, with a title and copies of pictures and clips made with them
 - Sort them into categories and subcategories, and search them
+- Keep the settings with a prompt too: model, LoRA, sampler, steps, seed and so on
 - **+ Prompt** on the Feed, in the viewer and in the Gallery makes one from the prompt stored in a ComfyUI file
+
+**Audio**
+- Keep your music, voices and sound effects in categories: Kexvyn keeps a copy, or links to your own file
+- Each card shows the sound's shape; play it, jump in it and set the volume
+- **Use as music** puts a sound into your video
+- Notes for each sound, search, Rename, and Delete with Undo
+
+![The Audio page: saved sounds as cards with their shapes, a player and notes](docs/screenshots/audio.png)
 
 **Notes & Ideas**
 - Write down ideas and prompts to try; everything is saved as you type
@@ -112,6 +132,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - The first time, choose one folder for everything or a folder for each page. You can change it later in Settings
 - Choose which page Kexvyn starts on, the order of the pages, and what happens when a job is done
 - Drag and drop files onto the window; hold a file over a page button to open that page
+- What you search for is highlighted in the texts
+- Starting Kexvyn again brings the open window to the front
 - Checks for new versions in Settings (Windows)
 
 ## Download
@@ -175,7 +197,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - Run the app: `py main.py`
 - Run it with other settings than your own, for testing: `py main.py --settings FILE`
 - Edit the layout: `py design.py`, save in Designer, then restart the app
-- Run the tests: `py tests/run_all.py` runs them all in groups side by side, in about 3 minutes
+- Run the tests: `py tests/run_all.py` runs them all in groups side by side, in about 5 minutes
   (`py tests/run_all.py feed` runs only those with "feed" in their name). `py -m unittest discover tests`
   runs them one after another, in about 10 minutes. Their windows are drawn off-screen, so they never take
   the focus from another window; set `KEXVYN_TEST_VISIBLE=1` to see them
@@ -197,7 +219,17 @@ Kexvyn is written in Python with PySide6 (Qt).
   `kexvyn/viewer_keys.py` the list of keys
 - `kexvyn/sounds.py`: the viewer's short sounds at the first and last file (made by `packaging/make_sounds.py`)
 - `kexvyn/menus.py`: the look of every menu: an icon or a dot on each row that can be clicked
-- `kexvyn/share.py`: Share copy: a copy without the prompt, the workflow or other hidden data
+- `kexvyn/share.py`: the Share menu: a copy without the prompt, the workflow or other hidden data. `kexvyn/websites.py`
+  is the user's own websites in it (window: `kexvyn/ui/website.ui`)
+- `kexvyn/audio_page.py`: the Audio page, with its own layout `kexvyn/ui/audio_page.ui`; `kexvyn/audio_library.py` reads
+  and writes the saved sounds
+- `kexvyn/audio_track.py`: your own audio on the timeline with Merge / Edit
+- `kexvyn/category_list.py`: categories and subcategories, for the Prompts, Projects and Audio pages
+- `kexvyn/find.py` and `kexvyn/highlight.py`: the search fields, and marking what is searched for
+- `kexvyn/presets.py`: the Video page's presets
+- `kexvyn/single.py`: only one Kexvyn at a time; `kexvyn/outside.py` handles files opened from outside it
+- `kexvyn/updates.py` and `kexvyn/update_window.py`: Check for updates (window: `kexvyn/ui/update.ui`)
+- `kexvyn/icons.py`: the button icons, and `kexvyn/selftest.py`: the built program's self-test
 - `kexvyn/add_window.py`: the small windows of + Note and + Prompt
 - `kexvyn/prompts_page.py`: the Prompts page, with its own layout `kexvyn/ui/prompts_page.ui` and tests `tests/test_prompts.py`;
   `kexvyn/prompts.py` reads and writes the prompts, and `kexvyn/prompt_window.py` shows the prompts of a file
@@ -223,7 +255,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/text.py`: draws the text box
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder
-- `packaging/check_user_data.py`: makes a Gallery and Notes folder with the last release and checks that this
+- `packaging/check_user_data.py`: makes Gallery, Notes, Prompts and Projects folders with the last release and checks that this
   version opens them without changing anything (`build.py` runs it first)
 
 The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
@@ -233,8 +265,8 @@ Light mode swaps each dark colour for its partner in `kexvyn/theme.py`, so give 
 
 ## Build the Windows program
 
-`py packaging/build.py` first checks that this version can't harm the Gallery and Notes folders made by the
-last release (`packaging/check_user_data.py`), then makes `dist/Kexvyn` (the program), tests it, and makes
+`py packaging/build.py` first checks that this version can't harm the Gallery, Notes, Prompts and Projects folders
+made by the last release (`packaging/check_user_data.py`), then makes `dist/Kexvyn` (the program), tests it, and makes
 `dist/Kexvyn-Setup.exe`.
 It needs PyInstaller, FFmpeg and Inno Setup.
 ExifTool is included when `tools/exiftool` holds `exiftool.exe` with its `exiftool_files` folder beside it
