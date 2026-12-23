@@ -8,7 +8,7 @@
   <property name="minimumSize">
    <size>
     <width>520</width>
-    <height>600</height>
+    <height>640</height>
    </size>
   </property>
   <layout class="QVBoxLayout" name="aboutLayout">

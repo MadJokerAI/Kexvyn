@@ -3796,6 +3796,8 @@ class AppTest(unittest.TestCase):
     def test_about(self):
         self.click(self.ui.aboutButton)
         about = self.window.about_dialog
+        QApplication.processEvents()
+        self.assertEqual(about.aboutText.verticalScrollBar().maximum(), 0)  # it all fits
         self.assertTrue(about.isVisible())
         self.assertIn(__version__, about.aboutVersionLabel.text())
         text = about.aboutText.toPlainText()

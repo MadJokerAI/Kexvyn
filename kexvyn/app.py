@@ -1386,6 +1386,12 @@ class MainWindow(QObject):
                 button.clicked.connect(lambda _=False, b=button: QDesktopServices.openUrl(QUrl(b.property("url"))))
             dialog.closeButton.clicked.connect(dialog.accept)
         self.about_dialog.show()
+        # the fonts differ between computers: a window whose text would scroll gets taller, as far as the screen allows
+        text = self.about_dialog.aboutText
+        missing = math.ceil(text.document().size().height()) - text.viewport().height()
+        if missing > 0:
+            room = self.about_dialog.screen().availableGeometry().height() - 60  # its title bar and a little air
+            self.about_dialog.resize(self.about_dialog.width(), min(self.about_dialog.height() + missing, room))
         self.about_dialog.raise_()
         self.about_dialog.activateWindow()
 
