@@ -546,6 +546,7 @@ class MainWindow(QObject):
         self.gallery.find.toggled.connect(self.show_search_button)
         self.projects_page.find.toggled.connect(self.show_search_button)
         self.prompts.search_bar.toggled.connect(self.show_search_button)
+        self.feed.search_bar.toggled.connect(self.show_search_button)
         self.show_search_button()
         self.show_gallery_tools()
         self.fit_page_buttons()
@@ -852,6 +853,7 @@ class MainWindow(QObject):
         self.show_logo()
         self.gallery.restore(data)
         self.feed.shapes.load(Path(self.state_file).with_suffix(".shapes.json"))
+        self.feed.texts.file = Path(self.state_file).with_suffix(".searchtexts.json")
         self.feed.restore(data)
         if isinstance(data.get("share_last_folder"), str):
             self.share.folder = data["share_last_folder"]
@@ -1281,6 +1283,7 @@ class MainWindow(QObject):
                 lambda _row: self.change_overlay(size=dialog.overlaySizeCombo.currentData()))
             dialog.overlayDefaultButton.clicked.connect(lambda: self.change_overlay(**overlay.DEFAULT))
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
+            dialog.rememberSearchCheck.toggled.connect(self.pick_remember_search)
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.site_list = websites.SiteList(dialog)
@@ -1305,6 +1308,7 @@ class MainWindow(QObject):
         self.show_thumb_frame()
         self.show_overlay()
         dialog.backToGalleryCheck.setChecked(self.back_to_gallery)
+        dialog.rememberSearchCheck.setChecked(self.feed.texts.remember)
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
@@ -1372,6 +1376,11 @@ class MainWindow(QObject):
         settings_choices.show(dialog.frameSizeCombo, look["size"])
         dialog.frameColourButton.setEnabled(look["size"] > 0)
         dialog.frameDefaultButton.setEnabled(look != FRAME_DEFAULT)
+
+    def pick_remember_search(self, on):
+        if on != self.feed.texts.remember:
+            self.feed.texts.set_remember(on)
+            self.save_state()
 
     def pick_overlay_colour(self):
         colour = QColorDialog.getColor(QColor(self.overlay.look["colour"]), self.settings_dialog, "Text colour")
@@ -2267,7 +2276,8 @@ class MainWindow(QObject):
         page = self.ui.pages.currentWidget()
         return {self.ui.metadataPage: self.prompt_find, self.ui.galleryPage: self.gallery.find,
                 self.projects_page.ui: self.projects_page.find,
-                self.prompts.ui: self.prompts.search_bar}.get(page)
+                self.prompts.ui: self.prompts.search_bar,
+                self.feed.ui: self.feed.search_bar}.get(page)
 
     def search_field(self):
         """The search field above the list of the page shown, or None."""
@@ -2297,6 +2307,7 @@ class MainWindow(QObject):
         self.gallery.find.close()
         self.projects_page.find.close()
         self.prompts.search_bar.close()
+        self.feed.search_bar.close()
         self.show_search_button()
         self.show_gallery_tools()
 

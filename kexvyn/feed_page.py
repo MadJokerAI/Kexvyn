@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import localtime, strftime
 
@@ -29,13 +30,15 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
                                QStyledItemDelegate, QStyleOptionViewItem)
 
 from . import comfy, icons, overlay, shapes, theme, video, win_thumbs
+from .find import FindBar, TextFinder
+from .search_texts import SearchTexts
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
-from .widgets import (FloatingMessage, PromptDivider, RowWheel, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
+from .widgets import (FloatingMessage, PromptDivider, RowWheel, Spinner, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
                       shown_settings, wrap_buttons)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -48,6 +51,9 @@ SAME_SHAPE = 0.015  # shapes closer than this are the same: a thumbnail's size i
 SHAPE_BATCH = 0.5  # seconds: in the background they are read this long, then the list is laid out with them
 SHAPE_TIME = 0.1  # seconds: new files' shapes are read at once for this long, the rest in the background
 NAME_ROOM = 100  # pixels: with names, a file's place is at least this wide, so a narrow picture's name can be read
+READERS = min(8, os.cpu_count() or 2)  # files a search reads at the same time: a clip is mostly waiting for FFprobe
+REFILL_PAUSE = 2000  # ms: while files are read, the list is filled with new matches at most this often
+TYPING_MANY, TYPING_PAUSE = 2000, 300  # with this many files, a search waits until the typing pauses this many ms
 TICK_ROOM = "\u2003\u2002"  # wide spaces in front of the name, where the tick is drawn
 THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size the slider asks for
 ICON_ROOM = 200_000_000  # bytes: the memory drawn files may take; the ones not seen for longest are dropped first
@@ -92,6 +98,20 @@ def scan(folders, depth=3):
     for folder in folders:
         walk(folder, folder, 0)
     return files, subfolders
+
+
+def searchable(path):
+    """Everything a search looks in for one file: its name, and the prompts and settings stored in it."""
+    try:
+        positive, negative, settings = comfy.read(path)
+    except Exception:  # noqa: BLE001  a file being written, or not one ComfyUI made
+        positive, negative, settings = "", "", []
+    return "\n".join([Path(path).name, positive, negative, *(f"{name}\n{value}" for name, value in settings)]).casefold()
+
+
+def has_words(text, term):
+    """True when every word of what was typed is in the text."""
+    return all(word in text for word in term.casefold().split())
 
 
 def make_thumb(path, temp, side=THUMB_SIDE):
@@ -337,6 +357,31 @@ class FeedPage(QObject):
         ui.feedFolderList.currentRowChanged.connect(lambda _row: self.fill_list())
         ui.feedAddFolderButton.clicked.connect(self.add_folder)
         ui.feedRemoveFolderButton.clicked.connect(self.remove_folder)
+        # the search row, as in the Gallery
+        self.search_bar = FindBar(ui, "feed", self)
+        self.finder = TextFinder([ui.feedPositiveView, ui.feedNegativeView, ui.feedSettingsView, self.sheet.view],
+                                 self.sheet, each_word=True)
+        self.filter = ""  # what is searched for in all the files; only those that have it are shown
+        self.kind = 0  # which files that looks through: 0 all, 1 images, 2 videos
+        self.everywhere = False  # in every watched folder, not only the chosen one
+        self.texts = SearchTexts()  # everything a search looks in, per file
+        self.read_task = None  # reading them in the background
+        self.refill_timer = QTimer(self, singleShot=True, interval=REFILL_PAUSE)
+        self.refill_timer.timeout.connect(self.fill_list)
+        self.typing_timer = QTimer(self, singleShot=True, interval=TYPING_PAUSE)
+        self.typing_timer.timeout.connect(self.find_changed)
+        ui.feedFindCount.ensurePolished()
+        ui.feedFindCount.setFixedWidth(ui.feedFindCount.fontMetrics().horizontalAdvance("8888 found · 88888 to read") + 8)
+        self.spinner = Spinner(ui.feedFindBar)  # turns after the count while the search isn't done
+        row = ui.feedFindBar.layout()
+        row.insertWidget(row.indexOf(ui.feedFindCount) + 1, self.spinner)
+        self.search_bar.changed.connect(self.typed_search)
+        self.search_bar.stepped.connect(self.step_search)
+        ui.feedFindThisButton.toggled.connect(self.pick_scope)
+        ui.feedFindScopeCombo.activated.connect(self.scope_chosen)
+        ui.feedFindFoldersButton.toggled.connect(self.find_changed)
+        ui.feedFindFoldersButton.toggled.connect(lambda _on: self.changed.emit())
+        ui.feedFindScopeCombo.setItemDelegate(QStyledItemDelegate(ui.feedFindScopeCombo))
         for check in (ui.feedImagesCheck, ui.feedVideosCheck, ui.feedHideAddedCheck):
             check.toggled.connect(lambda _on: self.fill_list())
             check.toggled.connect(lambda _on: self.changed.emit())
@@ -417,6 +462,8 @@ class FeedPage(QObject):
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
                 "viewer_settings": self.viewer_settings, "viewer_prompt_split": self.viewer_split,
                 "viewer_top_bar": self.viewer_top_bar,
+                "feed_search_all_folders": ui.feedFindFoldersButton.isChecked(),
+                "feed_search_remember": self.texts.remember,
                 "feed_prompt_split": self.divider.share,
                 "viewer_volume": self.viewer_volume, "viewer_volume_start": self.viewer_volume_start,
                 "viewer_end_sound": self.end_sound.name, "viewer_end_volume": self.end_sound.volume,
@@ -467,6 +514,11 @@ class FeedPage(QObject):
         self.viewer_split = data.get("viewer_prompt_split")  # checked by the divider when the viewer opens
         if isinstance(data.get("viewer_settings"), bool):
             self.viewer_settings = data["viewer_settings"]
+        if isinstance(data.get("feed_search_all_folders"), bool):
+            self.ui.feedFindFoldersButton.setChecked(data["feed_search_all_folders"])
+        if data.get("feed_search_remember") is True:
+            self.texts.remember = True
+            self.texts.load()
         if isinstance(data.get("viewer_top_bar"), bool):
             self.viewer_top_bar = data["viewer_top_bar"]
         if isinstance(data.get("viewer_sound"), bool):
@@ -499,11 +551,24 @@ class FeedPage(QObject):
             viewer.close()
         self.scan_timer.stop()
         self.sharp_timer.stop()
+        self.refill_timer.stop()
+        self.typing_timer.stop()
         self.maker.stop()
         self.sharpener.stop()
         for task in self.tasks:
             task.wait()
         self.shapes.save({file_key(found[0]) for found in self.files} if self.scanned else None)
+        self.save_texts()
+
+    def save_texts(self):
+        """Forget the files that are gone. A watched folder that can't be reached now, such as an unplugged drive,
+        keeps what was read of its files."""
+        if not self.scanned:  # the folders weren't looked at: nothing is known to be gone
+            self.texts.save()
+            return
+        here = {file_key(found[0]) for found in self.files}
+        away = tuple(os.path.join(file_key(folder), "") for folder in self.folders if not Path(folder).is_dir())
+        self.texts.save(lambda key: key in here or key.startswith(away))
 
     def shown(self):
         """The page came into view: catch up on what changed meanwhile."""
@@ -592,10 +657,13 @@ class FeedPage(QObject):
         self.fill_list()
 
     # ----- the list of files
-    def wanted(self):
-        """The files to show: of the chosen folder and kind, newest first."""
+    def candidates(self):
+        """The files a list or a search looks at: of the chosen folder and kind, newest first."""
         ui, folder = self.ui, self.chosen_folder()
         images, videos = ui.feedImagesCheck.isChecked(), ui.feedVideosCheck.isChecked()
+        if self.filter:  # the search's own dropdown chooses the kind, and it can look in every folder
+            images, videos = self.kind == 1, self.kind == 2
+            folder = ALL if self.everywhere else folder
         hide_added = ui.feedHideAddedCheck.isChecked()
         shown = []
         for path, root, changed, size in self.files:
@@ -608,8 +676,154 @@ class FeedPage(QObject):
             shown.append((path, root, changed, size))
         return shown
 
+    def wanted(self):
+        """The files to show: while searching, those that have the words."""
+        shown = self.candidates()
+        if self.filter:
+            shown = [found for found in shown if self.matches(found[0], found[2])]
+        return shown
+
+    def matches(self, path, changed):
+        """While a file is still unread, only its name can match."""
+        text = self.texts.get(file_key(path), changed)
+        if text is None:
+            text = Path(path).name.casefold()
+        return has_words(text, self.filter)
+
+    # ----- the search row
+    def unread(self):
+        return [(path, changed) for path, _root, changed, _size in self.candidates()
+                if self.texts.get(file_key(path), changed) is None]
+
+    def start_reading(self):
+        """Read the prompts of the files not read yet, in the background, SHAPE_BATCH seconds at a time."""
+        if self.read_task is not None or self.closing or not self.filter:
+            return
+        waiting = self.unread()
+        if not waiting:
+            return
+
+        def work():
+            found, stop = [], time.perf_counter() + SHAPE_BATCH
+            with ThreadPoolExecutor(READERS) as readers:
+                for start in range(0, len(waiting), READERS):
+                    group = waiting[start:start + READERS]
+                    texts = readers.map(searchable, [path for path, _changed in group])
+                    found += [(path, changed, text) for (path, changed), text in zip(group, texts)]
+                    if self.closing or time.perf_counter() > stop:
+                        break
+            return found
+        self.tasks = [task for task in self.tasks if not task.isFinished()]
+        self.read_task = Task(work, self)
+        self.tasks.append(self.read_task)
+        self.read_task.done.connect(self.texts_read)
+        self.read_task.start()
+
+    def texts_read(self, task):
+        self.read_task = None
+        if self.closing or not task.result:
+            return
+        for path, changed, text in task.result:
+            self.texts.put(file_key(path), changed, text)
+        # the list is only filled again when one of them belongs on it, and not for every batch
+        new = self.filter and any(self.would_show(path, changed, text) for path, changed, text in task.result)
+        self.start_reading()
+        done = self.read_task is None
+        if new and (done or not self.rows) or done and self.refill_timer.isActive():
+            self.fill_list()  # the first matches, or the last
+            return
+        if new and not self.refill_timer.isActive():
+            self.refill_timer.start()
+        self.show_search_count()
+
+    def would_show(self, path, changed, text):
+        """A match that isn't on the list yet, and is new enough to be on it."""
+        if file_key(path) in self.rows or not has_words(text, self.filter):
+            return False
+        view = self.ui.feedList
+        return view.count() < MOST_SHOWN or changed > view.item(view.count() - 1).data(CHANGED_ROLE)
+
+    def pick_scope(self, *_):
+        """This file, or the All files dropdown; the one in use is blue."""
+        combo = self.ui.feedFindScopeCombo
+        active = not self.ui.feedFindThisButton.isChecked()
+        self.ui.feedFindFoldersButton.setEnabled(active)  # This file looks in one file only
+        if combo.property("active") != active:
+            combo.setProperty("active", active)
+            combo.style().unpolish(combo)  # so the style sheet sees the change
+            combo.style().polish(combo)
+        self.find_changed()
+
+    def scope_chosen(self, _index):
+        this = self.ui.feedFindThisButton
+        if this.isChecked():
+            this.setChecked(False)  # pick_scope follows
+        else:
+            self.pick_scope()
+
+    def typed_search(self, term):
+        """With many files, searching all of them waits for a pause in the typing."""
+        if term and not self.ui.feedFindThisButton.isChecked() and len(self.files) >= TYPING_MANY:
+            self.typing_timer.start()  # again with every letter
+            self.spinner.set_busy(True)
+        else:
+            self.find_changed()
+
+    def find_changed(self, *_):
+        self.typing_timer.stop()
+        ui, term = self.ui, self.search_bar.term()
+        every = "" if ui.feedFindThisButton.isChecked() else term.casefold()
+        kind = ui.feedFindScopeCombo.currentIndex() if every else 0
+        everywhere = bool(every) and ui.feedFindFoldersButton.isChecked()
+        if (every, kind, everywhere) != (self.filter, self.kind, self.everywhere):
+            self.filter, self.kind, self.everywhere = every, kind, everywhere
+            for check in (ui.feedImagesCheck, ui.feedVideosCheck):
+                check.setEnabled(not every)  # the dropdown chooses while searching
+            self.fill_list()  # also marks the selected file, through show_details
+            if every and ui.feedList.currentRow() < 0 and ui.feedList.count():
+                ui.feedList.setCurrentRow(0)  # so its matches show
+            elif not every and ui.feedList.currentItem():
+                ui.feedList.scrollToItem(ui.feedList.currentItem())  # what was found stays in view
+        else:
+            self.mark_search()
+
+    def mark_search(self):
+        """Colour what is searched for in the selected file's prompts and settings."""
+        self.finder.search(self.search_bar.term())
+        self.show_search_count()
+
+    def show_search_count(self):
+        term, path = self.search_bar.term(), self.current()
+        text, found = self.finder.position()
+        reading = len(self.unread()) if self.filter else 0
+        if not found and term and path:
+            known = self.texts.known.get(file_key(path))
+            searched = known[1] if known else searchable(path)
+            if has_words(searched, term):
+                text, found = "Found outside the prompts", True  # its name, or settings that aren't shown
+        if reading:
+            text, found = f"{self.ui.feedList.count()} found · {reading} to read", True
+        self.spinner.set_busy(bool(reading) or self.typing_timer.isActive())
+        self.search_bar.show_count(text if term else "", found)
+
+    def step_search(self, direction):
+        """The next or previous match. When searching all files, on from one file to the next."""
+        if self.typing_timer.isActive():
+            self.find_changed()  # Enter doesn't wait
+            return
+        view = self.ui.feedList
+        inside = 0 <= self.finder.index + direction < len(self.finder.matches)
+        if self.filter and not inside and view.count() > 1:
+            view.setCurrentRow((view.currentRow() + direction) % view.count())  # its matches are marked
+            if direction < 0:
+                self.finder.go_to(-1)
+        else:
+            self.finder.step(direction)
+        self.show_search_count()
+
     def fill_list(self):
         ui, view = self.ui, self.ui.feedList
+        self.refill_timer.stop()  # whatever it waited for is put on the list now
         shown = self.wanted()
         total = len(shown)
         shown = shown[:MOST_SHOWN]
@@ -644,6 +858,7 @@ class FeedPage(QObject):
         self.maker.want(waiting)
         self.look_soon()
         ui.feedEmptyLabel.setText(
+            "No files found" if self.filter and self.files else
             "Add a folder to watch, such as ComfyUI's output folder." if not self.folders else
             "No pictures or clips here yet. New ones show up by themselves." if not self.files else
             "Nothing to show with these choices.")
@@ -653,6 +868,7 @@ class FeedPage(QObject):
         ui.feedCountLabel.setText(count + ("  ·  newest first" if total > 1 else ""))
         self.show_details()
         self.show_buttons()
+        self.start_reading()
 
     # ----- the files' shapes, read before their thumbnails are made
     def read_shapes(self, shown):
@@ -1020,6 +1236,7 @@ class FeedPage(QObject):
             for view in (ui.feedPositiveView, ui.feedNegativeView):
                 view.setPlaceholderText("")
             self.show_rows([], "")
+            self.mark_search()
             return
         ui.feedTitle.setText(Path(path).name)
         ui.feedTitle.setToolTip(path)
@@ -1044,6 +1261,7 @@ class FeedPage(QObject):
         ui.feedPositiveView.setPlaceholderText("No prompt found in this file")
         ui.feedNegativeView.setPlaceholderText("No negative prompt found in this file")
         self.show_preview(path)
+        self.mark_search()
 
     # ----- the ComfyUI settings
     def show_rows(self, rows, nothing):
@@ -1064,8 +1282,8 @@ class FeedPage(QObject):
 
     def place_sheet(self):
         ui = self.ui
-        low = self.settings_mode == "show" and ui.feedDetailCard.height() < 700
-        height = 90 if low else 140  # in a low window the settings' box needs the room
+        tight = self.settings_mode == "show" or not ui.feedFindBar.isHidden()  # the settings' box, or the search row
+        height = 90 if tight and ui.feedDetailCard.height() < 700 else 140  # in a low window they need the room
         if ui.feedPreview.minimumHeight() != height:
             ui.feedPreview.setMinimumHeight(height)
             QTimer.singleShot(0, self, lambda: self.current() and self.show_preview(self.current()))  # at its new size

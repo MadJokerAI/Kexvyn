@@ -411,6 +411,23 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
+           <item row="5" column="0">
+            <widget class="QLabel" name="feedSearchLabel">
+             <property name="text">
+              <string>Feed search</string>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="1">
+            <widget class="QCheckBox" name="rememberSearchCheck">
+             <property name="text">
+              <string>Remember what has been read</string>
+             </property>
+             <property name="toolTip">
+              <string>Keeps each file's name, prompts and settings in a file beside Kexvyn's own settings, so a search doesn't read the files again after a restart. Turning it off deletes that file. Your pictures and clips are not touched</string>
+             </property>
+            </widget>
+           </item>
           </layout>
          </item>
          <item>

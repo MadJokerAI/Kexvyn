@@ -39,6 +39,36 @@ def load_ui(name, parent=None):
     return window
 
 
+class Spinner(QWidget):
+    """A small turning circle: something is still being worked on. Hidden, it keeps its place, so nothing moves."""
+    def __init__(self, parent=None, size=16):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        policy = self.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.setSizePolicy(policy)
+        self.angle = 0
+        self.timer = QTimer(self, interval=60)
+        self.timer.timeout.connect(self.turn)
+        self.hide()
+
+    def set_busy(self, busy):
+        if busy != self.timer.isActive():
+            self.setVisible(busy)
+            self.timer.start() if busy else self.timer.stop()
+
+    def turn(self):
+        self.angle = (self.angle + 24) % 360
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#3b82f6"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        # three quarters of a circle; Qt counts angles in sixteenths of a degree, and against the clock
+        painter.drawArc(QRectF(self.rect()).adjusted(2, 2, -2, -2), -self.angle * 16, 270 * 16)
+
+
 class WrapLayout(QLayout):
     """Buttons in a row that wraps like the words in a text: one row when there is room, more when it is narrow.
     A button with the property gapBefore gets that many pixels of extra space in front of it."""

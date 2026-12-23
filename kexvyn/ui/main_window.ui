@@ -88,19 +88,19 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QLabel[heading="true"] { font-weight: bold; }
 QPushButton#metaExtraHelpButton { min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px; padding: 0px; border-radius: 10px; font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
-QFrame#promptFindBar, QFrame#galleryFindBar, QFrame#projectFindBar, QFrame#promptsFindBar { background: #1d2027; border-radius: 14px; }
+QFrame#promptFindBar, QFrame#galleryFindBar, QFrame#projectFindBar, QFrame#promptsFindBar, QFrame#feedFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
 /* No arrow on any dropdown: a click anywhere on it opens it. */
 QComboBox::drop-down { width: 0px; border: none; }
 QComboBox::down-arrow { image: none; width: 0px; }
 QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
-QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
-QComboBox#galleryFindScopeCombo:hover { background: #363b46; }
-QComboBox#galleryFindScopeCombo[active="true"] { background: #3b82f6; border: 1px solid #3b82f6; color: #ffffff; }
-QComboBox#galleryFindScopeCombo[active="true"]:hover { background: #2563eb; border: 1px solid #2563eb; }
-QComboBox#galleryFindScopeCombo QAbstractItemView { padding: 4px; outline: none; }
-QComboBox#galleryFindScopeCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
-QComboBox#galleryFindScopeCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QComboBox#galleryFindScopeCombo, QComboBox#feedFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
+QComboBox#galleryFindScopeCombo:hover, QComboBox#feedFindScopeCombo:hover { background: #363b46; }
+QComboBox#galleryFindScopeCombo[active="true"], QComboBox#feedFindScopeCombo[active="true"] { background: #3b82f6; border: 1px solid #3b82f6; color: #ffffff; }
+QComboBox#galleryFindScopeCombo[active="true"]:hover, QComboBox#feedFindScopeCombo[active="true"]:hover { background: #2563eb; border: 1px solid #2563eb; }
+QComboBox#galleryFindScopeCombo QAbstractItemView, QComboBox#feedFindScopeCombo QAbstractItemView { padding: 4px; outline: none; }
+QComboBox#galleryFindScopeCombo QAbstractItemView::item, QComboBox#feedFindScopeCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox#galleryFindScopeCombo QAbstractItemView::item:selected, QComboBox#feedFindScopeCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
 QComboBox#galleryFolderCombo { combobox-popup: 0; padding: 4px 8px; }
 QComboBox#galleryFolderCombo:hover { background: #363b46; }
 QComboBox#galleryFolderCombo QAbstractItemView { padding: 4px; outline: none; }

@@ -1247,6 +1247,107 @@ class FeedTest(unittest.TestCase):
         self.assertTrue(v.top.isVisible() and self.feed.save()["viewer_top_bar"])
         self.assertFalse(v.show_bar_button.isVisible())
 
+    def test_search(self):
+        self.picture("hill.png", age=40)  # found by its name only
+        self.picture("a.png", age=30, prompt=json.dumps(GRAPH))
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:d=1", "-pix_fmt", "yuv420p", self.output / "b.mp4")
+        self.open_feed()
+        self.watch(self.output)
+        f, page = self.f, self.feed
+        everything = self.names()
+        self.select("a.png")
+        positive = f.feedPositiveView.toPlainText()
+        word = positive.split()[0].strip(",.")
+        marked = lambda: [mark.cursor.selectedText().casefold() for mark in f.feedPositiveView.extraSelections()]
+        self.click(self.ui.topSearchButton)
+        self.assertFalse(f.feedFindBar.isHidden())
+        # All files: only those with the word in their prompts are shown, read in the background
+        f.feedFindEdit.setText(word)
+        self.assertTrue(page.spinner.isVisible())  # still reading
+        self.assertIn("to read", f.feedFindCount.text())
+        wait_for(lambda: page.read_task is None and not page.unread())
+        wait_for(lambda: not page.spinner.isVisible())
+        wait_for(lambda: self.names() == ["a.png"])
+        self.assertIn(word.casefold(), marked())
+        self.assertFalse(f.feedImagesCheck.isEnabled())
+        f.feedFindEdit.setText("hill")
+        self.assertIn("hill.png", self.names())
+        f.feedFindEdit.setText("nothing like it")
+        self.assertEqual((self.names(), f.feedEmptyLabel.text()), ([], "No files found"))
+        # Videos: the picture with the word is left out
+        f.feedFindScopeCombo.setCurrentIndex(2)
+        f.feedFindScopeCombo.activated.emit(2)
+        f.feedFindEdit.setText(word)
+        self.assertNotIn("a.png", self.names())
+        # This file: the whole list, and only the selected one's matches
+        self.click(f.feedFindThisButton)
+        self.assertEqual(self.names(), everything)
+        self.select("a.png")
+        self.assertIn(word.casefold(), marked())
+        self.assertTrue(f.feedFindCount.text().startswith("Match 1 of"))
+        QTest.keyClick(f.feedFindEdit, Qt.Key.Key_Escape)
+        self.assertEqual((f.feedFindBar.isHidden(), marked(), self.names()), (True, [], everything))
+        self.assertTrue(f.feedImagesCheck.isEnabled())
+
+    def test_search_remembers_what_was_read_only_when_asked(self):
+        self.picture("a.png", age=30, prompt=json.dumps(GRAPH))
+        self.picture("b.png", age=20)
+        self.open_feed()
+        self.watch(self.output)
+        saved = self.state_file.with_suffix(".searchtexts.json")
+
+        def search():
+            self.click(self.ui.topSearchButton)
+            self.f.feedFindEdit.setText("fox")
+            wait_for(lambda: self.feed.read_task is None and not self.feed.unread() and self.names() == ["a.png"])
+
+        def reopen():
+            self.restart()
+            self.open_feed()
+        self.assertFalse(self.feed.texts.remember)  # off from the start
+        search()
+        reopen()
+        self.assertFalse(saved.exists())
+        self.assertEqual(self.feed.texts.known, {})
+        # turned on in Settings: written when Kexvyn closes, and not read again
+        self.window.show_app_settings()
+        box = self.window.settings_dialog.rememberSearchCheck
+        box.setChecked(True)
+        search()
+        reopen()
+        self.assertTrue(saved.exists() and self.feed.texts.remember)
+        with patch.object(feed_page, "searchable", lambda path: self.fail("read again")):
+            search()
+        # a deleted file is forgotten
+        (self.output / "b.png").unlink()
+        self.feed.rescan()
+        self.restart()
+        self.assertEqual([Path(key).name for key in self.feed.texts.known], ["a.png"])
+        # a folder that can't be reached keeps what was read
+        self.output.rename(self.output.with_name("away"))
+        self.open_feed()
+        self.restart()
+        self.assertEqual(len(self.feed.texts.known), 1)
+        # turned off: the file is deleted
+        self.window.show_app_settings()
+        box = self.window.settings_dialog.rememberSearchCheck
+        self.assertTrue(box.isChecked())
+        box.setChecked(False)
+        self.assertFalse(saved.exists())
+
+    def test_search_waits_for_the_typing_with_many_files(self):
+        self.picture("a.png", age=30, prompt=json.dumps(GRAPH))
+        self.picture("b.png", age=20)
+        self.open_feed()
+        self.watch(self.output)
+        with patch.object(feed_page, "TYPING_MANY", 2):
+            self.click(self.ui.topSearchButton)
+            self.f.feedFindEdit.setText("fox")
+            self.assertEqual(len(self.names()), 2)  # not yet
+            wait_for(lambda: self.names() == ["a.png"])
+            self.click(self.ui.topSearchButton)  # closing doesn't wait
+            self.assertEqual(len(self.names()), 2)
+
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt
         self.picture("b.png", age=20, prompt=json.dumps(GRAPH))
