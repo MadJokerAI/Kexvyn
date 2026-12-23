@@ -8,6 +8,7 @@ The Feed needs them to lay out its files before their thumbnails are made, so no
 """
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QSize
@@ -34,6 +35,30 @@ def slow(path):
         return info["width"] / info["height"]
     except Exception:  # noqa: BLE001  still being written, or not a clip after all
         return None
+
+
+def facts(path):
+    """A file's resolution, and a clip's length, to show: "1280 × 720   ·   5.2 s". "" when it can't be read."""
+    try:
+        return _facts(str(path), os.path.getmtime(path))
+    except Exception:  # noqa: BLE001  gone, still being written, or not a picture or clip after all
+        return ""
+
+
+@lru_cache(maxsize=2000)
+def _facts(path, _changed):  # _changed: a file that was saved again is read again
+    if not is_video(path):
+        size = picture_size(path)
+        return "" if size.isEmpty() else f"{size.width()} × {size.height()}"
+    info = video.probe(path)
+    try:  # the exact size: probe() makes it even, as saving needs
+        size = mp4_size(path)
+    except (OSError, ValueError):
+        size = None
+    width, height = (size.width(), size.height()) if size else (info["width"], info["height"])
+    seconds = info["duration"]
+    length = "" if seconds <= 0 else f"{seconds:.1f} s" if seconds < 60 else f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+    return "   ·   ".join(part for part in (f"{width} × {height}", length) if part)
 
 
 def picture_size(path):

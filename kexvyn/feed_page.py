@@ -1009,6 +1009,7 @@ class FeedPage(QObject):
             parts.append(Path(root).name + ("" if same_folder(inside, root) else f" / {inside.relative_to(root)}"))
             parts.append(strftime("%Y-%m-%d %H:%M", localtime(changed)))
             parts.append(f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} KB")
+        parts += filter(None, [shapes.facts(path)])
         where = self.where(path)
         if where:
             parts.append(f"In the gallery: {where}")

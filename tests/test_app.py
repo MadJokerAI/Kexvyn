@@ -51,7 +51,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import sound_line
+from kexvyn import shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
@@ -1710,6 +1710,14 @@ class AppTest(unittest.TestCase):
         self.assertFalse(self.window.gallery.add_file_action.isEnabled())
         self.assertFalse(self.window.gallery.add_folder_action.isEnabled())
 
+    def test_resolution_and_seconds_of_a_file(self):
+        clip, picture = self.dir / "facts.mp4", self.dir / "facts.png"
+        ffmpeg("-f", "lavfi", "-i", "testsrc=s=322x242:r=10:d=2", "-pix_fmt", "yuv444p", clip)
+        QImage(321, 201, QImage.Format.Format_RGB32).save(str(picture))
+        self.assertEqual(shapes.facts(picture), "321 × 201")
+        self.assertEqual(shapes.facts(clip), "322 × 242   ·   2.0 s")
+        self.assertEqual(shapes.facts(self.dir / "gone.mp4"), "")
+
     def test_add_folder_copies_the_files_in_a_folder(self):
         page = self.window.gallery
         self.open_gallery()
@@ -1945,6 +1953,7 @@ class AppTest(unittest.TestCase):
         page.gallery.add_edit(item, edited)
         page.refresh()
         self.assertEqual((ui.galleryVersionsLabel.text(), len(page.versions_of(page.current()))), ("Versions", 1))
+        self.assertRegex(ui.galleryVersionFacts.text(), r"^\d+ × \d+$")  # the resolution, under the strip
         # Delete and Undo, as for a version; it is still "added" afterwards
         rows = [ui.galleryVersionsList.item(row).data(gallery_page.ROLE) for row in range(ui.galleryVersionsList.count())]
         ui.galleryVersionsList.setCurrentRow(rows.index(str(inside / "other.png")))

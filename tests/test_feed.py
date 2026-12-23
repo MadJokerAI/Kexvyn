@@ -259,6 +259,7 @@ class FeedTest(unittest.TestCase):
         self.select("fox.png")
         self.assertEqual(self.f.feedTitle.text(), "fox.png")
         self.assertTrue(self.f.feedMeta.text().startswith("output   ·   "))
+        self.assertRegex(self.f.feedMeta.text(), r" [KM]B   ·   \d+ × \d+")  # its resolution, after its size
         self.assertEqual(self.f.feedPositiveView.toPlainText(), "a red fox, {snow}")
         self.assertEqual(self.f.feedNegativeView.toPlainText(), "blurry")
         self.assertIsNotNone(self.f.feedPreview.pixmap())

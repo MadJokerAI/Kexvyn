@@ -14,7 +14,7 @@ from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImag
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyledItemDelegate, QTreeWidgetItem, QWidget)
 
-from . import comfy, highlight, icons, menus, theme
+from . import comfy, highlight, icons, menus, shapes, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
@@ -2007,6 +2007,8 @@ class GalleryPage(QObject):
         kind = "added" if added else "version"
         ui.galleryTitle.setText(f"{self.item_title}   ·   {kind} {path.name}" if path else self.item_title)
         there = path is None or path.is_file()
+        if not ui.galleryVersionsBox.isHidden():  # without versions there is no strip to write under
+            ui.galleryVersionFacts.setText(shapes.facts(path or self.gallery_of(item).media(item)))
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
                        ui.galleryPromptButton):
