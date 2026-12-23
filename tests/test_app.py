@@ -1708,6 +1708,42 @@ class AppTest(unittest.TestCase):
             self.pick_folder_choice("Remove “Dogs” from the list…")
         self.assertEqual((self.folder_choices(), self.ui.galleryFolderCombo.toolTip()), (["Add folder…"], "No folder chosen"))
         self.assertFalse(self.window.gallery.add_file_action.isEnabled())
+        self.assertFalse(self.window.gallery.add_folder_action.isEnabled())
+
+    def test_add_folder_copies_the_files_in_a_folder(self):
+        page = self.window.gallery
+        self.open_gallery()
+        source = self.dir / "source"
+        (source / "inner").mkdir(parents=True)
+        for name in ("b.png", "A.png", "inner/c.png"):
+            shutil.copy2(self.logo, source / name)
+        (source / "notes.txt").write_text("not a picture", encoding="utf-8")
+        asked = []
+
+        def answer(dialog):
+            asked.append(dialog.ui.fileLabel.text())
+            dialog.ui.categoryCombo.setCurrentText("Cats")
+            return "Cats", "", None
+
+        def pick(folder):
+            with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)), \
+                    patch.object(gallery_page.AddDialog, "ask", answer):
+                page.add_folder_action.trigger()
+            self.gallery_idle()
+
+        pick(source)
+        items = page.gallery.load()["items"]
+        # asked once for both files, in name order; nothing from the folder inside, and the originals stay
+        self.assertEqual(asked, ["2 files"])
+        self.assertEqual([(item["file"], item["category"]) for item in items], [("A.png", "Cats"), ("b.png", "Cats")])
+        self.assertTrue((source / "A.png").is_file() and (source / "b.png").is_file())
+        # a folder without pictures or clips says so and adds nothing
+        said = []
+        (self.dir / "empty").mkdir()
+        with patch.object(gallery_page.QMessageBox, "information", lambda *a: said.append(a[2])):
+            pick(self.dir / "empty")
+        self.assertIn("no pictures or clips", said[0])
+        self.assertEqual((asked, len(page.gallery.load()["items"])), (["2 files"], 2))
 
     def test_the_gallerys_controls_in_the_top_row(self):
         ui = self.ui
@@ -1933,7 +1969,7 @@ class AppTest(unittest.TestCase):
         root.mkdir(exist_ok=True)
         self.click(self.ui.galleryPageButton)
         with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(root)):
-            self.window.gallery.add_folder_action.trigger()
+            self.window.gallery.choose_folder()
         self.gallery_idle()
         return root
 

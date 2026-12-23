@@ -404,7 +404,7 @@ QDialog { background: #13151a; }</string>
          <string>Add</string>
         </property>
         <property name="toolTip">
-         <string>Add a gallery folder, or clips and pictures to the gallery</string>
+         <string>Copy clips and pictures into the gallery: the files in a folder, or files you pick</string>
         </property>
         <property name="minimumSize">
          <size>

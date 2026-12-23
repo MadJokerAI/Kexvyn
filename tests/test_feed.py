@@ -139,7 +139,7 @@ class FeedTest(unittest.TestCase):
         root = self.dir / name
         root.mkdir()
         with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(root)):
-            self.window.gallery.add_folder_action.trigger()
+            self.window.gallery.choose_folder()
         return root
 
     def gallery_idle(self):

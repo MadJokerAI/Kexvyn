@@ -304,7 +304,7 @@ class GalleryPage(QObject):
         self.add_file_action = self.add_menu.addAction("File…")
         for action, icon in ((self.add_folder_action, "folder"), (self.add_file_action, "image")):
             action.setProperty("icon_name", icon)
-        self.add_folder_action.triggered.connect(lambda _checked: self.choose_folder())
+        self.add_folder_action.triggered.connect(lambda _checked: self.browse_folder())
         self.add_file_action.triggered.connect(lambda _checked: self.browse())
         ui.galleryFolderCombo.activated.connect(self.folder_picked)
         # its list draws with the style sheet's item colours, not the white of the blue box
@@ -1116,7 +1116,7 @@ class GalleryPage(QObject):
             self.data["items"] += self.other_folders_items()
         self.problem = problem if not self.everywhere else ""  # the other folders may still have matches
         self.search_texts, self.shown_texts, self.uses = {}, {}, {}
-        for part in (self.add_file_action, ui.newCategoryButton):
+        for part in (self.add_folder_action, self.add_file_action, ui.newCategoryButton):
             part.setEnabled(there and not problem)
         # each folder has its own categories, so they can't be picked while searching them all
         ui.galleryTree.setEnabled(not self.everywhere)
@@ -1573,6 +1573,27 @@ class GalleryPage(QObject):
     # ----- adding
     def browse(self):
         paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add to the gallery", "", FILTER)
+        self.add(paths)
+
+    def browse_folder(self):
+        """Add, Folder: copy the pictures and clips of a chosen folder in, all into one category.
+        Folders inside it are not looked in."""
+        folder = QFileDialog.getExistingDirectory(over(self.ui), "Add the pictures and clips in a folder")
+        if not folder:
+            return
+        try:
+            paths = sorted((str(path) for path in Path(folder).iterdir()
+                            if (is_video(str(path)) or is_image(str(path))) and path.is_file()),
+                           key=str.casefold)
+        except OSError as exc:
+            self.complain(f"The folder could not be read:\n{folder}\n\n{exc}")
+            return
+        if not paths:
+            QMessageBox.information(
+                over(self.ui), "Gallery",
+                f"There are no pictures or clips in this folder:\n{folder}\n\nFolders inside it are not looked in. "
+                "To show another gallery folder, use “Add folder…” in the folder dropdown.")
+            return
         self.add(paths)
 
     def add(self, paths, made_from=None, root=None, then=None):
