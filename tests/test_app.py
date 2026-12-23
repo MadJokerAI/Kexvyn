@@ -2049,11 +2049,14 @@ class AppTest(unittest.TestCase):
         self.addCleanup(app.setFont, before)
         self.open_gallery()
         wide = app.font()
-        wide.setStretch(115)
-        app.setFont(wide)
-        for widget in app.allWidgets():
-            widget.setFont(wide)
-        QTest.qWait(200)
+        for stretch in (115, 120, 125, 130):  # how wide the font is to begin with differs between computers
+            wide.setStretch(stretch)
+            app.setFont(wide)
+            for widget in app.allWidgets():
+                widget.setFont(wide)
+            QTest.qWait(200)
+            if ui.minimumSizeHint().width() > 1100:
+                break
         self.assertGreater(ui.minimumSizeHint().width(), 1100)  # too wide as it is
         self.window.fit_page_buttons()  # as when Kexvyn starts
         self.window.fit_to_fonts()
@@ -2065,6 +2068,24 @@ class AppTest(unittest.TestCase):
                      *kexvyn_app.PAGE_BUTTONS.values()):
             button = getattr(ui, name)
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
+        self.click(ui.feedPageButton)  # its size buttons need room too
+        QTest.qWait(100)
+        self.assertEqual(ui.width(), 1100)
+        for name in ("feedSmallButton", "feedMediumButton", "feedLargeButton", "feedCustomButton"):
+            button = getattr(self.window.feed.ui, name)
+            self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
+
+    def test_the_saved_size_comes_back_with_wider_fonts(self):  # as on Linux
+        app = QApplication.instance()
+        before = app.font()
+        self.addCleanup(app.setFont, before)
+        wide = app.font()
+        wide.setStretch(109)  # too wide as it is, but it fits once the buttons are narrower
+        app.setFont(wide)
+        self.restart()  # Kexvyn starts with the wide font
+        self.ui.resize(1100, 760)
+        self.restart()
+        self.assertEqual((self.ui.width(), self.ui.height()), (1100, 760))
 
     def test_gallery_thumbnail_sizes(self):
         ui, page = self.ui, self.window.gallery

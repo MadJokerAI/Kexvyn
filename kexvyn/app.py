@@ -2271,26 +2271,42 @@ class MainWindow(QObject):
         self.show_gallery_tools()
 
     def fit_to_fonts(self):
-        """Fonts are wider on some computers (Linux). There the top row's buttons get less space beside their text, as
-        far as needed for the window to still fit 1100 pixels, and the Gallery's list gets wide enough for its size
-        buttons."""
+        """Fonts are wider on some computers (Linux). There the top row's buttons and the Feed's size buttons get less
+        space beside their text, as far as needed for the window to still fit 1100 pixels, and the Gallery's list gets
+        wide enough for its size buttons."""
         ui = self.ui
         buttons = [getattr(ui, name) for name in (*PAGE_BUTTONS.values(), "galleryAddButton", "galleryModelsButton",
                                                   "aboutButton")]
-        for part in (ui, *ui.findChildren(QWidget)):  # sizes are only right once the style is applied
+        feed_buttons = [getattr(self.feed.ui, name) for name in ("feedSmallButton", "feedMediumButton",
+                                                                 "feedLargeButton", "feedCustomButton")]
+        parts = ui.findChildren(QWidget)
+        for part in (ui, *parts):  # sizes are only right once the style is applied
             part.ensurePolished()
+
+        def smallest_width():
+            """While the window is hidden, Qt doesn't tell the window when a part inside it gets a new size. So every
+            layout is worked out again here, from the innermost out to the window."""
+            for part in reversed(parts):  # the list has each part before the parts inside it
+                if part.layout() is not None and not part.isWindow():
+                    part.layout().invalidate()
+                    part.layout().activate()
+            ui.layout().invalidate()
+            return ui.minimumSizeHint().width()
+
         for padding in (5, 3, 1):
-            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)  # brings the sizes up to date
-            ui.layout().activate()
-            if ui.minimumSizeHint().width() <= 1100:
+            if smallest_width() <= 1100:
                 break
-            for button in buttons:
+            for button in feed_buttons:
+                button.setMinimumWidth(0)  # otherwise at least 70 pixels
+            for button in (*buttons, *feed_buttons):
                 button.setStyleSheet(f"padding-left: {padding}px; padding-right: {padding}px;")
         sizes = (ui.gallerySizeTitle, ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton,
                  ui.galleryCustomButton)
         margins = ui.galleryListLayout.contentsMargins()
         row = sum(part.sizeHint().width() for part in sizes) + ui.gallerySizeButtons.spacing() * len(sizes)
         ui.galleryListCard.setMinimumWidth(max(300, row + margins.left() + margins.right()))
+        smallest_width()
+        ui.layout().activate()  # the window gets its new smallest size, before its saved size is put back
 
     def fit_page_buttons(self):
         """The page buttons are 96 pixels wide (About 90) when there is room, and narrow down to their text when there isn't:
