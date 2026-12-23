@@ -54,7 +54,7 @@ def preview(look, ratio=2):
     picture.setDevicePixelRatio(ratio)
     picture.fill(QColor("#5b6474"))
     painter = QPainter(picture)
-    draw(painter, QRect(0, 0, 150, 44), f"1280 × 720{APART}5.2 s" if look["on"] else "", look)
+    draw(painter, QRect(0, 0, 150, 44), f"1280 × 720{APART}5 s" if look["on"] else "", look)
     painter.end()
     return picture
 

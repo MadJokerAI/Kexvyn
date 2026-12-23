@@ -1712,10 +1712,10 @@ class AppTest(unittest.TestCase):
 
     def test_resolution_and_seconds_of_a_file(self):
         clip, picture = self.dir / "facts.mp4", self.dir / "facts.png"
-        ffmpeg("-f", "lavfi", "-i", "testsrc=s=322x242:r=10:d=2", "-pix_fmt", "yuv444p", clip)
+        ffmpeg("-f", "lavfi", "-i", "testsrc=s=322x242:r=10:d=2.9", "-pix_fmt", "yuv444p", clip)
         QImage(321, 201, QImage.Format.Format_RGB32).save(str(picture))
         self.assertEqual(shapes.facts(picture), "321 × 201")
-        self.assertEqual(shapes.facts(clip), "322 × 242   ·   2.0 s")
+        self.assertEqual(shapes.facts(clip), "322 × 242   ·   2 s")
         self.assertEqual(shapes.facts(self.dir / "gone.mp4"), "")
 
     def test_the_resolution_on_the_thumbnails(self):
@@ -1725,7 +1725,7 @@ class AppTest(unittest.TestCase):
         QImage(321, 201, QImage.Format.Format_RGB32).save(str(picture))
         self.assertEqual(facts.text(picture), "321 × 201")
         facts.text(clip)  # a clip is read in the background
-        wait_for(lambda: facts.text(clip) == "320 × 240   ·   2.0 s")
+        wait_for(lambda: facts.text(clip) == "320 × 240   ·   2 s")
         # the choices in Settings, remembered
         self.window.show_app_settings()
         dialog = self.window.settings_dialog

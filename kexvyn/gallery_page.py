@@ -1165,7 +1165,7 @@ class GalleryPage(QObject):
     def row_text(self, item):
         """A list row: its id and length, and while searching All folders, its folder's name first."""
         seconds = item.get("seconds")
-        text = f"{item['id']} - {round(seconds)}s" if isinstance(seconds, (int, float)) else item["id"]
+        text = f"{item['id']} - {int(seconds)}s" if isinstance(seconds, (int, float)) else item["id"]
         if self.everywhere:
             root = item.get("root") or (self.gallery.root if self.gallery else "")
             text = f"{Path(root).name} · {text}"

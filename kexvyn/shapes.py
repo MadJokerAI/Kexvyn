@@ -38,7 +38,7 @@ def slow(path):
 
 
 def facts(path):
-    """A file's resolution, and a clip's length, to show: "1280 × 720   ·   5.2 s". "" when it can't be read."""
+    """A file's resolution, and a clip's length, to show: "1280 × 720   ·   5 s". "" when it can't be read."""
     try:
         return _facts(str(path), os.path.getmtime(path))
     except Exception:  # noqa: BLE001  gone, still being written, or not a picture or clip after all
@@ -57,7 +57,8 @@ def _facts(path, _changed):  # _changed: a file that was saved again is read aga
         size = None
     width, height = (size.width(), size.height()) if size else (info["width"], info["height"])
     seconds = info["duration"]
-    length = "" if seconds <= 0 else f"{seconds:.1f} s" if seconds < 60 else f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+    whole = int(seconds)  # rounded down, as Windows Explorer shows it: 15.08 is 15 s
+    length = "" if seconds <= 0 else f"{whole} s" if whole < 60 else f"{whole // 60}:{whole % 60:02d}"
     return "   ·   ".join(part for part in (f"{width} × {height}", length) if part)
 
 
