@@ -37,6 +37,8 @@ def draw_off_screen():
 
 
 draw_off_screen()
+sys.path.insert(0, str(Path(__file__).parent))
+import quiet  # noqa: E402,F401  the tests make no sound
 
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, Qt, QTimer, QUrl

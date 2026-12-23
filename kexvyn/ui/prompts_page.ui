@@ -16,8 +16,6 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
  QTableWidget#promptSettingsTable::item:selected { background: #2563eb; color: #ffffff; }
  QComboBox#promptCategoryCombo, QComboBox#promptSubcategoryCombo { combobox-popup: 0; padding: 4px 10px; }
  QComboBox#promptCategoryCombo:hover, QComboBox#promptSubcategoryCombo:hover { background: #363b46; }
- QComboBox#promptCategoryCombo::drop-down, QComboBox#promptSubcategoryCombo::drop-down { width: 28px; border: none; }
- QComboBox#promptCategoryCombo::down-arrow, QComboBox#promptSubcategoryCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
  QComboBox#promptCategoryCombo QAbstractItemView, QComboBox#promptSubcategoryCombo QAbstractItemView { padding: 4px; outline: none; }
  QComboBox#promptCategoryCombo QAbstractItemView::item, QComboBox#promptSubcategoryCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
  QComboBox#promptCategoryCombo QAbstractItemView::item:selected, QComboBox#promptSubcategoryCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }

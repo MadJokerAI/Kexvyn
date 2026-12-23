@@ -16,12 +16,11 @@ from . import notes, theme
 from .gallery import NO_CATEGORY
 from .gallery_page import Task
 from .prompts import NO_SUBCATEGORY, known
+from .widgets import ClickOpens
 
 PICTURE = QSize(150, 150)
 STYLE = """QComboBox { combobox-popup: 0; padding: 4px 10px; }
 QComboBox:hover { background: #363b46; }
-QComboBox::drop-down { width: 28px; border: none; }
-QComboBox::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox QAbstractItemView { padding: 4px; outline: none; }
 QComboBox QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
 QComboBox QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
@@ -169,6 +168,7 @@ class CategoryWindow(AddWindow):
             combo.setEditable(True)
             combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             combo.lineEdit().returnPressed.connect(self.accept)
+            ClickOpens(combo)
         self.choice.currentTextChanged.connect(self.show_subcategories)
         self.choice.setCurrentText(suggested[0] or NO_CATEGORY)
         self.show_subcategories()

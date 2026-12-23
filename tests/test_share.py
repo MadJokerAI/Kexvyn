@@ -18,6 +18,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QPushButton
 
 from kexvyn import app as kexvyn_app
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+import quiet  # noqa: E402,F401  the tests make no sound
 from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, video, websites
 from kexvyn import viewer as viewer_module
 

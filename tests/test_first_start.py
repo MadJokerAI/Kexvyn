@@ -13,6 +13,8 @@ from PySide6.QtCore import QCoreApplication, QEventLoop
 from PySide6.QtWidgets import QApplication, QDialog
 
 from kexvyn import app as kexvyn_app
+sys.path.insert(0, str(Path(__file__).parent))
+import quiet  # noqa: E402,F401  the tests make no sound
 from kexvyn import first_start, notes
 
 # Kexvyn in a process of its own: the window is answered with Later, and then Kexvyn is closed

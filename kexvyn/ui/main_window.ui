@@ -90,24 +90,19 @@ QPushButton#metaExtraHelpButton { min-width: 20px; max-width: 20px; min-height: 
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
 QFrame#promptFindBar, QFrame#galleryFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
-QComboBox#textFontCombo::drop-down, QComboBox#presetCombo::drop-down, QComboBox#textShapeCombo::drop-down, QComboBox#moveCombo::drop-down, QComboBox#textMoveCombo::drop-down, QComboBox#smoothEngineCombo::drop-down, QComboBox#smoothModelCombo::drop-down, QComboBox#smoothGpuCombo::drop-down, QComboBox#imageSizeCombo::drop-down, QComboBox#imageCanvasCombo::drop-down, QComboBox#mergeSizeCombo::drop-down, QComboBox#mergeSizeCombo::drop-down { width: 32px; border: none; }
-QComboBox#textFontCombo::down-arrow, QComboBox#presetCombo::down-arrow, QComboBox#textShapeCombo::down-arrow, QComboBox#moveCombo::down-arrow, QComboBox#textMoveCombo::down-arrow, QComboBox#smoothEngineCombo::down-arrow, QComboBox#smoothModelCombo::down-arrow, QComboBox#smoothGpuCombo::down-arrow, QComboBox#imageSizeCombo::down-arrow, QComboBox#imageCanvasCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow, QComboBox#mergeSizeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
-QComboBox#smoothModelCombo::down-arrow:disabled, QComboBox#smoothGpuCombo::down-arrow:disabled { image: url(icon:chevron-down:#4b5263); }
+/* No arrow on any dropdown: a click anywhere on it opens it. */
+QComboBox::drop-down { width: 0px; border: none; }
+QComboBox::down-arrow { image: none; width: 0px; }
 QCheckBox#galleryImagesCheck:disabled, QCheckBox#galleryVideosCheck:disabled { color: #6b7280; }
 QComboBox#galleryFindScopeCombo { border-radius: 10px; padding: 4px 12px; }
 QComboBox#galleryFindScopeCombo:hover { background: #363b46; }
-QComboBox#galleryFindScopeCombo::drop-down { width: 28px; border: none; }
-QComboBox#galleryFindScopeCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox#galleryFindScopeCombo[active="true"] { background: #3b82f6; border: 1px solid #3b82f6; color: #ffffff; }
 QComboBox#galleryFindScopeCombo[active="true"]:hover { background: #2563eb; border: 1px solid #2563eb; }
-QComboBox#galleryFindScopeCombo[active="true"]::down-arrow { image: url(icon:chevron-down:#ffffff); }
 QComboBox#galleryFindScopeCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#galleryFindScopeCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
 QComboBox#galleryFindScopeCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
 QComboBox#galleryFolderCombo { combobox-popup: 0; padding: 4px 8px; }
 QComboBox#galleryFolderCombo:hover { background: #363b46; }
-QComboBox#galleryFolderCombo::drop-down { width: 22px; border: none; }
-QComboBox#galleryFolderCombo::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QComboBox#galleryFolderCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#galleryFolderCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
 QComboBox#galleryFolderCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
@@ -5657,7 +5652,7 @@ QDialog { background: #13151a; }</string>
            <item>
             <widget class="QPushButton" name="galleryFindFoldersButton">
              <property name="text">
-              <string>All folders</string>
+              <string>All galleries</string>
              </property>
              <property name="checkable">
               <bool>true</bool>
@@ -5669,7 +5664,7 @@ QDialog { background: #13151a; }</string>
               </size>
              </property>
              <property name="toolTip">
-              <string>Search every gallery folder on the list, not only the one shown</string>
+              <string>Search every gallery on the list, not only the one shown</string>
              </property>
             </widget>
            </item>

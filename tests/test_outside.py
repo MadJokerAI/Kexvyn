@@ -18,6 +18,8 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from kexvyn import app as kexvyn_app  # noqa: E402
+sys.path.insert(0, str(Path(__file__).parent))
+import quiet  # noqa: E402,F401  the tests make no sound
 from kexvyn import gallery_page, outside, widgets  # noqa: E402
 from kexvyn.gallery import IMAGE_EXTS  # noqa: E402
 from kexvyn.video import VIDEO_EXTS  # noqa: E402

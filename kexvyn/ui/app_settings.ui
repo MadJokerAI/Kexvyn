@@ -13,8 +13,6 @@
   </property>
   <property name="styleSheet">
    <string notr="true">QComboBox:hover { background: #363b46; }
-QComboBox::drop-down { width: 32px; border: none; }
-QComboBox::down-arrow { image: url(icon:chevron-down:#8b93a3); width: 14px; height: 14px; }
 QLabel:disabled { color: #6b7280; }</string>
   </property>
   <layout class="QVBoxLayout" name="settingsLayout">

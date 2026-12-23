@@ -184,6 +184,34 @@ class FolderRowDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class ClickOpens(QObject):
+    """For a dropdown you can also type in, which has no arrow: a click in it opens the list, and typing closes the
+    list and writes in the box instead."""
+
+    def __init__(self, combo):
+        super().__init__(combo)
+        self.combo = combo
+        combo.lineEdit().installEventFilter(self)
+        combo.view().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if not shiboken6.isValid(self.combo):  # the window is being closed
+            return False
+        line = self.combo.lineEdit()
+        if watched is line:
+            if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+                line.selectAll()  # so typing a new name replaces the old one
+                self.combo.showPopup()
+                return True
+        elif event.type() == QEvent.Type.KeyPress:
+            typed = event.text() and event.text().isprintable()
+            if typed or event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
+                self.combo.hidePopup()
+                QApplication.sendEvent(line, event)
+                return True
+        return False
+
+
 class FolderCombo(QObject):
     """A dropdown of folders that says title while it is closed; the open list shows each folder's name and path."""
 

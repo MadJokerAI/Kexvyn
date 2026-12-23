@@ -21,7 +21,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
-from .widgets import (FOLDER_ROLE, FloatingMessage, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
+from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -188,6 +188,8 @@ class AddDialog(QObject):
         ui.categoryCombo.setCurrentText(category or NO_CATEGORY)
         self.show_subcategories()
         ui.subcategoryCombo.setCurrentText(subcategory)
+        ClickOpens(ui.categoryCombo)
+        ClickOpens(ui.subcategoryCombo)
         ui.saveButton.clicked.connect(ui.accept)
         ui.cancelButton.clicked.connect(ui.reject)
 
