@@ -3628,9 +3628,10 @@ class AppTest(unittest.TestCase):
         self.click(ui.projectsPageButton)
         QTest.keyClicks(projects_page.ui.projectNotesEdit, "Shorter end")
         projects_page.save_notes()
-        projects_page.ui.projectsSearchEdit.setText("end")
+        projects_page.find.open()
+        projects_page.ui.projectFindEdit.setText("end")
         self.assertEqual(marked(projects_page.ui.projectNotesEdit), ["end"])
-        projects_page.ui.projectsSearchEdit.clear()
+        projects_page.find.close()
         self.assertEqual(marked(projects_page.ui.projectNotesEdit), [])
 
     def test_audio_page(self):
@@ -4646,7 +4647,8 @@ class AppTest(unittest.TestCase):
         bar.forget()
         self.save_project("Two")
         self.click(ui.projectsPageButton)
-        tree, field = page.ui.projectCategoriesTree, page.ui.projectsSearchEdit
+        tree, field = page.ui.projectCategoriesTree, page.ui.projectFindEdit
+        row = page.ui.projectFindBar
 
         def cards():
             return [page.ui.projectsList.item(row).text().split("\n")[0] for row in range(page.ui.projectsList.count())]
@@ -4695,18 +4697,39 @@ class AppTest(unittest.TestCase):
         # the search icon opens the field; a search looks in every category
         pick("Uncategorized")
         self.assertEqual(cards(), ["One"])
-        self.assertTrue(field.isHidden())
+        self.assertTrue(row.isHidden())
         self.click(ui.topSearchButton)
-        self.assertEqual((field.isHidden(), ui.topSearchButton.isChecked()), (False, True))
+        self.assertEqual((row.isHidden(), ui.topSearchButton.isChecked()), (False, True))
+        self.assertTrue(page.ui.projectFindAllButton.isChecked())
         field.setText("travel")
         self.assertEqual(cards(), ["Two"])
         QTest.keyClick(field, Qt.Key.Key_Escape)
-        self.assertEqual((field.isHidden(), field.text(), ui.topSearchButton.isChecked(), cards()),
-                         (True, "", False, ["Two", "One"]))  # the one found stays selected
+        self.assertEqual((row.isHidden(), ui.topSearchButton.isChecked(), cards()),
+                         (True, False, ["Two", "One"]))  # the one found stays selected
+        # This project: the list stays, and the matches in the selected one's notes are stepped through
+        marked = lambda view: [mark.cursor.selectedText() for mark in view.extraSelections()]
+        box = page.ui.projectNotesEdit
+        box.setPlainText("sun and sea, then sun again")
         self.click(ui.topSearchButton)
-        field.setText("travel")
+        self.click(page.ui.projectFindThisButton)
+        field.setText("sun sea")
+        self.assertEqual((cards(), marked(box)), (["Two", "One"], ["sun", "sea", "sun"]))
+        self.assertEqual(page.ui.projectFindCount.text(), "Match 1 of 3")
+        self.click(page.ui.projectFindNextButton)
+        self.assertEqual(page.ui.projectFindCount.text(), "Match 2 of 3")
+        field.setText("travel")  # its category: nothing to mark, but it is a match
+        self.assertEqual(page.ui.projectFindCount.text(), "Found outside the notes")
+        # All categories: after the last match, Next goes on to the next project
+        field.setText("")
+        self.click(page.ui.projectFindAllButton)
+        field.setText("o")  # in both names
+        self.assertEqual(cards(), ["Two", "One"])
+        first = page.current().name
+        for _ in range(len(page.finder.matches) or 1):
+            self.click(page.ui.projectFindNextButton)
+        self.assertNotEqual(page.current().name, first)
         self.click(ui.videoPageButton)  # leaving the page closes it
-        self.assertTrue(field.isHidden())
+        self.assertTrue(row.isHidden())
         self.click(ui.projectsPageButton)
         # rename, then delete: the projects are kept
         pick("Travel")

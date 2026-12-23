@@ -1,4 +1,4 @@
-"""The find bar (Ctrl+F) on the Metadata and Gallery pages. Layout: the *FindBar frames in main_window.ui.
+"""The find bar (Ctrl+F) on the Metadata, Gallery and Projects pages. Layout: the *FindBar frames in the .ui files.
 It is opened by the search button in the top row (app.py)."""
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
@@ -64,9 +64,11 @@ class FindBar(QObject):
 class TextFinder:
     """Highlights every match in some text boxes and steps through them, box after box."""
 
-    def __init__(self, views, sheet=None):
-        """sheet: a SettingsSheet whose list is one of the views. It is searched while closed too, and opens at a match."""
+    def __init__(self, views, sheet=None, each_word=False):
+        """sheet: a SettingsSheet whose list is one of the views. It is searched while closed too, and opens at a match.
+        each_word: mark every word of what was typed by itself, not only all of it together."""
         self.views, self.matches, self.index, self.sheet = views, [], -1, sheet
+        self.each_word = each_word
 
     def search(self, term):
         self.matches = []
@@ -74,12 +76,13 @@ class TextFinder:
             shown = self.sheet if self.sheet and view is self.sheet.view else view
             if not term or not shown.isVisibleTo(shown.window()):  # a hidden box has nothing to show
                 continue
-            document, cursor = view.document(), QTextCursor(view.document())
-            while True:
-                cursor = document.find(term, cursor)  # upper and lower case alike
-                if cursor.isNull():
-                    break
-                self.matches.append((view, QTextCursor(cursor)))
+            document, found = view.document(), []
+            for word in term.split() if self.each_word else [term]:
+                cursor = document.find(word)  # upper and lower case alike
+                while not cursor.isNull():
+                    found.append((view, QTextCursor(cursor)))
+                    cursor = document.find(word, cursor)
+            self.matches += sorted(found, key=lambda match: match[1].selectionStart())
         self.index = 0 if self.matches else -1
         self.paint()
         return len(self.matches)

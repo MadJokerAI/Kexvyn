@@ -7,12 +7,13 @@ belong to project_bar.py ("bar" here), which the Video page's buttons use too.
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
 
 from . import category_list, gallery, highlight, projects
 from .category_list import CategoryList
+from .find import FindBar, TextFinder
 from .gallery import TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .widgets import load_ui
@@ -48,7 +49,6 @@ def card_tip(project):
 class ProjectsPage(CategoryList, QObject):
     NOUN, TITLE, CARDS = "project", "Projects", "projectsList"
 
-    search_toggled = Signal()  # the search field was opened or closed
 
     def __init__(self, bar, parent_ui):
         super().__init__(parent_ui)
@@ -60,6 +60,8 @@ class ProjectsPage(CategoryList, QObject):
         self.typed = False  # something in the box is not saved yet
         self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.notes_timer.timeout.connect(self.save_notes)
+        self.find = FindBar(ui, "project", self)  # the search row, as in the Gallery
+        self.finder = TextFinder([ui.projectNotesEdit], each_word=True)
         ui.projectNotesEdit.textChanged.connect(self.notes_typed)
         ui.projectNotesEdit.setAcceptDrops(False)  # a dropped file would be put in as text
         cards = ui.projectsList
@@ -73,8 +75,9 @@ class ProjectsPage(CategoryList, QObject):
         self.set_up_categories(ui.projectCategoriesTree, ui.newProjectCategoryButton, ui.newProjectSubcategoryButton,
                                ui.renameProjectCategoryButton, ui.deleteProjectCategoryButton)
         self.shown_root = ""  # the folder the categories shown belong to
-        ui.projectsSearchEdit.textChanged.connect(self.search)
-        ui.projectsSearchEdit.installEventFilter(self)  # Esc closes it
+        self.find.changed.connect(self.find_changed)
+        self.find.stepped.connect(self.step_search)
+        ui.projectFindAllButton.toggled.connect(lambda _on: self.find_changed())
         # the divider beside the categories: a window made wider or narrower leaves their width alone
         ui.projectsSplitter.setStretchFactor(0, 0)
         ui.projectsSplitter.setStretchFactor(1, 1)
@@ -130,7 +133,7 @@ class ProjectsPage(CategoryList, QObject):
         wanted = next((p for p in self.projects if str(p.folder) == keep), None)
         if wanted and not (self.in_view(wanted) and wanted.matches(self.words)):
             self.view = self.view_before = None  # or the one asked for would be hidden
-            self.ui.projectsSearchEdit.clear()
+            self.find.close()
         self.fill(keep)
         where = self.ui.projectsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
         where.setText("Saved in " + where.fontMetrics().elidedText(self.bar.chosen, Qt.TextElideMode.ElideMiddle, 500)
@@ -198,27 +201,42 @@ class ProjectsPage(CategoryList, QObject):
     def categories_locked(self):
         return self.bar.busy  # a project.json is being written in the background
 
-    def open_search(self):
-        field = self.ui.projectsSearchEdit
-        field.show()
-        field.setFocus()
-        field.selectAll()
-        self.search_toggled.emit()
+    # ----- the search row
+    def find_changed(self, *_):
+        """All categories: only the matching projects are shown. This project: the list stays, its matches are marked."""
+        everywhere = self.ui.projectFindAllButton.isChecked()
+        self.search(self.find.term() if everywhere else "")
+        self.mark_search()
 
-    def close_search(self):
-        field = self.ui.projectsSearchEdit
-        if field.isHidden():
+    def mark_search(self):
+        """Colour what is searched for in the notes, and say how many matches there are."""
+        term, box = self.find.term(), self.ui.projectNotesEdit
+        if box.hasFocus():  # typing in the notes: the cursor stays where it is
+            highlight.boxes(term.split(), box)
             return
-        field.clear()  # every project of the category is shown again
-        field.hide()
-        self.search_toggled.emit()
+        self.finder.search(term)
+        self.show_search_count()
 
-    def eventFilter(self, watched, event):
-        if watched is self.ui.projectsSearchEdit:
-            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
-                self.close_search()
-                return True
-            return False
+    def show_search_count(self):
+        text, found = self.finder.position()
+        project = self.current()
+        if not found and project and project.matches(self.find.term()):
+            text, found = "Found outside the notes", True  # in its name, category or a clip's name
+        self.find.show_count(text if self.find.term() else "", found)
+
+    def step_search(self, direction):
+        """The next or previous match. In All categories, on from one project to the next."""
+        cards = self.ui.projectsList
+        inside = 0 <= self.finder.index + direction < len(self.finder.matches)
+        if self.find.term() and self.ui.projectFindAllButton.isChecked() and not inside and cards.count() > 1:
+            cards.setCurrentRow((cards.currentRow() + direction) % cards.count())  # its matches are marked
+            if direction < 0:
+                self.finder.go_to(-1)
+        else:
+            self.finder.step(direction)
+        self.show_search_count()
+
+    def eventFilter(self, _watched, event):
         return self.card_over_tree(event)
 
     def current(self):
@@ -250,11 +268,11 @@ class ProjectsPage(CategoryList, QObject):
             box.blockSignals(True)  # filling it in isn't typing
             box.setPlainText(text)
             box.blockSignals(False)
-        highlight.boxes(self.words.split(), box)  # what is searched for
+        self.mark_search()
 
     def notes_typed(self):
         self.typed = True
-        highlight.boxes(self.words.split(), self.ui.projectNotesEdit)
+        highlight.boxes(self.find.term().split(), self.ui.projectNotesEdit)
         self.notes_timer.start()  # again with every key, so it saves in the first pause
 
     def save_notes(self):
