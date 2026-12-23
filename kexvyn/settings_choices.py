@@ -66,6 +66,7 @@ CHOICES = {
     "editBadgeSizeCombo": BADGE_CHOICES,
     "frameSizeCombo": ((0, "Off", "No frame"),
                        *((size, f"{size} px", f"A frame {size} pixels wide") for size in (1, 2, 3, 4))),
+    "overlaySizeCombo": ((10, "Small", "10 pixels"), (12, "Medium", "12 pixels"), (15, "Large", "15 pixels")),
     "mergeWhereCombo": (
         ("original", "First clip's folder", "Beside the first of the clips you merge"),
         ("custom", "A folder I choose", "Always the same folder: the one below"),

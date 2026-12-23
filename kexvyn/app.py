@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
+from . import __version__, audio_track, comfy, exiftool, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -276,6 +276,7 @@ class MainWindow(QObject):
         self.show_tags("Select a video to see its metadata.")
         self.prompt_path = ""
         self.prompt_threads = []  # the last one is for the file being shown
+        self.overlay = overlay.Overlay(self)  # the resolution on the thumbnails of the Gallery and the Feed
         self.gallery = GalleryPage(ui, self)
         self.gallery.changed.connect(self.save_timer.start)
         self.gallery.metadataWanted.connect(self.show_metadata)
@@ -287,6 +288,9 @@ class MainWindow(QObject):
         self.from_gallery = {}  # a file sent by Edit in Video / Image -> (its gallery folder, its item id)
         # the Feed page lives in its own files (feed_page.py and ui/feed_page.ui) and is added to the pages here
         self.feed = FeedPage(self.gallery, ui)
+        self.gallery.overlay = self.feed.overlay = self.overlay
+        for view in (self.ui.galleryList, self.feed.ui.feedList):
+            self.overlay.changed.connect(view.viewport().update)
         ui.pages.addWidget(self.feed.ui)
         self.feed.changed.connect(self.save_timer.start)
         self.notes = NotesPage(self.gallery, ui)  # Notes & Ideas: also in its own files (notes_page.py and .ui)
@@ -743,7 +747,7 @@ class MainWindow(QObject):
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
-                 "video_merge": self.video_kind == "merge",
+                 "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
                  "presets": self.presets, "preset": self.preset_name,
                  "window": self.kept_window if self.viewer_only
                  else self.ui.saveGeometry().toBase64().toStdString()}
@@ -831,6 +835,7 @@ class MainWindow(QObject):
             if isinstance(data.get(name), bool):
                 check.setChecked(data[name])
         self.restore_parts(data)
+        self.overlay.restore(data.get("overlay"))
         if isinstance(data.get("merge_page"), dict):  # saved when Merge Clips was a page of its own
             data |= {key: value for key, value in data["merge_page"].items() if key in OLD_MERGE_KEYS}
         self.apply_page_state(data)
@@ -1269,6 +1274,11 @@ class MainWindow(QObject):
             dialog.frameSizeCombo.activated.connect(
                 lambda _row: self.change_thumb_frame(size=dialog.frameSizeCombo.currentData()))
             dialog.frameDefaultButton.clicked.connect(lambda: self.change_thumb_frame(**FRAME_DEFAULT))
+            dialog.overlayCheck.toggled.connect(lambda on: self.change_overlay(on=on))
+            dialog.overlayColourButton.clicked.connect(self.pick_overlay_colour)
+            dialog.overlaySizeCombo.activated.connect(
+                lambda _row: self.change_overlay(size=dialog.overlaySizeCombo.currentData()))
+            dialog.overlayDefaultButton.clicked.connect(lambda: self.change_overlay(**overlay.DEFAULT))
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
@@ -1292,6 +1302,7 @@ class MainWindow(QObject):
         dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
         self.show_badges()
         self.show_thumb_frame()
+        self.show_overlay()
         dialog.backToGalleryCheck.setChecked(self.back_to_gallery)
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
@@ -1360,6 +1371,27 @@ class MainWindow(QObject):
         settings_choices.show(dialog.frameSizeCombo, look["size"])
         dialog.frameColourButton.setEnabled(look["size"] > 0)
         dialog.frameDefaultButton.setEnabled(look != FRAME_DEFAULT)
+
+    def pick_overlay_colour(self):
+        colour = QColorDialog.getColor(QColor(self.overlay.look["colour"]), self.settings_dialog, "Text colour")
+        if colour.isValid():
+            self.change_overlay(colour=colour.name())
+
+    def change_overlay(self, **look):
+        self.overlay.set_look(**look)
+        self.show_overlay()
+        self.save_state()
+
+    def show_overlay(self):
+        dialog, look = self.settings_dialog, self.overlay.look
+        dialog.overlayCheck.blockSignals(True)
+        dialog.overlayCheck.setChecked(look["on"])
+        dialog.overlayCheck.blockSignals(False)
+        dialog.overlayPreview.setPixmap(overlay.preview(look))
+        settings_choices.show(dialog.overlaySizeCombo, look["size"])
+        for part in (dialog.overlayColourButton, dialog.overlaySizeCombo):
+            part.setEnabled(look["on"])
+        dialog.overlayDefaultButton.setEnabled(look != overlay.DEFAULT)
 
     def pick_update_check(self, on):
         if on != self.check_updates_at_start:
@@ -4459,6 +4491,7 @@ class MainWindow(QObject):
         self.save_state()
         self.gallery.shut_down()
         self.feed.shut_down()
+        self.overlay.shut_down()
         self.share.shut_down()
         self.projects_page.save_notes()
         self.projects.shut_down()

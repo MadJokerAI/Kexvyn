@@ -1718,6 +1718,30 @@ class AppTest(unittest.TestCase):
         self.assertEqual(shapes.facts(clip), "322 × 242   ·   2.0 s")
         self.assertEqual(shapes.facts(self.dir / "gone.mp4"), "")
 
+    def test_the_resolution_on_the_thumbnails(self):
+        facts, clip = self.window.overlay, self.dir / "shot.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=2", "-pix_fmt", "yuv420p", clip)
+        picture = self.dir / "shot.png"
+        QImage(321, 201, QImage.Format.Format_RGB32).save(str(picture))
+        self.assertEqual(facts.text(picture), "321 × 201")
+        facts.text(clip)  # a clip is read in the background
+        wait_for(lambda: facts.text(clip) == "320 × 240   ·   2.0 s")
+        # the choices in Settings, remembered
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        self.assertTrue(dialog.overlayCheck.isChecked())
+        dialog.overlayCheck.setChecked(False)
+        self.assertFalse(dialog.overlayColourButton.isEnabled())
+        dialog.overlayCheck.setChecked(True)
+        pick_choice(dialog.overlaySizeCombo, 15)
+        dialog.overlayCheck.setChecked(False)
+        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *a: QColor("#ffff00")):
+            self.window.pick_overlay_colour()
+        dialog.close()
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.window.overlay.look, {"on": False, "colour": "#ffff00", "size": 15})
+
     def test_add_folder_copies_the_files_in_a_folder(self):
         page = self.window.gallery
         self.open_gallery()

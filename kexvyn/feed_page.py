@@ -28,7 +28,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
-from . import comfy, icons, shapes, theme, video, win_thumbs
+from . import comfy, icons, overlay, shapes, theme, video, win_thumbs
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
 from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
@@ -190,11 +190,14 @@ class TickDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
         if not self.names:
             self.paint_without_name(painter, option, index)
-            return
-        if not index.data(ADDED_ROLE):
-            super().paint(painter, option, index)
+            self.paint_facts(painter, option.rect, index)
             return
         opt = QStyleOptionViewItem(option)
+        if not index.data(ADDED_ROLE):
+            super().paint(painter, option, index)
+            self.initStyleOption(opt, index)
+            self.paint_facts(painter, self.picture_place(opt), index)
+            return
         self.initStyleOption(opt, index)
         opt.text = TICK_ROOM + opt.text  # leave room for the tick
         style = opt.widget.style() if opt.widget else QApplication.style()
@@ -205,6 +208,20 @@ class TickDelegate(QStyledItemDelegate):
         left = box.left() + max(0, (box.width() - opt.fontMetrics.horizontalAdvance(shown)) // 2)
         size = opt.fontMetrics.height() - 2
         painter.drawPixmap(left + 1, box.center().y() - size // 2 + 1, icons.pixmap("check", theme.color(GREEN).name(), size))
+        self.paint_facts(painter, self.picture_place(opt), index)
+
+    @staticmethod
+    def picture_place(opt):
+        """Where in its place the picture is drawn, when there is a name under it."""
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        room = style.subElementRect(QStyle.SubElement.SE_ItemViewItemDecoration, opt, opt.widget)
+        return QStyle.alignedRect(opt.direction, Qt.AlignmentFlag.AlignCenter, opt.icon.actualSize(opt.decorationSize), room)
+
+    def paint_facts(self, painter, place, index):
+        """The resolution, and a clip's length, along the bottom of the picture."""
+        facts = self.page.overlay
+        if facts is not None and facts.look["on"]:
+            overlay.draw(painter, place, facts.text(index.data(PATH_ROLE), index.data(CHANGED_ROLE)), facts.look)
 
     def paint_without_name(self, painter, option, index):
         place = option.rect
@@ -237,6 +254,7 @@ class FeedPage(QObject):
     def __init__(self, gallery_page, parent_ui):
         super().__init__(parent_ui)
         self.gallery = gallery_page  # the Gallery page: where files are added, and its list of gallery folders
+        self.overlay = None  # the text on the thumbnails (overlay.py), set by app.py
         self.ui = ui = load_ui("feed_page.ui", parent_ui)
         self.folders = []  # the watched folders, as text
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found

@@ -1019,6 +1019,98 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
+           <item row="6" column="0">
+            <widget class="QLabel" name="overlayLabel">
+             <property name="text">
+              <string>Text on thumbnails</string>
+             </property>
+             <property name="toolTip">
+              <string>The resolution at the bottom of each thumbnail in the Gallery and the Feed, and in the Feed a clip's length</string>
+             </property>
+            </widget>
+           </item>
+           <item row="6" column="1">
+            <layout class="QHBoxLayout" name="overlayLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <item>
+              <widget class="QCheckBox" name="overlayCheck">
+               <property name="text">
+                <string>Show</string>
+               </property>
+               <property name="toolTip">
+                <string>The resolution at the bottom of each thumbnail in the Gallery and the Feed, and in the Feed a clip's length</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="overlayPreview">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="overlayColourButton">
+               <property name="text">
+                <string>Colour…</string>
+               </property>
+               <property name="toolTip">
+                <string>The text's colour</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="overlaySizeCombo">
+               <property name="toolTip">
+                <string>How large the text is</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="overlayDefaultButton">
+               <property name="text">
+                <string>Default</string>
+               </property>
+               <property name="toolTip">
+                <string>Back to white, medium-sized text, shown</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapOverlay">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
           </layout>
          </item>
          <item>

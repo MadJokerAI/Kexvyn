@@ -12,9 +12,9 @@ from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPoint, QPoin
 from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
-                               QSizePolicy, QLabel, QMenu, QStyledItemDelegate, QTreeWidgetItem, QWidget)
+                               QSizePolicy, QLabel, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QWidget)
 
-from . import comfy, highlight, icons, menus, shapes, theme
+from . import comfy, highlight, icons, menus, overlay, shapes, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
@@ -261,6 +261,28 @@ class AddDialog(QObject):
 SIZES = {"gallerySmallButton": 70, "galleryMediumButton": 100, "galleryLargeButton": 170}  # thumbnail heights
 
 
+class FactsDelegate(QStyledItemDelegate):
+    """Draws an item of the Gallery's list as usual, with its resolution along the bottom of its pictures."""
+
+    def __init__(self, page):
+        super().__init__(page.ui.galleryList)
+        self.page = page
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        facts, item = self.page.overlay, index.data(ROLE)
+        if facts is None or not facts.look["on"] or not item:
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        room = style.subElementRect(QStyle.SubElement.SE_ItemViewItemDecoration, opt, opt.widget)
+        place = QStyle.alignedRect(opt.direction, opt.decorationAlignment, opt.icon.actualSize(opt.decorationSize), room)
+        edge = frame_edge(self.page.frame, 1)
+        text = facts.text(self.page.gallery_of(item).media(item))
+        overlay.draw(painter, place.adjusted(edge, edge, -edge, -edge), text.split(overlay.APART)[0], facts.look)
+
+
 class GalleryPage(QObject):
     changed = Signal()  # something worth remembering
     metadataWanted = Signal(str)  # a file whose metadata should be shown
@@ -325,6 +347,8 @@ class GalleryPage(QObject):
         ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(self.view[0]))
         ui.renameCategoryButton.clicked.connect(self.rename_category)
         ui.deleteCategoryButton.clicked.connect(self.delete_category)
+        self.overlay = None  # the text on the thumbnails (overlay.py), set by app.py
+        ui.galleryList.setItemDelegate(FactsDelegate(self))
         ui.galleryList.currentItemChanged.connect(self.pick_item)
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
         wrap_buttons(ui.galleryItemButtons)
