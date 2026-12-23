@@ -41,18 +41,23 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
        </widget>
       </item>
       <item>
-       <widget class="QPushButton" name="newAudioCategoryButton">
-        <property name="text"><string>+ Category</string></property>
-        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Make a new category</string></property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="newAudioSubcategoryButton">
-        <property name="text"><string>+ Subcategory</string></property>
-        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Make a new subcategory in the selected category</string></property>
-       </widget>
+       <layout class="QHBoxLayout" name="newAudioCategoriesRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="newAudioCategoryButton">
+          <property name="text"><string>+ Category</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Make a new category</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="newAudioSubcategoryButton">
+          <property name="text"><string>+ Sub</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Make a new subcategory in the selected category</string></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <layout class="QHBoxLayout" name="audioCategoriesRow">

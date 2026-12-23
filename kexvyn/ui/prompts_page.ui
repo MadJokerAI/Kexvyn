@@ -50,18 +50,23 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
        </widget>
       </item>
       <item>
-       <widget class="QPushButton" name="newPromptCategoryButton">
-        <property name="text"><string>+ Category</string></property>
-        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Make a new category</string></property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="newPromptSubcategoryButton">
-        <property name="text"><string>+ Subcategory</string></property>
-        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Make a new subcategory in the selected category</string></property>
-       </widget>
+       <layout class="QHBoxLayout" name="newPromptCategoriesRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="newPromptCategoryButton">
+          <property name="text"><string>+ Category</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Make a new category</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="newPromptSubcategoryButton">
+          <property name="text"><string>+ Sub</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Make a new subcategory in the selected category</string></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <layout class="QHBoxLayout" name="promptCategoriesRow">
