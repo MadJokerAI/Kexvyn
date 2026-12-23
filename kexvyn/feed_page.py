@@ -100,6 +100,17 @@ def scan(folders, depth=3):
     return files, subfolders
 
 
+# The orders the list can be in: (what is kept in the settings, what the dropdown says, what a file is sorted by).
+# A file is (path, watched folder, time changed, size), so nothing has to be read to sort them.
+SORTS = (("newest", "Newest", lambda found: -found[2]),
+         ("oldest", "Oldest", lambda found: found[2]),
+         ("name", "Name A–Z", lambda found: os.path.basename(found[0]).casefold()),
+         ("name_back", "Name Z–A", lambda found: os.path.basename(found[0]).casefold()),
+         ("largest", "Largest file", lambda found: -found[3]),
+         ("smallest", "Smallest file", lambda found: found[3]))
+BACKWARDS = {"name_back"}
+
+
 def searchable(path):
     """Everything a search looks in for one file: its name, and the prompts and settings stored in it."""
     try:
@@ -382,6 +393,10 @@ class FeedPage(QObject):
         ui.feedFindFoldersButton.toggled.connect(self.find_changed)
         ui.feedFindFoldersButton.toggled.connect(lambda _on: self.changed.emit())
         ui.feedFindScopeCombo.setItemDelegate(QStyledItemDelegate(ui.feedFindScopeCombo))
+        for key, text, _by in SORTS:  # not remembered: Newest at every start
+            ui.feedSortCombo.addItem(text, key)
+        ui.feedSortCombo.setItemDelegate(QStyledItemDelegate(ui.feedSortCombo))
+        ui.feedSortCombo.activated.connect(lambda _row: self.sort_chosen())
         for check in (ui.feedImagesCheck, ui.feedVideosCheck, ui.feedHideAddedCheck):
             check.toggled.connect(lambda _on: self.fill_list())
             check.toggled.connect(lambda _on: self.changed.emit())
@@ -658,7 +673,7 @@ class FeedPage(QObject):
 
     # ----- the list of files
     def candidates(self):
-        """The files a list or a search looks at: of the chosen folder and kind, newest first."""
+        """The files a list or a search looks at: of the chosen folder and kind, in the chosen order."""
         ui, folder = self.ui, self.chosen_folder()
         images, videos = ui.feedImagesCheck.isChecked(), ui.feedVideosCheck.isChecked()
         if self.filter:  # the search's own dropdown chooses the kind, and it can look in every folder
@@ -674,7 +689,21 @@ class FeedPage(QObject):
             if hide_added and file_key(path) in self.known:
                 continue
             shown.append((path, root, changed, size))
-        return shown
+        return self.in_order(shown)
+
+    def in_order(self, files):
+        key, _text, by = SORTS[max(0, self.ui.feedSortCombo.currentIndex())]
+        if key == "newest":
+            return files  # as the folders were read
+        return sorted(files, key=by, reverse=key in BACKWARDS)
+
+    def sort_chosen(self):
+        view = self.ui.feedList
+        self.fill_list()
+        if view.currentItem() and view.currentItem().isSelected():
+            view.scrollToItem(view.currentItem())
+        else:
+            view.scrollToTop()
 
     def wanted(self):
         """The files to show: while searching, those that have the words."""
@@ -741,7 +770,11 @@ class FeedPage(QObject):
         if file_key(path) in self.rows or not has_words(text, self.filter):
             return False
         view = self.ui.feedList
-        return view.count() < MOST_SHOWN or changed > view.item(view.count() - 1).data(CHANGED_ROLE)
+        if view.count() < MOST_SHOWN:
+            return True
+        last = view.item(view.count() - 1).data(PATH_ROLE)
+        both = [found for found in self.files if found[0] in (path, last)]
+        return len(both) == 2 and self.in_order(both)[0][0] == path
 
     def pick_scope(self, *_):
         """This file, or the All files dropdown; the one in use is blue."""
@@ -864,8 +897,8 @@ class FeedPage(QObject):
             "Nothing to show with these choices.")
         count = f"{total} file{'s' if total != 1 else ''}" if self.folders else ""
         if total > MOST_SHOWN:
-            count = f"The newest {MOST_SHOWN} of {total} files"
-        ui.feedCountLabel.setText(count + ("  ·  newest first" if total > 1 else ""))
+            count = f"The first {MOST_SHOWN} of {total} files"
+        ui.feedCountLabel.setText(count)
         self.show_details()
         self.show_buttons()
         self.start_reading()

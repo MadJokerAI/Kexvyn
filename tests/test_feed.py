@@ -158,7 +158,7 @@ class FeedTest(unittest.TestCase):
         os.utime(self.output / "video" / "clip.mp4", (time.time() - 100,) * 2)
         self.watch(self.output)
         self.assertEqual(self.names(), ["new.png", "clip.mp4", "old.png"])  # newest first, subfolders too
-        self.assertEqual(self.f.feedCountLabel.text(), "3 files  ·  newest first")
+        self.assertEqual(self.f.feedCountLabel.text(), "3 files")
         self.thumbs_made()
         self.assertEqual(len(self.feed.thumbs), 3)  # the clip's too, from one of its frames
         thumb = self.feed.thumbs[feed_page.file_key(self.output / "new.png")][1]
@@ -1347,6 +1347,35 @@ class FeedTest(unittest.TestCase):
             wait_for(lambda: self.names() == ["a.png"])
             self.click(self.ui.topSearchButton)  # closing doesn't wait
             self.assertEqual(len(self.names()), 2)
+
+    def test_sorting(self):
+        self.picture("b.png", age=30)
+        self.picture("C.png", age=20)
+        big = QImage(600, 600, QImage.Format.Format_RGB32)
+        big.fill(QColor("#336699"))
+        self.assertTrue(big.save(str(self.output / "a.bmp")))  # much the largest, and the newest
+        self.open_feed()
+        self.watch(self.output)
+
+        def pick(text):
+            combo = self.f.feedSortCombo
+            at = combo.findText(text)
+            combo.setCurrentIndex(at)
+            combo.activated.emit(at)
+            return self.names()
+        self.assertEqual(self.f.feedSortCombo.currentText(), "Newest")
+        self.assertEqual(self.names(), ["a.bmp", "C.png", "b.png"])
+        self.assertEqual(pick("Oldest"), ["b.png", "C.png", "a.bmp"])
+        self.assertEqual(pick("Name A–Z"), ["a.bmp", "b.png", "C.png"])
+        self.assertEqual(pick("Name Z–A"), ["C.png", "b.png", "a.bmp"])
+        self.assertEqual(pick("Largest file")[0], "a.bmp")
+        self.assertEqual(pick("Smallest file")[-1], "a.bmp")
+        with patch.object(feed_page, "MOST_SHOWN", 2):  # sorted first, then cut
+            self.assertEqual(pick("Oldest"), ["b.png", "C.png"])
+            self.assertEqual(self.f.feedCountLabel.text(), "The first 2 of 3 files")
+        self.restart()
+        self.open_feed()
+        self.assertEqual(self.f.feedSortCombo.currentText(), "Newest")  # not remembered
 
     def test_viewer_prompt_panel(self):
         self.picture("a.png", age=30)  # no prompt
