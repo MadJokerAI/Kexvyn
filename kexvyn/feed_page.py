@@ -834,8 +834,11 @@ class FeedPage(QObject):
             searched = known[1] if known else searchable(path)
             if has_words(searched, term):
                 text, found = "Found outside the prompts", True  # its name, or settings that aren't shown
+        listed = self.ui.feedList.count()
         if reading:
-            text, found = f"{self.ui.feedList.count()} found · {reading} to read", True
+            text, found = f"{listed} found · {reading} to read", True
+        elif self.filter and not path and listed:  # no file is selected, so there is no match to count
+            text, found = f"{listed} found", True
         self.spinner.set_busy(bool(reading) or self.typing_timer.isActive())
         self.search_bar.show_count(text if term else "", found)
 

@@ -68,7 +68,10 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 **Gallery**
 - Keep your videos and pictures in categories, with thumbnails in the size you like
 - Give an item a title and comments, and add more clips or pictures to it, also by dropping them on its details
-- Keep several gallery folders and switch between them from the dropdown at the top. Search one folder or all of them
+- Keep several gallery folders and switch between them from the dropdown at the top, which also adds more.
+  Search one gallery or all of them
+- **Add** takes files, or copies a whole folder's pictures and clips in
+- Each thumbnail shows its resolution, and the lines under Versions show resolution and length
 - Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
@@ -77,7 +80,10 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 ![The Gallery: pictures and clips in categories, and the ComfyUI prompt and settings of the chosen one](docs/screenshots/gallery-prompt.png)
 
 **Feed**
-- Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, newest first
+- Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, with their resolution
+  and length. Sort them: Newest (at every start), Oldest, by name or by file size
+- **Search** the prompts, settings and file names of one file or all of them, in one watched folder or all. Turn on
+  "Remember what has been read" in Settings to read each file only once (off at first: nothing is written to disk)
 - See a file's prompt, and add one or several to the Gallery; files already added get a tick
 - **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page
 - **Share** makes a copy without the prompt, the workflow and other hidden data: save it, copy it to paste somewhere,
@@ -91,6 +97,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   - See the prompt, the negative prompt and the settings (model, LoRA, seed), each prompt with a Copy button
   - Play clips, with a bar to jump with, pause and volume
   - Step through the files, zoom, see a picture in its real size, and go full screen. The **?** button lists all the keys
+  - The arrow beside it hides the row of buttons; move the mouse to get it back
   - Add the file to the Gallery, a note or your prompts, save a copy to share, or drag it out to ComfyUI or a folder
   - Open several viewers at once, or set Settings to open your Windows program instead
   - Open a picture or clip with Kexvyn from File Explorer, and only the viewer opens
@@ -103,7 +110,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 ![The viewer with its Edit panel: colour, turn, crop and the touch-up brushes](docs/screenshots/viewer-edit.png)
 
 **Projects**
-- Sort projects into categories and subcategories, and search them
+- Sort projects into categories and subcategories, and search them: one project or all categories
 - Save the work in Merge / Edit as a project: the clips and their cuts, the transitions, the sound, the logo and the text.
   It remembers where your clips are, or keeps copies of them: you choose
 - Open, rename, duplicate and delete projects, and write notes for each
@@ -111,7 +118,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 
 **Prompts**
 - Save prompts to use again: a positive and a negative one, with a title and copies of pictures and clips made with them
-- Sort them into categories and subcategories, and search them
+- Sort them into categories and subcategories, and search them, with the matches marked
 - Keep the settings with a prompt too: model, LoRA, sampler, steps, seed and so on
 - **+ Prompt** on the Feed, in the viewer and in the Gallery makes one from the prompt stored in a ComfyUI file
 
@@ -132,7 +139,9 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - The first time, choose one folder for everything or a folder for each page. You can change it later in Settings
 - Choose which page Kexvyn starts on, the order of the pages, and what happens when a job is done
 - Drag and drop files onto the window; hold a file over a page button to open that page
-- What you search for is highlighted in the texts
+- One kind of search row on the Gallery, Feed, Projects and Prompts pages (the magnifier button or Ctrl+F), and what you
+  search for is highlighted in the texts
+- The resolution on the thumbnails can be turned off, or given another colour and size, in Settings
 - Starting Kexvyn again brings the open window to the front
 - Checks for new versions in Settings (Windows)
 
@@ -213,6 +222,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`
 - `kexvyn/shapes.py`: the shapes of pictures and clips, so the Feed can lay them out before their thumbnails are made
+- `kexvyn/overlay.py`: the resolution and length on the thumbnails of the Feed and the Gallery
+- `kexvyn/search_texts.py`: what the Feed's search has read, kept in a file only when you ask for that
 - `kexvyn/viewer.py`: the window a double-click on the Feed, the Gallery and the other pages opens; `kexvyn/edit_panel.py`
   holds its Edit controls, `kexvyn/photo_edit.py` does the corrections, undo and saving, and `kexvyn/brushes.py` the
   touch-up brushes. `kexvyn/prompt_panel.py` is its Prompt panel, `kexvyn/clip_bar.py` the bar for playing clips, and

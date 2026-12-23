@@ -1268,6 +1268,11 @@ class FeedTest(unittest.TestCase):
         wait_for(lambda: page.read_task is None and not page.unread())
         wait_for(lambda: not page.spinner.isVisible())
         wait_for(lambda: self.names() == ["a.png"])
+        f.feedList.setCurrentRow(-1)
+        f.feedList.clearSelection()
+        page.show_search_count()
+        self.assertEqual(f.feedFindCount.text(), "1 found")  # nothing selected: not "No matches"
+        self.select("a.png")
         self.assertIn(word.casefold(), marked())
         self.assertFalse(f.feedImagesCheck.isEnabled())
         f.feedFindEdit.setText("hill")

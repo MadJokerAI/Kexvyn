@@ -19,7 +19,8 @@ APART = "   ·   "  # what shapes.facts() puts between the resolution and the le
 
 def draw(painter, picture, text, look):
     """The text at the bottom of the picture, on a dark patch only as large as the text, readable on any colour. On a narrow picture,
-    such as an upright clip, the length goes on a line of its own; what still doesn't fit is cut."""
+    such as an upright clip, the length goes on a line of its own, and then the two sides of the resolution; what
+    still doesn't fit is cut."""
     if not text or picture.width() < 30:
         return
     font = QFont(painter.font())
@@ -32,7 +33,13 @@ def draw(painter, picture, text, look):
     elif metrics.horizontalAdvance(one_line) <= room:
         lines = [one_line]
     else:
-        lines = [metrics.elidedText(part, Qt.TextElideMode.ElideRight, room) for part in text.split(APART)]
+        lines = []
+        for part in text.split(APART):
+            if metrics.horizontalAdvance(part) > room:  # "720 × 1280" goes on two lines
+                lines += part.replace(" × ", " ×\n").split("\n")
+            else:
+                lines.append(part)
+        lines = [metrics.elidedText(line, Qt.TextElideMode.ElideRight, room) for line in lines]
     height = metrics.height() * len(lines) + 2
     width = min(picture.width(), max(metrics.horizontalAdvance(line) for line in lines) + 10)
     patch = QRect(picture.left() + (picture.width() - width) // 2, picture.top() + picture.height() - height - 3,
