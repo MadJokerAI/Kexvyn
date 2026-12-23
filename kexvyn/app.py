@@ -16,7 +16,7 @@ from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpressi
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
-                               QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip)
+                               QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
 from . import __version__, audio_track, comfy, exiftool, images, menus, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
@@ -544,6 +544,7 @@ class MainWindow(QObject):
         self.show_search_button()
         self.show_gallery_tools()
         self.fit_page_buttons()
+        self.fit_to_fonts()
         # on the Video page only; a text box keeps its own S and Ctrl+Z
         # Space plays and pauses the clip, wherever on the page the last click was. Off on the other pages and for
         # pictures, so there it still ticks a box or presses a button. A text box always keeps its own space
@@ -2268,6 +2269,28 @@ class MainWindow(QObject):
         self.projects_page.close_search()
         self.show_search_button()
         self.show_gallery_tools()
+
+    def fit_to_fonts(self):
+        """Fonts are wider on some computers (Linux). There the top row's buttons get less space beside their text, as
+        far as needed for the window to still fit 1100 pixels, and the Gallery's list gets wide enough for its size
+        buttons."""
+        ui = self.ui
+        buttons = [getattr(ui, name) for name in (*PAGE_BUTTONS.values(), "galleryAddButton", "galleryModelsButton",
+                                                  "aboutButton")]
+        for part in (ui, *ui.findChildren(QWidget)):  # sizes are only right once the style is applied
+            part.ensurePolished()
+        for padding in (5, 3, 1):
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)  # brings the sizes up to date
+            ui.layout().activate()
+            if ui.minimumSizeHint().width() <= 1100:
+                break
+            for button in buttons:
+                button.setStyleSheet(f"padding-left: {padding}px; padding-right: {padding}px;")
+        sizes = (ui.gallerySizeTitle, ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton,
+                 ui.galleryCustomButton)
+        margins = ui.galleryListLayout.contentsMargins()
+        row = sum(part.sizeHint().width() for part in sizes) + ui.gallerySizeButtons.spacing() * len(sizes)
+        ui.galleryListCard.setMinimumWidth(max(300, row + margins.left() + margins.right()))
 
     def fit_page_buttons(self):
         """The page buttons are 96 pixels wide (About 90) when there is room, and narrow down to their text when there isn't:

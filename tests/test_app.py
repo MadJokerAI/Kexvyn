@@ -2043,6 +2043,29 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.rows(), ["0001", "0002 - 2s"])
         self.assertEqual(self.ui.gallerySizeSlider.value(), 160)
 
+    def test_wider_fonts_still_fit_the_smallest_window(self):  # as on Linux
+        ui, app = self.ui, QApplication.instance()
+        before = app.font()
+        self.addCleanup(app.setFont, before)
+        self.open_gallery()
+        wide = app.font()
+        wide.setStretch(115)
+        app.setFont(wide)
+        for widget in app.allWidgets():
+            widget.setFont(wide)
+        QTest.qWait(200)
+        self.assertGreater(ui.minimumSizeHint().width(), 1100)  # too wide as it is
+        self.window.fit_page_buttons()  # as when Kexvyn starts
+        self.window.fit_to_fonts()
+        ui.resize(1100, 700)
+        ui.gallerySplitter.setSizes([600, 10, 600])  # the list as narrow as it goes
+        QTest.qWait(100)
+        self.assertEqual(ui.width(), 1100)
+        for name in ("gallerySmallButton", "galleryMediumButton", "galleryLargeButton", "galleryCustomButton",
+                     *kexvyn_app.PAGE_BUTTONS.values()):
+            button = getattr(ui, name)
+            self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
+
     def test_gallery_thumbnail_sizes(self):
         ui, page = self.ui, self.window.gallery
         self.open_gallery()
