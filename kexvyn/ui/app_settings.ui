@@ -95,6 +95,11 @@ QLabel:disabled { color: #6b7280; }</string>
          <string>Folders</string>
         </property>
        </item>
+       <item>
+        <property name="text">
+         <string>ComfyUI</string>
+        </property>
+       </item>
       </widget>
      </item>
      <item>
@@ -2492,6 +2497,109 @@ QLabel:disabled { color: #6b7280; }</string>
              <height>0</height>
             </size>
            </property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+       <widget class="QWidget" name="comfySection">
+        <layout class="QVBoxLayout" name="comfySectionLayout">
+         <property name="spacing"><number>12</number></property>
+         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>4</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QLabel" name="comfyTitle">
+           <property name="text"><string>Your ComfyUI addresses, to choose from on the Prompts page</string></property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="comfyLayout">
+           <property name="spacing"><number>8</number></property>
+           <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QListWidget" name="comfyList">
+             <property name="minimumSize"><size><width>260</width><height>228</height></size></property>
+             <property name="maximumSize"><size><width>16777215</width><height>240</height></size></property>
+             <property name="toolTip"><string>Drag an address to its place. The dropdown on the Prompts page follows</string></property>
+            </widget>
+           </item>
+           <item>
+            <layout class="QVBoxLayout" name="comfyButtons">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QPushButton" name="comfyAddButton">
+               <property name="text"><string>Add…</string></property>
+               <property name="toolTip"><string>Add a ComfyUI, with a name and its address</string></property>
+               <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+               <property name="autoDefault"><bool>false</bool></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="comfyChangeButton">
+               <property name="text"><string>Change…</string></property>
+               <property name="toolTip"><string>Change the selected one's name or address</string></property>
+               <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+               <property name="autoDefault"><bool>false</bool></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="comfyRemoveButton">
+               <property name="text"><string>Remove</string></property>
+               <property name="toolTip"><string>Take the selected one off the list</string></property>
+               <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+               <property name="autoDefault"><bool>false</bool></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="comfyUpButton">
+               <property name="text"><string>Move up</string></property>
+               <property name="toolTip"><string>One place up</string></property>
+               <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+               <property name="autoDefault"><bool>false</bool></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="comfyDownButton">
+               <property name="text"><string>Move down</string></property>
+               <property name="toolTip"><string>One place down</string></property>
+               <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+               <property name="autoDefault"><bool>false</bool></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="comfyTestButton">
+               <property name="text"><string>Test</string></property>
+               <property name="toolTip"><string>Ask the selected ComfyUI whether it is online</string></property>
+               <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+               <property name="autoDefault"><bool>false</bool></property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="comfyButtonsGap">
+               <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+               <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QLabel" name="comfyTestLabel">
+           <property name="text"><string></string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="comfyHint">
+           <property name="text"><string>While the Prompts page is shown, Kexvyn asks the chosen one every 10 seconds whether it is online. ComfyUI on another computer must be started with --listen.</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+           <property name="muted" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="comfyGap">
+           <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+           <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
           </spacer>
          </item>
         </layout>

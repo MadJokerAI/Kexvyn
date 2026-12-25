@@ -13,7 +13,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixma
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHeaderView, QListView,
                                QListWidgetItem, QMenu, QMessageBox, QTableWidgetItem, QToolTip)
 
-from . import comfy, gallery, highlight, menus, notes, prompts, theme
+from . import comfy, comfy_server, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList  # noqa: F401
 from .find import FindBar, TextFinder
@@ -71,6 +71,8 @@ class PromptsPage(CategoryList, QObject):
         ui.promptsSplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         self.widths = ""  # where the divider was left, as Qt writes it down
 
+        self.comfy = comfy_server.ServerPicker(ui.comfyCombo, ui.comfyStatusButton)
+        self.comfy.changed.connect(self.changed)
         self.boxes = (ui.promptTitleEdit, ui.promptPositiveEdit, ui.promptNegativeEdit)
         self.search_bar = FindBar(ui, "prompts", self)  # the search row, as in the Gallery
         self.finder = TextFinder([ui.promptPositiveEdit, ui.promptNegativeEdit], each_word=True)
@@ -182,10 +184,12 @@ class PromptsPage(CategoryList, QObject):
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"prompts_folder": self.chosen, "prompts_split": self.widths, "prompt_category": self.last_place[0],
                 "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share,
-                "prompts_settings_open": self.settings_open}
+                "prompts_settings_open": self.settings_open,
+                "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen}
 
     def restore(self, data):
         self.divider.set_share(data.get("prompts_prompt_split"))
+        self.comfy.show(comfy_server.tidy(data.get("comfy_servers")), data.get("comfy_server"))
         self.open_settings(data.get("prompts_settings_open") is True)
         split = data.get("prompts_split")
         if isinstance(split, str):
@@ -196,6 +200,11 @@ class PromptsPage(CategoryList, QObject):
         last = data.get("prompt_category"), data.get("prompt_subcategory", "")
         if all(isinstance(name, str) for name in last):
             self.last_place = last
+
+    def set_servers(self, servers):
+        """The list of ComfyUI addresses was changed in Settings."""
+        self.comfy.show(servers, self.comfy.chosen)
+        self.changed.emit()
 
     # ----- the cards
     def say(self, text):
@@ -864,6 +873,8 @@ class PromptsPage(CategoryList, QObject):
     def shut_down(self):
         """Kexvyn is closing: keep what was typed in the last moment, and close the window with prompts, which would
         otherwise keep the program running."""
+        self.comfy.timer.stop()
+        self.comfy.stop()
         self.finish_cell()
         self.save_now()
         if self.window is not None:

@@ -56,6 +56,8 @@ SHAPES = {
     "share": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-3.9M8.7 13.5l6.6 3.9"/>',
     "bin": '<path d="M4 6.5h16M9 6.5V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5v2"/><path d="M6 6.5l.8 12.6A2 2 0 0 0 8.8 21h6.4a2 2 0 0 0 2-1.9L18 6.5M10 11v5.5M14 11v5.5"/>',
     "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+    "monitor": '<rect x="2" y="3.5" width="20" height="13.5" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    "monitor-off": '<path d="M17 17H4a2 2 0 0 1-2-2V5.5M7 3.5h13a2 2 0 0 1 2 2V15c0 .6-.2 1-.5 1.4M8 21h8M12 17v4M2 2l20 20"/>',
     "globe": '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c5 5.5 5 13.5 0 19M12 2.5c-5 5.5-5 13.5 0 19"/>',
     "heart": 'FILL<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>',
     # GitHub's mark (Octicons, MIT licence), used to link to a GitHub page

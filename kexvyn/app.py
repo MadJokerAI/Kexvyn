@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, exiftool, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
+from . import __version__, audio_track, comfy, comfy_server, exiftool, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -317,6 +317,7 @@ class MainWindow(QObject):
         self.prompts = PromptsPage(ui)  # saved prompts (prompts_page.py and .ui)
         ui.pages.addWidget(self.prompts.ui)
         self.prompts.changed.connect(self.save_timer.start)
+        self.prompts.comfy.addressesWanted.connect(self.show_comfy_settings)
         self.prompts.open_in_viewer = self.feed.open_kept
         self.prompts.close_viewer = self.feed.close_kept_viewer
         self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
@@ -978,6 +979,7 @@ class MainWindow(QObject):
                        *filter(None, (self.settings_dialog, self.about_dialog)))
         for viewer in self.feed.viewers:
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
+        self.prompts.comfy.show_state()
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -1247,6 +1249,12 @@ class MainWindow(QObject):
         slider.setEnabled(bool(fixed))
         dialog.volumeFixedValue.setText(f"{slider.value()}%" if fixed else "")
 
+    def show_comfy_settings(self):
+        """Settings, opened on its ComfyUI section."""
+        self.show_app_settings()
+        sections = self.settings_dialog.settingsSections
+        sections.setCurrentRow(next(row for row in range(sections.count()) if sections.item(row).text() == "ComfyUI"))
+
     def show_app_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = dialog = load_ui("app_settings.ui", self.ui)
@@ -1296,6 +1304,8 @@ class MainWindow(QObject):
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.site_list = websites.SiteList(dialog)
             dialog.site_list.changed.connect(self.share.set_websites)
+            dialog.comfy_list = comfy_server.ServerList(dialog)
+            dialog.comfy_list.changed.connect(self.prompts.set_servers)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
             dialog.endSoundPlayButton.clicked.connect(lambda: self.feed.end_sound.play())
@@ -1332,6 +1342,7 @@ class MainWindow(QObject):
             settings_choices.show(combo, value)
         dialog.order_list.show(self.page_order)
         dialog.site_list.show(self.share.websites)
+        dialog.comfy_list.show(self.prompts.comfy.servers)
         self.show_viewer_sides()
         dialog.viewerSoundCheck.blockSignals(True)
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)

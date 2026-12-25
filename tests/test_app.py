@@ -3561,7 +3561,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(sections.count(), pages.count())
         first_in = {"General": dialog.startPageCombo, "Appearance": dialog.themeCombo, "Viewer": dialog.openWithCombo,
                     "Saving & deleting": dialog.feedSaveAskCheck, "Sharing": dialog.websiteAddButton,
-                    "Folders": dialog.notesFolderChange}
+                    "Folders": dialog.notesFolderChange, "ComfyUI": dialog.comfyAddButton}
         self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
         self.assertTrue(dialog.startPageCombo.isVisible())  # General is shown first
         for row, shown in enumerate(first_in.values()):

@@ -25,28 +25,35 @@ def fix_address(typed):
     return typed if url.isValid() and url.scheme() in ("http", "https") and url.host() else ""
 
 
-def tidy(saved):
+def tidy(saved, fix=fix_address):
     """The websites from the settings file, leaving out anything unusable."""
     sites = []
     for site in saved if isinstance(saved, list) else []:
         if isinstance(site, dict) and isinstance(site.get("name"), str) and isinstance(site.get("address"), str):
-            name, address = site["name"].strip(), fix_address(site["address"])
+            name, address = site["name"].strip(), fix(site["address"])
             if name and address:
                 sites.append({"name": name, "address": address})
     return sites
 
 
-def ask(parent, site=None):
-    """The window for a new website, or to change one. Returns it, or None on Cancel."""
+def ask(parent, site=None, fix=fix_address, words=None):
+    """The window for a new website, or to change one. Returns it, or None on Cancel. words: other texts, for something
+    else than a website (comfy_server.py)."""
     dialog = load_ui("website.ui", parent)
+    if words:
+        dialog.setWindowTitle(words["window"])
+        dialog.nameLabel.setText(words["name"])
+        dialog.addressLabel.setText(words["address"])
+        dialog.addressEdit.setPlaceholderText(words["example"])
+    problem = words["problem"] if words else "This isn't a web address."
     if site:
         dialog.nameEdit.setText(site["name"])
         dialog.addressEdit.setText(site["address"])
 
     def check():
         address = dialog.addressEdit.text()
-        good = bool(fix_address(address))
-        dialog.problemLabel.setText("" if good or not address.strip() else "This isn't a web address.")
+        good = bool(fix(address))
+        dialog.problemLabel.setText("" if good or not address.strip() else problem)
         dialog.saveButton.setEnabled(good and bool(dialog.nameEdit.text().strip()))
 
     dialog.nameEdit.textChanged.connect(check)
@@ -57,7 +64,7 @@ def ask(parent, site=None):
     try:
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
-        return {"name": dialog.nameEdit.text().strip(), "address": fix_address(dialog.addressEdit.text())}
+        return {"name": dialog.nameEdit.text().strip(), "address": fix(dialog.addressEdit.text())}
     finally:
         dialog.deleteLater()
 
@@ -65,19 +72,27 @@ def ask(parent, site=None):
 class SiteList(QObject):
     """The list in Settings: add, change, remove and reorder."""
     changed = Signal(list)  # the websites, after any change
+    PREFIX = "website"  # what the names of its list and buttons in Settings begin with; comfy_server.py has another
 
     def __init__(self, dialog):
         super().__init__(dialog)
-        self.dialog, self.list = dialog, dialog.websiteList
+        self.dialog = dialog
+        self.list = self.part("List")
         self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.list.model().rowsMoved.connect(self.tell)
         self.list.currentRowChanged.connect(self.show_buttons)
         self.list.itemActivated.connect(lambda _item: self.change())
-        dialog.websiteAddButton.clicked.connect(self.add)
-        dialog.websiteChangeButton.clicked.connect(self.change)
-        dialog.websiteRemoveButton.clicked.connect(self.remove)
-        dialog.websiteUpButton.clicked.connect(lambda: self.move(-1))
-        dialog.websiteDownButton.clicked.connect(lambda: self.move(1))
+        self.part("AddButton").clicked.connect(self.add)
+        self.part("ChangeButton").clicked.connect(self.change)
+        self.part("RemoveButton").clicked.connect(self.remove)
+        self.part("UpButton").clicked.connect(lambda: self.move(-1))
+        self.part("DownButton").clicked.connect(lambda: self.move(1))
+
+    def part(self, name):
+        return getattr(self.dialog, self.PREFIX + name)
+
+    def ask(self, site=None):
+        return ask(self.dialog, site)
 
     def sites(self):
         return [self.list.item(row).data(SITE_ROLE) for row in range(self.list.count())]
@@ -97,10 +112,10 @@ class SiteList(QObject):
 
     def show_buttons(self, *_):
         row = self.list.currentRow()
-        self.dialog.websiteChangeButton.setEnabled(row >= 0)
-        self.dialog.websiteRemoveButton.setEnabled(row >= 0)
-        self.dialog.websiteUpButton.setEnabled(row > 0)
-        self.dialog.websiteDownButton.setEnabled(0 <= row < self.list.count() - 1)
+        self.part("ChangeButton").setEnabled(row >= 0)
+        self.part("RemoveButton").setEnabled(row >= 0)
+        self.part("UpButton").setEnabled(row > 0)
+        self.part("DownButton").setEnabled(0 <= row < self.list.count() - 1)
 
     def tell(self, *_):
         self.show_buttons()
@@ -111,13 +126,13 @@ class SiteList(QObject):
         self.tell()
 
     def add(self):
-        site = ask(self.dialog)
+        site = self.ask()
         if site:
             self.update(self.sites() + [site], self.list.count())
 
     def change(self):
         row, sites = self.list.currentRow(), self.sites()
-        site = ask(self.dialog, sites[row]) if row >= 0 else None
+        site = self.ask(sites[row]) if row >= 0 else None
         if site:
             sites[row] = site
             self.update(sites, row)
