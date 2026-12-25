@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 GROUPS = min(6, os.cpu_count() or 2)  # more than this makes them slower: they share the disk and FFmpeg
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no console window for a group or its FFmpeg
 TIME_LIMIT = 1800  # seconds a group may take before it is stopped and its stuck place printed
 
 
@@ -63,6 +64,7 @@ def main():
         env = dict(os.environ, TEMP=str(folder / "temp"), TMP=str(folder / "temp"), PYTHONIOENCODING="utf-8")
         log = open(folder / "output.txt", "w", encoding="utf-8")
         process = subprocess.Popen([sys.executable, str(Path(__file__)), "--group", str(folder / "ids.txt")],
+                                   creationflags=NO_WINDOW,
                                    cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
         running.append((number, process, log, folder))
     failed = []
