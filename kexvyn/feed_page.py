@@ -38,7 +38,7 @@ from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, SAVE_NEW, SAVE_ORIGIN
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
-from .widgets import (FloatingMessage, PromptDivider, RowWheel, Spinner, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
+from .widgets import (fit_row, FloatingMessage, PromptDivider, RowWheel, Spinner, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
                       shown_settings, wrap_buttons)
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -306,7 +306,6 @@ class FeedPage(QObject):
         self.dirty = True  # something changed while the page wasn't shown
         self.tasks = []
         self.closing = False
-        self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         self.viewer_size = SIZE_WINDOW  # how large the viewer opens: one of the SIZE_ choices
         self.viewer_sound = True  # the viewer plays clips with sound right now
         self.viewer_sound_start = True  # and when Kexvyn starts (chosen in Settings)
@@ -407,8 +406,8 @@ class FeedPage(QObject):
         ui.feedSizeSlider.valueChanged.connect(self.size_moved)
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
-        ui.feedCustomButton.clicked.connect(self.pick_custom)
-        self.show_size_slider(False)
+        self.count_text = ""  # how many files there are, in full; a small window may show less of it
+        ui.feedListCard.installEventFilter(self)  # the row above the files is fitted to its width
         self.size_timer = QTimer(self, singleShot=True, interval=150)  # redraw once the slider stops moving
         self.size_timer.timeout.connect(lambda: self.resize_thumbs(self.ui.feedSizeSlider.value()))
         wrap_buttons(ui.feedFileButtons)
@@ -444,7 +443,7 @@ class FeedPage(QObject):
         ui.feedGalleryCombo.setItemDelegate(QStyledItemDelegate(ui.feedGalleryCombo))
         self.gallery.changed.connect(self.show_galleries)  # its folder list may have changed
         self.gallery.filesAdded.connect(self.files_added)
-        self.ui.feedList.setSpacing(ui.feedSpacingSlider.value())
+        self.show_spacing(ui.feedSpacingSlider.value())
         self.resize_thumbs(ui.feedSizeSlider.value(), remember=False)
         self.show_folders()
         self.show_galleries()
@@ -458,6 +457,8 @@ class FeedPage(QObject):
             self.look_soon()
             if not self.place_timer.isActive():
                 self.place_timer.start()  # wide pictures may have more or less room now
+        if watched is self.ui.feedListCard and event.type() == QEvent.Type.Resize:
+            self.fit_row()
         if watched in self.sheet_over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
             self.place_sheet()
         return False
@@ -468,8 +469,6 @@ class FeedPage(QObject):
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
         return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
                 "feed_names": ui.feedNamesCheck.isChecked(), "feed_spacing": ui.feedSpacingSlider.value(),
-                "feed_custom_size": self.custom_size,
-                "feed_size_custom": ui.feedCustomButton.isChecked(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_side": self.viewer_side, "viewer_place": self.viewer_place,
@@ -497,16 +496,6 @@ class FeedPage(QObject):
             ui.feedSizeSlider.setValue(max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), data["feed_size"])))
             self.size_timer.stop()
             self.resize_thumbs(ui.feedSizeSlider.value(), remember=False)  # straight away, not after the pause
-            # the button for that size; Custom when it was chosen, or the size is none of the three
-            preset = next((name for name, side in SIZES.items() if side == ui.feedSizeSlider.value()), None)
-            custom = data.get("feed_size_custom") is True or preset is None
-            getattr(ui, "feedCustomButton" if custom else preset).setChecked(True)
-            self.show_size_slider(custom)
-            kept = data.get("feed_custom_size")
-            if custom:
-                self.custom_size = ui.feedSizeSlider.value()
-            elif type(kept) is int and kept > 0:
-                self.custom_size = max(ui.feedSizeSlider.minimum(), min(ui.feedSizeSlider.maximum(), kept))
         for name, check in (("feed_images", ui.feedImagesCheck), ("feed_videos", ui.feedVideosCheck),
                             ("feed_hide_added", ui.feedHideAddedCheck)):
             if isinstance(data.get(name), bool):
@@ -901,7 +890,8 @@ class FeedPage(QObject):
         count = f"{total} file{'s' if total != 1 else ''}" if self.folders else ""
         if total > MOST_SHOWN:
             count = f"The first {MOST_SHOWN} of {total} files"
-        ui.feedCountLabel.setText(count)
+        self.count_text = count
+        self.fit_row()
         self.show_details()
         self.show_buttons()
         self.start_reading()
@@ -1149,15 +1139,8 @@ class FeedPage(QObject):
             self.redraw(row)
 
     def pick_size(self, name):
-        """Small, Medium or Large: that size at once, without the slider."""
-        self.show_size_slider(False)
+        """Small, Medium or Large: that size at once, and the slider moves there."""
         self.set_size(SIZES[name])
-
-    def pick_custom(self):
-        """Custom: the slider, at the size it had last. The first time, at the size shown now."""
-        if self.custom_size:
-            self.set_size(self.custom_size)
-        self.show_size_slider(True)
 
     def set_size(self, size):
         slider = self.ui.feedSizeSlider
@@ -1167,22 +1150,26 @@ class FeedPage(QObject):
         self.size_timer.stop()
         self.resize_thumbs(size)
 
-    def show_size_slider(self, shown):
-        """The slider and its number are only shown for Custom."""
-        self.ui.feedSizeSlider.setVisible(shown)
-        self.ui.feedSizeLabel.setVisible(shown)
-        if shown:
-            self.changed.emit()  # Custom is remembered
+    def mark_size(self, size):
+        """The button for this size is blue; with the slider anywhere else, none is."""
+        for name, side in SIZES.items():
+            getattr(self.ui, name).setChecked(side == size)
+        self.ui.feedSizeSlider.setToolTip(f"Thumbnail size: {size} px")
+
+    def fit_row(self):
+        """The row above the files, fitted to the width there is."""
+        ui = self.ui
+        fixed = (ui.feedSortCombo, ui.feedNamesCheck, ui.feedSmallButton, ui.feedMediumButton, ui.feedLargeButton)
+        fit_row(ui.feedListCard, ui.feedListTop, fixed, ui.feedCountLabel, self.count_text, ui.feedSpacingTitle,
+                (ui.feedSizeSlider, ui.feedSpacingSlider))
 
     def size_moved(self, value):
-        self.ui.feedSizeLabel.setText(f"{value} px")
-        if self.ui.feedCustomButton.isChecked():
-            self.custom_size = value
+        self.mark_size(value)
         self.size_timer.start()  # starts again with every step, so the grid is redrawn only when it stops
 
     def resize_thumbs(self, value, remember=True):
         ui = self.ui
-        ui.feedSizeLabel.setText(f"{value} px")
+        self.mark_size(value)
         ui.feedList.setIconSize(QSize(value, value))
         if self.rows:
             self.fill_list()
@@ -1195,7 +1182,7 @@ class FeedPage(QObject):
         self.resize_thumbs(self.ui.feedSizeSlider.value())
 
     def show_spacing(self, value):
-        self.ui.feedSpacingLabel.setText(f"{value} px")
+        self.ui.feedSpacingSlider.setToolTip(f"The space between the files: {value} px")
         self.ui.feedList.setSpacing(value)
         self.changed.emit()
 

@@ -176,6 +176,31 @@ class RowWheel(QObject):
             bar.setValue(max(row, now - page))
 
 
+def fit_row(card, row, fixed, count, text, word, sliders):
+    """The row above the thumbnails on the Gallery and the Feed. fixed: the parts that keep their width; count: the label for
+    the number of files, and text what it says in full; word: "Spacing"; sliders: the size and the spacing.
+    The two sliders share the room that is left, up to 140 pixels each. In a small window the word Spacing goes away first,
+    then the word "files", and last the number of files is cut short."""
+    margins, metrics = card.layout().contentsMargins(), count.fontMetrics()
+    room = card.width() - margins.left() - margins.right() - sum(part.sizeHint().width() for part in fixed)
+    room -= row.spacing() * (len(fixed) + 3)  # beside the number of files, the empty space and the sliders too
+    smallest = sum(slider.minimumWidth() for slider in sliders)
+    with_word = word.sizeHint().width() + row.spacing()
+    shown = text
+    shows_word = room - smallest - with_word >= max(count.minimumWidth(), metrics.horizontalAdvance(text) + 2)
+    if shows_word:
+        room -= with_word
+    elif room - smallest < metrics.horizontalAdvance(text) + 2:
+        shown = text.removeprefix("The first ").removesuffix(" files")
+        shown = metrics.elidedText(shown, Qt.TextElideMode.ElideRight, max(count.minimumWidth(), room - smallest) - 2)
+    word.setVisible(shows_word)
+    count.setText(shown)
+    count.setToolTip(text if shown != text else "")
+    room -= max(count.minimumWidth(), metrics.horizontalAdvance(shown) + 2)
+    for slider in sliders:
+        slider.setMaximumWidth(max(slider.minimumWidth(), min(140, room // 2)))
+
+
 FOLDER_ROLE = Qt.ItemDataRole.UserRole + 1  # in a folder dropdown: the folder's path, shown dimmed beside its name
 DIMMED = "#8b93a3"
 

@@ -21,7 +21,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
-from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, load_ui, over, settings_text, show_settings, shown_settings,
+from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, fit_row, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -39,6 +39,10 @@ BADGE_ICONS = {"merge": "merge", "edit": "pencil"}  # a merged clip, and a file 
 # The thin frame around each thumbnail: its colour, and its width in pixels (0 is off), until changed in Settings
 FRAME_DEFAULT = {"colour": "#3e88ff", "size": 1}
 FRAME_SIZES = (0, 1, 2, 3, 4)
+# The orders the list can be in, as on the Feed: (its key, what the dropdown says)
+SORTS = (("newest", "Newest"), ("oldest", "Oldest"), ("name", "Name A–Z"), ("name_back", "Name Z–A"),
+         ("largest", "Largest file"), ("smallest", "Smallest file"))
+BACKWARDS = {"newest", "name_back", "largest"}
 
 
 def frame_edge(look, ratio):
@@ -333,6 +337,11 @@ class GalleryPage(QObject):
         FolderCombo(ui.galleryFolderCombo, "Gallery…")
         ui.galleryAddButton.clicked.connect(lambda: menus.open_menu(
             self.add_menu, ui.galleryAddButton.mapToGlobal(QPoint(0, ui.galleryAddButton.height() + 4))))
+        self.sizes = {}  # key(item) -> bytes of all its files, read when the list is sorted by size
+        for key, text in SORTS:  # not remembered: Newest at every start, as on the Feed
+            ui.gallerySortCombo.addItem(text, key)
+        ui.gallerySortCombo.setItemDelegate(QStyledItemDelegate(ui.gallerySortCombo))
+        ui.gallerySortCombo.activated.connect(lambda _row: self.sort_chosen())
         ui.galleryImagesCheck.toggled.connect(self.refresh)
         ui.galleryVideosCheck.toggled.connect(self.refresh)
         ui.galleryEditedCheck.toggled.connect(self.refresh)
@@ -449,12 +458,13 @@ class GalleryPage(QObject):
         # messages float over the bottom of the list, with Undo for a while when there is something to put back
         self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton)
         self.message.timer.timeout.connect(self.undo_time_up)
-        self.custom_size = 0  # the size last chosen with the slider, for Custom; 0 before there is one
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
-        ui.galleryCustomButton.clicked.connect(self.pick_custom)
-        self.show_size_slider(False)
         ui.gallerySizeSlider.valueChanged.connect(self.resize_thumbs)
+        ui.gallerySpacingSlider.valueChanged.connect(self.show_spacing)
+        self.show_spacing(ui.gallerySpacingSlider.value())
+        self.count_text = ""  # how many files are shown, in full; a small window may show less of it
+        ui.galleryListCard.installEventFilter(self)  # the row above the files is fitted to its width
         self.widths = ""  # of the page's three parts, as the settings file keeps them
         ui.gallerySplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         for check in (ui.galleryImagesCheck, ui.galleryVideosCheck):
@@ -521,7 +531,6 @@ class GalleryPage(QObject):
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
-                "gallery_thumb_custom": self.ui.galleryCustomButton.isChecked(), "gallery_custom_size": self.custom_size,
                 "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
                 "gallery_comments_open": self.comments_open,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
@@ -529,24 +538,10 @@ class GalleryPage(QObject):
                 **{f"gallery_frame_{part}": value for part, value in self.frame.items()}}
 
     def restore_size(self, data):
-        """Which of Small, Medium, Large and Custom was chosen. The size itself is restored with the other sliders.
-        A settings file from before the buttons: 100 is Medium, any other size Custom."""
-        ui, slider = self.ui, self.ui.gallerySizeSlider
-        inside = lambda size: max(slider.minimum(), min(slider.maximum(), size))  # noqa: E731
+        """Marks Small, Medium or Large when that was the size. The size itself is restored with the other sliders."""
         size = data.get("gallery_thumb")
-        if type(size) is not int:
-            return
-        size = inside(size)
-        preset = next((name for name, side in SIZES.items() if side == size), None)
-        old = "gallery_thumb_custom" not in data
-        custom = data.get("gallery_thumb_custom") is True or preset is None or old and size != SIZES["galleryMediumButton"]
-        getattr(ui, "galleryCustomButton" if custom else preset).setChecked(True)
-        self.show_size_slider(custom)
-        kept = data.get("gallery_custom_size")
-        if custom:
-            self.custom_size = size
-        elif type(kept) is int and kept > 0:
-            self.custom_size = inside(kept)
+        if type(size) is int:
+            self.mark_size(size)
 
     def restore(self, data):
         self.restore_size(data)
@@ -600,6 +595,10 @@ class GalleryPage(QObject):
                 return self.drag_on_details(event)
             return False
         kind = event.type()
+        if watched is self.ui.galleryListCard:
+            if kind == QEvent.Type.Resize:
+                self.fit_row()
+            return False
         if watched in self.sheet_over:
             if kind in (QEvent.Type.Resize, QEvent.Type.Move):
                 self.place_sheet()
@@ -1139,7 +1138,7 @@ class GalleryPage(QObject):
         if self.everywhere:
             self.data["items"] += self.other_folders_items()
         self.problem = problem if not self.everywhere else ""  # the other folders may still have matches
-        self.search_texts, self.shown_texts, self.uses = {}, {}, {}
+        self.search_texts, self.shown_texts, self.uses, self.sizes = {}, {}, {}, {}
         for part in (self.add_folder_action, self.add_file_action, ui.newCategoryButton):
             part.setEnabled(there and not problem)
         # each folder has its own categories, so they can't be picked while searching them all
@@ -1294,6 +1293,40 @@ class GalleryPage(QObject):
         tree.setCurrentItem(nodes[self.view])
         self.filling = False
 
+    def in_order(self, items):
+        """The items in the order picked in the sort dropdown."""
+        def number(item):  # two saved in the same minute: the one with the higher number is the newer
+            return int(item["id"]) if item["id"].isdigit() else 0
+
+        orders = {"newest": lambda item: (str(item.get("saved") or ""), number(item)),
+                  "name": lambda item: str(item.get("title") or "").strip().casefold()
+                  or str(item.get("file") or "").casefold(),
+                  "largest": self.size_of}
+        orders |= {"oldest": orders["newest"], "name_back": orders["name"], "smallest": orders["largest"]}
+        key = self.ui.gallerySortCombo.currentData()
+        return sorted(items, key=orders[key], reverse=key in BACKWARDS)
+
+    def size_of(self, item):
+        """How many bytes the item's files take together: the original, its versions and the files added to it."""
+        key = self.key(item)
+        if key not in self.sizes:
+            gallery, total = self.gallery_of(item), 0
+            for path in [gallery.media(item), *(gallery.edit_path(item, edit) for edit in self.edits_of(item))]:
+                try:
+                    total += path.stat().st_size
+                except OSError:
+                    pass  # moved or deleted since
+            self.sizes[key] = total
+        return self.sizes[key]
+
+    def sort_chosen(self):
+        self.fill_list()
+        view = self.ui.galleryList
+        if view.currentItem():
+            view.scrollToItem(view.currentItem())
+        else:
+            view.scrollToTop()
+
     def fill_list(self):
         view, (category, sub) = self.ui.galleryList, self.view
         scroll = view.verticalScrollBar().value()
@@ -1303,15 +1336,17 @@ class GalleryPage(QObject):
         chosen = None
         blank = QPixmap(QSize(*(round(side * self.ui.gallerySizeSlider.value()) for side in (16 / 9, 1))))
         blank.fill(theme.color("#1d2027"))
-        for item in self.data["items"]:
-            if not self.wanted(item) or category and item["category"] != category or sub and item["subcategory"] != sub:
-                continue
+        shown = [item for item in self.data["items"] if self.wanted(item)
+                 and (not category or item["category"] == category) and (not sub or item["subcategory"] == sub)]
+        for item in self.in_order(shown):
             row = QListWidgetItem(QIcon(blank), self.row_text(item), view)
             row.setData(ROLE, item)
             row.setToolTip(self.row_tip(item))
             self.waiting.append(row)
             if self.key(item) == self.selected:
                 chosen = row
+        self.count_text = f"{len(shown)} file{'s' if len(shown) != 1 else ''}" if self.gallery and not self.problem else ""
+        self.fit_row()
         self.ui.galleryEmptyLabel.setText(self.problem or ("" if self.waiting else
                                           (f"No {KINDS[self.kind]} match “{self.find.term()}”" if self.kind else
                                            f"Nothing matches “{self.find.term()}”") +
@@ -1424,32 +1459,33 @@ class GalleryPage(QObject):
             self.changed.emit()
 
     def pick_size(self, name):
-        """Small, Medium or Large: that size at once, without the slider."""
-        self.show_size_slider(False)
-        self.set_size(SIZES[name])
-
-    def pick_custom(self):
-        """Custom: the slider, at the size it had last. The first time, at the size shown now."""
-        if self.custom_size:
-            self.set_size(self.custom_size)
-        self.show_size_slider(True)
-
-    def set_size(self, size):
+        """Small, Medium or Large: that size at once, and the slider moves there."""
         slider = self.ui.gallerySizeSlider
-        slider.blockSignals(True)  # one redraw, below
-        slider.setValue(size)
+        slider.blockSignals(True)  # one redraw, below, also when the slider is there already
+        slider.setValue(SIZES[name])
         slider.blockSignals(False)
         self.resize_thumbs(slider.value())
 
-    def show_size_slider(self, shown):
-        """The slider and its number are only shown for Custom."""
-        self.ui.gallerySizeSlider.setVisible(shown)
-        self.ui.gallerySizeLabel.setVisible(shown)
+    def mark_size(self, size):
+        """The button for this size is blue; with the slider anywhere else, none is."""
+        for name, side in SIZES.items():
+            getattr(self.ui, name).setChecked(side == size)
+        self.ui.gallerySizeSlider.setToolTip(f"Thumbnail size: {size} px")
+
+    def show_spacing(self, value):
+        self.ui.galleryList.setSpacing(value)
+        self.ui.gallerySpacingSlider.setToolTip(f"The space between the files: {value} px")
+        self.changed.emit()
+
+    def fit_row(self):
+        """The row above the files, fitted to the width there is."""
+        ui = self.ui
+        fixed = (ui.gallerySortCombo, ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton)
+        fit_row(ui.galleryListCard, ui.gallerySizeButtons, fixed, ui.galleryCountLabel, self.count_text,
+                ui.gallerySpacingTitle, (ui.gallerySizeSlider, ui.gallerySpacingSlider))
 
     def resize_thumbs(self, value):
-        self.ui.gallerySizeLabel.setText(f"{value} px")
-        if self.ui.galleryCustomButton.isChecked():
-            self.custom_size = value
+        self.mark_size(value)
         self.fill_list()
         self.changed.emit()
 

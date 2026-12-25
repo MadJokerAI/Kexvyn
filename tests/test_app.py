@@ -132,6 +132,9 @@ class AppTest(unittest.TestCase):
         self.addCleanup(self.ui.hide)  # or the next test's keys can go to this window
         self.window.audio.setMuted(True)
         self.window.music_audio.setMuted(True)
+        # most Gallery tests count from the first item saved; test_gallery_sorting looks at the real start, Newest
+        self.sort_at_start = self.ui.gallerySortCombo.currentText()
+        self.sort_gallery("Oldest")
         self.ui.show()
 
     def restart(self):
@@ -2021,6 +2024,13 @@ class AppTest(unittest.TestCase):
         view = self.ui.galleryList
         return [view.item(i).text() for i in range(view.count())]
 
+    def sort_gallery(self, text):
+        combo = self.ui.gallerySortCombo
+        at = combo.findText(text)
+        self.assertGreaterEqual(at, 0)
+        combo.setCurrentIndex(at)
+        combo.activated.emit(at)
+
     def tree(self):
         found, stack = [], [self.ui.galleryTree.invisibleRootItem()]
         while stack:
@@ -2092,6 +2102,42 @@ class AppTest(unittest.TestCase):
         self.ui.galleryList.setCurrentRow(0)
         self.assertEqual(self.ui.galleryTitle.text(), "0001   red fox.png")
 
+    def test_gallery_sorting(self):
+        root = self.open_gallery()
+        self.gallery_add(self.picture("b.png"), self.picture("C.png"), self.picture("a.png"))
+        list_file = root / "gallery.json"
+        data = json.loads(list_file.read_text("utf-8"))
+        for item, saved in zip(data["items"], ("2026-12-03 10:00", "2026-12-01 10:00", "2026-12-01 10:00")):
+            item["saved"] = saved
+        data["items"][1]["title"] = "Zebra"  # C.png goes by its title
+        list_file.write_text(json.dumps(data), "utf-8")
+        for name, size in (("0001/b.png", 3000), ("0002/C.png", 2000), ("0003/a.png", 1000)):
+            (root / name).write_bytes(b"x" * size)
+        self.window.gallery.refresh()
+        before = list_file.read_bytes()
+
+        def order(text):
+            self.sort_gallery(text)
+            view = self.ui.galleryList
+            return [int(view.item(row).data(gallery_page.ROLE)["id"]) for row in range(view.count())]
+        self.assertEqual(self.sort_at_start, "Newest")
+        self.assertEqual(order("Newest"), [1, 3, 2])  # 2 and 3 in the same minute: the higher number is newer
+        self.assertEqual(order("Oldest"), [2, 3, 1])
+        self.assertEqual(order("Name A–Z"), [3, 1, 2])
+        self.assertEqual(order("Name Z–A"), [2, 1, 3])
+        self.assertEqual(order("Largest file"), [1, 2, 3])
+        self.assertEqual(order("Smallest file"), [3, 2, 1])
+        self.assertEqual(list_file.read_bytes(), before)  # sorting changes nothing in the gallery
+        self.ui.galleryList.setCurrentRow(0)
+        extra = self.dir / "extra.png"
+        extra.write_bytes(b"x" * 9000)
+        self.window.gallery.gallery.add_files("0003", [str(extra)])
+        self.window.gallery.refresh()
+        self.assertEqual(order("Largest file"), [3, 1, 2])  # all the files in an item count
+        self.assertEqual(self.ui.galleryList.currentItem().data(gallery_page.ROLE)["id"], "0003")  # still selected
+        self.restart()
+        self.assertEqual(self.sort_at_start, "Newest")  # not remembered
+
     def test_gallery_keeps_files_and_prompts(self):
         ui, root = self.ui, self.open_gallery()
         picture, clip = self.picture("fox.png", prompt=json.dumps(self.GRAPH)), self.clip()
@@ -2161,14 +2207,14 @@ class AppTest(unittest.TestCase):
         ui.gallerySplitter.setSizes([600, 10, 600])  # the list as narrow as it goes
         QTest.qWait(100)
         self.assertLessEqual(ui.width(), widest)
-        for name in ("gallerySmallButton", "galleryMediumButton", "galleryLargeButton", "galleryCustomButton",
+        for name in ("gallerySmallButton", "galleryMediumButton", "galleryLargeButton",
                      *kexvyn_app.PAGE_BUTTONS.values()):
             button = getattr(ui, name)
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
         self.click(ui.feedPageButton)  # its size buttons need room too
         QTest.qWait(100)
         self.assertLessEqual(ui.width(), widest)
-        for name in ("feedSmallButton", "feedMediumButton", "feedLargeButton", "feedCustomButton"):
+        for name in ("feedSmallButton", "feedMediumButton", "feedLargeButton"):
             button = getattr(self.window.feed.ui, name)
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
 
@@ -2185,42 +2231,71 @@ class AppTest(unittest.TestCase):
         self.assertEqual((self.ui.width(), self.ui.height()), (1100, 760))
 
     def test_gallery_thumbnail_sizes(self):
-        ui, page = self.ui, self.window.gallery
+        ui = self.ui
         self.open_gallery()
         self.gallery_add(self.picture("a.png"))
         slider = ui.gallerySizeSlider
-        self.assertTrue(ui.galleryMediumButton.isChecked())
-        self.assertTrue(slider.isHidden() and ui.gallerySizeLabel.isHidden())
+        presets = ((ui.gallerySmallButton, 70), (ui.galleryMediumButton, 100), (ui.galleryLargeButton, 170))
+        blue = lambda: [size for button, size in presets if button.isChecked()]  # noqa: E731
+        self.assertEqual((blue(), slider.value(), slider.isVisible()), ([100], 100, True))
         heights = []
-        for button, size in ((ui.gallerySmallButton, 70), (ui.galleryMediumButton, 100), (ui.galleryLargeButton, 170)):
+        for button, size in presets:
             self.click(button)
             self.gallery_idle()
-            self.assertEqual(slider.value(), size)
-            self.assertTrue(slider.isHidden())
+            self.assertEqual((blue(), slider.value()), ([size], size))
             heights.append(ui.galleryList.visualItemRect(ui.galleryList.item(0)).height())
         self.assertEqual(heights, sorted(set(heights)))  # each larger than the one before
-        self.click(ui.galleryCustomButton)  # the first time: the size shown now
-        self.assertEqual((slider.value(), slider.isHidden()), (170, False))
+        self.click(ui.galleryLargeButton)  # again: it stays chosen
+        self.assertEqual(blue(), [170])
         slider.setValue(220)
-        self.click(ui.gallerySmallButton)
-        self.click(ui.galleryCustomButton)
-        self.assertEqual(slider.value(), 220)
-        # in the smallest window the four buttons are whole
-        self.ui.resize(1100, 700)
-        ui.gallerySplitter.setSizes([600, 10, 600])  # and the list as narrow as it goes
-        QTest.qWait(100)
-        for button in (ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton, ui.galleryCustomButton):
-            self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
-        # remembered, also the custom size while another is chosen
-        self.click(ui.galleryLargeButton)
+        self.assertEqual(blue(), [])  # a size of your own
+        slider.setValue(70)
+        self.assertEqual(blue(), [70])
+        # one row, from left to right: sort, how many files, space, the buttons, the size and the spacing
+        whole = [ui.gallerySortCombo, ui.galleryCountLabel, *(button for button, _size in presets), slider,
+                 ui.gallerySpacingTitle, ui.gallerySpacingSlider]
+        spaces = []
+        for size, parts in (((1100, 700), [600, 10, 600]), ((1100, 700), [300, 500, 300]), ((1700, 900), [300, 1100, 300])):
+            ui.resize(*size)
+            ui.gallerySplitter.setSizes(parts)  # the first time with the list as narrow as it goes
+            QTest.qWait(100)
+            self.assertEqual(ui.width(), size[0])
+            self.assertEqual(ui.galleryCountLabel.text(), "1 file")
+            row = [part for part in whole if part.isVisible()]  # the word Spacing hides when there is no room
+            for part, following in zip(row, row[1:]):
+                self.assertLess(part.geometry().right(), following.x())
+            self.assertLess(row[-1].geometry().right(), ui.galleryListCard.width() - 11)
+            for part in row:
+                if part in (slider, ui.gallerySpacingSlider):
+                    continue
+                self.assertGreaterEqual(part.width(), part.sizeHint().width(), part.objectName())
+            self.assertLessEqual(max(abs(part.geometry().center().y() - row[0].geometry().center().y()) for part in row), 1)
+            spaces.append(row[2].x() - row[1].geometry().right())
+        self.assertLess(spaces[0], spaces[1])
+        self.assertLess(spaces[1], spaces[2])
+        self.assertIn(ui.gallerySpacingTitle, row)  # there is room in the large window
+        # the space between the files
+        self.gallery_add(self.picture("b.png"))
+        self.assertEqual(ui.galleryCountLabel.text(), "2 files")
+
+        def step():
+            QApplication.processEvents()
+            first, second = (ui.galleryList.visualItemRect(ui.galleryList.item(i)) for i in (0, 1))
+            return second.left() - first.right() - 1
+        ui.gallerySpacingSlider.setValue(0)
+        self.assertEqual(step(), 0)
+        ui.gallerySpacingSlider.setValue(30)
+        self.assertEqual(step(), 30)
+        self.assertIn("30 px", ui.gallerySpacingSlider.toolTip())
+        # remembered
+        slider.setValue(220)
         self.restart()
-        ui, page = self.ui, self.window.gallery
-        self.assertTrue(ui.galleryLargeButton.isChecked())
-        self.assertEqual((ui.gallerySizeSlider.value(), page.custom_size), (170, 220))
-        # settings from before the buttons: 100 was the usual size, any other had been chosen with the slider
-        for size, button in ((100, ui.galleryMediumButton), (170, ui.galleryCustomButton), (130, ui.galleryCustomButton)):
-            page.restore_size({"gallery_thumb": size})
-            self.assertTrue(button.isChecked(), size)
+        self.assertEqual((self.ui.gallerySpacingSlider.value(), self.ui.galleryList.spacing()), (30, 30))
+        self.assertEqual((self.ui.gallerySizeSlider.value(), self.ui.galleryMediumButton.isChecked()), (220, False))
+        self.ui.gallerySizeSlider.setValue(170)
+        self.restart()
+        self.assertEqual((self.ui.gallerySizeSlider.value(), self.ui.galleryLargeButton.isChecked()), (170, True))
+        self.assertFalse(self.ui.galleryMediumButton.isChecked())
 
     def test_files_dropped_on_the_details_join_the_item(self):
         ui, page = self.ui, self.window.gallery
@@ -2874,7 +2949,7 @@ class AppTest(unittest.TestCase):
         self.gallery_add(self.picture("d.png"))
         self.click(ui.galleryUndoButton)
         self.gallery_idle()
-        self.assertEqual(self.rows(), ["0001", "0002", "0004", "0003"])
+        self.assertEqual(self.rows(), ["0001", "0002", "0003", "0004"])  # in the order saved
         self.assertTrue((root / "0004/c.png").is_file() and (root / "0003/d.png").is_file())
         self.assertEqual(self.boxes, [])
         self.assertEqual(list(self.bin.iterdir()), [])  # taken back, with Windows' notes about them

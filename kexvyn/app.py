@@ -692,7 +692,7 @@ class MainWindow(QObject):
     def shared(self):
         """Widgets both pages share: they are not part of the Video or Image page."""
         ui = self.ui
-        return ({"gallery_thumb": ui.gallerySizeSlider},
+        return ({"gallery_thumb": ui.gallerySizeSlider, "gallery_spacing": ui.gallerySpacingSlider},
                 {"gallery_images": ui.galleryImagesCheck, "gallery_videos": ui.galleryVideosCheck,
                  "gallery_edited": ui.galleryEditedCheck, "gallery_merged": ui.galleryMergedCheck})
 
@@ -2314,12 +2314,11 @@ class MainWindow(QObject):
     def fit_to_fonts(self):
         """Fonts are wider on some computers (Linux). There the top row's buttons and the Feed's size buttons get less
         space beside their text, as far as needed for the window to still fit 1100 pixels, and the Gallery's list gets
-        wide enough for its size buttons."""
+        wide enough for the row above it."""
         ui = self.ui
         buttons = [getattr(ui, name) for name in (*PAGE_BUTTONS.values(), "galleryAddButton", "galleryModelsButton",
                                                   "aboutButton")]
-        feed_buttons = [getattr(self.feed.ui, name) for name in ("feedSmallButton", "feedMediumButton",
-                                                                 "feedLargeButton", "feedCustomButton")]
+        feed_buttons = [getattr(self.feed.ui, name) for name in ("feedSmallButton", "feedMediumButton", "feedLargeButton")]
         parts = ui.findChildren(QWidget)
         for part in (ui, *parts):  # sizes are only right once the style is applied
             part.ensurePolished()
@@ -2340,14 +2339,13 @@ class MainWindow(QObject):
         for padding in (5, 3, 1):
             if smallest_width() <= 1100:
                 break
-            for button in feed_buttons:
-                button.setMinimumWidth(0)  # otherwise at least 70 pixels
             for button in (*buttons, *feed_buttons):
                 button.setStyleSheet(f"padding-left: {padding}px; padding-right: {padding}px;")
-        sizes = (ui.gallerySizeTitle, ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton,
-                 ui.galleryCustomButton)
+        sizes = (ui.gallerySortCombo, ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton)
         margins = ui.galleryListLayout.contentsMargins()
-        row = sum(part.sizeHint().width() for part in sizes) + ui.gallerySizeButtons.spacing() * len(sizes)
+        row = sum(part.sizeHint().width() for part in sizes) + ui.galleryCountLabel.minimumWidth()
+        row += ui.gallerySizeSlider.minimumWidth() + ui.gallerySpacingSlider.minimumWidth()
+        row += ui.gallerySizeButtons.spacing() * (len(sizes) + 3)  # the empty space is one more part
         ui.galleryListCard.setMinimumWidth(max(300, row + margins.left() + margins.right()))
         smallest_width()
         ui.layout().activate()  # the window gets its new smallest size, before its saved size is put back

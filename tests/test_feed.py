@@ -2722,7 +2722,7 @@ class FeedTest(unittest.TestCase):
         self.restart()
         self.assertEqual(self.feed.folders, [str(a), str(b)])
         self.assertEqual((self.f.feedSizeSlider.value(), self.f.feedVideosCheck.isChecked()), (200, True))
-        self.assertTrue(self.f.feedCustomButton.isChecked())  # 200 is none of Small, Medium and Large
+        self.assertFalse(any(getattr(self.f, name).isChecked() for name in feed_page.SIZES))  # 200 is none of the three
         # Remove stops watching; nothing is deleted
         self.f.feedVideosCheck.setChecked(False)
         self.open_feed()
@@ -2782,13 +2782,12 @@ class FeedTest(unittest.TestCase):
         self.picture("fox.png")
         self.open_feed()
         self.watch(self.output)
-        self.click(self.f.feedCustomButton)
         drawn = []
         with patch.object(feed_page.FeedPage, "fill_list", lambda page: drawn.append(1)):
             for value in range(150, 260, 10):  # dragging
                 self.f.feedSizeSlider.setValue(value)
                 QApplication.processEvents()
-            self.assertEqual(self.f.feedSizeLabel.text(), "250 px")  # the number follows at once
+            self.assertIn("250 px", self.f.feedSizeSlider.toolTip())  # the number follows at once
             self.assertEqual(drawn, [])
             wait_for(lambda: drawn)
             QTest.qWait(300)
@@ -2836,7 +2835,8 @@ class FeedTest(unittest.TestCase):
         # the space between the files
         for wanted in (0, 25, 40):
             spacing.setValue(wanted)
-            self.assertEqual((gap(), self.f.feedSpacingLabel.text()), (wanted, f"{wanted} px"))
+            self.assertEqual(gap(), wanted)
+            self.assertIn(f"{wanted} px", spacing.toolTip())
         # the tick of a file in a gallery is on the picture instead of in front of the name
         corner = place(0).topLeft() + QPoint(7, 16)
         shot = view.viewport().grab().toImage()
@@ -2908,60 +2908,70 @@ class FeedTest(unittest.TestCase):
             wait_for(lambda: feed.icons_size <= room and sharp(0) and sharp(1), 20)
         self.assertEqual(feed.icons_size, sum(size for _icon, size in feed.icons.values()))
 
-    def test_custom_keeps_its_size(self):
+    def test_size_buttons(self):
         self.picture("fox.png")
         self.open_feed()
         self.watch(self.output)
 
         def size():
-            self.assertEqual(self.f.feedSizeSlider.value(), self.f.feedList.iconSize().height())
-            self.assertEqual(self.f.feedSizeLabel.text(), f"{self.f.feedSizeSlider.value()} px")
-            return self.f.feedSizeSlider.value()
-        self.click(self.f.feedCustomButton)
+            """The size in use, and which of Small, Medium and Large is blue."""
+            slider = self.f.feedSizeSlider
+            self.assertTrue(slider.isVisible())
+            self.assertEqual(slider.value(), self.f.feedList.iconSize().height())
+            self.assertIn(f"{slider.value()} px", slider.toolTip())
+            return slider.value(), [name for name in feed_page.SIZES if getattr(self.f, name).isChecked()]
+        self.assertEqual(size(), (140, ["feedMediumButton"]))
+        self.click(self.f.feedLargeButton)
+        self.assertEqual(size(), (220, ["feedLargeButton"]))  # at once
+        self.click(self.f.feedLargeButton)  # again: it stays chosen
+        self.assertEqual(size(), (220, ["feedLargeButton"]))
+        self.click(self.f.feedSmallButton)
+        self.assertEqual(size(), (100, ["feedSmallButton"]))
         self.f.feedSizeSlider.setValue(457)
         wait_for(lambda: self.f.feedList.iconSize().height() == 457)
-        self.click(self.f.feedSmallButton)
-        self.assertEqual(size(), 100)
-        self.click(self.f.feedCustomButton)
-        self.assertEqual(size(), 457)
-        self.click(self.f.feedMediumButton)
-        self.restart()  # closed on Medium: Custom's own size is still remembered
+        self.assertEqual(size(), (457, []))
+        self.restart()
         self.open_feed()
-        self.assertEqual(size(), 140)
-        self.click(self.f.feedCustomButton)
-        self.assertEqual(size(), 457)
-        self.restart()  # closed on Custom
-        self.assertEqual(size(), 457)
+        self.assertEqual(size(), (457, []))
+        self.click(self.f.feedLargeButton)
+        self.restart()
+        self.open_feed()
+        self.assertEqual(size(), (220, ["feedLargeButton"]))
 
-    def test_size_buttons(self):
+    def test_the_row_above_the_files(self):
+        """Sort, how many files, Filenames, space, the size buttons, the size slider and Spacing, on one row."""
         self.picture("fox.png")
         self.open_feed()
         self.watch(self.output)
-        f = self.f
-        self.assertTrue(f.feedMediumButton.isChecked())
-        self.assertEqual(f.feedList.iconSize().width(), 140)
-        self.assertFalse(f.feedSizeSlider.isVisible())  # only for Custom
-        self.click(f.feedLargeButton)
-        self.assertEqual(f.feedList.iconSize().width(), 220)  # at once
-        self.click(f.feedSmallButton)
-        self.assertEqual(f.feedList.iconSize().width(), 100)
-        self.click(f.feedCustomButton)
-        self.assertTrue(f.feedSizeSlider.isVisible() and f.feedSizeLabel.isVisible())
-        self.assertEqual(f.feedSizeSlider.value(), 100)  # starts from the size shown
-        self.click(f.feedLargeButton)
-        self.assertFalse(f.feedSizeSlider.isVisible())
-        # remembered, also when a custom size happens to equal a preset
-        self.window.save_state()
-        self.restart()
-        self.open_feed()
-        self.assertTrue(self.f.feedLargeButton.isChecked())
-        self.assertEqual(self.f.feedList.iconSize().width(), 220)
-        self.click(self.f.feedCustomButton)
-        self.window.save_state()
-        self.restart()
-        self.assertTrue(self.f.feedCustomButton.isChecked())
-        self.open_feed()
-        self.assertTrue(self.f.feedSizeSlider.isVisible())
+        f, wide_space = self.f, {}
+        row = [f.feedSortCombo, f.feedCountLabel, f.feedNamesCheck, f.feedSmallButton, f.feedMediumButton,
+               f.feedLargeButton, f.feedSizeSlider, f.feedSpacingTitle, f.feedSpacingSlider]
+        for width in (1700, 1280, 1100):  # also from a wide window to the smallest
+            self.ui.resize(width, 760)
+            QTest.qWait(100)
+            self.assertEqual(self.ui.width(), width)
+            for count in ("1 file", "20345 files", "The first 3000 of 20345 files"):
+                self.feed.count_text = count
+                self.feed.fit_row()
+                QTest.qWait(50)
+                self.assertEqual(self.ui.width(), width)
+                shown = [part for part in row if part.isVisible()]
+                for part, following in zip(shown, shown[1:]):
+                    self.assertLess(part.geometry().right(), following.x(), (width, count, following.objectName()))
+                self.assertLess(shown[-1].geometry().right(), f.feedListCard.width() - 13)
+                for part in shown:
+                    if part not in (f.feedSizeSlider, f.feedSpacingSlider):
+                        self.assertGreaterEqual(part.width(), part.sizeHint().width(), (width, count, part.objectName()))
+                if width > 1100 and count != "The first 3000 of 20345 files" or width == 1700:
+                    self.assertEqual((f.feedCountLabel.text(), f.feedSpacingTitle.isVisible()), (count, True))
+                elif f.feedCountLabel.text() != count:
+                    self.assertEqual(f.feedCountLabel.toolTip(), count)  # cut short: whole when the mouse is over it
+            self.feed.count_text = "1 file"
+            self.feed.fit_row()
+            QTest.qWait(50)
+            wide_space[width] = f.feedSmallButton.x() - f.feedNamesCheck.geometry().right()
+        self.assertGreater(wide_space[1700], wide_space[1280])
+        self.assertGreater(wide_space[1280], wide_space[1100])
 
     def test_opening_stays_quick(self):
         """Waiting files share one drawn placeholder, and the green ticks don't rebuild the grid."""
