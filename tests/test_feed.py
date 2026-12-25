@@ -2399,6 +2399,60 @@ class FeedTest(unittest.TestCase):
         self.assertIs(second.player.audioOutput(), second.audio)
         second.close()
 
+    def test_all_open_viewers_can_be_heard(self):
+        for name in ("one.mp4", "two.mp4"):
+            ffmpeg("-f", "lavfi", "-i", "testsrc=s=160x120:r=10:d=3", "-f", "lavfi", "-i", "sine=d=3", "-shortest",
+                   self.output / name)
+        self.feed.viewer_sound = True
+        self.feed.show_viewer([str(self.output / "one.mp4")], 0)
+        first = self.feed.viewer
+        second = self.feed.new_viewer([str(self.output / "two.mp4")], 0)
+        heard = lambda: [viewer.player.audioOutput() is not None for viewer in (first, second)]  # noqa: E731
+        self.assertEqual(heard(), [False, True])  # at first only the one in front, as before this setting
+        self.window.show_app_settings()
+        combo = self.window.settings_dialog.viewerHeardCombo
+        self.assertEqual(combo.currentData(), "front")
+        pick_choice(combo, "all")
+        self.assertEqual(heard(), [True, True])  # at once
+        wait_for(lambda: first.player.hasAudio() and second.player.hasAudio())
+        first.toggle_sound()  # only this one falls silent
+        self.assertEqual(heard(), [False, True])
+        self.feed.came_forward(first)
+        self.feed.came_forward(second)
+        self.assertEqual(heard(), [False, True])  # and stays so
+        first.toggle_sound()
+        self.assertEqual(heard(), [True, True])
+        pick_choice(combo, "front")
+        self.assertEqual(heard(), [False, True])
+        pick_choice(combo, "all")
+        first.close()
+        second.close()
+        self.restart()
+        self.assertEqual(self.feed.viewer_heard, "all")  # remembered
+
+    def test_kexvyn_can_come_in_front_of_the_viewers(self):
+        a, b, _c = self.three_files()
+        first = self.feed.new_viewer([str(a)], 0)
+        second = self.feed.new_viewer([str(b)], 0)
+        for viewer in (first, second):
+            self.assertIsNone(viewer.parent())  # Windows keeps a window with a parent in front of it
+            self.assertEqual(viewer.styleSheet(), self.ui.styleSheet())
+        self.window.theme_mode = "light" if self.window.theme_mode != "light" else "dark"
+        self.window.apply_theme()  # the look follows Kexvyn's in every viewer
+        for viewer in (first, second):
+            self.assertEqual(viewer.styleSheet(), self.ui.styleSheet())
+        # a question opens over the viewer the user is in
+        with patch.object(widgets.QApplication, "activeWindow", lambda: second):
+            self.assertIs(widgets.over(self.ui), second)
+        with patch.object(widgets.QApplication, "activeWindow", lambda: self.ui):
+            self.assertIs(widgets.over(self.ui), self.ui)
+        # they close with Kexvyn; Cancel at unsaved changes keeps Kexvyn open too
+        with patch.object(second, "leave_ok", lambda: False):
+            self.assertFalse(self.ui.close())
+        self.assertTrue(self.ui.isVisible() and second.isVisible())
+        self.assertTrue(self.ui.close())
+        self.assertEqual(self.feed.viewers, [])
+
     def test_ask_before_delete_setting(self):
         a, b, c = self.three_files()
         self.window.show_app_settings()

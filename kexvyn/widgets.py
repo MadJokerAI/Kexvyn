@@ -510,11 +510,13 @@ def redraw_settings():
 
 
 def over(widget):
-    """What a question should open over. Usually widget itself. But a file opened from outside has a viewer of its
-    own (outside.py): when the user is in it, or Kexvyn's window isn't shown, the question opens over that viewer."""
+    """What a question should open over. Usually widget itself. But the viewers are windows of their own: when the user
+    is in one, or Kexvyn's window isn't shown (outside.py), the question opens over that viewer."""
     own = [window for window in QApplication.topLevelWidgets()
-           if window.objectName() == "viewer" and window.parent() is None and window.isVisible()]
-    if own and (QApplication.activeWindow() in own or not widget.window().isVisible()):
+           if window.objectName() == "viewer" and window.isVisible()]
+    if QApplication.activeWindow() in own:
+        return QApplication.activeWindow()
+    if own and not widget.window().isVisible():
         return own[0]
     return widget
 

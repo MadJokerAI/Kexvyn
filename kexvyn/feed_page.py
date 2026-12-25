@@ -34,7 +34,7 @@ from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, same_folder, show_in_folder
-from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
+from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, HEARD_ALL, HEARD_FRONT, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
@@ -319,6 +319,7 @@ class FeedPage(QObject):
         self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
         self.viewer_side = SIDE_CENTER  # where it opens: one of the SIDE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
+        self.viewer_heard = HEARD_FRONT  # with several viewers open: one of the HEARD_ choices
         self.viewer_again = AGAIN_SAME  # opening a file while a viewer is open: one of the AGAIN_ choices
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
@@ -472,7 +473,7 @@ class FeedPage(QObject):
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_side": self.viewer_side, "viewer_place": self.viewer_place,
-                "viewer_again": self.viewer_again,
+                "viewer_again": self.viewer_again, "viewer_heard": self.viewer_heard,
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
                 "viewer_settings": self.viewer_settings, "viewer_prompt_split": self.viewer_split,
                 "viewer_top_bar": self.viewer_top_bar,
@@ -508,6 +509,8 @@ class FeedPage(QObject):
             self.viewer_size = data["viewer_size"]
         if data.get("viewer_side") in (SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN):
             self.viewer_side = data["viewer_side"]
+        if data.get("viewer_heard") in (HEARD_FRONT, HEARD_ALL):
+            self.viewer_heard = data["viewer_heard"]
         if data.get("viewer_again") in (AGAIN_SAME, AGAIN_ANOTHER, AGAIN_ASK):
             self.viewer_again = data["viewer_again"]
         if isinstance(data.get("viewer_place"), str):
@@ -1369,6 +1372,14 @@ class FeedPage(QObject):
         self.viewer_again = again
         self.changed.emit()
 
+    def set_viewer_heard(self, heard):
+        """From Settings: only the viewer in front plays sound, or all that are open. Now too."""
+        self.viewer_heard = heard
+        for viewer in self.viewers:
+            viewer.sound_on = self.viewer_sound
+        self.hear_viewers()
+        self.changed.emit()
+
     def set_viewer_side(self, side):
         self.viewer_side = side
         self.changed.emit()
@@ -1376,6 +1387,8 @@ class FeedPage(QObject):
     def set_viewer_sound(self, on):
         """From Settings: clips play with sound, or not. Now, and each time Kexvyn starts."""
         self.viewer_sound = self.viewer_sound_start = on
+        for viewer in self.viewers:
+            viewer.sound_on = on
         self.use_viewer_sound()
 
     def set_end_sound(self, name=None, volume=None):
@@ -1394,7 +1407,7 @@ class FeedPage(QObject):
     def use_viewer_sound(self):
         for viewer in self.viewers:
             viewer.volume = self.viewer_volume
-            viewer.set_sound(self.viewer_sound)
+            viewer.set_sound(viewer.wants_sound())
         self.changed.emit()
 
     def keep_viewer_volume(self, percent):
@@ -1461,15 +1474,10 @@ class FeedPage(QObject):
             self.new_viewer(paths, start, kept, outside)
             return
         old = self.viewer
-        if old is not None:
-            # a file from outside Kexvyn needs a window of its own, which shows also while Kexvyn's is hidden
-            if not outside or old.parent() is None:
-                if old.take(paths, start, kept, self.viewer_size):
-                    self.bring_forward(old)
-                return
-            if not old.close():
-                return  # it has unsaved changes, and Cancel was picked
-        self.new_viewer(paths, start, kept, outside)
+        if old is None:
+            self.new_viewer(paths, start, kept, outside)
+        elif old.take(paths, start, kept, self.viewer_size):  # not when it has unsaved changes, and Cancel was picked
+            self.bring_forward(old)
 
     def ask_again(self):
         """The question, when a viewer is open already: AGAIN_ANOTHER, AGAIN_SAME, or None for Cancel."""
@@ -1489,17 +1497,17 @@ class FeedPage(QObject):
         viewer = Viewer(self, paths, start, kept, outside)
         self.viewers.append(viewer)
         viewer.destroyed.connect(lambda: self.forget_viewer(viewer))  # when it goes without being closed
-        self.hear_front()  # the one before falls silent
+        self.hear_viewers()  # the one before may fall silent
         viewer.show_sized(self.viewer_size, self.viewer_place, self.viewer_side)
         if before is not None:
             viewer.step_aside(before)
         return viewer
 
-    def hear_front(self):
-        """Sound for the clip in the viewer in front, none for the others."""
+    def hear_viewers(self):
+        """Sound for the clip in the viewer in front and none for the others, or for all: as Settings says."""
         for viewer in self.viewers:
             if viewer.clip_shown():
-                viewer.set_sound(self.viewer_sound)
+                viewer.set_sound(viewer.wants_sound())
 
     def is_front(self, viewer):
         """Also true for one that is being made and isn't on the list yet."""
@@ -1510,7 +1518,7 @@ class FeedPage(QObject):
         if viewer in self.viewers and self.viewers[-1] is not viewer:
             self.viewers.remove(viewer)
             self.viewers.append(viewer)
-            self.hear_front()
+            self.hear_viewers()
             viewer.follow()
 
     def bring_forward(self, viewer):
@@ -1525,7 +1533,7 @@ class FeedPage(QObject):
             front = self.viewers[-1] is viewer
             self.viewers.remove(viewer)
             if front and self.viewers and not self.closing:
-                self.hear_front()
+                self.hear_viewers()
 
     def editing(self, path, but):
         """Another viewer that is correcting this file, or None."""

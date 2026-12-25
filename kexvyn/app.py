@@ -969,8 +969,7 @@ class MainWindow(QObject):
                        self.audio_page.ui,
                        *filter(None, (self.settings_dialog, self.about_dialog)))
         for viewer in self.feed.viewers:
-            if viewer.parent() is None:  # opened from outside: styled by hand
-                viewer.setStyleSheet(self.ui.styleSheet())
+            viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -1259,6 +1258,7 @@ class MainWindow(QObject):
                                   (dialog.viewerSizeCombo, self.pick_viewer_size),
                                   (dialog.viewerSideCombo, self.feed.set_viewer_side),
                                   (dialog.viewerAgainCombo, self.feed.set_viewer_again),
+                                  (dialog.viewerHeardCombo, self.feed.set_viewer_heard),
                                   (dialog.volumeStartCombo, self.pick_volume_start),
                                   (dialog.endSoundCombo, self.pick_end_sound),
                                   (dialog.saveModeCombo, lambda mode: self.feed.set_save_choice(mode=mode)),
@@ -1319,7 +1319,8 @@ class MainWindow(QObject):
                              (dialog.feedSettingsCombo, self.feed.settings_mode),
                              (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
                              (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode),
-                             (dialog.viewerAgainCombo, self.feed.viewer_again)):
+                             (dialog.viewerAgainCombo, self.feed.viewer_again),
+                             (dialog.viewerHeardCombo, self.feed.viewer_heard)):
             settings_choices.show(combo, value)
         dialog.order_list.show(self.page_order)
         dialog.site_list.show(self.share.websites)
@@ -1933,7 +1934,7 @@ class MainWindow(QObject):
     def go_to_video_page(self):
         self.show_main()  # it may not be shown: only the viewer was opened
         for viewer in list(self.feed.viewers):
-            if not viewer.close():  # it lies over Kexvyn's window
+            if not viewer.close():  # out of the way
                 return  # Cancel, because of unsaved changes
         self.ui.videoPageButton.click()
         self.come_forward()
@@ -2077,9 +2078,11 @@ class MainWindow(QObject):
             return False
         if watched is self.ui and event.type() == QEvent.Type.Show:
             QTimer.singleShot(0, self.fit_timeline)  # the sizes are known once it is shown
-        if watched is self.ui and event.type() == QEvent.Type.Close and not self.projects.may_close():
-            event.ignore()
-            return True
+        if watched is self.ui and event.type() == QEvent.Type.Close:
+            # the open viewers close with Kexvyn, or it would go on without its own window
+            if not self.projects.may_close() or not all(viewer.close() for viewer in list(self.feed.viewers)):
+                event.ignore()  # Cancel, because of unsaved changes
+                return True
         if watched in (self.split_handle, self.notes_handle):
             if event.type() == QEvent.Type.Paint:
                 self.paint_grip(watched)

@@ -49,6 +49,7 @@ SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "p
 # where it opens with Kexvyn's or the picture's size: a place on the screen, or over the middle of Kexvyn's window
 SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN = "left", "center", "right", "kexvyn"
 AGAIN_SAME, AGAIN_ANOTHER, AGAIN_ASK = "same", "another", "ask"  # opening a file while a viewer is open
+HEARD_FRONT, HEARD_ALL = "front", "all"  # with several viewers open: which of them play sound
 STEP_ASIDE = 32  # how far to the side of the one before a new viewer opens, in pixels
 CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
@@ -448,12 +449,13 @@ class Viewer(QDialog):
     """Files one at a time and large. paths: the files the Feed shows, in its order, or with kept the Gallery's or a note's."""
 
     def __init__(self, feed, paths, start, kept=None, outside=False):
-        # outside: opened for a file from outside Kexvyn (outside.py). A window with no parent, so it has its own
-        # button on the taskbar and shows also while Kexvyn's window is hidden or minimized
-        super().__init__(None if outside else feed.ui.window())
-        if outside:
-            self.setStyleSheet(feed.ui.window().styleSheet())
-            self.setWindowIcon(feed.ui.window().windowIcon())
+        # A window with no parent: Windows keeps a window with a parent in front of it, and then Kexvyn's own window
+        # could never come in front of the viewer. So the viewer also has its own button on the taskbar, and Kexvyn's
+        # look is given to it here (and in app.py's apply_theme). outside: opened for a file from outside (outside.py)
+        super().__init__(None)
+        self.setStyleSheet(feed.ui.window().styleSheet())
+        self.setWindowIcon(feed.ui.window().windowIcon())
+        self.sound_on = feed.viewer_sound  # its own, for when all open viewers are heard
         self.kept = kept
         self.feed, self.paths, self.index = feed, list(paths), start
         self.setWindowTitle("Kexvyn viewer")
@@ -833,7 +835,7 @@ class Viewer(QDialog):
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
             self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…", real=QSize())
-            self.set_sound(self.feed.viewer_sound)
+            self.set_sound(self.wants_sound())
             self.player.setSource(QUrl.fromLocalFile(path))
             self.player.play()
             self.clip_bar.show_paused(False)
@@ -886,12 +888,16 @@ class Viewer(QDialog):
 
     def toggle_sound(self):
         if self.clip_shown() and self.player.hasAudio():
-            self.feed.viewer_sound = not self.feed.viewer_sound  # also for the next clips
-            self.set_sound(self.feed.viewer_sound)
+            self.sound_on = self.feed.viewer_sound = not self.wants_sound()  # also for the next clips
+            self.set_sound(self.sound_on)
             self.clip_bar.wake()
 
+    def wants_sound(self):
+        """Whether the sound is on here. When all open viewers are heard, each has its own; otherwise they share it."""
+        return self.sound_on if self.feed.viewer_heard == HEARD_ALL else self.feed.viewer_sound
+
     def set_sound(self, on):
-        on = on and self.feed.is_front(self)  # one viewer at a time is heard
+        on = on and (self.feed.viewer_heard == HEARD_ALL or self.feed.is_front(self))
         if on and self.audio is None:
             self.audio = QAudioOutput(self)
         wanted = self.audio if on else None
@@ -903,14 +909,14 @@ class Viewer(QDialog):
         self.show_sound()
 
     def show_sound(self):
-        self.clip_bar.show_sound(self.feed.viewer_sound, self.player.hasAudio(), self.volume)
+        self.clip_bar.show_sound(self.wants_sound(), self.player.hasAudio(), self.volume)
 
     def try_volume(self, percent):
         """The volume slider is being dragged: hear it at once. At 0 the sound is off."""
-        self.feed.viewer_sound = percent > 0
+        self.sound_on = self.feed.viewer_sound = percent > 0
         if percent:
             self.volume = percent
-        self.set_sound(self.feed.viewer_sound)
+        self.set_sound(self.sound_on)
 
     def keep_volume(self, percent):
         """The volume slider is let go. Dragged to 0: the volume from before comes back with the sound."""
