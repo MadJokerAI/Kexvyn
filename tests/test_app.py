@@ -1124,6 +1124,88 @@ class AppTest(unittest.TestCase):
                 for a, b in zip(exported, shown):
                     self.assertAlmostEqual(a, b, delta=3, msg=f"{exported} {shown}")
 
+    def test_text_effects_match_between_preview_and_export(self):
+        self.add(self.clip(size="320x180", seconds=3))
+        self.ui.settingsTabs.setCurrentWidget(self.ui.textTab)
+        self.add_text()
+        wait_for(lambda: not self.ui.preview.frame.isNull())
+        ui, text = self.ui, self.window.motions["text"]
+        self.assertFalse(ui.textEffectSlider.isEnabled())  # None: no length
+
+        def red(image):
+            return image.pixelColor(*middle).red()
+        ui.textEffectSlider.setValue(10)
+        text.set_place("start", "c")
+        middle = (160, 80)  # on the red box, above or below the letters, which are red too
+        numbers = (0, 5, 12, 40, 62, 74)
+        for effect, faded in (("Fade in", (0, 1, 2)), ("Fade in and out", (0, 1, 2, 4, 5))):
+            with self.subTest(effect=effect):
+                ui.textEffectCombo.setCurrentText(effect)
+                self.assertTrue(ui.textEffectSlider.isEnabled())
+                self.export()
+                self.assertEqual(self.boxes, [])
+                for at, (number, image) in enumerate(zip(numbers, self.frames(self.saved()[0], numbers))):
+                    saved, shown = red(image), red(self.preview_image(number / 25))
+                    self.assertAlmostEqual(saved, shown, delta=22, msg=f"frame {number}")
+                    self.assertEqual(shown < 215, at in faded, f"frame {number}: {shown}")
+        ui.textEffectCombo.setCurrentText("Slide in")
+        for place in ("bc", "tc", "ml", "mr"):
+            for move in ("Still", "Drift"):
+                with self.subTest(place=place, move=move):
+                    text.set_place("start", place)
+                    text.set_move(move)
+                    self.export()
+                    self.assertEqual(self.boxes, [])
+                    first, *others = self.frames(self.saved()[0], (0, 8, 15, 40))
+                    for image in (first, self.preview_image(0)):  # all of it is outside
+                        self.assertRaises(ValueError, self.red_box, image)
+                    for number, image in zip((8, 15, 40), others):
+                        for a, b in zip(self.red_box(image), self.red_box(self.preview_image(number / 25))):
+                            self.assertAlmostEqual(a, b, delta=3)
+
+    def test_text_effect_choice(self):
+        ui = self.ui
+        ui.useTextCheck.setChecked(True)
+        self.assertEqual(self.window.settings().text_effect, "none")  # as before there were effects
+        ui.textEffectCombo.setCurrentText("Slide in")
+        ui.textEffectSlider.setValue(25)
+        self.assertEqual(ui.textEffectValue.text(), "2.5 s")
+        state = self.window.page_state()
+        self.window.save_state()
+        self.restart()
+        settings = self.window.settings()
+        self.assertEqual((settings.text_effect, settings.text_effect_seconds), ("slide_in", 2.5))  # remembered
+        # a preset or project from before there were effects, or from a newer Kexvyn with others
+        self.window.apply_page_state({name: value for name, value in state.items() if not name.startswith("text_effect")})
+        self.assertEqual(self.window.settings().text_effect, "none")
+        self.window.apply_page_state(state)
+        self.assertEqual(self.window.settings().text_effect, "slide_in")
+        self.window.apply_page_state(state | {"text_effect": "sparkle"})
+        self.assertEqual(self.window.settings().text_effect, "none")
+        self.click(self.ui.imagesPageButton)
+        self.assertTrue(self.ui.textEffectPicker.isHidden())  # a picture has no beginning or end
+
+    def test_a_long_effect_fits_a_short_clip(self):
+        motion = kexvyn_app.video.Motion(position="bc")
+        for effect in kexvyn_app.video.EFFECTS:
+            layer = kexvyn_app.video.Layer(320, 180, 100, 40, motion, 9, effect=effect, effect_seconds=5.0)
+            track, = layer.tracks(1.0)
+            self.assertEqual(track.at(0.5)[2], 0.5 if effect == "fade_in" else 1.0)
+            self.assertEqual(layer.tracks(0.0), layer.moves(0.0))  # a picture
+
+    def test_the_text_follows_the_merged_video_in_the_preview(self):
+        self.add(self.clip("one.mp4", seconds=2), self.clip("two.mp4", seconds=2))
+        self.click(self.ui.mergeIntoOneButton)
+        window = self.window
+        wait_for(lambda: abs(window.merged_length - 3) < 0.1)  # both lengths are read; the transition takes 1 s
+        self.assertAlmostEqual(window.finished_time(0.5)[0], 0.5, delta=0.01)
+        self.ui.fileList.setCurrentRow(1)
+        start = window.clip_starts[window.current_key()]
+        self.assertAlmostEqual(start, 1, delta=0.1)
+        time, length = window.finished_time(0.5)
+        self.assertAlmostEqual(time, start + 0.5, delta=0.01)
+        self.assertAlmostEqual(length, start + 2, delta=0.1)  # so nothing fades in again in the second clip
+
     def test_text_is_drawn_over_the_logo(self):
         self.add(self.clip(size="320x180"))
         self.add_logo()

@@ -806,8 +806,10 @@ class PreviewWidget(QFrame):
         self.glow_waits = False
         self.update()
 
-    def set_frame(self, image, time=None):
+    def set_frame(self, image, time=None, duration=None):
+        """duration: when it isn't the clip's own, as for a clip in a merged video."""
         self.frame, self.time = image, time
+        self.duration = duration or self.duration
         if self.glow_waits:
             self.highlight()
         self.update()

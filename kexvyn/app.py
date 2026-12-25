@@ -463,6 +463,7 @@ class MainWindow(QObject):
         self.block_player.setAudioOutput(self.block_audio)
         self.block_player.mediaStatusChanged.connect(lambda _status: self.play_blocks())
         self.clip_starts = {}  # piece -> the second of the merged video it starts at
+        self.merged_length = 0.0  # seconds
         self.music_start_timer = QTimer(self, singleShot=True)
         self.music_start_timer.timeout.connect(self.music_player.play)
         self.music_stop_timer = QTimer(self, singleShot=True)
@@ -617,7 +618,10 @@ class MainWindow(QObject):
         ui.captionEdit.textChanged.connect(self.refresh)
         ui.textFontCombo.currentFontChanged.connect(self.refresh)
         ui.textShapeCombo.currentIndexChanged.connect(self.refresh)
-        for slider in (ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider, ui.textBendSlider,
+        for key, name in video.EFFECTS.items():
+            ui.textEffectCombo.addItem(name, key)
+        ui.textEffectCombo.currentIndexChanged.connect(self.refresh)
+        for slider in (ui.textEffectSlider, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider, ui.textBendSlider,
                        ui.textMarginSlider, ui.textOpacitySlider, ui.boxOpacitySlider):
             slider.valueChanged.connect(self.refresh)
         self.colors = {"text_color": "#ffffff", "box_color": "#111827"}
@@ -679,6 +683,7 @@ class MainWindow(QObject):
         sliders = {"size": ui.sizeSlider, "margin": ui.marginSlider, "opacity": ui.opacitySlider,
                    "text_size": ui.textSizeSlider, "text_box_size": ui.textBoxSizeSlider, "text_padding": ui.textPaddingSlider,
                    "text_bend": ui.textBendSlider, "text_margin": ui.textMarginSlider, "text_opacity": ui.textOpacitySlider,
+                   "text_effect_length": ui.textEffectSlider,  # in tenths of a second
                    "box_opacity": ui.boxOpacitySlider, **self.color_sliders,
                    "volume": ui.volumeSlider, "music_volume": ui.musicVolumeSlider, "music_start": ui.musicStartSlider}
         checks = {"use_logo": ui.useLogoCheck, "mute": ui.muteCheck, "use_text": ui.useTextCheck,
@@ -708,7 +713,8 @@ class MainWindow(QObject):
         data |= {f"meta_{name}": edit.text() for name, edit in self.metadata_edits.items()}
         data |= {"meta_date": ui.metaDateEdit.text(), "meta_extra": ui.metaExtraEdit.toPlainText()}
         data |= {"caption": ui.captionEdit.toPlainText(), "text_font": ui.textFontCombo.currentFont().family(),
-                 "text_shape": SHAPES[max(0, ui.textShapeCombo.currentIndex())]}
+                 "text_shape": SHAPES[max(0, ui.textShapeCombo.currentIndex())],
+                 "text_effect": ui.textEffectCombo.currentData()}
         data |= {"smooth_engine": video.ENGINES[ui.smoothEngineCombo.currentIndex()],
                  "smooth_model": ui.smoothModelCombo.currentData() or "",
                  "gpu": ui.smoothGpuCombo.currentText() if ui.smoothGpuCombo.currentIndex() > 0 else
@@ -807,6 +813,8 @@ class MainWindow(QObject):
             self.show_gpus()
         # saved before there was a Shape choice: the slider was Bend
         ui.textShapeCombo.setCurrentIndex(SHAPES.index(data["text_shape"]) if data.get("text_shape") in SHAPES else 0)
+        # settings, presets and projects from before there were effects have none
+        ui.textEffectCombo.setCurrentIndex(max(0, ui.textEffectCombo.findData(text("text_effect") or "none")))
         if data.get("image_size") in images.SIZES:
             ui.imageSizeCombo.setCurrentIndex(images.SIZES.index(data["image_size"]))
         if text("image_canvas") in images.CANVASES:
@@ -1544,9 +1552,12 @@ class MainWindow(QObject):
         for widget in (*self.slot_buttons, ui.loadLogoButton, ui.sizeSlider, ui.opacitySlider):
             widget.setEnabled(s.use_logo)
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textSizeSlider, ui.textBoxSizeSlider, ui.textPaddingSlider,
-                       ui.textShapeCombo, ui.textBendSlider, ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider,
+                       ui.textEffectCombo, ui.textShapeCombo, ui.textBendSlider, ui.textColorButton, ui.boxColorButton, ui.textOpacitySlider,
                        ui.boxOpacitySlider):
             widget.setEnabled(s.use_text)
+        for widget in (ui.textEffectLengthLabel, ui.textEffectSlider, ui.textEffectValue):
+            widget.setEnabled(s.use_text and s.text_effect != "none")
+        ui.textEffectValue.setText(f"{s.text_effect_seconds:.1f} s")
         # the distance from the edge only matters on the position buttons, so it is greyed out otherwise
         self.show_edge_distance(ui.marginSlider, ui.marginLabel, ui.marginValue, s.use_logo, s.motion)
         self.show_edge_distance(ui.textMarginSlider, ui.textMarginLabel, ui.textMarginValue, s.use_text, s.text_motion)
@@ -1617,6 +1628,7 @@ class MainWindow(QObject):
                 padding_pct=ui.textPaddingSlider.value(), bend=ui.textBendSlider.value(),
                 shape=SHAPES[max(0, ui.textShapeCombo.currentIndex())]),
             text_margin_pct=ui.textMarginSlider.value() / 10, text_motion=self.motions["text"].motion(),
+            text_effect=ui.textEffectCombo.currentData(), text_effect_seconds=ui.textEffectSlider.value() / 10,
             volume=ui.volumeSlider.value(), mute=ui.muteCheck.isChecked(),
             # turned off on the Audio tab: kept there, but left out of the preview and the saved video
             # a merged video has the audio on the timeline, and not the Audio tab's
@@ -1798,7 +1810,7 @@ class MainWindow(QObject):
         if pictures:  # a picture can't move
             for motion in self.motions.values():
                 motion.set_move("Still")
-        for name in ("movePicker", "moveHint", "textMovePicker", "textMoveHint",
+        for name in ("movePicker", "moveHint", "textMovePicker", "textMoveHint", "textEffectPicker",
                      "previewButton", "previewTimeLabel"):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
@@ -2634,7 +2646,18 @@ class MainWindow(QObject):
             if not image.isNull():
                 # startTime is in microseconds, and negative when the video doesn't say
                 time = frame.startTime() / 1e6 if frame.startTime() >= 0 else self.player.position() / 1000
-                self.ui.preview.set_frame(image, time if self.playing else None)
+                if self.playing:
+                    self.ui.preview.set_frame(image, *self.finished_time(time))
+                else:
+                    self.ui.preview.set_frame(image)
+
+    def finished_time(self, time):
+        """Where this moment of the clip is in the saved video, and how long that is (None: as long as the clip).
+        They differ in a merged video, where the logo and the text move over the whole of it."""
+        start = self.clip_starts.get(self.current_key()) if self.merging() else None
+        if start is None:
+            return time, self.player.duration() / 1000 if self.merging() else None
+        return max(0.0, start + time - self.preview_span()[0]), self.merged_length
 
     def show_still(self):
         self.player.pause()
@@ -3996,6 +4019,7 @@ class MainWindow(QObject):
         lengths = [clip.seconds or DEFAULT_SECONDS for clip in clips]
         overlaps = merging.overlaps(lengths, cuts)
         covers, total = finished_spans(lengths, overlaps)
+        self.merged_length = total
         self.clip_starts = {clip.path: sum(lengths[:number]) - sum(overlaps[:number]) for number, clip in enumerate(clips)}
         clips = [replace(clip, covers=span) for clip, span in zip(clips, covers)]
         blocks = [Audio(block.number, Path(block.file).name, block.at, block.start, block.length,

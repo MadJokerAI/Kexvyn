@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import sound_line
@@ -25,6 +25,9 @@ SMOOTH = ("Off", "2x", "4x", "60 fps")  # smooth motion: frames added in between
 ENGINES = ("Auto", "RIFE", "FFmpeg")  # what makes them: Auto is RIFE, and FFmpeg where RIFE can't run
 RIFE_MODELS = {"v4.6": "rife-v4.6", "v4.26": "rife-v4.26"}  # the models' folders, beside the program; first is the default
 RIFE_MODEL_NAMES = {"v4.6": "v4.6, tried and tested", "v4.26": "v4.26, the newest"}
+
+# how the text comes in (and goes), whatever movement it has: the names in the settings file, and in the dropdown
+EFFECTS = {"none": "None", "fade_in": "Fade in", "fade_in_out": "Fade in and out", "slide_in": "Slide in"}
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,8 @@ class Settings:
     text: TextStyle = TextStyle()
     text_margin_pct: float = 3.0
     text_motion: Motion = Motion(position="bc")
+    text_effect: str = "none"  # one of EFFECTS
+    text_effect_seconds: float = 1.0  # how long it takes
     metadata: Metadata = Metadata()
     volume: float = 100.0  # percent
     mute: bool = False
@@ -400,6 +405,8 @@ class Layer:
     motion: Motion
     margin: int
     overhang: float = 0.0  # how much of the video's size it may hang outside the edges
+    effect: str = "none"  # one of EFFECTS
+    effect_seconds: float = 1.0
 
     def box(self, place=None):
         """x, y, width, height of the turned picture in video pixels."""
@@ -428,7 +435,31 @@ class Layer:
         return left, top, min(self.vw, x + w + dx) - left, min(self.vh, y + h + dy) - top
 
     def tracks(self, duration):
-        """How it moves. Slide2 is two copies that cross-fade; everything else is one."""
+        """How it moves, with its effect. Without a duration (a picture) there is no effect."""
+        tracks = self.moves(duration)
+        if self.effect == "none" or duration < 0.05:
+            return tracks
+        # never longer than the video; fading in and out share it
+        length = max(0.02, min(self.effect_seconds, duration / 2 if self.effect == "fade_in_out" else duration))
+        if self.effect == "slide_in":
+            return [self.slide_in(tracks[0], length), *tracks[1:]]
+        tracks[0] = replace(tracks[0], fade_in=(0.0, length))
+        if self.effect == "fade_in_out":
+            tracks[-1] = replace(tracks[-1], fade_out=(duration - length, length))
+        return tracks
+
+    def slide_in(self, track, length):
+        """The track, but coming from outside the nearest edge of the video, slower toward the end."""
+        x, y, _visible = track.at(0)
+        _x, _y, w, h = self.box()
+        # how far to the side and down it begins, for each edge
+        ways = [(0, self.vh - y), (0, -(y + h)), (-(x + w), 0), (self.vw - x, 0)]
+        dx, dy = min(ways, key=lambda way: abs(way[0]) + abs(way[1]))
+        left = f"max(0,1-t/{length:.3f})"  # 1 at the start, 0 when it is in place
+        return replace(track, x=f"{track.x}+({dx:.2f})*{left}*{left}", y=f"{track.y}+({dy:.2f})*{left}*{left}")
+
+    def moves(self, duration):
+        """The movement alone. Slide2 is two copies that cross-fade; everything else is one."""
         vw, vh, m = self.vw, self.vh, self.motion
         start = self.box()
         x, y, w, h = start
@@ -466,7 +497,7 @@ def logo_layer(s, vw, vh):
 def text_layer(s, vw, vh):
     image = render(s.text, vw, vh)
     return Layer(vw, vh, image.width(), image.height(), s.text_motion, round(vw * s.text_margin_pct / 100),
-                 overhang=0.22)
+                 overhang=0.22, effect=s.text_effect, effect_seconds=s.text_effect_seconds)
 
 
 def has_text(s):
@@ -499,7 +530,7 @@ def stamp(current, index, name, layer, opacity, duration):
     if opacity < 99.5:
         chain += f",colorchannelmixer=aa={opacity / 100:.3f}"
     tracks = layer.tracks(duration)
-    if len(tracks) > 1:  # a fade needs a running stream, not a single picture
+    if any(track.fade_in or track.fade_out for track in tracks):  # a fade needs a running stream, not a single picture
         chain += f",fps=25,tpad=stop_mode=clone:stop_duration={duration + 1:.3f}"
     copies = [f"{name}{i}" for i in range(len(tracks))]
     steps = [f"{chain},split={len(tracks)}" + "".join(f"[{copy}]" for copy in copies)]
