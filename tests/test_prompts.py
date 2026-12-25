@@ -153,6 +153,102 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual((self.table()["Seed"], "Mine" in self.table()), ("7", False))
         self.assertEqual(prompts.load(prompt.folder).settings, prompt.settings)
 
+    DRAWN = {"last_node_id": 3, "nodes": [{"id": 2, "type": "CLIPTextEncode", "widgets_values": ["a red fox"]}]}
+
+    def workflow_picture(self, name="flow.png", text="a red fox", drawn=True):
+        """A picture with both of ComfyUI's kinds of data, one with a NaN in it, as some nodes leave."""
+        ran = {"2": {"class_type": "CLIPTextEncode", "inputs": {"text": text}, "is_changed": [float("nan")]},
+               "3": {"class_type": "KSampler", "inputs": {"seed": 7, "steps": 20, "positive": ["2", 0]}}}
+        image = QImage(64, 64, QImage.Format.Format_RGB32)
+        image.fill(QColor("#00ff00"))
+        image.setText("prompt", json.dumps(ran))
+        if drawn:
+            image.setText("workflow", json.dumps(self.DRAWN))
+        image.save(str(self.dir / name))
+        return str(self.dir / name)
+
+    def pick_workflow(self, wanted):
+        """The Workflow button's menu, answered with this line."""
+        def pick(menu):
+            next(action for action in menu.actions() if action.text() == wanted).trigger()
+        with patch.object(self.page, "show_menu", pick):
+            self.click(self.ui.promptWorkflowButton)
+
+    def test_the_workflow_is_kept_with_the_prompt(self):
+        self.page.new_from_files([self.workflow_picture()])
+        prompt = self.page.prompt
+        self.assertTrue(self.ui.promptWorkflowButton.isEnabled())
+        kept = prompts.load(prompt.folder).workflow()
+        self.assertEqual(kept["workflow"], self.DRAWN)
+        # each in a file of its own that ComfyUI can open as it is: with the nodes at the top, not inside something
+        drawn, ran = (json.loads((prompt.folder / name).read_text(encoding="utf-8"))
+                      for name in ("workflow.json", "workflow_api.json"))
+        self.assertEqual((drawn, ran), (self.DRAWN, kept["prompt"]))
+        self.assertTrue(all(node["class_type"] for node in ran.values()))
+        self.assertEqual((kept["prompt"]["3"]["inputs"]["seed"], kept["prompt"]["2"]["is_changed"]), (7, [None]))
+        # its picture is removed and its text edited: the workflow stays
+        self.ui.promptFilesList.setCurrentRow(0)
+        self.page.remove_file()
+        self.fill("Fox", "a blue fox")
+        self.page.save_now()
+        self.page.reload()
+        self.assertEqual((self.page.prompt.files, self.page.prompt.text), ([], "a blue fox"))
+        self.assertEqual(self.page.prompt.workflow(), kept)
+        # as a file for ComfyUI: as it was drawn
+        target, asked = self.dir / "out.json", []
+        self.fill("Fox: red/blue?", "a blue fox")
+        with patch.object(prompts_page.QFileDialog, "getSaveFileName", lambda *a: asked.append(a[2]) or (str(target), "")):
+            self.pick_workflow("Save as file…")
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), self.DRAWN)
+        self.assertEqual(Path(asked[0]).name, "Fox  red blue.json")
+        # deleted and put back with its prompt
+        self.click(self.ui.promptDeleteButton)
+        self.click(self.ui.promptUndoButton)
+        self.assertEqual(self.page.prompt.workflow(), kept)
+        self.answer = QMessageBox.StandardButton.No
+        self.pick_workflow("Remove…")
+        self.assertEqual(len(self.page.prompt.workflow_files()), 2)
+        self.answer = QMessageBox.StandardButton.Yes
+        self.pick_workflow("Remove…")
+        self.assertFalse(self.ui.promptWorkflowButton.isEnabled())
+        self.assertEqual(self.page.prompt.workflow_files(), [])
+        self.assertEqual((self.page.prompt.text, self.messages), ("a blue fox", []))
+
+    def test_the_workflow_of_a_prompt_made_before(self):
+        self.answer = QMessageBox.StandardButton.No
+        self.page.add_files([self.workflow_picture(drawn=False), self.workflow_picture("other.png", "a hill")])
+        self.assertFalse(self.ui.promptWorkflowButton.isEnabled())  # nothing is taken by itself
+        self.choose(0, "Use its prompts")
+        kept = self.page.prompt.workflow()
+        self.assertEqual(list(kept), ["prompt"])
+        target = self.dir / "ran.json"  # nothing drawn: ComfyUI opens the one that ran too
+        with patch.object(prompts_page.QFileDialog, "getSaveFileName", lambda *_: (str(target), "")):
+            self.pick_workflow("Save as file…")
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), kept["prompt"])
+        asked = len(self.questions)
+        self.choose(0, "Use its prompts")  # the same: not asked
+        self.assertEqual(len(self.questions), asked)
+        self.over = "overwrite"
+        self.choose(1, "Use its prompts")  # another: asked about, and No keeps the one there
+        self.assertIn("already has a ComfyUI workflow", self.questions[-1])
+        self.assertEqual((self.texts()[0], self.page.prompt.workflow()), ("a hill", kept))
+        self.answer = QMessageBox.StandardButton.Yes
+        self.choose(1, "Use its prompts")
+        self.assertEqual(self.page.prompt.workflow()["prompt"]["2"]["inputs"]["text"], "a hill")
+        # one without the drawn half: that half of the one before goes too, or they wouldn't belong together
+        self.choose(0, "Use its prompts")
+        self.assertEqual(self.page.prompt.workflow(), kept)
+        # a damaged one is said to be so, and kept when another takes its place
+        path = self.page.prompt.path("workflow_api.json")
+        path.write_text("{half", encoding="utf-8")
+        self.pick_workflow("Save as file…")
+        self.assertIn("damaged", self.messages.pop())
+        self.choose(0, "Use its prompts")
+        self.assertEqual(path.with_name("damaged_workflow_api.json").read_text(encoding="utf-8"), "{half")
+        self.assertEqual(self.page.prompt.workflow(), kept)
+        self.page.new_from_files([str(self.picture())])  # a file with none
+        self.assertFalse(self.ui.promptWorkflowButton.isEnabled())
+
     def test_the_categories_can_be_made_wider(self):
         def shown(page):
             self.parent.resize(1100, 600)

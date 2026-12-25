@@ -194,6 +194,23 @@ print([p.title for p in prompts.load_all(r"{prompts}")])
 """)
         if not back.endswith(str(others[0])):
             sys.exit(f"{tag} could not read the Prompts back: {back}")
+        # a workflow kept by this version is still there after the last release has saved the same prompt
+        run(ROOT, f"""
+from kexvyn import prompts
+prompts.load_all(r"{prompts}")[0].save_workflow({{"prompt": {{"1": {{}}}}}})
+""")
+        kept = run(old, f"""
+from kexvyn import prompts
+prompt = prompts.load_all(r"{prompts}")[0]
+prompt.text = "a blue fox"
+prompt.save()
+""") + run(ROOT, f"""
+from kexvyn import prompts
+prompt = prompts.load_all(r"{prompts}")[0]
+print(prompt.text, prompt.workflow())
+""")
+        if kept != "a blue fox {'prompt': {'1': {}}}":
+            sys.exit(f"{tag} lost the workflow kept with a prompt: {kept}")
     if old_has_projects:
         found = run(old, f"""
 from kexvyn import projects

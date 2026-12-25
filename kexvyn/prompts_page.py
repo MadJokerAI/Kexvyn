@@ -3,6 +3,7 @@ negative prompt, its settings (model, seed and so on) and its pictures and clips
 
 How prompts are kept is in prompts.py. As on the Notes page, typing is saved after a short pause.
 """
+import json
 import shutil
 import time
 from pathlib import Path
@@ -117,6 +118,7 @@ class PromptsPage(CategoryList, QObject):
         ui.promptSettingsCopy.clicked.connect(
             lambda: copy_text(settings_text(self.prompt.settings), ui.promptSettingsCopy))
         ui.promptSettingsButton.clicked.connect(lambda: self.open_settings(not self.settings_open))
+        ui.promptWorkflowButton.clicked.connect(self.workflow_menu)
         ui.addPromptSettingButton.clicked.connect(self.add_setting)
         ui.removePromptSettingButton.clicked.connect(self.remove_setting)
         QShortcut(QKeySequence(Qt.Key.Key_Delete), table, self.remove_setting, context=Qt.ShortcutContext.WidgetShortcut)
@@ -310,7 +312,7 @@ class PromptsPage(CategoryList, QObject):
         try:
             for path in paths:
                 try:
-                    positive, negative, rows = comfy.read(path)
+                    positive, negative, rows, graphs = comfy.read_all(path)
                     positive, negative = positive.strip(), negative.strip()
                     found = (positive, negative) if positive or negative else path
                     if found not in made:
@@ -322,6 +324,8 @@ class PromptsPage(CategoryList, QObject):
                         made[found] = prompt
                     texts = texts or found != path
                     made[found].add_file(path)
+                    if graphs and not made[found].workflow_files():  # of files that share a prompt, the first one's
+                        made[found].save_workflow(graphs)
                 except OSError as exc:
                     failed.append(f"{Path(path).name}: {exc}")
         finally:
@@ -628,6 +632,7 @@ class PromptsPage(CategoryList, QObject):
         ui.promptPositiveCopy.setEnabled(bool(ui.promptPositiveEdit.toPlainText()))
         ui.promptNegativeCopy.setEnabled(bool(ui.promptNegativeEdit.toPlainText()))
         ui.promptSettingsButton.setEnabled(self.prompt is not None)
+        ui.promptWorkflowButton.setEnabled(bool(self.prompt and self.prompt.workflow_files()))
         ui.addPromptSettingButton.setEnabled(self.prompt is not None)
         ui.removePromptSettingButton.setEnabled(ui.promptSettingsTable.currentRow() >= 0)
         ui.promptSettingsCopy.setEnabled(bool(self.prompt and self.prompt.settings))
@@ -701,7 +706,8 @@ class PromptsPage(CategoryList, QObject):
         menu = QMenu(self.ui)
         menu.setToolTipsVisible(True)
         use = menu.addAction("Use its prompts")
-        use.setToolTip("Put the prompts stored in this file in Positive and Negative, and its settings in Settings")
+        use.setToolTip("Put the prompts stored in this file in Positive and Negative, its settings in Settings, and keep "
+                       "its ComfyUI workflow")
         use.triggered.connect(self.use_its_prompts)
         show = menu.addAction("Show its prompts")
         show.setToolTip("Open them in a window of their own, to copy what you want from them")
@@ -717,26 +723,26 @@ class PromptsPage(CategoryList, QObject):
         menus.open_menu(menu, QCursor.pos())
 
     def stored(self):
-        """(positive, negative, settings rows) stored in the selected file, each empty when it has none."""
+        """(positive, negative, settings rows, workflow) stored in the selected file, each empty when it has none."""
         path = self.file_path()
-        positive, negative, rows = "", "", []
+        positive, negative, rows, graphs = "", "", [], {}
         if path is not None and path.is_file():
             self.ui.setCursor(Qt.CursorShape.WaitCursor)  # a long clip takes a moment
             try:
-                positive, negative, rows = comfy.read(path)
+                positive, negative, rows, graphs = comfy.read_all(path)
             finally:
                 self.ui.unsetCursor()
-        return positive.strip(), negative.strip(), prompts.rows_from(rows)
+        return positive.strip(), negative.strip(), prompts.rows_from(rows), prompts.plain(graphs)
 
     def none_found(self):
         path = self.file_path()
         QMessageBox.information(self.ui, "Prompts", f"No prompts were found in {path.name if path else 'this file'}.")
 
     def use_its_prompts(self):
-        """Fill in Positive, Negative and Settings from the selected file. Text or settings that are there already are
-        asked about; what the file doesn't have is left as it is."""
-        positive, negative, rows = self.stored()
-        if not (positive or negative or rows):
+        """Fill in Positive, Negative and Settings from the selected file, and keep its workflow. What is there already
+        is asked about; what the file doesn't have is left as it is."""
+        positive, negative, rows, graphs = self.stored()
+        if not (positive or negative or rows or graphs):
             self.none_found()
             return
         self.finish_cell()
@@ -744,7 +750,8 @@ class PromptsPage(CategoryList, QObject):
                    if text and text != box.toPlainText().strip()]
         mine = self.prompt.settings
         new_rows = bool(rows) and rows != mine
-        if not changes and not new_rows:
+        new_graphs = bool(graphs) and graphs != self.prompt.workflow()
+        if not changes and not new_rows and not new_graphs:
             self.say("These are here already")
             return
         add = False
@@ -753,6 +760,11 @@ class PromptsPage(CategoryList, QObject):
             if answer == "cancel":
                 return
             add = answer == "add"
+        if new_graphs and self.prompt.workflow_files():
+            buttons = QMessageBox.StandardButton
+            new_graphs = QMessageBox.question(
+                self.ui, "Prompts", "This prompt already has a ComfyUI workflow. Replace it with the one in this file?\n\n"
+                f"{self.file_path().name}", buttons.Yes | buttons.No, buttons.No) == buttons.Yes
         for box, text in changes:
             before = box.toPlainText().rstrip()
             cursor = QTextCursor(box.document())  # as typing does it, so Ctrl+Z in the box takes it back
@@ -765,9 +777,64 @@ class PromptsPage(CategoryList, QObject):
             self.prompt.settings, self.prompt.changed = rows, time.time()
             self.save_timer.start()
             self.fill_settings()
-            self.show_buttons()
+        if new_graphs:
+            try:
+                self.prompt.save_workflow(graphs)
+            except OSError as exc:
+                QMessageBox.warning(self.ui, "Prompts", f"The workflow could not be saved:\n{self.prompt.folder}\n\n{exc}")
+                new_graphs = False
+        self.show_buttons()
         self.save_now()
-        self.say(f"Took {'the prompts' if changes else 'the settings'} from {self.file_path().name[:40]}")
+        if changes or new_rows or new_graphs:
+            self.say(f"Took {'the prompts' if changes else 'the settings' if new_rows else 'the workflow'} "
+                     f"from {self.file_path().name[:40]}")
+
+    # ----- its ComfyUI workflow
+    def workflow_menu(self):
+        menu = QMenu(self.ui)
+        menu.setToolTipsVisible(True)
+        save = menu.addAction("Save as file…")
+        save.setToolTip("A .json file: drag it into ComfyUI to open the workflow. Its texts are those it was made with")
+        save.triggered.connect(self.export_workflow)
+        menu.addAction("Show in folder").triggered.connect(
+            lambda: show_in_folder(self.prompt.workflow_files()[0]))
+        menu.addAction("Remove…").triggered.connect(self.remove_workflow)
+        self.show_menu(menu)
+
+    def export_workflow(self):
+        """Save the workflow as ComfyUI does it: as drawn, or else as it ran, which ComfyUI opens too."""
+        graphs = self.prompt.workflow()
+        if not graphs:
+            QMessageBox.warning(self.ui, "Workflow", "The workflow kept with this prompt is damaged and can't be read.")
+            return
+        name = "".join(" " if letter in '<>:"/\\|?*' or ord(letter) < 32 else letter for letter in self.prompt.name())
+        start = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation),
+                     f"{name[:60].strip(' .') or 'workflow'}.json")
+        chosen, _kind = QFileDialog.getSaveFileName(self.ui, "Save the workflow", str(start), "ComfyUI workflow (*.json)")
+        if not chosen:
+            return
+        try:
+            Path(chosen).write_text(json.dumps(graphs.get("workflow") or graphs["prompt"], ensure_ascii=False),
+                                    encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Workflow", f"The workflow could not be saved:\n{chosen}\n\n{exc}")
+        else:
+            self.say(f"Saved {Path(chosen).name[:50]}")
+
+    def remove_workflow(self):
+        files = self.prompt.workflow_files()
+        bin_there = gallery.system_trash_usable(self.prompt.folder)
+        question = ("Move this prompt's ComfyUI workflow to the " + TRASH_NAME + "?" if bin_there else
+                    f"This drive has no {TRASH_NAME}, so this prompt's ComfyUI workflow will be deleted for good. Delete it?")
+        question += "\n\nThe prompt stays, with its text, settings and files."
+        if QMessageBox.question(self.ui, "Remove the workflow", question) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            for path in files:
+                trash_file(path) if bin_there else path.unlink()
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Remove the workflow", f"{path.name}: {exc}")
+        self.show_buttons()
 
     def overwrite_dialog(self):
         """There is text already: "overwrite", "add" or "cancel". Tests answer it in its place."""

@@ -9,6 +9,9 @@ and clips. It is linked to nothing, so it stays whole when the originals are mov
             prompt.json      title, positive, negative, category, subcategory, settings (model, seed and so on), when it
                              was made and changed, and its files
             prompt.json.bak  a copy of it, so a deleted or damaged prompt.json loses nothing
+            workflow.json    the ComfyUI workflow as it was drawn, when a file the prompt was made from had one
+            workflow_api.json   the same as it ran. ComfyUI opens both. They are files of their own, so versions from
+                             before them (up to 0.10.0) leave them alone
             picture.png      copies of the pictures and clips added to it
             .thumbs/picture.png.jpg   a small picture of each
 
@@ -16,6 +19,7 @@ Each prompt knows its own category and subcategory, so a lost categories.json on
 
 A prompt.json that is gone or damaged is handled as for notes: read from the backup, or from the files in the folder.
 """
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
@@ -23,9 +27,11 @@ from typing import ClassVar
 from . import notes
 from .category_list import (CATEGORIES_FILE, NO_SUBCATEGORY, add_category, categories, check_free, known,  # noqa: F401
                             rename_category, save_categories)
-from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE
+from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, free_path
 
 PROMPTS_FOLDER = "Prompts"  # their own folder inside a folder that holds something else of Kexvyn's
+# the two kinds comfy.read_all() gives -> their files, with the names ComfyUI gives them too
+WORKFLOW_FILES = {"workflow": "workflow.json", "prompt": "workflow_api.json"}
 DOCUMENTS_FOLDER = "Kexvyn Prompts"  # the one suggested the first time, in Documents
 
 
@@ -54,6 +60,29 @@ class Prompt(notes.Note):
         self.settings = [[str(name), str(value)] for name, value in
                          (row for row in (rows if isinstance(rows, list) else ()) if isinstance(row, list) and len(row) == 2)]
 
+    def workflow_files(self):
+        """The files its ComfyUI workflow is in: none, one or both."""
+        return [path for path in map(self.path, WORKFLOW_FILES.values()) if path.is_file()]
+
+    def workflow(self):
+        """The ComfyUI workflow kept with it, as comfy.read_all() gives it. {} when there is none, or it is damaged."""
+        found = {name: notes.read(self.path(file)) for name, file in WORKFLOW_FILES.items()}
+        return {name: graph for name, graph in found.items() if graph}
+
+    def save_workflow(self, graphs):
+        """Keep this workflow, in place of the one there. Written to new files first, as save() does."""
+        graphs, before = plain(graphs), self.workflow()
+        for name, graph in graphs.items():
+            self.path(WORKFLOW_FILES[name] + ".new").write_text(json.dumps(graph, ensure_ascii=False), encoding="utf-8")
+        for name, file in WORKFLOW_FILES.items():
+            target = self.path(file)
+            if target.exists() and name not in before:  # damaged: kept, never written over
+                target.replace(free_path(self.folder, "damaged_" + file))
+            if name in graphs:
+                self.path(file + ".new").replace(target)
+            else:
+                target.unlink(missing_ok=True)  # or half of the workflow before it would stay
+
     def matches(self, words):
         """True when every word is in its title, prompts, category, subcategory, settings or a file name (case doesn't
         matter)."""
@@ -64,6 +93,11 @@ class Prompt(notes.Note):
     def name(self):
         """What it is called on the page: its title, or else how its prompt starts."""
         return self.title.strip() or " ".join(self.text.split())[:60] or "Untitled"
+
+
+def plain(graphs):
+    """The same, without the NaN that some ComfyUI nodes leave in it: that isn't JSON, and a browser can't open it."""
+    return json.loads(json.dumps(graphs), parse_constant=lambda _name: None)
 
 
 def rows_from(found):

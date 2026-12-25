@@ -512,6 +512,13 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
          </widget>
         </item>
         <item>
+         <widget class="QPushButton" name="promptWorkflowButton">
+          <property name="text"><string>Workflow</string></property>
+          <property name="minimumSize"><size><width>0</width><height>26</height></size></property>
+          <property name="toolTip"><string>The ComfyUI workflow kept with this prompt. Grey: it has none. A file's own is kept with + Prompt, or with a right-click on the file: Use its prompts</string></property>
+         </widget>
+        </item>
+        <item>
          <spacer name="promptSettingsSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
         </item>
         <item>

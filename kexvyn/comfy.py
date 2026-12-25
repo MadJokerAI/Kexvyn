@@ -457,6 +457,12 @@ def names_used(rows):
 
 def read(path):
     """(positive prompt, negative prompt, [(setting, value), ...]), empty where nothing was found."""
+    return read_all(path)[:3]
+
+
+def read_all(path):
+    """What read() gives, and then ComfyUI's own data as {"workflow": as drawn, "prompt": as it ran}, with only those
+    that are in the file."""
     prompt, workflow = _find_graphs(_tags(path))
     if prompt is None and workflow is None:
         for text in _raw(path):
@@ -467,4 +473,5 @@ def read(path):
     if workflow and not positives:
         drawn_rows, positives, drawn_negatives = _settings_from_workflow(workflow)
         rows, negatives = rows or drawn_rows, negatives or drawn_negatives
-    return "\n\n".join(positives), "\n\n".join(negatives), rows
+    graphs = {name: graph for name, graph in (("workflow", workflow), ("prompt", prompt)) if graph}
+    return "\n\n".join(positives), "\n\n".join(negatives), rows, graphs
