@@ -44,7 +44,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QStyle, QStyleOptionComboBox, QWidget
 
 from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
@@ -3350,6 +3350,57 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(shot.pixelColor(5, shot.height() - 5).name(), card, (mode, tab.objectName()))
             slot = next(b for b in self.window.slot_buttons if b.isChecked())
             self.assertEqual(slot.palette().buttonText().color().name(), ink, mode)
+
+    def test_buttons_with_only_an_icon_say_what_they_do(self):
+        window, ui = self.window, self.ui
+        for button, icon, name in (
+                (window.projects_page.ui.projectFolderButton, "folder", "Show in folder"),
+                (window.audio_page.ui.audioFolderButton, "folder", "Show in folder"),
+                (window.notes.ui.showNoteFileButton, "folder", "Show in folder"),
+                (window.projects_page.ui.projectDeleteButton, "bin", "Delete"),
+                (window.prompts.ui.promptDeleteButton, "bin", "Delete"),
+                (window.audio_page.ui.audioDeleteButton, "bin", "Delete"),
+                (window.notes.ui.deleteNoteButton, "bin", "Delete"),
+                (ui.aboutButton, "info", "About"), (ui.galleryEditButton, "film", "Edit")):
+            self.assertEqual((button.text(), button.property("iconName")), ("", icon), button.objectName())
+            self.assertFalse(button.icon().isNull(), button.objectName())
+            self.assertTrue(button.accessibleName().startswith(name), button.objectName())
+            if button is not ui.galleryEditButton:  # its tooltip comes with a selected item
+                self.assertTrue(button.toolTip().startswith(name), button.objectName())
+
+    def test_dropdowns_have_an_arrow_and_room_for_their_texts(self):
+        """The longest choice of each dropdown fits beside the arrow."""
+        self.window.show_app_settings()
+        dialog = self.window.settings_dialog
+        dialog.settingsSections.setCurrentRow(1)
+        dialog.show()
+        self.ui.show()
+        QApplication.processEvents()
+        order = dialog.pageOrderList
+        self.assertEqual(order.verticalScrollBar().maximum(), 0)  # all nine pages are seen
+        for combo in (self.ui.gallerySortCombo, self.window.feed.ui.feedSortCombo, self.window.projects_page.ui.projectsSortCombo,
+                      self.window.prompts.ui.promptsSortCombo, dialog.themeCombo, dialog.frameSizeCombo, dialog.overlaySizeCombo):
+            longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+            option = QStyleOptionComboBox()
+            combo.initStyleOption(option)
+            option.rect.setSize(combo.size().expandedTo(combo.minimumSizeHint()))
+            style, control = combo.style(), QStyle.ComplexControl.CC_ComboBox
+            arrow = style.subControlRect(control, option, QStyle.SubControl.SC_ComboBoxArrow, combo)
+            field = style.subControlRect(control, option, QStyle.SubControl.SC_ComboBoxEditField, combo)
+            self.assertGreater(arrow.width(), 10, combo.objectName())
+            self.assertLessEqual(longest, field.width(), combo.objectName())
+
+    def test_card_fields_follow_light_mode(self):
+        """Beside a picture that isn't as wide as its card: dark, and light grey in light mode."""
+        tall = self.dir / "tall.png"
+        image = QImage(50, 200, QImage.Format.Format_RGB32)
+        image.fill(QColor("#ff0000"))
+        image.save(str(tall))
+        self.addCleanup(self.window.pick_theme, "Dark")
+        for mode, field in (("Dark", "#0d0f12"), ("Light", "#e2e5eb")):
+            self.window.pick_theme(mode)
+            shot = projects_page.card_picture(tall, QSize(100, 100), self.window.gallery.frame, 1).pixmap(100, 100).toImage()
+            self.assertEqual((shot.pixelColor(10, 50).name(), shot.pixelColor(50, 50).name()), (field, "#ff0000"), mode)
 
     def test_texts_say_color(self):
         """One spelling in what is shown. The code and the settings file keep their own words."""

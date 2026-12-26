@@ -23,7 +23,7 @@ STYLE = """QComboBox { combobox-popup: 0; padding: 4px 10px; }
 QComboBox:hover { background: #363b46; }
 QComboBox QAbstractItemView { padding: 4px; outline: none; }
 QComboBox QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
-QComboBox QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QComboBox QAbstractItemView::item:selected { background: #2563eb; color: #ffffff; }
 QLabel#addPicture { background: #2a2e37; border-radius: 8px; }
 QPushButton#saveButton { background: #3b82f6; color: #ffffff; font-weight: bold; }"""
 

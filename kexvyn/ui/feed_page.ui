@@ -14,11 +14,11 @@ QLabel#feedPreview { background: #0d0f12; border-radius: 10px; }
 QLabel#feedPositiveLabel { color: #4ade80; }
 QLabel#feedNegativeLabel { color: #f87171; }
 QLabel#feedTitle { font-weight: bold; }
-QComboBox#feedGalleryCombo, QComboBox#feedSortCombo { combobox-popup: 0; padding: 4px 12px; }
+QComboBox#feedGalleryCombo, QComboBox#feedSortCombo { combobox-popup: 0; padding: 4px 4px 4px 12px; }
 QComboBox#feedGalleryCombo:hover, QComboBox#feedSortCombo:hover { background: #363b46; }
 QComboBox#feedGalleryCombo QAbstractItemView, QComboBox#feedSortCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#feedGalleryCombo QAbstractItemView::item, QComboBox#feedSortCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
-QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }</string>
+QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortCombo QAbstractItemView::item:selected { background: #2563eb; color: #ffffff; }</string>
   </property>
   <layout class="QVBoxLayout" name="feedPageLayout" stretch="0,1">
    <property name="spacing"><number>8</number></property>
@@ -427,7 +427,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
           <property name="value"><number>140</number></property>
           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
           <property name="accessibleName"><string>Thumbnail size</string></property>
-          <property name="minimumSize"><size><width>36</width><height>0</height></size></property>
+          <property name="minimumSize"><size><width>30</width><height>0</height></size></property>
           <property name="maximumSize"><size><width>140</width><height>16777215</height></size></property>
          </widget>
         </item>
@@ -444,7 +444,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
           <property name="maximum"><number>40</number></property>
           <property name="value"><number>8</number></property>
           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-          <property name="minimumSize"><size><width>36</width><height>0</height></size></property>
+          <property name="minimumSize"><size><width>30</width><height>0</height></size></property>
           <property name="maximumSize"><size><width>140</width><height>16777215</height></size></property>
          </widget>
         </item>

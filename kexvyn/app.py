@@ -2396,16 +2396,26 @@ class MainWindow(QObject):
         self.show_gallery_tools()
 
     def fit_to_fonts(self):
-        """Fonts are wider on some computers (Linux). There the top row's buttons and the Feed's size buttons get less
+        """Fonts are wider on some computers (Linux). There the top row's buttons and the size buttons get less
         space beside their text, as far as needed for the window to still fit 1100 pixels, and the Gallery's list gets
         wide enough for the row above it."""
         ui = self.ui
-        buttons = [getattr(ui, name) for name in (*PAGE_BUTTONS.values(), "galleryAddButton", "galleryModelsButton",
-                                                  "aboutButton")]
-        feed_buttons = [getattr(self.feed.ui, name) for name in ("feedSmallButton", "feedMediumButton", "feedLargeButton")]
+        buttons = [getattr(ui, name) for name in (*PAGE_BUTTONS.values(), "galleryAddButton", "galleryModelsButton")]
+        gallery_sizes = [ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton]
+        size_buttons = gallery_sizes + [getattr(self.feed.ui, name) for name in ("feedSmallButton", "feedMediumButton",
+                                                                                 "feedLargeButton")]
         parts = ui.findChildren(QWidget)
         for part in (ui, *parts):  # sizes are only right once the style is applied
             part.ensurePolished()
+
+        def fit_gallery_list():
+            """Wide enough for the row above it."""
+            sizes = (ui.gallerySortCombo, *gallery_sizes)
+            margins = ui.galleryListLayout.contentsMargins()
+            row = sum(part.sizeHint().width() for part in sizes) + ui.galleryCountLabel.minimumWidth()
+            row += ui.gallerySizeSlider.minimumWidth() + ui.gallerySpacingSlider.minimumWidth()
+            row += ui.gallerySizeButtons.spacing() * (len(sizes) + 3)  # the empty space is one more part
+            ui.galleryListCard.setMinimumWidth(max(300, row + margins.left() + margins.right()))
 
         def smallest_width():
             """While the window is hidden, Qt doesn't tell the window when a part inside it gets a new size. So every
@@ -2420,27 +2430,23 @@ class MainWindow(QObject):
         # The tabs are as high on every tab. Without this, the tabs that can scroll shrink a little in a small window,
         # and the file list above them changes height from tab to tab
         ui.settingsTabs.setMinimumHeight(ui.settingsTabs.sizeHint().height())
+        fit_gallery_list()
         for padding in (5, 3, 1):
             if smallest_width() <= 1100:
                 break
-            for button in (*buttons, *feed_buttons):
+            for button in (*buttons, *size_buttons):
                 button.setStyleSheet(f"padding-left: {padding}px; padding-right: {padding}px;")
-        sizes = (ui.gallerySortCombo, ui.gallerySmallButton, ui.galleryMediumButton, ui.galleryLargeButton)
-        margins = ui.galleryListLayout.contentsMargins()
-        row = sum(part.sizeHint().width() for part in sizes) + ui.galleryCountLabel.minimumWidth()
-        row += ui.gallerySizeSlider.minimumWidth() + ui.gallerySpacingSlider.minimumWidth()
-        row += ui.gallerySizeButtons.spacing() * (len(sizes) + 3)  # the empty space is one more part
-        ui.galleryListCard.setMinimumWidth(max(300, row + margins.left() + margins.right()))
+            fit_gallery_list()
         smallest_width()
         ui.layout().activate()  # the window gets its new smallest size, before its saved size is put back
 
     def fit_page_buttons(self):
-        """The page buttons are 96 pixels wide (About 90) when there is room, and narrow down to their text when there isn't:
+        """The page buttons are 96 pixels wide when there is room, and narrow down to their text when there isn't:
         in a small window the Gallery's controls share the top row with them."""
-        for name, width in [(name, 96) for name in PAGE_BUTTONS.values()] + [("aboutButton", 90)]:
+        for name in PAGE_BUTTONS.values():
             button = getattr(self.ui, name)
             button.setMinimumWidth(0)
-            button.setMaximumWidth(max(width, button.sizeHint().width()))
+            button.setMaximumWidth(max(96, button.sizeHint().width()))
             policy = button.sizePolicy()
             policy.setHorizontalPolicy(QSizePolicy.Policy.Preferred)
             policy.setHorizontalStretch(1)  # they are filled up before the empty space beside them

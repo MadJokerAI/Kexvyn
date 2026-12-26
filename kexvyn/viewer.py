@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDrag, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
 from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
@@ -55,7 +55,7 @@ CAN_EDIT = ("Edit: correct the picture: color, auto fix, turn, flip, crop and to
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
 SAVED = "Saved ✓"  # on a button, for a moment
-SHARE_SAYS = {"saving": "Saving…", "saved": SAVED, "copying": "Copying…", "copied": "Copied ✓"}  # on the Share button
+SHARE_SAYS = {"saving": "…", "copying": "…"}  # on the Share button in place of its icon; a tick when it is done
 SHARE_TIP = "Save or copy this file without the prompt, workflow or other hidden data. The original is not changed."
 QUICK = "Quick-Clip"
 CAN_QUICK = "Save this clip at once with one of your presets from the Video page"
@@ -503,19 +503,21 @@ class Viewer(QDialog):
                                            "ComfyUI makes a new version. For a file that has its ComfyUI workflow in it",
                                            self.generate_again)
         self.quick_button = self.button(QUICK, CAN_QUICK, self.quick_clip)
-        self.share_button = self.button("Share", SHARE_TIP, self.share_copy)
-        # as wide as its longest text, so the bar doesn't move while a copy is saved
-        texts = self.share_button.fontMetrics()
-        self.share_button.setMinimumWidth(max(texts.horizontalAdvance(text) for text in SHARE_SAYS.values()) + 28)
+        self.share_button = self.button("", SHARE_TIP, self.share_copy)
+        self.share_button.setAccessibleName("Share")
+        self.share_button.setFixedWidth(44)  # so the bar doesn't move while a copy is saved
+        self.show_share("")
         self.edit_button = self.button("", CAN_EDIT, None)
         self.edit_button.setCheckable(True)
         theme.set_icon(self.edit_button, "pencil")
         self.edit_button.toggled.connect(self.set_editing)
-        self.prompt_button = self.button("Prompt", "Show the prompt saved in the file (P)", None)
+        self.prompt_button = self.button("Show prompt", "Show the prompt saved in the file (P)", None)
         self.prompt_button.setCheckable(True)
         self.prompt_button.toggled.connect(self.show_prompt_panel)
-        self.delete_button = self.button("Delete", "Move this file to the Recycle Bin (Delete key). Undo puts it back",
+        self.delete_button = self.button("", "Delete: move this file to the Recycle Bin (Delete key). Undo puts it back",
                                          self.delete)
+        self.delete_button.setAccessibleName("Delete")
+        theme.set_icon(self.delete_button, "bin")
         self.undo_button = self.button("", "Put the last deleted file back (Ctrl+Z)", self.feed.undo_delete)
         theme.set_icon(self.undo_button, "undo")
         self.keys_button = self.button("?", "Show all the keys (? or F1)", self.show_keys)
@@ -1243,10 +1245,19 @@ class Viewer(QDialog):
 
     def share_said(self, text, state):
         """How it goes, on the button itself: the Feed's own message is behind this window."""
-        self.share_button.setText(SHARE_SAYS.get(state, "Share"))
+        self.show_share(state)
         self.share_button.setToolTip(text)
         if state in ("saved", "copied"):
-            QTimer.singleShot(2500, self, lambda: (self.share_button.setText("Share"), self.share_button.setToolTip(SHARE_TIP)))
+            QTimer.singleShot(2500, self, lambda: (self.show_share(""), self.share_button.setToolTip(SHARE_TIP)))
+
+    def show_share(self, state):
+        """The Share button: its icon, "…" while a copy is made, and a green tick when it is done."""
+        button, says = self.share_button, SHARE_SAYS.get(state, "")
+        button.setText(says)
+        done = state in ("saved", "copied")
+        theme.set_icon(button, None if says else "check" if done else "share", "#4ade80" if done else None)
+        if says:
+            button.setIcon(QIcon())
 
     # Delete and Undo: the Feed does the work, and tells the viewer through the three functions after this one
     def delete(self):

@@ -2,11 +2,11 @@
 <ui version="4.0">
  <class>PromptsPage</class>
  <widget class="QWidget" name="promptsPage">
-  <property name="styleSheet"><string notr="true">QComboBox#promptsSortCombo { combobox-popup: 0; padding: 4px 12px; }
+  <property name="styleSheet"><string notr="true">QComboBox#promptsSortCombo { combobox-popup: 0; padding: 4px 4px 4px 12px; }
 QComboBox#promptsSortCombo:hover { background: #363b46; }
 QComboBox#promptsSortCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#promptsSortCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
-QComboBox#promptsSortCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QComboBox#promptsSortCombo QAbstractItemView::item:selected { background: #2563eb; color: #ffffff; }
 QFrame#promptsMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
 QFrame#promptCategoriesCard, QFrame#promptsCard, QFrame#promptEditCard { background: #1d2027; border-radius: 14px; }
  QListWidget#promptsList, QListWidget#promptFilesList { outline: none; }
@@ -24,7 +24,7 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
  QComboBox#promptCategoryCombo:hover, QComboBox#promptSubcategoryCombo:hover { background: #363b46; }
  QComboBox#promptCategoryCombo QAbstractItemView, QComboBox#promptSubcategoryCombo QAbstractItemView { padding: 4px; outline: none; }
  QComboBox#promptCategoryCombo QAbstractItemView::item, QComboBox#promptSubcategoryCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
- QComboBox#promptCategoryCombo QAbstractItemView::item:selected, QComboBox#promptSubcategoryCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+ QComboBox#promptCategoryCombo QAbstractItemView::item:selected, QComboBox#promptSubcategoryCombo QAbstractItemView::item:selected { background: #2563eb; color: #ffffff; }
  QLabel#promptPositiveLabel { color: #4ade80; font-weight: bold; }
  QLabel#promptNegativeLabel { color: #f87171; font-weight: bold; }</string></property>
   <layout class="QVBoxLayout" name="promptsPageLayout" stretch="0,1">
@@ -756,9 +756,14 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
         </item>
         <item>
          <widget class="QPushButton" name="promptDeleteButton">
-          <property name="text"><string>Delete prompt</string></property>
-          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Move the prompt, with its copies of pictures and clips, to the Recycle Bin</string></property>
+          <property name="text"><string></string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>bin</string></property>
+          <property name="accessibleName"><string>Delete prompt</string></property>
+          <property name="toolTip"><string>Delete the prompt: move it, with its copies of pictures and clips, to the Recycle Bin</string></property>
          </widget>
         </item>
        </layout>

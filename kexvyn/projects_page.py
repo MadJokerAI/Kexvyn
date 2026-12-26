@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QListView, QListWidgetItem, QMessageBox
 
 from . import category_list, gallery, highlight, projects, theme
@@ -26,12 +26,12 @@ TIP_NOTES = 300  # letters of the notes shown when the mouse is over a card
 
 
 def card_picture(path, size, frame, ratio):
-    """A project's (or a prompt's) picture in the middle of a dark field, so every card is the same size, with the
+    """A project's (or a prompt's) picture in the middle of a dark field (light grey in light mode), so every card is the same size, with the
     Gallery's line around it. ratio: the screen's real pixels for each pixel."""
     size = size * ratio
     edge = frame_edge(frame, ratio)
     field = QPixmap(size)
-    field.fill(QColor("#0e0f12"))
+    field.fill(theme.color("#0d0f12"))
     picture = QPixmap(str(path))
     if not picture.isNull():
         picture = picture.scaled(size - QSize(2 * edge, 2 * edge), Qt.AspectRatioMode.KeepAspectRatio,

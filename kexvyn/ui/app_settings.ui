@@ -559,13 +559,13 @@ QLabel:disabled { color: #6b7280; }</string>
                <property name="minimumSize">
                 <size>
                  <width>170</width>
-                 <height>202</height>
+                 <height>235</height>
                 </size>
                </property>
                <property name="maximumSize">
                 <size>
                  <width>170</width>
-                 <height>202</height>
+                 <height>235</height>
                 </size>
                </property>
                <property name="toolTip">

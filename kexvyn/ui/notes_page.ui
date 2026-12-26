@@ -41,9 +41,14 @@ QPlainTextEdit#noteTextEdit { padding: 6px 8px; }</string>
         </item>
         <item>
          <widget class="QPushButton" name="deleteNoteButton">
-          <property name="text"><string>Delete</string></property>
-          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Moves the note, with its clips and pictures, to the Recycle Bin</string></property>
+          <property name="text"><string></string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>bin</string></property>
+          <property name="accessibleName"><string>Delete</string></property>
+          <property name="toolTip"><string>Delete: moves the note, with its clips and pictures, to the Recycle Bin</string></property>
          </widget>
         </item>
        </layout>
@@ -137,8 +142,14 @@ QPlainTextEdit#noteTextEdit { padding: 6px 8px; }</string>
         </item>
         <item>
          <widget class="QPushButton" name="showNoteFileButton">
-          <property name="text"><string>Show in folder</string></property>
-          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="text"><string></string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>folder</string></property>
+          <property name="accessibleName"><string>Show in folder</string></property>
+          <property name="toolTip"><string>Show in folder: the note's copy on the disk</string></property>
          </widget>
         </item>
         <item>

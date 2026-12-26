@@ -374,11 +374,11 @@ class ShareButtonsTest(ShareTest):
             self.window.share.menu.close()
             QTest.qWait(50)
             asked.assert_not_called()  # an edited picture is only saved once something is chosen
-        self.assertEqual((viewer.share_button.text(), self.copies(), self.window.share.tasks), ("Share", [], []))
+        self.assertEqual((viewer.share_button.property("iconName"), self.copies(), self.window.share.tasks), ("share", [], []))
         with patch.object(viewer_module.Viewer, "ask_where", lambda _viewer: (viewer_module.SAVE_NEW, False)):
             self.share(viewer.share_button, "Copy")
-            self.assertEqual(viewer.share_button.text(), "Copying…")
-            self.wait(lambda: viewer.share_button.text() == "Copied ✓")
+            self.assertEqual(viewer.share_button.text(), "…")
+            self.wait(lambda: viewer.share_button.property("iconName") == "check")
         self.assertEqual(self.on_clipboard()[0].name, "fox1_edit_share.png")
         viewer.close()
 
@@ -453,8 +453,10 @@ class ShareButtonsTest(ShareTest):
         self.feed.open_viewer()
         viewer = self.feed.viewer
         self.share(viewer.share_button)
-        self.assertEqual(viewer.share_button.text(), "Saving…")
-        self.wait(lambda: viewer.share_button.text() == "Saved ✓")
+        self.assertEqual(viewer.share_button.text(), "…")
+        self.wait(lambda: viewer.share_button.property("iconName") == "check")  # a tick, and then its own icon again
+        self.assertEqual(viewer.share_button.text(), "")
+        self.wait(lambda: viewer.share_button.property("iconName") == "share")
         self.assertEqual(self.copies(), ["fox1_share.png"])
         # while editing, it is the edited picture: saved first, as Save does
         viewer.edit_button.click()

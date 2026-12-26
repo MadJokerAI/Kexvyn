@@ -3,11 +3,11 @@
  <class>ProjectsPage</class>
  <widget class="QWidget" name="projectsPage">
   <property name="styleSheet">
-   <string notr="true">QComboBox#projectsSortCombo { combobox-popup: 0; padding: 4px 12px; }
+   <string notr="true">QComboBox#projectsSortCombo { combobox-popup: 0; padding: 4px 4px 4px 12px; }
 QComboBox#projectsSortCombo:hover { background: #363b46; }
 QComboBox#projectsSortCombo QAbstractItemView { padding: 4px; outline: none; }
 QComboBox#projectsSortCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
-QComboBox#projectsSortCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QComboBox#projectsSortCombo QAbstractItemView::item:selected { background: #2563eb; color: #ffffff; }
 QFrame#projectsMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
 QPlainTextEdit#projectNotesEdit { padding: 6px 8px; }
 QLineEdit#projectNameEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
@@ -520,10 +520,28 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
        </layout>
       </item>
       <item>
-       <widget class="QLabel" name="projectFilesLabel">
-        <property name="text"><string>Files</string></property>
-        <property name="muted" stdset="0"><bool>true</bool></property>
-       </widget>
+       <layout class="QHBoxLayout" name="projectFilesRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="projectFilesLabel">
+          <property name="text"><string>Files</string></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectFolderButton">
+          <property name="text"><string></string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>30</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>folder</string></property>
+          <property name="accessibleName"><string>Show in folder</string></property>
+          <property name="toolTip"><string>Show in folder: where the project is on the disk</string></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <widget class="QListWidget" name="projectFilesList">
@@ -531,13 +549,6 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
         <property name="textElideMode"><enum>Qt::TextElideMode::ElideMiddle</enum></property>
         <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::NoSelection</enum></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="projectFolderButton">
-        <property name="text"><string>Show in folder</string></property>
-        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Show where the project is on the disk</string></property>
        </widget>
       </item>
       <item>
@@ -554,11 +565,24 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
        </widget>
       </item>
       <item>
-       <widget class="QPushButton" name="projectDeleteButton">
-        <property name="text"><string>Delete</string></property>
-        <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-        <property name="toolTip"><string>Move the project to the Recycle Bin. Your own clips are not touched</string></property>
-       </widget>
+       <layout class="QHBoxLayout" name="projectDeleteRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <spacer name="projectDeleteSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectDeleteButton">
+          <property name="text"><string></string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>bin</string></property>
+          <property name="accessibleName"><string>Delete</string></property>
+          <property name="toolTip"><string>Delete: move the project to the Recycle Bin. Your own clips are not touched</string></property>
+         </widget>
+        </item>
+       </layout>
       </item>
      </layout>
     </widget>
