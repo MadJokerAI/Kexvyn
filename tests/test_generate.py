@@ -13,7 +13,6 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6
-from PySide6.QtCore import QEvent
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
@@ -142,8 +141,6 @@ class GenerateWindowTest(unittest.TestCase):
     def close(self):
         self.window.shut_down()
         self.window.ui.close()
-        self.window.ui.deleteLater()
-        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # now, not in the next test
 
     def picture(self, name, **texts):
         image = QImage(64, 64, QImage.Format.Format_RGB32)
@@ -330,6 +327,63 @@ class GenerateWindowTest(unittest.TestCase):
         wait_for(lambda: not shiboken6.isValid(ui))
         window.generate_again(good)  # and it can be opened again from the Feed
         self.assertIs(window.generator.windows[-1].ui.parent(), window.ui)
+
+    def test_a_saved_prompt(self):
+        page, button = self.window.prompts, self.window.prompts.ui.promptSendButton
+        page.set_root(self.temp / "Prompts")
+        self.window.go_to_page("prompts")
+        self.enterContext(patch.object(page, "ask_category", lambda _paths: ("", "")))
+        page.new()
+        self.assertFalse(button.isEnabled())  # no workflow
+        page.new_from_files([self.picture("a.png", prompt=RAN, workflow=DRAWN)])
+        self.assertTrue(button.isVisible() and button.isEnabled())
+        before = {path.name: path.read_bytes() for path in page.prompt.folder.iterdir() if path.is_file()}
+        button.click()
+        made = self.window.generator.windows[-1]
+        ui = made.ui
+        wait_for(lambda: made.picker.online)
+        self.assertEqual((ui.windowTitle(), ui.generateFileLabel.text()), ("Send to ComfyUI", "a red fox"))
+        ui.generateSeedCombo.setCurrentIndex(generate.SAME)
+        sent = self.send(made)  # just as it is: the picture may be gone
+        self.assertEqual((sent["prompt"]["2"], sent["prompt"]["5"]), (RAN["2"], RAN["5"]))
+        ui.generateButton.click()
+        self.assertIn("what you sent last", ui.generateMessage.text())
+        # typed in the window: it stays when the button is clicked again, until the prompt itself is changed
+        ui.generatePositiveEdit.setPlainText("a blue fox")
+        button.click()
+        self.assertEqual((len(self.window.generator.windows), ui.generatePositiveEdit.toPlainText()), (1, "a blue fox"))
+        self.assertEqual({path.name: path.read_bytes() for path in page.prompt.folder.iterdir() if path.is_file()}, before)
+        page.ui.promptPositiveEdit.setPlainText("a green fox")  # not saved yet
+        page.ui.promptNegativeEdit.setPlainText("")
+        button.click()
+        self.assertEqual(ui.generatePositiveEdit.toPlainText(), "a green fox")
+        sent = self.send(made)
+        self.assertEqual((sent["prompt"]["2"]["inputs"]["value"], sent["prompt"]["4"]["inputs"]["text"]), ("a green fox", ""))
+        self.assertEqual(sent["extra_data"]["extra_pnginfo"]["workflow"]["nodes"][0]["widgets_values"], ["a green fox"])
+        ui.close()
+        page.prompt.path("workflow_api.json").write_text("{", encoding="utf-8")
+        with patch.object(kexvyn_app.QMessageBox, "information") as told:
+            button.click()
+        self.assertIn("damaged or missing", told.call_args.args[2])
+        self.window.show_comfy_settings()
+        self.window.settings_dialog.comfyOnCheck.click()
+        self.assertTrue(button.isHidden())
+
+    def test_a_saved_prompt_whose_text_has_no_box(self):
+        graph = copy.deepcopy(RAN)
+        graph["10"] = {"class_type": "CLIPTextEncode", "inputs": {"text": "a red fox"}}
+        graph["11"] = {"class_type": "Other", "inputs": {"a": ["10", 0]}}
+        page = self.window.prompts
+        page.set_root(self.temp / "Prompts")
+        self.enterContext(patch.object(page, "ask_category", lambda _paths: ("", "")))
+        page.new_from_files([self.picture("a.png", prompt=graph)])
+        self.window.send_prompt(page.prompt)
+        ui = self.window.generator.windows[-1].ui
+        self.assertNotIn("not sent", ui.generatePositiveNote.text())  # it is what the workflow has
+        page.prompt.text = "a green fox"
+        self.window.send_prompt(page.prompt)
+        self.assertIn("is different, and is not sent", ui.generatePositiveNote.text())
+        self.assertEqual(ui.generatePositiveEdit.toPlainText(), "a red fox")  # what is sent
 
     def test_the_button_on_the_feed(self):
         good, plain = self.picture("a.png", prompt=RAN, workflow=DRAWN), self.picture("b.png")

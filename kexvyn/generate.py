@@ -1,6 +1,7 @@
 """Generate again: a window with a file's prompts and seed, which sends its workflow back to ComfyUI with your changes.
+Send to ComfyUI on the Prompts page: the same window for a saved prompt, with the workflow kept with it.
 
-The file itself is only read. ComfyUI makes a new one and saves it where it always does.
+The file or the saved prompt itself is only read. ComfyUI makes a new one and saves it where it always does.
 """
 import json
 import random
@@ -70,25 +71,21 @@ def send(manager, address, graphs, done):
 
 
 class GenerateWindow(QObject):
-    """One window, for one file. It stays open after sending, so another version can be sent."""
+    """One window, for one file or saved prompt. It stays open after sending, so another version can be sent."""
 
-    def __init__(self, parent, path, graphs, manager):
+    def __init__(self, parent, path, name, graphs, manager, texts=None):
+        """path: the file, or the saved prompt's folder. texts: a saved prompt's (positive, negative), which take the
+        place of the workflow's own."""
         self.ui = ui = load_ui("generate.ui", parent)
         super().__init__(ui)
-        self.path, self.graphs, self.manager = path, graphs, manager
+        self.path, self.graphs, self.manager, self.texts = path, graphs, manager, texts
         self.positive, self.negative, self.seed = comfy_boxes.find(graphs["prompt"])
         self.sent = None  # the prompts and seed that were sent last, and where to
         self.sending = False
         ui.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        ui.generateFileLabel.setText(Path(path).name)
-        for box, view, note in ((self.positive, ui.generatePositiveEdit, ui.generatePositiveNote),
-                                (self.negative, ui.generateNegativeEdit, ui.generateNegativeNote)):
-            view.setPlainText(box.value)
-            view.setReadOnly(not box.places)
-            view.setTabChangesFocus(True)
-            note.setText(box.problem)
-            note.setVisible(bool(box.problem))
-            view.setVisible(bool(box.places or box.value))
+        if texts is not None:
+            ui.setWindowTitle("Send to ComfyUI")
+        self.fill(name, texts)
         ui.generateSeedCombo.addItems(["New", "Same", "My own"])
         ui.generateSeedEdit.setValidator(QRegularExpressionValidator(QRegularExpression("[0-9]{1,20}"), self))
         ui.generateSeedCombo.currentIndexChanged.connect(self.show_seed)
@@ -99,6 +96,23 @@ class GenerateWindow(QObject):
         ui.generateCloseButton.clicked.connect(ui.close)
         ui.finished.connect(self.picker.stop)
         self.show_seed()
+
+    def fill(self, name, texts):
+        """Show the prompts: the saved prompt's texts, or else those in the workflow."""
+        ui, self.texts = self.ui, texts
+        ui.generateFileLabel.setText(name)
+        for box, view, note, text in zip((self.positive, self.negative), (ui.generatePositiveEdit, ui.generateNegativeEdit),
+                                         (ui.generatePositiveNote, ui.generateNegativeNote), texts or (None, None)):
+            same = text is None or text.strip() == box.value.strip()
+            view.setPlainText(box.value if same or not box.places else text)
+            view.setReadOnly(not box.places)
+            view.setTabChangesFocus(True)
+            view.setVisible(bool(box.places or box.value))
+            problem = box.problem
+            if problem and not same:
+                problem += " The text saved with your prompt is different, and is not sent."
+            note.setText(problem)
+            note.setVisible(bool(problem))
 
     def show_seed(self, *_):
         ui, choice = self.ui, self.ui.generateSeedCombo.currentIndex()
@@ -129,7 +143,8 @@ class GenerateWindow(QObject):
         ui.generateButton.setEnabled(self.picker.online is True and not self.sending and seed_fits)
         ui.generateButton.setToolTip(
             "Wait for ComfyUI's answer" if self.sending else "This number is too large for a seed, or there is none"
-            if not seed_fits else "Send it to ComfyUI, which makes a new file. This one is not changed"
+            if not seed_fits else "Send it to ComfyUI, which makes a new file. "
+            + ("This one is not changed" if self.texts is None else "Your saved prompt is not changed")
             if self.picker.online else "The chosen ComfyUI isn't online. Point at the monitor to see more")
 
     def say(self, text):
@@ -141,8 +156,10 @@ class GenerateWindow(QObject):
                                    (self.negative, self.ui.generateNegativeEdit))]
         seed, server = self.typed_seed(), self.picker.chosen
         wanted = (*texts, seed)
-        if wanted == (self.positive.value, self.negative.value, self.seed.value) or self.sent == (wanted, server):
-            self.say("Nothing is different from " + ("what you sent last" if self.sent == (wanted, server) else "this file")
+        again = self.sent == (wanted, server)
+        # a saved prompt may be sent just as it is: its file may be gone, and this makes it again
+        if again or self.texts is None and wanted == (self.positive.value, self.negative.value, self.seed.value):
+            self.say("Nothing is different from " + ("what you sent last" if again else "this file")
                      + ", so ComfyUI would have nothing new to make. Change a prompt or the seed.")
             return
         changes = [(box, new) for box, new in zip((self.positive, self.negative, self.seed), wanted)
@@ -232,8 +249,7 @@ class Generator(QObject):
     def open(self, path, viewer=None):
         """The window for this file. Returns "" or why there is none. viewer: the one it was asked for in. The window
         then belongs to that viewer: it stays in front of it, and closes with it."""
-        self.windows = [window for window in self.windows if shiboken6.isValid(window.ui)]
-        window = next((window for window in self.windows if window.path == path and window.ui.isVisible()), None)
+        window = self.opened(path)
         if window is None:
             try:
                 graphs = comfy.read_all(path)[3]
@@ -241,17 +257,42 @@ class Generator(QObject):
                 return f"Couldn't read {Path(path).name}: {exc.strerror or exc}"
             if "prompt" not in graphs:
                 return f"There is no ComfyUI workflow in {Path(path).name} that can be sent again."
-            window = GenerateWindow(viewer or self.parent_ui, path, graphs, self.manager)
-            window.picker.show(self.picker.servers, self.picker.chosen)
-            window.picker.addressesWanted.connect(self.picker.addressesWanted)
-            window.picker.changed.connect(lambda: self.chosen_in(window))
+            window = self.add(GenerateWindow(viewer or self.parent_ui, path, Path(path).name, graphs, self.manager))
             if viewer is not None:
                 viewer.finished.connect(lambda *_: shiboken6.isValid(window.ui) and window.ui.close())
-            self.windows.append(window)
+        self.bring_forward(window)
+        return ""
+
+    def open_prompt(self, prompt):
+        """The window for a saved prompt (prompts.py). Returns "" or why there is none."""
+        path, texts = str(prompt.folder), (prompt.text, prompt.negative)
+        window = self.opened(path)
+        if window is None:
+            graphs = prompt.workflow()
+            if "prompt" not in graphs:
+                return "The workflow kept with this prompt is damaged or missing, so it can't be sent."
+            window = self.add(GenerateWindow(self.parent_ui, path, prompt.name(), graphs, self.manager, texts))
+        elif window.texts != texts:  # changed on the Prompts page since; else what was typed in the window stays
+            window.fill(prompt.name(), texts)
+        self.bring_forward(window)
+        return ""
+
+    def opened(self, path):
+        """The window that is open for this file or saved prompt, or None."""
+        self.windows = [window for window in self.windows if shiboken6.isValid(window.ui)]
+        return next((window for window in self.windows if window.path == path and window.ui.isVisible()), None)
+
+    def add(self, window):
+        window.picker.show(self.picker.servers, self.picker.chosen)
+        window.picker.addressesWanted.connect(self.picker.addressesWanted)
+        window.picker.changed.connect(lambda: self.chosen_in(window))
+        self.windows.append(window)
+        return window
+
+    def bring_forward(self, window):
         window.ui.show()
         window.ui.raise_()
         window.ui.activateWindow()
-        return ""
 
     def chosen_in(self, window):
         """Another ComfyUI was chosen in a window: the Prompts page takes it over, and remembers it."""

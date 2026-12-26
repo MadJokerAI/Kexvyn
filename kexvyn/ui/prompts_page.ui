@@ -430,9 +430,21 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
      <layout class="QVBoxLayout" name="promptEditLayout">
       <property name="spacing"><number>8</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
       <item>
-       <widget class="QLineEdit" name="promptTitleEdit">
-        <property name="placeholderText"><string>Title</string></property>
-       </widget>
+       <layout class="QHBoxLayout" name="promptTitleRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLineEdit" name="promptTitleEdit">
+          <property name="placeholderText"><string>Title</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptSendButton">
+          <property name="text"><string>Send to ComfyUI…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Make a new picture or clip from this prompt with the workflow kept with it. Model, steps and other settings are the workflow's own, not those listed below. Grey: this prompt has no workflow that can be sent</string></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <layout class="QHBoxLayout" name="promptCategoryRow">

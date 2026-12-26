@@ -35,6 +35,7 @@ class PromptsPage(CategoryList, QObject):
     NOUN, TITLE, CARDS = "prompt", "Prompts", "promptsList"
 
     changed = Signal()  # something worth remembering: the prompts folder
+    sendWanted = Signal(object)  # a saved prompt to send to ComfyUI
 
     def __init__(self, parent_ui):
         super().__init__(parent_ui)
@@ -122,6 +123,7 @@ class PromptsPage(CategoryList, QObject):
             lambda: copy_text(settings_text(self.prompt.settings), ui.promptSettingsCopy))
         ui.promptSettingsButton.clicked.connect(lambda: self.open_settings(not self.settings_open))
         ui.promptWorkflowButton.clicked.connect(self.workflow_menu)
+        ui.promptSendButton.clicked.connect(lambda: self.prompt and self.sendWanted.emit(self.prompt))
         ui.addPromptSettingButton.clicked.connect(self.add_setting)
         ui.removePromptSettingButton.clicked.connect(self.remove_setting)
         QShortcut(QKeySequence(Qt.Key.Key_Delete), table, self.remove_setting, context=Qt.ShortcutContext.WidgetShortcut)
@@ -204,10 +206,12 @@ class PromptsPage(CategoryList, QObject):
             self.last_place = last
 
     def show_comfy(self, on):
-        """Connect to ComfyUI, from Settings. Off: the dropdown and the monitor are hidden, and hidden they ask nothing."""
+        """Connect to ComfyUI, from Settings. Off: the dropdown, the monitor and Send to ComfyUI are hidden,
+        and hidden they ask nothing."""
         self.comfy_on = on
         self.ui.comfyCombo.setVisible(on)
         self.ui.comfyStatusButton.setVisible(on)
+        self.ui.promptSendButton.setVisible(on)
         if not on:
             self.comfy.stop()
 
@@ -652,6 +656,7 @@ class PromptsPage(CategoryList, QObject):
         ui.promptNegativeCopy.setEnabled(bool(ui.promptNegativeEdit.toPlainText()))
         ui.promptSettingsButton.setEnabled(self.prompt is not None)
         ui.promptWorkflowButton.setEnabled(bool(self.prompt and self.prompt.workflow_files()))
+        ui.promptSendButton.setEnabled(bool(self.prompt and self.prompt.can_send()))
         ui.addPromptSettingButton.setEnabled(self.prompt is not None)
         ui.removePromptSettingButton.setEnabled(ui.promptSettingsTable.currentRow() >= 0)
         ui.promptSettingsCopy.setEnabled(bool(self.prompt and self.prompt.settings))

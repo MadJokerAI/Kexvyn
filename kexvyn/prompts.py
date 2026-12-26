@@ -64,6 +64,10 @@ class Prompt(notes.Note):
         """The files its ComfyUI workflow is in: none, one or both."""
         return [path for path in map(self.path, WORKFLOW_FILES.values()) if path.is_file()]
 
+    def can_send(self):
+        """Whether the workflow as it ran is there, which is what ComfyUI can be sent."""
+        return self.path(WORKFLOW_FILES["prompt"]).is_file()
+
     def workflow(self):
         """The ComfyUI workflow kept with it, as comfy.read_all() gives it. {} when there is none, or it is damaged."""
         found = {name: notes.read(self.path(file)) for name, file in WORKFLOW_FILES.items()}

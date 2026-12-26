@@ -323,6 +323,7 @@ class MainWindow(QObject):
         self.prompts.comfy.changed.connect(self.generator.follow)
         self.feed.generateWanted.connect(self.generate_again)
         self.gallery.generateWanted.connect(self.generate_again)
+        self.prompts.sendWanted.connect(self.send_prompt)
         self.feed.workflows = self.gallery.workflows = self.generator.finder
         self.generator.finder.found.connect(self.gallery.show_generate)
         self.show_generate_buttons(False)  # until it is turned on in Settings
@@ -1282,6 +1283,11 @@ class MainWindow(QObject):
         problem = self.generator.open(path, viewer)
         if problem:
             QMessageBox.information(viewer or self.ui, "Generate again", problem)
+
+    def send_prompt(self, prompt):
+        problem = self.generator.open_prompt(prompt)
+        if problem:
+            QMessageBox.information(self.ui, "Send to ComfyUI", problem)
 
     def show_comfy_settings(self):
         """Settings, opened on its ComfyUI section."""

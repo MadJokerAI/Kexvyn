@@ -2512,7 +2512,7 @@ QLabel:disabled { color: #6b7280; }</string>
          </item>
          <item>
           <widget class="QLabel" name="comfyOnHint">
-           <property name="text"><string>Adds Generate again to the Feed, the Gallery and the viewer, which sends a file's workflow back to ComfyUI with your changes, and shows on the Prompts page whether ComfyUI is online. It may not work with every workflow. While this is off, Kexvyn never contacts ComfyUI.</string></property>
+           <property name="text"><string>Adds Generate again to the Feed, the Gallery and the viewer, which sends a file's workflow back to ComfyUI with your changes. The Prompts page gets Send to ComfyUI, and shows whether ComfyUI is online. It may not work with every workflow. While this is off, Kexvyn never contacts ComfyUI.</string></property>
            <property name="wordWrap"><bool>true</bool></property>
            <property name="muted" stdset="0"><bool>true</bool></property>
           </widget>
