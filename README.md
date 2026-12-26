@@ -22,7 +22,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Logo**: place a logo on your videos, with size, distance from the edge, opacity, rotation and position. Choose when it
   appears and leaves, and let it stay still, slide, drift or bounce. Several logo slots to switch between
 - **Text**: a text box with its own font, size, space inside, position, timing, movement and rotation.
-  Give it a shape: bend it into an arch or a smile, let it ride waves, or give the letters 3D depth
+  Give it a shape: bend it into an arch or a smile, let it ride waves, or give the letters 3D depth.
+  Effects: Fade in, Fade in and out, or Slide in, as long as you like
 - **Audio**: change the volume up to 200% (a limiter keeps loud sound clean), mute it, or remove the sound track.
   Add music or a voice on top, with its own volume, and choose when it starts and how long it plays.
   Turn it off for a while without removing it
@@ -66,7 +67,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - See every metadata tag of a video or picture (with ExifTool)
 
 **Gallery**
-- Keep your videos and pictures in categories, with thumbnails in the size you like
+- Keep your videos and pictures in categories, with thumbnails in the size and with the space between them you like.
+  Sort them: Newest (at every start), Oldest, by name or by file size
 - Give an item a title and comments, and add more clips or pictures to it, also by dropping them on its details
 - Keep several gallery folders and switch between them from the dropdown at the top, which also adds more.
   Search one gallery or all of them
@@ -99,7 +101,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   - Step through the files, zoom, see a picture in its real size, and go full screen. The **?** button lists all the keys
   - The arrow beside it hides the row of buttons; move the mouse to get it back
   - Add the file to the Gallery, a note or your prompts, save a copy to share, or drag it out to ComfyUI or a folder
-  - Open several viewers at once, or set Settings to open your Windows program instead
+  - Open several viewers at once, each with its own taskbar button, and choose whether only the one in front plays
+    sound. Or set Settings to open your Windows program instead
   - Open a picture or clip with Kexvyn from File Explorer, and only the viewer opens
 - **Edit pictures in the viewer**: colour, Auto fix, turn, flip and crop, and touch up with the Soften, Smudge,
   Clone and Spot heal brushes. Undo every step, then save over the original, as a new file or into the Gallery.
@@ -121,6 +124,16 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Sort them into categories and subcategories, and search them, with the matches marked
 - Keep the settings with a prompt too: model, LoRA, sampler, steps, seed and so on
 - **+ Prompt** on the Feed, in the viewer and in the Gallery makes one from the prompt stored in a ComfyUI file
+- The file's ComfyUI **workflow** is kept with the prompt, also when the picture or clip is gone. Save it as a file to
+  open it in ComfyUI again
+
+**Generate again with ComfyUI** (experimental, off at first: turn it on in Settings, under ComfyUI)
+- **Generate again** on the Feed, in the Gallery and in the viewer: change a file's prompts or seed, and send its
+  workflow back to ComfyUI for a new version. Your own file is not changed
+- **Send to ComfyUI** on the Prompts page does the same with a saved prompt and the workflow kept with it
+- See how far a job is, and ComfyUI's own error if it fails. The **Queue** lists every job Kexvyn sent, with Cancel for each
+- Keep several ComfyUI addresses by name, on this computer or your home network, and see whether the chosen one is online
+- It may not work with every workflow
 
 **Audio**
 - Keep your music, voices and sound effects in categories: Kexvyn keeps a copy, or links to your own file
@@ -187,9 +200,10 @@ Kexvyn is made by MadJokerAI.
 ## Privacy
 
 Kexvyn works on your own computer: no account, no tracking, no usage statistics. Your files, prompts and
-settings are never sent anywhere. The only network use is the update check, which asks GitHub for the newest
-version, and only when you click Check for updates (or at start, if you turn that on in Settings). More in the
-[Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
+settings are never sent anywhere, unless you turn on **Connect to ComfyUI** (off at first): then Kexvyn talks to the
+ComfyUI whose address you chose, and sends it a workflow with its prompts when you click Generate. The only other
+network use is the update check, which asks GitHub for the newest version, and only when you click Check for updates
+(or at start, if you turn that on in Settings). More in the [Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
 
 ## License
 
@@ -244,6 +258,10 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/add_window.py`: the small windows of + Note and + Prompt
 - `kexvyn/prompts_page.py`: the Prompts page, with its own layout `kexvyn/ui/prompts_page.ui` and tests `tests/test_prompts.py`;
   `kexvyn/prompts.py` reads and writes the prompts, and `kexvyn/prompt_window.py` shows the prompts of a file
+- `kexvyn/comfy_server.py`: the ComfyUI addresses, and whether the chosen one is online. `kexvyn/generate.py` is the window
+  of Generate again and Send to ComfyUI (`kexvyn/ui/generate.ui`), `kexvyn/comfy_boxes.py` finds a workflow's prompts and
+  seed, `kexvyn/comfy_jobs.py` follows and cancels the jobs that were sent, and `kexvyn/queue_window.py` lists them
+  (`kexvyn/ui/queue.ui`)
 - `kexvyn/projects_page.py`: the Projects page, with its own layout `kexvyn/ui/projects_page.ui` and tests
   `tests/test_projects.py`; `kexvyn/projects.py` reads and writes the projects, and `kexvyn/project_bar.py` is Open project
   and Save project in Merge / Edit
