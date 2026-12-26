@@ -4,10 +4,11 @@ The file itself is only read. ComfyUI makes a new one and saves it where it alwa
 """
 import json
 import random
+import threading
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QObject, QRegularExpression, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, QRegularExpression, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 
@@ -169,6 +170,55 @@ class GenerateWindow(QObject):
         send(self.manager, server["address"], graphs, done)
 
 
+class WorkflowFinder(QObject):
+    """Finds out in the background whether a file has the workflow that ComfyUI ran, for the button in the Gallery and
+    the viewers. The file is only read once it has been shown for a moment, so going through many files stays quick."""
+    found = Signal()  # an answer came: ask has() again
+    answered = Signal(object, str, bool)  # from the thread that reads
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.known = {}  # who asks: (the file, True or False, or None while it isn't known yet)
+        self.waiting = {}  # who asks: the file
+        self.thread_now = None
+        self.timer = QTimer(self, singleShot=True, interval=150)
+        self.timer.timeout.connect(self.next)
+        self.answered.connect(self.take)
+
+    def has(self, who, path):
+        """Whether this file has one, False until it is known. who: anything that tells one asker from another."""
+        if self.known.get(who, (None,))[0] != path:
+            self.known[who] = path, None
+            self.waiting[who] = path
+            self.timer.start()
+        return self.known[who][1] is True
+
+    def next(self):
+        if self.thread_now is None and self.waiting:
+            self.thread_now = threading.Thread(target=self.look, args=self.waiting.popitem(), daemon=True)
+            self.thread_now.start()
+
+    def look(self, who, path):
+        try:
+            has = "prompt" in comfy.read_all(path)[3]
+        except Exception:  # noqa: BLE001  gone, being written, or not one ComfyUI made
+            has = False
+        self.answered.emit(who, path, has)
+
+    def take(self, who, path, has):
+        self.thread_now = None
+        if self.known.get(who, (None,))[0] == path:  # else another file is shown by now
+            self.known[who] = path, has
+            self.found.emit()
+        self.next()
+
+    def shut_down(self):
+        self.timer.stop()
+        self.waiting.clear()
+        if self.thread_now is not None:
+            self.thread_now.join(5)
+
+
 class Generator(QObject):
     """Opens the windows, and keeps their ComfyUI dropdowns the same as the one on the Prompts page."""
 
@@ -177,9 +227,11 @@ class Generator(QObject):
         self.parent_ui, self.picker = parent, picker  # picker: the Prompts page's
         self.manager = comfy_server.new_manager(self)  # not the window's: closing that doesn't stop what is being sent
         self.windows = []
+        self.finder = WorkflowFinder(self)
 
-    def open(self, path):
-        """The window for this file. Returns "" or why there is none."""
+    def open(self, path, viewer=None):
+        """The window for this file. Returns "" or why there is none. viewer: the one it was asked for in. The window
+        then belongs to that viewer: it stays in front of it, and closes with it."""
         self.windows = [window for window in self.windows if shiboken6.isValid(window.ui)]
         window = next((window for window in self.windows if window.path == path and window.ui.isVisible()), None)
         if window is None:
@@ -189,10 +241,12 @@ class Generator(QObject):
                 return f"Couldn't read {Path(path).name}: {exc.strerror or exc}"
             if "prompt" not in graphs:
                 return f"There is no ComfyUI workflow in {Path(path).name} that can be sent again."
-            window = GenerateWindow(self.parent_ui, path, graphs, self.manager)
+            window = GenerateWindow(viewer or self.parent_ui, path, graphs, self.manager)
             window.picker.show(self.picker.servers, self.picker.chosen)
             window.picker.addressesWanted.connect(self.picker.addressesWanted)
             window.picker.changed.connect(lambda: self.chosen_in(window))
+            if viewer is not None:
+                viewer.finished.connect(lambda *_: shiboken6.isValid(window.ui) and window.ui.close())
             self.windows.append(window)
         window.ui.show()
         window.ui.raise_()
@@ -216,7 +270,11 @@ class Generator(QObject):
             if shiboken6.isValid(window.ui):
                 window.picker.show_state()
 
-    def shut_down(self):
+    def close_windows(self):
         for window in self.windows:
             if shiboken6.isValid(window.ui):
                 window.ui.close()
+
+    def shut_down(self):
+        self.close_windows()
+        self.finder.shut_down()

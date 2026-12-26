@@ -2596,8 +2596,9 @@ class AppTest(unittest.TestCase):
     def test_item_buttons_wrap_and_have_names(self):
         ui = self.ui
         feed = self.window.feed.ui
-        for box, comfy_on in ((ui.galleryItemButtons, False), (feed.feedFileButtons, False), (feed.feedFileButtons, True)):
-            feed.feedGenerateButton.setVisible(comfy_on)
+        for box, comfy_on in ((ui.galleryItemButtons, False), (ui.galleryItemButtons, True),
+                              (feed.feedFileButtons, False), (feed.feedFileButtons, True)):
+            self.window.show_generate_buttons(comfy_on)
             buttons = [button for button in box.findChildren(QPushButton) if not button.isHidden()]
             for button in buttons:  # an icon alone needs a name to point at, and for a screen reader
                 if not button.text():

@@ -293,6 +293,7 @@ class GalleryPage(QObject):
     letGoWanted = Signal(str)  # a file or folder about to be removed: nothing may hold it open
     editWanted = Signal(str, str, str, str)  # a file to edit, on which page ("video" or "image"), its gallery and item
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
+    generateWanted = Signal(str, object)  # a file to make again with ComfyUI, and None: no viewer
     promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
     shareWanted = Signal(object, object, object)  # the button for the Share menu, what gives the files, what is told how it goes
     filesAdded = Signal(str, list)  # the gallery folder, and [(the file added from, its new id), ...]
@@ -368,6 +369,9 @@ class GalleryPage(QObject):
             lambda path: self.noteWanted.emit([path], ui.galleryNoteButton)))
         ui.galleryPromptButton.clicked.connect(lambda: self.send_item(
             lambda path: self.promptWanted.emit([path], ui.galleryPromptButton)))
+        self.workflows = None  # knows which files can be made again (generate.py's WorkflowFinder), set by app.py
+        self.comfy_on = False  # Connect to ComfyUI, from Settings
+        ui.galleryGenerateButton.clicked.connect(lambda: self.send_item(lambda path: self.generateWanted.emit(path, None)))
         self.item_title = ""  # the title line of the selected item, before a version is picked
         self.picked = (None, "")  # (the item, the version picked in its strip), kept when the list is filled again
         ui.galleryVersionsList.currentRowChanged.connect(lambda _row: (self.version_picked(), self.show_prompts()))
@@ -1520,6 +1524,7 @@ class GalleryPage(QObject):
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
                        ui.galleryPromptButton, ui.galleryRemoveButton, ui.galleryFilingButton, ui.galleryAddFileButton):
             button.setEnabled(item is not None)
+        ui.galleryGenerateButton.setEnabled(False)  # until show_generate() knows
         clip = bool(item) and is_video(item.get("file") or "")
         ui.galleryFilingButton.setToolTip("Category and thumbnails: move this item, or pick other frames to show"
                                           if clip else "Category: move this item")
@@ -2073,6 +2078,7 @@ class GalleryPage(QObject):
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
                        ui.galleryPromptButton):
             button.setEnabled(there)
+        self.show_generate()
         ui.galleryRemoveButton.setEnabled(True)
         picture = is_image(file)
         theme.set_icon(ui.galleryEditButton, "image" if picture else "film")
@@ -2080,6 +2086,13 @@ class GalleryPage(QObject):
         page = "Image" if picture else "Video"
         ui.galleryEditButton.setToolTip(f"Edit in {page}: add {what} to the {page} page to add a logo, text or colour. "
                                         "The result becomes a version of this item")
+
+    def show_generate(self):
+        """Generate again, for the picked version or the gallery's copy, when ComfyUI's workflow is in that file."""
+        button, item = self.ui.galleryGenerateButton, self.current()
+        button.setVisible(self.comfy_on)
+        button.setEnabled(self.comfy_on and bool(item) and self.workflows.has(
+            "gallery", str(self.version() or self.gallery_of(item).media(item))))
 
     def edit_item(self):
         """Edit in Video or Edit in Image: the gallery's copy goes to that page's list."""

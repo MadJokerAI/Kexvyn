@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -41,6 +42,7 @@ class ComfyServerTest(unittest.TestCase):
             self.window.shut_down()
             self.window.ui.close()
             self.window.ui.deleteLater()
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # now, not in the next test
             self.window = None
 
     def comfy(self, answer=None, status=200, delay=0.0):

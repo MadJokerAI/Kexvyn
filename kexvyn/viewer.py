@@ -499,6 +499,9 @@ class Viewer(QDialog):
                                        "or start a new note with it", self.add_to_note)
         self.save_prompt_button = self.button("+ Prompt", "Save the prompt stored in this file as a new prompt on the "
                                               "Prompts page, with a copy of the file", self.add_to_prompts)
+        self.generate_button = self.button("Generate…", "Generate again: change the prompts or the seed, and "
+                                           "ComfyUI makes a new version. For a file that has its ComfyUI workflow in it",
+                                           self.generate_again)
         self.quick_button = self.button(QUICK, CAN_QUICK, self.quick_clip)
         self.share_button = self.button("Share", SHARE_TIP, self.share_copy)
         # as wide as its longest text, so the bar doesn't move while a copy is saved
@@ -535,7 +538,7 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button,
-                       self.save_prompt_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
+                       self.save_prompt_button, self.generate_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
                        self.keys_button, self.hide_bar_button, self.open_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
@@ -644,6 +647,7 @@ class Viewer(QDialog):
                 Qt.Key.Key_1: lambda: self.canvas.zoom_to(self.canvas.real_zoom()), Qt.Key.Key_F: self.toggle_full_screen,
                 Qt.Key.Key_P: self.prompt_button.toggle, Qt.Key.Key_Question: self.show_keys, Qt.Key.Key_F1: self.show_keys,
                 Qt.Key.Key_Delete: self.delete, Qt.Key.Key_Escape: self.escape}
+        self.feed.workflows.found.connect(self.show_buttons)
         self.feed.gallery.filesAdded.connect(self.files_added)  # no lambda: Qt lets go of a method when the window closes
 
         main = feed.ui.window()
@@ -937,6 +941,9 @@ class Viewer(QDialog):
         self.undo_button.setVisible(bool(self.feed.deleted) and not self.kept)
         for button in (self.drag_button, self.note_button, self.save_prompt_button, self.share_button, self.delete_button):
             button.setEnabled(bool(path))
+        comfy = self.feed.comfy_on
+        self.generate_button.setVisible(comfy)
+        self.generate_button.setEnabled(comfy and bool(path) and self.feed.workflows.has(id(self), path))
         self.quick_button.setEnabled(bool(path) and is_video(path))  # grey on a picture, so the buttons don't move
         self.quick_button.setToolTip(CAN_QUICK if self.quick_button.isEnabled() else CANT_QUICK)
 
@@ -1210,6 +1217,11 @@ class Viewer(QDialog):
         path = self.finished_file()
         if path:
             self.feed.promptWanted.emit([path], self.save_prompt_button)
+
+    def generate_again(self):
+        """From the file as it is: changes in the Edit panel have nothing to do with the workflow."""
+        if self.path():
+            self.feed.generateWanted.emit(self.path(), self)
 
     def quick_clip(self):
         if self.path():

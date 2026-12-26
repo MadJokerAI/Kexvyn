@@ -275,7 +275,7 @@ class TickDelegate(QStyledItemDelegate):
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
-    generateWanted = Signal(str)  # a file to make again with ComfyUI
+    generateWanted = Signal(str, object)  # a file to make again with ComfyUI, and the viewer it was asked for in or None
     promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(object, object, object)  # the button for the Share menu, what gives the files, what is told how it goes
@@ -317,6 +317,8 @@ class FeedPage(QObject):
         self.viewer_settings = False  # and its Settings part
         self.viewer_split = None  # and where the line between its prompts was dragged to
         self.viewer_top_bar = True  # its row of buttons at the top is shown
+        self.comfy_on = False  # Connect to ComfyUI, from Settings: whether the viewers have Generate again
+        self.workflows = None  # knows which files can be made again (generate.py's WorkflowFinder), set by app.py
         self.runs = None  # the file shown, when it can be made again with ComfyUI
         self.sendable = False  # whether the last file read has the workflow that ComfyUI ran
         self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
@@ -421,7 +423,7 @@ class FeedPage(QObject):
             [str(path) for path in self.chosen()], ui.feedNoteButton))
         ui.feedPromptButton.clicked.connect(lambda: self.chosen() and self.promptWanted.emit(
             [str(path) for path in self.chosen()], ui.feedPromptButton))
-        ui.feedGenerateButton.clicked.connect(lambda: self.can_generate() and self.generateWanted.emit(self.current()))
+        ui.feedGenerateButton.clicked.connect(lambda: self.can_generate() and self.generateWanted.emit(self.current(), None))
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
         ui.feedShareButton.clicked.connect(lambda: self.share_copy())

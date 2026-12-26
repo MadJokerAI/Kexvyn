@@ -13,11 +13,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6
+from PySide6.QtCore import QEvent
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
 import quiet  # noqa: F401  no sound, and no questions to the real ComfyUI
-from kexvyn import app as kexvyn_app, comfy, comfy_boxes, generate
+from kexvyn import app as kexvyn_app, comfy, comfy_boxes, gallery_page, generate
 from test_comfy_server import wait_for
 
 APP = QApplication.instance() or QApplication([])
@@ -142,6 +143,7 @@ class GenerateWindowTest(unittest.TestCase):
         self.window.shut_down()
         self.window.ui.close()
         self.window.ui.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # now, not in the next test
 
     def picture(self, name, **texts):
         image = QImage(64, 64, QImage.Format.Format_RGB32)
@@ -260,20 +262,89 @@ class GenerateWindowTest(unittest.TestCase):
         self.assertTrue(made.ui.generatePositiveNote.isVisible())
         self.assertEqual(self.send(made)["prompt"]["2"]["inputs"]["value"], "a red fox\n")
 
+    def test_in_the_gallery(self):
+        window, page = self.window, self.window.gallery
+        button, view = window.ui.galleryGenerateButton, window.ui.galleryList
+        good, plain = self.picture("a.png", prompt=RAN, workflow=DRAWN), self.picture("b.png")
+        root = self.temp / "Gallery"
+        root.mkdir()
+        idle = lambda: wait_for(lambda: all(task.isFinished() for task in page.tasks) and not page.waiting)  # noqa: E731
+        with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(root)):
+            page.choose_folder()
+        window.go_to_page("gallery")
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            for path in (good, plain):
+                page.add([path])
+                idle()
+        wait_for(lambda: view.count() == 2)
+        row = {view.item(at).text(): at for at in range(2)}
+        view.setCurrentRow(row["0001"])
+        wait_for(button.isEnabled)
+        button.click()
+        made = window.generator.windows[-1]
+        self.assertTrue(Path(made.path).is_relative_to(root))  # the gallery's copy
+        self.assertEqual(made.ui.generatePositiveEdit.toPlainText(), "a red fox\n")
+        self.assertIs(made.ui.parent(), window.ui)
+        wait_for(lambda: made.picker.online)
+        self.send(made)
+        view.setCurrentRow(row["0002"])
+        self.assertFalse(button.isEnabled())
+        wait_for(lambda: window.generator.finder.known["gallery"][1] is False)
+        self.assertFalse(button.isEnabled())
+        view.setCurrentRow(row["0001"])
+        wait_for(button.isEnabled)
+        window.show_comfy_settings()
+        window.settings_dialog.comfyOnCheck.click()  # off
+        self.assertTrue(button.isHidden())
+        with patch.object(window.generator.finder, "has") as asked:
+            view.setCurrentRow(row["0002"])
+            self.assertFalse(asked.called)  # and no file is read for it
+
+    def test_in_the_viewer(self):
+        window = self.window
+        good, plain = self.picture("a.png", prompt=RAN, workflow=DRAWN), self.picture("b.png")
+        viewer = window.feed.new_viewer([good, plain], 0)
+        button = viewer.generate_button
+        self.assertFalse(button.isHidden())
+        wait_for(button.isEnabled)
+        button.click()
+        made = window.generator.windows[-1]
+        self.assertIs(made.ui.parent(), viewer)  # so it stays in front of it
+        wait_for(lambda: made.picker.online)
+        viewer.step(1)
+        self.assertFalse(button.isEnabled())
+        wait_for(lambda: window.generator.finder.known[id(viewer)][1] is False)
+        self.assertFalse(button.isEnabled())
+        self.assertEqual((made.path, made.ui.isVisible()), (good, True))  # still about the first file
+        self.send(made)
+        window.show_comfy_settings()
+        window.settings_dialog.comfyOnCheck.click()
+        self.assertEqual((button.isHidden(), made.ui.isVisible()), (True, False))
+        window.settings_dialog.comfyOnCheck.click()
+        self.assertFalse(button.isHidden())
+        viewer.step(-1)
+        wait_for(button.isEnabled)
+        button.click()
+        ui = window.generator.windows[-1].ui
+        viewer.close()  # takes its window along
+        wait_for(lambda: not shiboken6.isValid(ui))
+        window.generate_again(good)  # and it can be opened again from the Feed
+        self.assertIs(window.generator.windows[-1].ui.parent(), window.ui)
+
     def test_the_button_on_the_feed(self):
         good, plain = self.picture("a.png", prompt=RAN, workflow=DRAWN), self.picture("b.png")
         drawn = self.picture("c.png", workflow=DRAWN)
         feed, button = self.window.feed, self.window.feed.ui.feedGenerateButton
         asked = []
         feed.generateWanted.disconnect()
-        feed.generateWanted.connect(asked.append)
+        feed.generateWanted.connect(lambda path, viewer: asked.append((path, viewer)))
         for path, on in ((good, True), (plain, False), (drawn, False), (good, True)):
             with patch.object(feed, "current", lambda path=path: path), patch.object(feed, "chosen", lambda path=path: [path]):
                 feed.show_buttons()
                 feed.show_details()
                 self.assertEqual(button.isEnabled(), on, path)
                 button.click()
-        self.assertEqual(asked, [good, good])
+        self.assertEqual(asked, [(good, None), (good, None)])
         with patch.object(feed, "current", lambda: good), patch.object(feed, "chosen", lambda: [good, plain]):
             feed.show_buttons()
             self.assertFalse(button.isEnabled())

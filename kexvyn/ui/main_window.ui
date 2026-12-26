@@ -6578,6 +6578,13 @@ QDialog { background: #13151a; }</string>
               </widget>
              </item>
              <item>
+              <widget class="QPushButton" name="galleryGenerateButton">
+               <property name="text"><string>Generate again…</string></property>
+               <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+               <property name="toolTip"><string>Make a new version with ComfyUI: change the prompts or the seed and send it. For a file that has its ComfyUI workflow in it</string></property>
+              </widget>
+             </item>
+             <item>
               <widget class="QPushButton" name="galleryAddFileButton">
                <property name="text"><string>+ To item</string></property>
                <property name="minimumSize"><size><width>0</width><height>32</height></size></property>

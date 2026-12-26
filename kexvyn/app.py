@@ -322,6 +322,10 @@ class MainWindow(QObject):
         self.generator = generate.Generator(ui, self.prompts.comfy)
         self.prompts.comfy.changed.connect(self.generator.follow)
         self.feed.generateWanted.connect(self.generate_again)
+        self.gallery.generateWanted.connect(self.generate_again)
+        self.feed.workflows = self.gallery.workflows = self.generator.finder
+        self.generator.finder.found.connect(self.gallery.show_generate)
+        self.show_generate_buttons(False)  # until it is turned on in Settings
         self.prompts.open_in_viewer = self.feed.open_kept
         self.prompts.close_viewer = self.feed.close_kept_viewer
         self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
@@ -875,7 +879,7 @@ class MainWindow(QObject):
         self.projects.restore(data)
         self.projects_page.restore(data)
         self.prompts.restore(data)
-        self.feed.ui.feedGenerateButton.setVisible(self.prompts.comfy_on)
+        self.show_generate_buttons(self.prompts.comfy_on)
         self.audio_page.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
@@ -1259,17 +1263,25 @@ class MainWindow(QObject):
     def pick_comfy(self, on):
         """Connect to ComfyUI (Settings > ComfyUI). Everything that contacts it is shown only while this is on."""
         self.settings_dialog.comfyAddresses.setEnabled(on)
-        self.feed.ui.feedGenerateButton.setVisible(on)
+        self.show_generate_buttons(on)
         if on != self.prompts.comfy_on:
             self.prompts.show_comfy(on)
             self.save_timer.start()
         if not on:
-            self.generator.shut_down()  # its windows
+            self.generator.close_windows()
 
-    def generate_again(self, path):
-        problem = self.generator.open(path)
+    def show_generate_buttons(self, on):
+        """Generate again on the Feed, in the Gallery and in the viewers."""
+        self.feed.comfy_on = self.gallery.comfy_on = on
+        self.feed.ui.feedGenerateButton.setVisible(on)
+        self.gallery.show_generate()
+        for viewer in self.feed.viewers:
+            viewer.show_buttons()
+
+    def generate_again(self, path, viewer=None):
+        problem = self.generator.open(path, viewer)
         if problem:
-            QMessageBox.information(self.ui, "Generate again", problem)
+            QMessageBox.information(viewer or self.ui, "Generate again", problem)
 
     def show_comfy_settings(self):
         """Settings, opened on its ComfyUI section."""
