@@ -4677,10 +4677,17 @@ class AppTest(unittest.TestCase):
         self.assertEqual(cards(), ["Trip"])
         self.assertIn("3 clips · linked files", page.ui.projectsList.item(0).text())
         # rename: the open project on the Video page gets the new name too
-        with patch.object(projects_page.QInputDialog, "getText", lambda *a, **k: (" Journey ", True)):
-            self.click(page.ui.projectRenameButton)
+        name = page.ui.projectNameEdit
+        name.setText(" Journey ")
+        QTest.keyClick(name, Qt.Key.Key_Return)
         self.assertEqual((cards(), bar.project.name), (["Journey"], "Journey"))
         self.assertIn("Journey", ui.mergeSummaryLabel.text())
+        self.assertEqual((projects.load(bar.project.folder).name, name.text()), ("Journey", "Journey"))
+        name.setText("  ")  # a project always has a name
+        QTest.keyClick(name, Qt.Key.Key_Return)
+        self.assertEqual((name.text(), cards()), ("Journey", ["Journey"]))
+        page.rename()  # F2
+        self.assertEqual(name.selectedText(), "Journey")
         # duplicate, and give the duplicate copies of the files
         self.click(page.ui.projectDuplicateButton)
         wait_for(lambda: not bar.busy)
@@ -4735,6 +4742,12 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.boxes, [])
         # Undo puts it back, whole; the next one is the delete before it
         self.assertFalse(page.ui.projectUndoButton.isHidden())
+        box, timer = page.ui.projectsMessage, page.message.timer  # over the cards, as on the Feed
+        self.assertTrue(box.isVisible() and page.ui.projectsCard.rect().contains(box.geometry()))
+        self.assertIn("Moved “Journey copy” to the", page.ui.projectsStatusLabel.text())
+        self.assertEqual(timer.interval(), window.gallery.undo_seconds * 1000)
+        timer.timeout.emit()  # the time is up: only Ctrl+Z is left
+        self.assertTrue(box.isHidden())
         page.reload(next(p.folder for p in page.projects if p.name == "User"))
         with answer(yes):
             self.click(page.ui.projectDeleteButton)
@@ -4924,12 +4937,15 @@ class AppTest(unittest.TestCase):
         # the details on the right: its name and its files, also one that is gone
         files = page.ui.projectFilesList
         shown = lambda: [files.item(row).text() for row in range(files.count())]
-        self.assertEqual((page.ui.projectNameLabel.text(), shown()), ("Two", ["a.mp4", "b.mp4", "c.mp4"]))
+        self.assertEqual((page.ui.projectNameEdit.text(), shown()), ("Two", ["a.mp4", "b.mp4", "c.mp4"]))
         page.current().content["rows"][1]["file"] = str(self.dir / "gone.mp4")
         page.show_files(page.current())
         self.assertEqual(shown(), ["a.mp4", "gone.mp4 (not found)", "c.mp4"])
+        # a name typed, then another card: the right project gets it
+        page.ui.projectNameEdit.setText("Two!")
         page.ui.projectsList.setCurrentRow(1)
-        self.assertEqual((page.ui.projectNameLabel.text(), shown()), ("One", ["a.mp4", "b.mp4", "c.mp4"]))
+        self.assertEqual((page.ui.projectNameEdit.text(), shown()), ("One", ["a.mp4", "b.mp4", "c.mp4"]))
+        self.assertEqual((projects.load(one).name, projects.load(two).name), ("One", "Two!"))
         page.ui.projectsList.setCurrentRow(0)
         QTest.keyClicks(box, "Shorter end")
         self.assertEqual(kept(two), "")  # after a short pause
@@ -4953,7 +4969,7 @@ class AppTest(unittest.TestCase):
         self.assertTrue(box.isReadOnly())
         wait_for(lambda: not bar.busy)
         self.assertFalse(box.isReadOnly())
-        self.assertEqual((page.current().name, box.toPlainText()), ("Two copy", kept(two)))
+        self.assertEqual((page.current().name, box.toPlainText()), ("Two! copy", kept(two)))
         self.assertEqual(len(kept(two)), len("Shorter end!x"))
         # Ctrl+Z in the box is about the text; Undo of a delete brings the notes back
         QTest.keyClicks(box, "y")
@@ -4965,7 +4981,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(page.deleted), count)
         self.click(page.ui.projectUndoButton)
         self.assertIn("y", box.toPlainText())
-        self.assertEqual(page.current().name, "Two copy")
+        self.assertEqual(page.current().name, "Two! copy")
         QTest.keyClicks(box, "q")
         folder = page.current().folder
         self.restart()  # closing Kexvyn saves what was just typed

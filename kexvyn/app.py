@@ -315,6 +315,7 @@ class MainWindow(QObject):
         self.projects_page = ProjectsPage(self.projects, ui)
         ui.pages.addWidget(self.projects_page.ui)
         self.prompts = PromptsPage(ui)  # saved prompts (prompts_page.py and .ui)
+        self.prompts.undo_seconds = lambda: self.gallery.undo_seconds
         ui.pages.addWidget(self.prompts.ui)
         self.prompts.changed.connect(self.save_timer.start)
         self.prompts.comfy.addressesWanted.connect(self.show_comfy_settings)

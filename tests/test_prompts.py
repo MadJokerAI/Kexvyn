@@ -260,7 +260,7 @@ class PromptsTest(unittest.TestCase):
             self.addCleanup(page.ui.close)
             return page.ui.promptsSplitter, page.ui.promptCategoriesCard
         splitter, categories = shown(self.page)
-        self.assertLess(categories.width(), 220)  # narrow, until it is dragged (180 in the whole app)
+        self.assertLess(categories.width(), 240)  # as narrow as its tick boxes allow, until it is dragged
         splitter.moveSplitter(300, 1)
         self.assertEqual(categories.width(), 300)
         self.page.ui.resize(1400, 600)
@@ -524,6 +524,10 @@ class PromptsTest(unittest.TestCase):
         self.assertFalse(window.isVisible())
 
     def test_delete_and_undo(self):
+        for widget in (self.parent, self.ui):  # on screen, so the message over the cards gets its place
+            widget.resize(1200, 700)
+            widget.show()
+        self.addCleanup(self.parent.close)
         for title in ("One", "Two"):
             self.click(self.ui.newPromptButton)
             self.fill(title, f"text of {title}")
@@ -538,8 +542,12 @@ class PromptsTest(unittest.TestCase):
         folder = self.page.prompt.folder
         self.click(self.ui.promptDeleteButton)
         self.assertEqual((self.cards(), folder.exists()), (["One"], False))
+        self.page.undo_seconds = lambda: 20  # Settings
+        self.assertFalse(self.ui.promptUndoButton.isHidden() or self.ui.promptsMessage.isHidden())
+        self.assertIn("Moved “Two” to the", self.ui.promptsStatusLabel.text())
         self.click(self.ui.promptDeleteButton)
         self.assertEqual((self.cards(), self.ui.promptPositiveEdit.toPlainText()), ([], ""))
+        self.assertEqual(self.page.message.seconds, 20)
         self.click(self.ui.promptUndoButton)
         self.click(self.ui.promptUndoButton)
         self.assertEqual(sorted(self.cards()), ["One", "Two"])

@@ -23,7 +23,7 @@ from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
 from .prompt_window import PromptWindow
 from .viewer import Kept
-from .widgets import PromptDivider, copy_text, flash_saved, load_ui, over, settings_text
+from .widgets import FloatingMessage, PromptDivider, copy_text, flash_saved, load_ui, over, settings_text
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
@@ -48,6 +48,8 @@ class PromptsPage(CategoryList, QObject):
         self.window = None  # the one that Show its prompts opens, made the first time
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
+        self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
+        self.message = FloatingMessage(ui.promptsMessage, ui.promptsStatusLabel, ui.promptsCard)  # as on the Feed
         self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.save_timer.timeout.connect(self.write)
         self.settings_open = False  # the settings are folded away until the user opens them
@@ -224,10 +226,12 @@ class PromptsPage(CategoryList, QObject):
         self.comfy.changed.emit()
 
     # ----- the cards
-    def say(self, text):
-        """What happened, under the cards. Without a text the cards get its room."""
-        self.ui.promptsStatusLabel.setText(text)
-        self.ui.promptsStatusLabel.setVisible(bool(text))
+    def say(self, text, undo=False):
+        """A short message over the bottom of the cards. undo: with the Undo button, when there is something to put back,
+        and for as long as chosen in Settings. Ctrl+Z works after that too."""
+        undo = undo and bool(self.deleted)
+        self.ui.promptUndoButton.setVisible(undo)
+        self.message.show(text, self.undo_seconds() if undo else 5)
 
     def shown(self):
         """The page came into view: read the prompts again. The very first time, ask where they go."""
@@ -412,7 +416,7 @@ class PromptsPage(CategoryList, QObject):
             QMessageBox.warning(self.ui, "Delete prompt", f"{name}: {exc}")
         else:
             self.prompt = None
-            self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”")
+            self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”", undo=bin_there)
         self.reload()
 
     def undo_delete(self):
@@ -420,13 +424,14 @@ class PromptsPage(CategoryList, QObject):
         if not self.deleted:
             return
         where, folder, name = self.deleted.pop()
+        self.say("")
         try:
             back = Path(untrash_file(where, folder))  # beside a newer prompt when that has its number by now
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self.ui, "Prompts", f"“{name}” was not put back.\n\n{exc}")
             self.show_buttons()
             return
-        self.say(f"Put “{name[:40]}” back" + ("" if back.parent == Path(self.chosen) else " in its old folder"))
+        self.say(f"Put “{name[:40]}” back" + ("" if back.parent == Path(self.chosen) else " in its old folder"), undo=True)
         self.search_bar.close()
         self.set_kinds(False, False)
         prompt = prompts.load(back)
@@ -680,7 +685,6 @@ class PromptsPage(CategoryList, QObject):
         ui.addPromptSettingButton.setEnabled(self.prompt is not None)
         ui.removePromptSettingButton.setEnabled(ui.promptSettingsTable.currentRow() >= 0)
         ui.promptSettingsCopy.setEnabled(bool(self.prompt and self.prompt.settings))
-        ui.promptUndoButton.setVisible(bool(self.deleted))
 
     def file_path(self):
         item = self.ui.promptFilesList.currentItem()

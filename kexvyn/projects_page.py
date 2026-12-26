@@ -9,14 +9,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtWidgets import QListView, QListWidgetItem, QMessageBox
 
 from . import category_list, gallery, highlight, projects, theme
 from .category_list import CategoryList
 from .find import FindBar, TextFinder
 from .gallery import TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
-from .widgets import load_ui
+from .widgets import FloatingMessage, load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the list: the project's folder, as text
 PICTURE = QSize(240, 135)
@@ -87,7 +87,8 @@ class ProjectsPage(CategoryList, QObject):
         cards.currentItemChanged.connect(lambda *_: self.show_buttons())
         ui.projectOpenButton.clicked.connect(self.open)
         ui.projectGalleryButton.clicked.connect(self.save_to_gallery)
-        ui.projectRenameButton.clicked.connect(self.rename)
+        ui.projectNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
+        ui.projectNameEdit.setAcceptDrops(False)
         ui.projectDuplicateButton.clicked.connect(self.duplicate)
         ui.projectCopiesButton.clicked.connect(self.make_copies)
         ui.projectFolderButton.clicked.connect(self.show_folder)
@@ -97,6 +98,7 @@ class ProjectsPage(CategoryList, QObject):
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
             QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
+        self.message = FloatingMessage(ui.projectsMessage, ui.projectsStatusLabel, ui.projectsCard)  # as on the Feed
         bar.changed.connect(self.reload)
         bar.said.connect(self.show_status)
         self.show_buttons()
@@ -108,10 +110,12 @@ class ProjectsPage(CategoryList, QObject):
         if not self.bar.chosen:
             self.bar.ask_where()
 
-    def show_status(self, text):
-        """What happened, under the cards. Without a text the cards get its room."""
-        self.ui.projectsStatusLabel.setText(text)
-        self.ui.projectsStatusLabel.setVisible(bool(text))
+    def show_status(self, text, undo=False):
+        """A short message over the bottom of the cards. While files are copied it stays. undo: with the Undo button, when
+        there is something to put back, and for as long as chosen in Settings. Ctrl+Z works after that too."""
+        undo = undo and bool(self.deleted)
+        self.ui.projectUndoButton.setVisible(undo)
+        self.message.show(text, 0 if self.bar.busy else self.bar.window.gallery.undo_seconds if undo else 5)
 
     # ----- remembered between runs
     def save(self):
@@ -149,13 +153,8 @@ class ProjectsPage(CategoryList, QObject):
         cards.blockSignals(True)
         cards.clear()
         for project in shown:
-            rows = len(project.content["rows"])
-            name = cards.fontMetrics().elidedText(project.name, Qt.TextElideMode.ElideRight, PICTURE.width() - 10)
-            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(project.changed))
-            kind = "own copies" if project.copies else "linked files"
-            item = QListWidgetItem(card_picture(project.folder / projects.PICTURE),
-                                   f"{name}\n{when}\n{rows} clip{'' if rows == 1 else 's'} · {kind}")
-            item.setToolTip(card_tip(project))
+            item = QListWidgetItem(card_picture(project.folder / projects.PICTURE), "")
+            self.name_card(item, project)
             item.setData(FOLDER_ROLE, str(project.folder))
             cards.addItem(item)
             if str(project.folder) == keep:
@@ -169,6 +168,15 @@ class ProjectsPage(CategoryList, QObject):
         empty.setText("No projects yet. On the Video page, choose Merge / Edit, add some clips and click Save project…"
                       if not self.projects else "No projects found" if self.words else "No projects in this category")
         self.show_buttons()
+
+    def name_card(self, item, project):
+        rows = len(project.content["rows"])
+        measure = self.ui.projectsList.fontMetrics()
+        name = measure.elidedText(project.name, Qt.TextElideMode.ElideRight, PICTURE.width() - 10)
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(project.changed))
+        kind = "own copies" if project.copies else "linked files"
+        item.setText(f"{name}\n{when}\n{rows} clip{'' if rows == 1 else 's'} · {kind}")
+        item.setToolTip(card_tip(project))
 
     # ----- categories and search: the tree itself is category_list.py
     def category_root(self):
@@ -246,25 +254,28 @@ class ProjectsPage(CategoryList, QObject):
     def show_buttons(self):
         ui, project = self.ui, self.current()
         free = not self.bar.busy
-        if project is None or project is not self.noted:
+        new = project is None or project is not self.noted
+        self.show_notes(project)  # first: it saves what was typed for the one shown until now
+        if new:
             self.show_files(project)
-        self.show_notes(project)
         ui.projectNotesEdit.setEnabled(project is not None)
+        ui.projectNameEdit.setEnabled(project is not None)
+        ui.projectNameEdit.setReadOnly(not free)
         ui.projectNotesEdit.setReadOnly(not free)  # project.json is being written in the background
-        for button in (ui.projectOpenButton, ui.projectRenameButton, ui.projectDuplicateButton, ui.projectDeleteButton):
+        for button in (ui.projectOpenButton, ui.projectDuplicateButton, ui.projectDeleteButton):
             button.setEnabled(project is not None and free)
         ui.projectGalleryButton.setEnabled(project is not None and free and bool(self.bar.window.gallery.folders))
         ui.projectFolderButton.setEnabled(project is not None)
         ui.projectCopiesButton.setEnabled(project is not None and free and not project.copies)
         self.enable_category_buttons()
-        ui.projectUndoButton.setVisible(bool(self.deleted))
         ui.projectUndoButton.setEnabled(free)
 
     # ----- the details on the right: the files and the notes of the selected project
     def show_files(self, project):
         """Its name, and every clip, music and logo it uses, each once."""
         ui, files = self.ui, projects.files_of(project.content) if project else []
-        ui.projectNameLabel.setText(project.name if project else "No project selected")
+        ui.projectNameEdit.setText(project.name if project else "")
+        ui.projectNameEdit.setCursorPosition(0)  # a long name shows its start
         ui.projectFilesLabel.setText(f"Files ({len(files)})" if files else "Files")
         ui.projectFilesList.clear()
         for path in files:
@@ -291,7 +302,8 @@ class ProjectsPage(CategoryList, QObject):
         self.notes_timer.start()  # again with every key, so it saves in the first pause
 
     def save_notes(self):
-        """Save what was typed, if it isn't saved yet."""
+        """Save what was typed, the name too, if it isn't saved yet."""
+        self.save_name()
         self.notes_timer.stop()
         if not self.typed:
             return
@@ -312,6 +324,7 @@ class ProjectsPage(CategoryList, QObject):
 
     def chosen(self):
         """The selected project when something can be done with it now, or None. The keys come here too."""
+        self.save_notes()  # a name still being typed counts
         return None if self.bar.busy else self.current()
 
     # ----- what the buttons do
@@ -328,20 +341,31 @@ class ProjectsPage(CategoryList, QObject):
             show_in_folder(self.current().folder / projects.PROJECT_FILE)
 
     def rename(self):
-        project = self.chosen()
-        if project is None:
+        """F2: type another name in the details."""
+        if self.chosen():
+            self.ui.projectNameEdit.setFocus()
+            self.ui.projectNameEdit.selectAll()
+
+    def save_name(self):
+        """Give the shown project the name in the box. Left empty, or not possible: the old one is back."""
+        project, box = self.noted, self.ui.projectNameEdit
+        name = box.text().strip()
+        if project is None or name == project.name[:box.maxLength()].strip():  # an older, longer name is left alone
             return
-        name, ok = QInputDialog.getText(self.ui, "Rename project", "Name of the project:", text=project.name)
-        name = name.strip()[:100]
-        if not ok or not name or name == project.name:
-            return
-        try:
-            projects.rename(project, name)
-        except OSError as exc:
-            QMessageBox.warning(self.ui, "Rename project", f"The project could not be renamed.\n\n{exc}")
-            return
-        self.bar.reread(project.folder)
-        self.reload()
+        if name and not self.bar.busy:
+            try:
+                projects.rename(project, name)
+                project.name = name
+            except OSError as exc:
+                box.setText(project.name)  # first: the message takes the focus, which would try again
+                QMessageBox.warning(self.ui, "Rename project", f"The project could not be renamed.\n\n{exc}")
+                return
+            self.bar.reread(project.folder)
+            for row in range(self.ui.projectsList.count()):  # only its card: the list stays as it is
+                item = self.ui.projectsList.item(row)
+                if item.data(FOLDER_ROLE) == str(project.folder):
+                    self.name_card(item, project)
+        box.setText(project.name)
 
     def room_for(self, size, what):
         """Ask before copying this many bytes. False on No, or when there isn't enough room for them."""
@@ -413,7 +437,9 @@ class ProjectsPage(CategoryList, QObject):
         except OSError as exc:
             QMessageBox.warning(self.ui, "Delete project", f"{project.name}: {exc}")
         else:
-            self.bar.say(f"Moved “{project.name}” to the {TRASH_NAME}" if bin_there else f"Deleted “{project.name}”")
+            text = f"Moved “{project.name}” to the {TRASH_NAME}" if bin_there else f"Deleted “{project.name}”"
+            self.bar.say(text)
+            self.show_status(text, undo=bin_there)
         self.reload()
 
     def undo_delete(self):
@@ -421,12 +447,15 @@ class ProjectsPage(CategoryList, QObject):
         if not self.deleted or self.bar.busy:
             return
         where, folder, name = self.deleted.pop()
+        self.show_status("")
         try:
             back = Path(untrash_file(where, folder))  # beside a newer project when that has its number by now
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self.ui, "Projects", f"“{name}” was not put back.\n\n{exc}")
         else:
             here = back.parent == Path(self.bar.chosen)
-            self.bar.say(f"Put “{name}” back" if here else f"Put “{name}” back in {back.parent}")
+            text = f"Put “{name}” back" if here else f"Put “{name}” back in {back.parent}"
+            self.bar.say(text)
+            self.show_status(text, undo=True)  # for the delete before it
             self.reload(back)
         self.show_buttons()
