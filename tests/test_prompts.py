@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QDragLeaveEvent, QDropEvent, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator, QWidget
 
+import quiet  # noqa: E402,F401  no sound, and the tests wait as the app does
 from kexvyn import add_window, gallery, notes, prompts, prompts_page, widgets
 
 APP = QApplication.instance() or QApplication([])

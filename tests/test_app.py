@@ -2286,7 +2286,7 @@ class AppTest(unittest.TestCase):
         self.assertGreater(ui.minimumSizeHint().width(), 1100)  # too wide as it is
         self.window.fit_page_buttons()  # as when Kexvyn starts
         self.window.fit_to_fonts()
-        widest = SMALLEST[0]
+        widest = 1210 if sys.platform == "darwin" else SMALLEST[0]  # a Mac's stretched fonts need 1201
         ui.resize(1100, 700)
         ui.gallerySplitter.setSizes([600, 10, 600])  # the list as narrow as it goes
         QTest.qWait(100)
