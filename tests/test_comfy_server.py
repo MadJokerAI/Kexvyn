@@ -42,8 +42,9 @@ class ComfyServerTest(unittest.TestCase):
             self.window.ui.close()
             self.window = None
 
-    def comfy(self, answer=None, status=200, delay=0.0):
-        """A server on a free port. Returns its address and the list of what it was asked."""
+    def comfy(self, answer=None, status=200, delay=0.0, pause=0.0):
+        """A server on a free port. Returns its address and the list of what it was asked. delay: seconds before it
+        answers. pause: seconds between the start of its answer and the rest."""
         asked = []
         if answer is None:
             answer = json.dumps({"system": {"comfyui_version": "0.47.0"}, "devices": []})
@@ -55,6 +56,7 @@ class ComfyServerTest(unittest.TestCase):
                 try:
                     self.send_response(status)
                     self.end_headers()
+                    time.sleep(pause)
                     self.wfile.write(answer.encode())
                 except OSError:
                     pass  # Kexvyn didn't wait for it
@@ -149,15 +151,17 @@ class ComfyServerTest(unittest.TestCase):
         self.assertIs(json.loads(self.state.read_text(encoding="utf-8"))["comfy_on"], False)
 
     def test_too_slow_once_is_not_offline(self):
-        address, _asked, _end = self.comfy(delay=0.6)
-        with patch.object(comfy_server, "PATIENCE", 0.2):
-            picker = self.open([{"name": "Busy", "address": address}])
-            picker.online = True
-            self.window.go_to_page("prompts")
-            wait_for(lambda: picker.misses == 1)
-            self.assertTrue(picker.online, picker.said)
-            picker.check()
-            wait_for(lambda: picker.online is False)
+        for slow in ({"delay": 0.6}, {"pause": 0.6}):  # no answer in time, and one that is begun but not finished
+            address, _asked, _end = self.comfy(**slow)
+            with self.subTest(slow), patch.object(comfy_server, "PATIENCE", 0.2):
+                picker = self.open([{"name": "Busy", "address": address}])
+                picker.online = True
+                self.window.go_to_page("prompts")
+                wait_for(lambda: picker.misses == 1)
+                self.assertTrue(picker.online, picker.said)
+                picker.check()
+                wait_for(lambda: picker.online is False)
+                self.assertEqual(picker.said, comfy_server.NO_ANSWER)
 
     def test_something_else_answers(self):
         for answer, status in (("<html>", 200), ("[]", 200), ('{"system": 5}', 200), ("no", 404), ("", 401)):

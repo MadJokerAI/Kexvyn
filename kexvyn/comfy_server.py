@@ -51,10 +51,12 @@ def ask_server(manager, address, done):
                 done(False, "Something answers there, but it isn't ComfyUI.", True)
             else:
                 done(True, f"Online: ComfyUI {version}".rstrip(), True)
+        elif error in (kinds.OperationCanceledError, kinds.TimeoutError):  # too slow, also when its answer had begun
+            done(False, NO_ANSWER, False)
         elif reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute):
             done(False, "Something answers there, but it isn't ComfyUI, or it asks for a password.", True)
         else:
-            done(False, NO_ANSWER, error not in (kinds.OperationCanceledError, kinds.TimeoutError))
+            done(False, NO_ANSWER, True)
     reply.finished.connect(finished)
     return reply
 
