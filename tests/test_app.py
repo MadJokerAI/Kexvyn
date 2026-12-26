@@ -4921,6 +4921,16 @@ class AppTest(unittest.TestCase):
             return projects.load(folder).notes
         self.click(ui.projectsPageButton)
         self.assertEqual(page.current().name, "Two")
+        # the details on the right: its name and its files, also one that is gone
+        files = page.ui.projectFilesList
+        shown = lambda: [files.item(row).text() for row in range(files.count())]
+        self.assertEqual((page.ui.projectNameLabel.text(), shown()), ("Two", ["a.mp4", "b.mp4", "c.mp4"]))
+        page.current().content["rows"][1]["file"] = str(self.dir / "gone.mp4")
+        page.show_files(page.current())
+        self.assertEqual(shown(), ["a.mp4", "gone.mp4 (not found)", "c.mp4"])
+        page.ui.projectsList.setCurrentRow(1)
+        self.assertEqual((page.ui.projectNameLabel.text(), shown()), ("One", ["a.mp4", "b.mp4", "c.mp4"]))
+        page.ui.projectsList.setCurrentRow(0)
         QTest.keyClicks(box, "Shorter end")
         self.assertEqual(kept(two), "")  # after a short pause
         wait_for(lambda: kept(two) == "Shorter end")

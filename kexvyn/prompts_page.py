@@ -8,7 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHeaderView, QListView,
                                QListWidgetItem, QMenu, QMessageBox, QTableWidgetItem, QToolTip)
@@ -17,7 +17,7 @@ from . import comfy, comfy_server, gallery, highlight, menus, notes, prompts, th
 from .add_window import CategoryWindow
 from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList  # noqa: F401
 from .find import FindBar, TextFinder
-from .gallery import NO_CATEGORY, TRASH_NAME, is_video, same, trash_file, untrash_file
+from .gallery import NO_CATEGORY, TRASH_NAME, is_image, is_video, same, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
 from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
@@ -62,7 +62,6 @@ class PromptsPage(CategoryList, QObject):
         cards.setResizeMode(QListView.ResizeMode.Adjust)
         cards.setSpacing(6)
         cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
-        ui.promptsFolderLabel.installEventFilter(self)  # its text follows its width
         files.setWrapping(False)  # one row that scrolls sideways
         files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
 
@@ -89,6 +88,8 @@ class PromptsPage(CategoryList, QObject):
         cards.currentItemChanged.connect(lambda *_: self.show_prompt())
         self.set_up_categories(ui.promptCategoriesTree, ui.newPromptCategoryButton, ui.newPromptSubcategoryButton,
                                ui.renamePromptCategoryButton, ui.deletePromptCategoryButton)
+        for check in (ui.promptImagesCheck, ui.promptVideosCheck, ui.promptAllFilesCheck):
+            check.clicked.connect(lambda _on, check=check: self.kind_clicked(check))
         ui.promptCategoryCombo.activated.connect(self.category_picked)
         ui.promptSubcategoryCombo.activated.connect(self.subcategory_picked)
         self.search_bar.changed.connect(self.find_changed)
@@ -97,7 +98,6 @@ class PromptsPage(CategoryList, QObject):
         ui.newPromptButton.clicked.connect(self.new)
         ui.promptDeleteButton.clicked.connect(self.delete)
         ui.promptUndoButton.clicked.connect(self.undo_delete)
-        ui.promptsFolderButton.clicked.connect(lambda: self.choose_folder())
         ui.addPromptFileButton.clicked.connect(self.pick_files)
         ui.openPromptFileButton.clicked.connect(self.open_file)
         ui.showPromptFileButton.clicked.connect(lambda: self.file_path() and show_in_folder(self.file_path()))
@@ -172,7 +172,7 @@ class PromptsPage(CategoryList, QObject):
                           parent=self.window_used())
         box.setInformativeText(
             f"In Documents, they get a folder of their own:\n{place}\n\n"
-            "You can change it later on the Prompts page or in Settings, under Folders.")
+            "You can change it later in Settings, under Folders.")
         documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)  # asked again the next time
@@ -188,6 +188,7 @@ class PromptsPage(CategoryList, QObject):
         return {"prompts_folder": self.chosen, "prompts_split": self.widths, "prompt_category": self.last_place[0],
                 "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share,
                 "prompts_settings_open": self.settings_open,
+                "prompts_images": self.ui.promptImagesCheck.isChecked(), "prompts_videos": self.ui.promptVideosCheck.isChecked(),
                 "comfy_on": self.comfy_on, "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen}
 
     def restore(self, data):
@@ -195,6 +196,7 @@ class PromptsPage(CategoryList, QObject):
         self.comfy.show(comfy_server.tidy(data.get("comfy_servers")), data.get("comfy_server"))
         self.show_comfy(data.get("comfy_on") is True)
         self.open_settings(data.get("prompts_settings_open") is True)
+        self.set_kinds(data.get("prompts_images") is True, data.get("prompts_videos") is True)
         split = data.get("prompts_split")
         if isinstance(split, str):
             self.widths = split
@@ -223,7 +225,9 @@ class PromptsPage(CategoryList, QObject):
 
     # ----- the cards
     def say(self, text):
+        """What happened, under the cards. Without a text the cards get its room."""
         self.ui.promptsStatusLabel.setText(text)
+        self.ui.promptsStatusLabel.setVisible(bool(text))
 
     def shown(self):
         """The page came into view: read the prompts again. The very first time, ask where they go."""
@@ -246,17 +250,29 @@ class PromptsPage(CategoryList, QObject):
         if recovered:
             self.say(f"Recovered {len(recovered)} with a missing or damaged prompt file. Nothing was deleted.")
         self.categories = prompts.categories(self.chosen, self.prompts) if self.chosen else {}
-        self.ui.promptsFolderLabel.setToolTip(self.chosen)
-        self.show_folder()
         self.fill(keep, always=True)  # typing may have taken the open prompt out of the search, but it stays open
 
-    def show_folder(self):
-        """Where the prompts are saved. A long folder is shortened in the middle to the room there is."""
-        where = self.ui.promptsFolderLabel
-        measure = where.fontMetrics()
-        room = where.width() - measure.horizontalAdvance("Saved in ")
-        where.setText("Saved in " + measure.elidedText(self.chosen, Qt.TextElideMode.ElideMiddle, room)
-                      if self.chosen else "You choose the folder with your first prompt.")
+    # ----- Images, Videos and All files, over the categories
+    def set_kinds(self, images, videos):
+        """Tick the boxes. Without Images and Videos, All files is ticked."""
+        ui = self.ui
+        ui.promptImagesCheck.setChecked(images)
+        ui.promptVideosCheck.setChecked(videos)
+        ui.promptAllFilesCheck.setChecked(not images and not videos)
+
+    def kind_clicked(self, check):
+        """All files unticks the other two, and they untick All files."""
+        ui = self.ui
+        every = check is ui.promptAllFilesCheck
+        self.set_kinds(not every and ui.promptImagesCheck.isChecked(), not every and ui.promptVideosCheck.isChecked())
+        self.changed.emit()
+        self.fill()
+
+    def of_kind(self, prompt):
+        """Whether it has a file of a kind that is ticked. All files: every prompt, also one without files."""
+        ui = self.ui
+        return (ui.promptAllFilesCheck.isChecked() or ui.promptImagesCheck.isChecked() and any(map(is_image, prompt.files))
+                or ui.promptVideosCheck.isChecked() and any(map(is_video, prompt.files)))
 
     def fill(self, keep=None, always=False):
         """Show the prompts of the chosen category that fit the search. keep: the folder of the one to select, or else
@@ -264,7 +280,7 @@ class PromptsPage(CategoryList, QObject):
         ui, cards = self.ui, self.ui.promptsList
         keep = str(keep or (self.prompt.folder if self.prompt else ""))
         self.fill_categories()
-        shown = [prompt for prompt in self.prompts if prompt.matches(self.words) and self.in_view(prompt)
+        shown = [prompt for prompt in self.prompts if prompt.matches(self.words) and self.in_view(prompt) and self.of_kind(prompt)
                  or always and str(prompt.folder) == keep]
         cards.blockSignals(True)  # the shown prompt changes once, below, not for every card
         cards.clear()
@@ -281,7 +297,8 @@ class PromptsPage(CategoryList, QObject):
         cards.setVisible(bool(shown))
         ui.promptsEmptyLabel.setVisible(not shown)
         ui.promptsEmptyLabel.setText("No prompts yet. Click New prompt, or drop a picture here" if not self.prompts else
-                                     "No prompts found" if self.words else "No prompts in this category")
+                                     "No prompts found" if self.words else "No prompts in this category" if
+                                     ui.promptAllFilesCheck.isChecked() else "No prompts with these files in this category")
         self.show_prompt()
 
     def name_card(self, item, prompt):
@@ -297,6 +314,7 @@ class PromptsPage(CategoryList, QObject):
         if not self.ask_where():
             return None
         self.search_bar.close()  # or the new prompt could be hidden by the search
+        self.set_kinds(False, False)  # or by Images and Videos
         try:
             prompt = prompts.new_prompt(self.chosen)
             if self.view and self.view[0]:  # made while looking at a category: it goes there
@@ -356,6 +374,7 @@ class PromptsPage(CategoryList, QObject):
             QApplication.restoreOverrideCursor()
         if made:
             self.search_bar.close()
+            self.set_kinds(False, False)
             self.view = self.view_before = None  # All, so the new one is seen when the page is opened
             newest = list(made.values())[-1]
             self.reload(newest.folder)
@@ -409,6 +428,7 @@ class PromptsPage(CategoryList, QObject):
             return
         self.say(f"Put “{name[:40]}” back" + ("" if back.parent == Path(self.chosen) else " in its old folder"))
         self.search_bar.close()
+        self.set_kinds(False, False)
         prompt = prompts.load(back)
         if prompt and not self.in_view(prompt):
             self.view = None  # All, so it is seen
@@ -418,6 +438,9 @@ class PromptsPage(CategoryList, QObject):
     # ----- categories: the tree itself is category_list.py
     def listed(self):
         return self.prompts
+
+    def counted(self, prompt):
+        return self.of_kind(prompt)
 
     def category_root(self):
         return self.chosen
@@ -457,11 +480,7 @@ class PromptsPage(CategoryList, QObject):
             return
         self.move_item((parent, name) if parent else (name, ""), follow=True)
 
-    def eventFilter(self, watched, event):
-        if watched is self.ui.promptsFolderLabel:
-            if event.type() == QEvent.Type.Resize:
-                self.show_folder()
-            return False
+    def eventFilter(self, _watched, event):
         return self.card_over_tree(event)
 
     # ----- the prompt shown

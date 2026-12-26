@@ -150,7 +150,7 @@ class ProjectBar(QObject):
         box = QMessageBox(QMessageBox.Icon.Question, "Projects", "Where should your projects be saved?", parent=self.ui)
         box.setInformativeText(
             f"In Documents, they get a folder of their own:\n{place}\n\n"
-            "You can change it later on the Projects page or in Settings, under Folders.")
+            "You can change it later in Settings, under Folders.")
         documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)  # asked again the next time

@@ -302,7 +302,7 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual(again.ui.promptsList.count(), 2)
         old, self.root = self.root, self.dir / "other"
         self.root.mkdir()
-        self.click(self.ui.promptsFolderButton)
+        self.page.choose_folder()  # from Settings, under Folders
         self.assertEqual((self.page.chosen, self.cards(), len(prompts.load_all(old))), (str(self.root), [], 2))
 
     def test_prompts_never_mix_with_other_folders(self):
@@ -916,6 +916,34 @@ class PromptsTest(unittest.TestCase):
             self.page.shown()
             self.assertEqual(self.categories()[2], "Places (1)")
             self.assertEqual(self.categories()[3:], ["- Sea (0)"] if isinstance(strange, dict) and strange["Places"] != 5 else [])
+
+    def test_show_images_videos_or_all_files(self):
+        self.page.shown()
+        for title, files in (("None", []), ("Picture", ["a.png"]), ("Clip", ["b.mp4"]), ("Both", ["c.png", "d.mp4"])):
+            prompt = prompts.new_prompt(self.root)
+            prompt.title, prompt.files = title, files
+            prompt.save()
+        self.page.reload()
+        images, videos, every = self.ui.promptImagesCheck, self.ui.promptVideosCheck, self.ui.promptAllFilesCheck
+        ticks = lambda: (images.isChecked(), videos.isChecked(), every.isChecked())
+        self.assertEqual((ticks(), len(self.cards())), ((False, False, True), 4))
+        images.click()
+        self.assertEqual((ticks(), set(self.cards())), ((True, False, False), {"Picture", "Both"}))
+        self.assertEqual(self.ui.promptCategoriesTree.topLevelItem(0).text(0), "All (2)")
+        videos.click()
+        self.assertEqual((ticks(), set(self.cards())), ((True, True, False), {"Picture", "Clip", "Both"}))
+        images.click()
+        self.assertEqual(set(self.cards()), {"Clip", "Both"})
+        again = prompts_page.PromptsPage(self.parent)  # remembered
+        again.restore(self.page.save())
+        self.assertEqual((again.ui.promptVideosCheck.isChecked(), again.ui.promptAllFilesCheck.isChecked()), (True, False))
+        videos.click()  # none left: All files again
+        self.assertEqual((ticks(), len(self.cards())), ((False, False, True), 4))
+        every.click()  # it can't be unticked by itself
+        self.assertEqual(ticks(), (False, False, True))
+        images.click()
+        self.page.new()  # a new prompt has no files, and must be seen
+        self.assertEqual((ticks(), len(self.cards())), ((False, False, True), 5))
 
     def test_search(self):
         self.three()

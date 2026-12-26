@@ -11,7 +11,7 @@ from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QInputDialog, QListView, QListWidgetItem, QMessageBox
 
-from . import category_list, gallery, highlight, projects
+from . import category_list, gallery, highlight, projects, theme
 from .category_list import CategoryList
 from .find import FindBar, TextFinder
 from .gallery import TRASH_NAME, trash_file, untrash_file
@@ -95,19 +95,23 @@ class ProjectsPage(CategoryList, QObject):
         ui.projectUndoButton.clicked.connect(self.undo_delete)
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        ui.projectsFolderButton.clicked.connect(lambda: self.bar.choose_folder())
         for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
             QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
         bar.changed.connect(self.reload)
-        bar.said.connect(ui.projectsStatusLabel.setText)
+        bar.said.connect(self.show_status)
         self.show_buttons()
 
     def shown(self):
         """The page came into view: read the projects again. The very first time, ask where they go."""
-        self.ui.projectsStatusLabel.setText("")
+        self.show_status("")
         self.reload()
         if not self.bar.chosen:
             self.bar.ask_where()
+
+    def show_status(self, text):
+        """What happened, under the cards. Without a text the cards get its room."""
+        self.ui.projectsStatusLabel.setText(text)
+        self.ui.projectsStatusLabel.setVisible(bool(text))
 
     # ----- remembered between runs
     def save(self):
@@ -135,10 +139,6 @@ class ProjectsPage(CategoryList, QObject):
             self.view = self.view_before = None  # or the one asked for would be hidden
             self.find.close()
         self.fill(keep)
-        where = self.ui.projectsFolderLabel  # a long folder is shortened in the middle, or it would widen the window
-        where.setText("Saved in " + where.fontMetrics().elidedText(self.bar.chosen, Qt.TextElideMode.ElideMiddle, 500)
-                      if self.bar.chosen else "You choose the folder when you save your first project.")
-        where.setToolTip(self.bar.chosen)
 
     def fill(self, keep=None):
         """Show the projects of the chosen category that fit the search."""
@@ -164,7 +164,6 @@ class ProjectsPage(CategoryList, QObject):
             cards.setCurrentRow(0)
         cards.blockSignals(False)
         cards.setVisible(bool(shown))
-        self.ui.projectNotesEdit.setVisible(bool(shown))
         empty = self.ui.projectsEmptyLabel
         empty.setVisible(not shown)
         empty.setText("No projects yet. On the Video page, choose Merge / Edit, add some clips and click Save project…"
@@ -247,19 +246,35 @@ class ProjectsPage(CategoryList, QObject):
     def show_buttons(self):
         ui, project = self.ui, self.current()
         free = not self.bar.busy
+        if project is None or project is not self.noted:
+            self.show_files(project)
         self.show_notes(project)
+        ui.projectNotesEdit.setEnabled(project is not None)
         ui.projectNotesEdit.setReadOnly(not free)  # project.json is being written in the background
         for button in (ui.projectOpenButton, ui.projectRenameButton, ui.projectDuplicateButton, ui.projectDeleteButton):
             button.setEnabled(project is not None and free)
         ui.projectGalleryButton.setEnabled(project is not None and free and bool(self.bar.window.gallery.folders))
         ui.projectFolderButton.setEnabled(project is not None)
         ui.projectCopiesButton.setEnabled(project is not None and free and not project.copies)
-        ui.projectsFolderButton.setEnabled(free)
         self.enable_category_buttons()
         ui.projectUndoButton.setVisible(bool(self.deleted))
         ui.projectUndoButton.setEnabled(free)
 
-    # ----- the notes of the selected project
+    # ----- the details on the right: the files and the notes of the selected project
+    def show_files(self, project):
+        """Its name, and every clip, music and logo it uses, each once."""
+        ui, files = self.ui, projects.files_of(project.content) if project else []
+        ui.projectNameLabel.setText(project.name if project else "No project selected")
+        ui.projectFilesLabel.setText(f"Files ({len(files)})" if files else "Files")
+        ui.projectFilesList.clear()
+        for path in files:
+            there = Path(path).is_file()
+            item = QListWidgetItem(Path(path).name + ("" if there else " (not found)"))
+            item.setToolTip(path if there else f"{path}\nIt is no longer there. Open the project to say where it is now")
+            if not there:
+                item.setForeground(theme.color(theme.OFF))
+            ui.projectFilesList.addItem(item)
+
     def show_notes(self, project):
         self.save_notes()  # of the one shown until now
         self.noted = project

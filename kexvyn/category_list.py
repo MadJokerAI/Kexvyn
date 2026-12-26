@@ -138,6 +138,10 @@ class CategoryList:
         """True while nothing may be changed in the items' folder."""
         return False
 
+    def counted(self, _item):
+        """Whether the tree counts this item. A page that filters its cards in another way too says so here."""
+        return True
+
     def in_view(self, item):
         if self.view is None:
             return True
@@ -152,7 +156,7 @@ class CategoryList:
     def fill_categories(self):
         """The tree, with how many items each line has."""
         tree = self.tree
-        found = [item for item in self.listed() if item.matches(self.words)]
+        found = [item for item in self.listed() if item.matches(self.words) and self.counted(item)]
         if self.view and self.view[0]:  # it may be renamed or gone
             self.view = self.there_now(self.view)
             if not self.view[0]:
