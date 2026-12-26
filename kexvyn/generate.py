@@ -1,0 +1,222 @@
+"""Generate again: a window with a file's prompts and seed, which sends its workflow back to ComfyUI with your changes.
+
+The file itself is only read. ComfyUI makes a new one and saves it where it always does.
+"""
+import json
+import random
+from pathlib import Path
+
+import shiboken6
+from PySide6.QtCore import QObject, QRegularExpression, Qt, QUrl, Signal
+from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
+
+from . import comfy, comfy_boxes, comfy_server
+from .widgets import load_ui
+
+NEW, SAME, OWN = range(3)  # the lines of the seed's dropdown
+LARGEST_NEW = 2 ** 32 - 1  # some nodes take no larger seed
+LARGEST = 2 ** 64 - 1  # ComfyUI's own limit
+PATIENCE = 30  # seconds: ComfyUI looks through the whole workflow before it answers
+MANY = 4  # so many of ComfyUI's complaints are shown
+
+
+def complaints(answer):
+    """What ComfyUI says is wrong with a workflow, as lines of text."""
+    lines = []
+    nodes = answer.get("node_errors")
+    for node in nodes.values() if isinstance(nodes, dict) else []:
+        for error in node.get("errors") or []:
+            words = [str(error.get(key) or "").strip() for key in ("message", "details")]
+            lines.append(f"{node.get('class_type')}: " + ": ".join(word for word in words if word))
+    error = answer.get("error")
+    if not lines and error:
+        lines.append(str(error.get("message") or error) if isinstance(error, dict) else str(error))
+    lines = list(dict.fromkeys(lines))
+    return "\n".join(lines[:MANY] + ([f"and {len(lines) - MANY} more"] if len(lines) > MANY else []))
+
+
+def send(manager, address, graphs, done):
+    """Put a workflow in ComfyUI's queue. done(whether it was taken, what ComfyUI said about it) is called later."""
+    body = {"prompt": graphs["prompt"]}
+    if graphs.get("workflow"):  # goes into the new file, as when ComfyUI's own page sends it
+        body["extra_data"] = {"extra_pnginfo": {"workflow": graphs["workflow"]}}
+    request = QNetworkRequest(QUrl(address + "prompt"))
+    request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
+    request.setTransferTimeout(int(PATIENCE * 1000))
+    reply = manager.post(request, json.dumps(body).encode())
+
+    def finished():
+        reply.deleteLater()
+        status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+        kinds = QNetworkReply.NetworkError
+        try:
+            answer = json.loads(bytes(reply.readAll().data()))
+            said = complaints(answer)
+        except (ValueError, AttributeError, TypeError):
+            answer, said = {}, ""
+        if reply.error() == kinds.NoError and "prompt_id" in answer:
+            done(True, said)
+        elif said:
+            done(False, f"ComfyUI didn't take it:\n{said}")
+        elif status:
+            done(False, f"It wasn't taken (answer {status}). Is this address ComfyUI's?")
+        elif reply.error() == kinds.ConnectionRefusedError:
+            done(False, comfy_server.NO_ANSWER)
+        else:  # it may have arrived
+            done(False, "No answer. Look in ComfyUI's queue before you send it again: it may be there.")
+    reply.finished.connect(finished)
+
+
+class GenerateWindow(QObject):
+    """One window, for one file. It stays open after sending, so another version can be sent."""
+
+    def __init__(self, parent, path, graphs, manager):
+        self.ui = ui = load_ui("generate.ui", parent)
+        super().__init__(ui)
+        self.path, self.graphs, self.manager = path, graphs, manager
+        self.positive, self.negative, self.seed = comfy_boxes.find(graphs["prompt"])
+        self.sent = None  # the prompts and seed that were sent last, and where to
+        self.sending = False
+        ui.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        ui.generateFileLabel.setText(Path(path).name)
+        for box, view, note in ((self.positive, ui.generatePositiveEdit, ui.generatePositiveNote),
+                                (self.negative, ui.generateNegativeEdit, ui.generateNegativeNote)):
+            view.setPlainText(box.value)
+            view.setReadOnly(not box.places)
+            view.setTabChangesFocus(True)
+            note.setText(box.problem)
+            note.setVisible(bool(box.problem))
+            view.setVisible(bool(box.places or box.value))
+        ui.generateSeedCombo.addItems(["New", "Same", "My own"])
+        ui.generateSeedEdit.setValidator(QRegularExpressionValidator(QRegularExpression("[0-9]{1,20}"), self))
+        ui.generateSeedCombo.currentIndexChanged.connect(self.show_seed)
+        self.picker = comfy_server.ServerPicker(ui.generateComfyCombo, ui.generateStatusButton)
+        self.picker.known.connect(self.show_button)
+        ui.generateSeedEdit.textChanged.connect(self.show_button)
+        ui.generateButton.clicked.connect(self.generate)
+        ui.generateCloseButton.clicked.connect(ui.close)
+        ui.finished.connect(self.picker.stop)
+        self.show_seed()
+
+    def show_seed(self, *_):
+        ui, choice = self.ui, self.ui.generateSeedCombo.currentIndex()
+        ui.generateSeedCombo.setEnabled(bool(self.seed.places))
+        ui.generateSeedEdit.setEnabled(bool(self.seed.places) and choice == OWN)
+        ui.generateSeedEdit.setPlaceholderText(self.seed.problem or ("A new number each time" if choice == NEW else ""))
+        if not self.seed.places or choice == NEW:
+            ui.generateSeedEdit.clear()
+        elif choice == SAME or not ui.generateSeedEdit.text():
+            ui.generateSeedEdit.setText(str(self.seed.value))
+        if choice == OWN and ui.generateSeedEdit.isEnabled():
+            ui.generateSeedEdit.setFocus()
+            ui.generateSeedEdit.selectAll()
+        self.show_button()
+
+    def typed_seed(self):
+        """The seed to send, None when the number typed can't be one."""
+        choice, typed = self.ui.generateSeedCombo.currentIndex(), self.ui.generateSeedEdit.text()
+        if not self.seed.places or choice == SAME:
+            return self.seed.value
+        if choice == NEW:
+            return random.randint(0, LARGEST_NEW)
+        return int(typed) if typed.isdigit() and int(typed) <= LARGEST else None
+
+    def show_button(self, *_):
+        ui = self.ui
+        seed_fits = not self.seed.places or self.typed_seed() is not None
+        ui.generateButton.setEnabled(self.picker.online is True and not self.sending and seed_fits)
+        ui.generateButton.setToolTip(
+            "Wait for ComfyUI's answer" if self.sending else "This number is too large for a seed, or there is none"
+            if not seed_fits else "Send it to ComfyUI, which makes a new file. This one is not changed"
+            if self.picker.online else "The chosen ComfyUI isn't online. Point at the monitor to see more")
+
+    def say(self, text):
+        self.ui.generateMessage.setText(text)
+
+    def generate(self):
+        texts = [box.value if not box.places or view.toPlainText() == box.value else view.toPlainText()
+                 for box, view in ((self.positive, self.ui.generatePositiveEdit),
+                                   (self.negative, self.ui.generateNegativeEdit))]
+        seed, server = self.typed_seed(), self.picker.chosen
+        wanted = (*texts, seed)
+        if wanted == (self.positive.value, self.negative.value, self.seed.value) or self.sent == (wanted, server):
+            self.say("Nothing is different from " + ("what you sent last" if self.sent == (wanted, server) else "this file")
+                     + ", so ComfyUI would have nothing new to make. Change a prompt or the seed.")
+            return
+        changes = [(box, new) for box, new in zip((self.positive, self.negative, self.seed), wanted)
+                   if box.places and new != box.value]
+        graphs, follows = comfy_boxes.fill(self.graphs, changes)
+        self.sending = True
+        self.show_button()
+        self.say(f"Sending to {server['name']}…")
+
+        def done(taken, said):
+            if not shiboken6.isValid(self.ui):
+                return  # closed in the meantime
+            self.sending = False
+            if taken:
+                self.sent = (wanted, server)
+                lines = [f"Sent to {server['name']}" + (f", with seed {seed}." if self.seed.places else ".")
+                         + " The new file shows on the Feed if the Feed watches ComfyUI's output folder."]
+                if said:
+                    lines.append(f"ComfyUI can't run all of it:\n{said}")
+                if not follows:
+                    lines.append("The workflow drawing in the new file may still show the old text or seed.")
+                said = "\n".join(lines)
+            self.say(said)
+            self.show_button()
+        send(self.manager, server["address"], graphs, done)
+
+
+class Generator(QObject):
+    """Opens the windows, and keeps their ComfyUI dropdowns the same as the one on the Prompts page."""
+
+    def __init__(self, parent, picker):
+        super().__init__(parent)
+        self.parent_ui, self.picker = parent, picker  # picker: the Prompts page's
+        self.manager = comfy_server.new_manager(self)  # not the window's: closing that doesn't stop what is being sent
+        self.windows = []
+
+    def open(self, path):
+        """The window for this file. Returns "" or why there is none."""
+        self.windows = [window for window in self.windows if shiboken6.isValid(window.ui)]
+        window = next((window for window in self.windows if window.path == path and window.ui.isVisible()), None)
+        if window is None:
+            try:
+                graphs = comfy.read_all(path)[3]
+            except OSError as exc:
+                return f"Couldn't read {Path(path).name}: {exc.strerror or exc}"
+            if "prompt" not in graphs:
+                return f"There is no ComfyUI workflow in {Path(path).name} that can be sent again."
+            window = GenerateWindow(self.parent_ui, path, graphs, self.manager)
+            window.picker.show(self.picker.servers, self.picker.chosen)
+            window.picker.addressesWanted.connect(self.picker.addressesWanted)
+            window.picker.changed.connect(lambda: self.chosen_in(window))
+            self.windows.append(window)
+        window.ui.show()
+        window.ui.raise_()
+        window.ui.activateWindow()
+        return ""
+
+    def chosen_in(self, window):
+        """Another ComfyUI was chosen in a window: the Prompts page takes it over, and remembers it."""
+        self.picker.show(self.picker.servers, window.picker.chosen)
+        self.picker.changed.emit()
+
+    def follow(self):
+        """The list or the choice was changed on the Prompts page or in Settings."""
+        for window in self.windows:
+            if shiboken6.isValid(window.ui):
+                window.picker.show(self.picker.servers, self.picker.chosen)
+
+    def redraw(self):
+        """After a change of theme."""
+        for window in self.windows:
+            if shiboken6.isValid(window.ui):
+                window.picker.show_state()
+
+    def shut_down(self):
+        for window in self.windows:
+            if shiboken6.isValid(window.ui):
+                window.ui.close()

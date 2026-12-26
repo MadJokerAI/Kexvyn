@@ -73,6 +73,7 @@ class PromptsPage(CategoryList, QObject):
 
         self.comfy = comfy_server.ServerPicker(ui.comfyCombo, ui.comfyStatusButton)
         self.comfy.changed.connect(self.changed)
+        self.show_comfy(False)  # until it is turned on in Settings
         self.boxes = (ui.promptTitleEdit, ui.promptPositiveEdit, ui.promptNegativeEdit)
         self.search_bar = FindBar(ui, "prompts", self)  # the search row, as in the Gallery
         self.finder = TextFinder([ui.promptPositiveEdit, ui.promptNegativeEdit], each_word=True)
@@ -185,11 +186,12 @@ class PromptsPage(CategoryList, QObject):
         return {"prompts_folder": self.chosen, "prompts_split": self.widths, "prompt_category": self.last_place[0],
                 "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share,
                 "prompts_settings_open": self.settings_open,
-                "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen}
+                "comfy_on": self.comfy_on, "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen}
 
     def restore(self, data):
         self.divider.set_share(data.get("prompts_prompt_split"))
         self.comfy.show(comfy_server.tidy(data.get("comfy_servers")), data.get("comfy_server"))
+        self.show_comfy(data.get("comfy_on") is True)
         self.open_settings(data.get("prompts_settings_open") is True)
         split = data.get("prompts_split")
         if isinstance(split, str):
@@ -201,10 +203,18 @@ class PromptsPage(CategoryList, QObject):
         if all(isinstance(name, str) for name in last):
             self.last_place = last
 
+    def show_comfy(self, on):
+        """Connect to ComfyUI, from Settings. Off: the dropdown and the monitor are hidden, and hidden they ask nothing."""
+        self.comfy_on = on
+        self.ui.comfyCombo.setVisible(on)
+        self.ui.comfyStatusButton.setVisible(on)
+        if not on:
+            self.comfy.stop()
+
     def set_servers(self, servers):
         """The list of ComfyUI addresses was changed in Settings."""
         self.comfy.show(servers, self.comfy.chosen)
-        self.changed.emit()
+        self.comfy.changed.emit()
 
     # ----- the cards
     def say(self, text):

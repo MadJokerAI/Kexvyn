@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>GenerateDialog</class>
+ <widget class="QDialog" name="GenerateDialog">
+  <property name="windowTitle"><string>Generate again</string></property>
+  <property name="geometry"><rect><x>0</x><y>0</y><width>620</width><height>560</height></rect></property>
+  <property name="minimumSize"><size><width>520</width><height>420</height></size></property>
+  <property name="styleSheet">
+   <string>QPushButton#generateButton:enabled { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }
+QLabel#generatePositiveLabel { color: #4ade80; }
+QLabel#generateNegativeLabel { color: #f87171; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="generateLayout" stretch="0,0,3,0,0,1,0,0,0,0">
+   <property name="spacing"><number>8</number></property>
+   <property name="leftMargin"><number>18</number></property><property name="topMargin"><number>18</number></property><property name="rightMargin"><number>18</number></property><property name="bottomMargin"><number>18</number></property>
+   <item>
+    <widget class="QLabel" name="generateFileLabel">
+     <property name="text"><string></string></property>
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="generatePositiveLabel">
+     <property name="text"><string>Positive prompt</string></property>
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPlainTextEdit" name="generatePositiveEdit">
+     <property name="minimumSize"><size><width>0</width><height>90</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="generatePositiveNote">
+     <property name="text"><string></string></property>
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="generateNegativeLabel">
+     <property name="text"><string>Negative prompt</string></property>
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPlainTextEdit" name="generateNegativeEdit">
+     <property name="minimumSize"><size><width>0</width><height>50</height></size></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="generateNegativeNote">
+     <property name="text"><string></string></property>
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="generateRow">
+     <property name="spacing"><number>8</number></property>
+     <item><widget class="QLabel" name="generateSeedLabel"><property name="text"><string>Seed</string></property></widget></item>
+     <item><widget class="QComboBox" name="generateSeedCombo"><property name="minimumSize"><size><width>100</width><height>32</height></size></property><property name="toolTip"><string>New: another picture or clip from the same prompt. Same: only what you change in the prompts makes a difference</string></property></widget></item>
+     <item><widget class="QLineEdit" name="generateSeedEdit"><property name="minimumSize"><size><width>190</width><height>32</height></size></property></widget></item>
+     <item><spacer name="generateRowGap"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property></spacer></item>
+     <item><widget class="QPushButton" name="generateStatusButton"><property name="text"><string></string></property><property name="minimumSize"><size><width>34</width><height>32</height></size></property><property name="maximumSize"><size><width>34</width><height>32</height></size></property><property name="autoDefault"><bool>false</bool></property></widget></item>
+     <item><widget class="QComboBox" name="generateComfyCombo"><property name="minimumSize"><size><width>150</width><height>32</height></size></property><property name="placeholderText"><string>No ComfyUI</string></property></widget></item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="generateMessage">
+     <property name="text"><string></string></property>
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="textInteractionFlags"><set>Qt::TextInteractionFlag::TextSelectableByMouse</set></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="generateButtons">
+     <item><spacer name="generateButtonsGap"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property></spacer></item>
+     <item><widget class="QPushButton" name="generateCloseButton"><property name="text"><string>Close</string></property><property name="minimumSize"><size><width>90</width><height>32</height></size></property><property name="autoDefault"><bool>false</bool></property></widget></item>
+     <item><widget class="QPushButton" name="generateButton"><property name="text"><string>Generate</string></property><property name="minimumSize"><size><width>110</width><height>32</height></size></property><property name="autoDefault"><bool>false</bool></property></widget></item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+</ui>

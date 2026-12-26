@@ -2506,6 +2506,23 @@ QLabel:disabled { color: #6b7280; }</string>
          <property name="spacing"><number>12</number></property>
          <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>4</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
          <item>
+          <widget class="QCheckBox" name="comfyOnCheck">
+           <property name="text"><string>Connect to ComfyUI (experimental)</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="comfyOnHint">
+           <property name="text"><string>Adds Generate again to the Feed, which sends a file's workflow back to ComfyUI with your changes, and shows on the Prompts page whether ComfyUI is online. It may not work with every workflow. While this is off, Kexvyn never contacts ComfyUI.</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+           <property name="muted" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QWidget" name="comfyAddresses">
+        <layout class="QVBoxLayout" name="comfyAddressesLayout">
+         <property name="spacing"><number>12</number></property>
+         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+         <item>
           <widget class="QLabel" name="comfyTitle">
            <property name="text"><string>Your ComfyUI addresses, to choose from on the Prompts page</string></property>
           </widget>
@@ -2594,6 +2611,9 @@ QLabel:disabled { color: #6b7280; }</string>
            <property name="text"><string>While the Prompts page is shown, Kexvyn asks the chosen one every 10 seconds whether it is online. ComfyUI on another computer must be started with --listen.</string></property>
            <property name="wordWrap"><bool>true</bool></property>
            <property name="muted" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+        </layout>
           </widget>
          </item>
          <item>

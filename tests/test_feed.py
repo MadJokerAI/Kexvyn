@@ -2159,7 +2159,7 @@ class FeedTest(unittest.TestCase):
         self.three_files()
         sheet, card = self.feed.sheet, self.f.feedDetailCard
         rows = [["Model", "dreamy"], ["Seed", "1234567890"]]
-        with patch.object(feed_page.comfy, "read", lambda _path: ("a red fox", "blurry", rows)):
+        with patch.object(feed_page.comfy, "read_all", lambda _path: ("a red fox", "blurry", rows, {})):
             self.select("a.png")
             self.feed.show_details()
         QTest.qWait(50)

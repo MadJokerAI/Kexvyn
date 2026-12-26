@@ -77,7 +77,7 @@ class ComfyServerTest(unittest.TestCase):
         if servers is not None:
             prompts_folder = self.state.parent / "Prompts"  # or the page asks for one when it is opened
             prompts_folder.mkdir(exist_ok=True)
-            self.state.write_text(json.dumps({"comfy_servers": servers, "comfy_server": chosen,
+            self.state.write_text(json.dumps({"comfy_on": True, "comfy_servers": servers, "comfy_server": chosen,
                                               "prompts_folder": str(prompts_folder)}), encoding="utf-8")
         self.window = kexvyn_app.MainWindow(self.state)
         self.window.ui.show()
@@ -120,6 +120,35 @@ class ComfyServerTest(unittest.TestCase):
         self.window.go_to_page("video")
         self.assertFalse(picker.timer.isActive())
 
+    def test_off_until_it_is_turned_on(self):
+        address, asked, _end = self.comfy()
+        servers = [{"name": "Here", "address": address}]
+        self.open(servers)
+        self.close()  # this saves the settings
+        saved = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertIs(saved.pop("comfy_on"), True)
+        self.state.write_text(json.dumps(saved), encoding="utf-8")  # as for everyone who hasn't chosen
+        self.window = kexvyn_app.MainWindow(self.state)
+        self.window.ui.show()
+        prompts, feed = self.window.prompts, self.window.feed.ui
+        shown = lambda: (prompts.ui.comfyCombo.isHidden(), prompts.ui.comfyStatusButton.isHidden(), feed.feedGenerateButton.isHidden())  # noqa: E731
+        self.window.go_to_page("prompts")
+        self.window.show_comfy_settings()
+        dialog = self.window.settings_dialog
+        self.assertEqual((shown(), dialog.comfyOnCheck.isChecked(), dialog.comfyTestButton.isEnabled()), ((True,) * 3, False, False))
+        QTest.qWait(300)
+        self.assertEqual((asked, prompts.comfy.timer.isActive()), ([], False))  # not contacted
+        dialog.comfyOnCheck.click()
+        wait_for(lambda: prompts.comfy.online)
+        self.assertEqual((shown(), dialog.comfyTestButton.isEnabled(), prompts.comfy.timer.isActive()), ((False,) * 3, True, True))
+        dialog.comfyOnCheck.click()
+        count = len(asked)
+        QTest.qWait(200)
+        self.assertEqual((shown(), len(asked), prompts.comfy.timer.isActive()), ((True,) * 3, count, False))
+        self.assertEqual(prompts.comfy.servers, servers)  # kept
+        self.window.save_state()
+        self.assertIs(json.loads(self.state.read_text(encoding="utf-8"))["comfy_on"], False)
+
     def test_too_slow_once_is_not_offline(self):
         address, _asked, _end = self.comfy(delay=0.6)
         with patch.object(comfy_server, "PATIENCE", 0.2):
@@ -144,6 +173,9 @@ class ComfyServerTest(unittest.TestCase):
     def test_the_list_in_settings_and_the_dropdown(self):
         address, _asked, _end = self.comfy()
         picker = self.open()
+        self.window.show_comfy_settings()
+        self.window.settings_dialog.comfyOnCheck.setChecked(True)
+        self.window.settings_dialog.close()
         combo = self.window.prompts.ui.comfyCombo
         rows = lambda: [combo.itemText(row) for row in range(combo.count())]  # noqa: E731
         self.assertEqual(rows(), ["This PC", "Addresses…"])
@@ -189,6 +221,7 @@ class ComfyServerTest(unittest.TestCase):
             self.assertTrue(dialog.saveButton.isEnabled())
             return 1
         self.window.show_comfy_settings()
+        self.window.settings_dialog.comfyOnCheck.setChecked(True)
         with patch.object(websites.QDialog, "exec", fill):
             self.window.settings_dialog.comfyAddButton.click()
         self.assertEqual(self.window.prompts.comfy.servers[-1], {"name": "Other PC", "address": "http://192.168.10.202:8188/"})

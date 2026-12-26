@@ -68,6 +68,7 @@ def new_manager(parent):
 class ServerPicker(QObject):
     """The dropdown with the names, and the button beside it that shows whether the chosen ComfyUI is online."""
     changed = Signal()  # another one was chosen
+    known = Signal()  # whether it is online was found out, or isn't known any more
     addressesWanted = Signal()  # the last line was picked: open Settings
 
     def __init__(self, combo, button):
@@ -151,8 +152,9 @@ class ServerPicker(QObject):
         else:
             self.button.setToolTip(f"{self.chosen['name']}: {self.said or 'asking…'}\n{self.chosen['address']}\n"
                                    "Click to ask again now")
+        self.known.emit()
 
-    def stop(self):
+    def stop(self, *_):
         """Forget the question that is on its way."""
         reply, self.reply = self.reply, None
         if reply is not None:

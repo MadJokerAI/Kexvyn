@@ -586,6 +586,13 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
         </widget>
        </item>
        <item>
+        <widget class="QPushButton" name="feedGenerateButton">
+         <property name="text"><string>Generate again…</string></property>
+         <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+         <property name="toolTip"><string>Make a new version with ComfyUI: change the prompts or the seed and send it. For one file that has its ComfyUI workflow in it</string></property>
+        </widget>
+       </item>
+       <item>
         <widget class="QPushButton" name="feedQuickClipButton">
          <property name="text"><string>Quick-Clip…</string></property>
          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>

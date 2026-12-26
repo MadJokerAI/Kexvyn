@@ -275,6 +275,7 @@ class TickDelegate(QStyledItemDelegate):
 class FeedPage(QObject):
     changed = Signal()  # something worth remembering
     noteWanted = Signal(list, object)  # files to add to a note, and the button clicked
+    generateWanted = Signal(str)  # a file to make again with ComfyUI
     promptWanted = Signal(list, object)  # files to make new prompts of, on the Prompts page, and the button clicked
     quickClipWanted = Signal(list, object)  # files to save with a preset (Quick-Clip), and the button
     shareWanted = Signal(object, object, object)  # the button for the Share menu, what gives the files, what is told how it goes
@@ -316,6 +317,8 @@ class FeedPage(QObject):
         self.viewer_settings = False  # and its Settings part
         self.viewer_split = None  # and where the line between its prompts was dragged to
         self.viewer_top_bar = True  # its row of buttons at the top is shown
+        self.runs = None  # the file shown, when it can be made again with ComfyUI
+        self.sendable = False  # whether the last file read has the workflow that ComfyUI ran
         self.prompt = (None, "", "", [])  # the last file whose prompt was read: (path, positive, negative, settings)
         self.viewer_side = SIDE_CENTER  # where it opens: one of the SIDE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
@@ -418,6 +421,7 @@ class FeedPage(QObject):
             [str(path) for path in self.chosen()], ui.feedNoteButton))
         ui.feedPromptButton.clicked.connect(lambda: self.chosen() and self.promptWanted.emit(
             [str(path) for path in self.chosen()], ui.feedPromptButton))
+        ui.feedGenerateButton.clicked.connect(lambda: self.can_generate() and self.generateWanted.emit(self.current()))
         ui.feedQuickClipButton.clicked.connect(lambda: self.chosen() and self.quickClipWanted.emit(
             [str(path) for path in self.chosen()], ui.feedQuickClipButton))
         ui.feedShareButton.clicked.connect(lambda: self.share_copy())
@@ -1220,11 +1224,16 @@ class FeedPage(QObject):
         """The selected files (or these) that are in a gallery, as (file, gallery folder, id)."""
         return [(path, *self.known[file_key(path)]) for path in (paths or self.chosen()) if file_key(path) in self.known]
 
+    def can_generate(self):
+        """One file is selected, and the workflow ComfyUI ran is in it. It was looked for when the prompt was read."""
+        return self.chosen() == [self.runs] and self.runs == self.current()
+
     def show_buttons(self):
         ui, chosen = self.ui, self.chosen()
         ui.feedAddButton.setEnabled(bool(chosen))
         ui.feedNoteButton.setEnabled(bool(chosen))
         ui.feedPromptButton.setEnabled(bool(chosen))
+        ui.feedGenerateButton.setEnabled(self.can_generate())
         ui.feedShareButton.setEnabled(bool(chosen))
         ui.feedDeleteButton.setEnabled(bool(chosen))
         many = len(chosen) > 1
@@ -1281,6 +1290,8 @@ class FeedPage(QObject):
         ui.feedMeta.setText("   ·   ".join(parts))
         ui.feedFacts.setText(shapes.facts(path))
         positive, negative, settings = self.read_prompt(path)
+        self.runs = path if self.sendable else None
+        ui.feedGenerateButton.setEnabled(self.can_generate())
         self.show_rows(settings, "No settings found in this file")
         ui.feedPositiveView.setPlainText(positive)
         ui.feedNegativeView.setPlainText(negative)
@@ -1319,9 +1330,10 @@ class FeedPage(QObject):
 
     def read_prompt(self, path):
         try:
-            positive, negative, settings = comfy.read(path)
+            positive, negative, settings, graphs = comfy.read_all(path)
         except Exception:  # noqa: BLE001  a file being written, or not one ComfyUI made
-            positive, negative, settings = "", "", []
+            positive, negative, settings, graphs = "", "", [], {}
+        self.sendable = "prompt" in graphs
         self.prompt = (path, positive, negative, settings)
         return positive, negative, settings
 

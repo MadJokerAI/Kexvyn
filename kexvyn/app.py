@@ -12,13 +12,14 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, comfy_server, exiftool, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
+from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -318,6 +319,9 @@ class MainWindow(QObject):
         ui.pages.addWidget(self.prompts.ui)
         self.prompts.changed.connect(self.save_timer.start)
         self.prompts.comfy.addressesWanted.connect(self.show_comfy_settings)
+        self.generator = generate.Generator(ui, self.prompts.comfy)
+        self.prompts.comfy.changed.connect(self.generator.follow)
+        self.feed.generateWanted.connect(self.generate_again)
         self.prompts.open_in_viewer = self.feed.open_kept
         self.prompts.close_viewer = self.feed.close_kept_viewer
         self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
@@ -871,6 +875,7 @@ class MainWindow(QObject):
         self.projects.restore(data)
         self.projects_page.restore(data)
         self.prompts.restore(data)
+        self.feed.ui.feedGenerateButton.setVisible(self.prompts.comfy_on)
         self.audio_page.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
@@ -976,10 +981,12 @@ class MainWindow(QObject):
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
                        self.audio_page.ui,
+                       *(window.ui for window in self.generator.windows if shiboken6.isValid(window.ui)),
                        *filter(None, (self.settings_dialog, self.about_dialog)))
         for viewer in self.feed.viewers:
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
         self.prompts.comfy.show_state()
+        self.generator.redraw()
         self.feed.fill_list()  # its placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
@@ -1249,6 +1256,21 @@ class MainWindow(QObject):
         slider.setEnabled(bool(fixed))
         dialog.volumeFixedValue.setText(f"{slider.value()}%" if fixed else "")
 
+    def pick_comfy(self, on):
+        """Connect to ComfyUI (Settings > ComfyUI). Everything that contacts it is shown only while this is on."""
+        self.settings_dialog.comfyAddresses.setEnabled(on)
+        self.feed.ui.feedGenerateButton.setVisible(on)
+        if on != self.prompts.comfy_on:
+            self.prompts.show_comfy(on)
+            self.save_timer.start()
+        if not on:
+            self.generator.shut_down()  # its windows
+
+    def generate_again(self, path):
+        problem = self.generator.open(path)
+        if problem:
+            QMessageBox.information(self.ui, "Generate again", problem)
+
     def show_comfy_settings(self):
         """Settings, opened on its ComfyUI section."""
         self.show_app_settings()
@@ -1304,6 +1326,7 @@ class MainWindow(QObject):
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.site_list = websites.SiteList(dialog)
             dialog.site_list.changed.connect(self.share.set_websites)
+            dialog.comfyOnCheck.toggled.connect(self.pick_comfy)
             dialog.comfy_list = comfy_server.ServerList(dialog)
             dialog.comfy_list.changed.connect(self.prompts.set_servers)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
@@ -1343,6 +1366,8 @@ class MainWindow(QObject):
         dialog.order_list.show(self.page_order)
         dialog.site_list.show(self.share.websites)
         dialog.comfy_list.show(self.prompts.comfy.servers)
+        dialog.comfyOnCheck.setChecked(self.prompts.comfy_on)
+        dialog.comfyAddresses.setEnabled(self.prompts.comfy_on)
         self.show_viewer_sides()
         dialog.viewerSoundCheck.blockSignals(True)
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)
@@ -4538,6 +4563,7 @@ class MainWindow(QObject):
         self.projects_page.save_notes()
         self.projects.shut_down()
         self.notes.shut_down()
+        self.generator.shut_down()
         self.prompts.shut_down()
         self.audio_page.shut_down()
         self.updater.shut_down()
