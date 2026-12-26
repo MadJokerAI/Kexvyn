@@ -3049,6 +3049,22 @@ class FeedTest(unittest.TestCase):
             wait_for(lambda: self.names() == ["p0.png", "✓ p1.png", "p2.png"])
         self.assertEqual(len(built), 1)  # built once; the tick was added to its row
 
+    def test_the_tick_of_a_selected_file_is_bright_in_light_mode(self):
+        self.window.pick_theme("Light")
+        self.addCleanup(self.window.pick_theme, "Dark")
+        self.picture("a.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.f.feedList.item(0).setData(feed_page.ADDED_ROLE, True)
+        inks = []
+        real = feed_page.icons.pixmap
+        with patch.object(feed_page.icons, "pixmap", lambda name, ink, size: inks.append((name, ink)) or real(name, ink, size)):
+            for select in (False, True):
+                self.f.feedList.item(0).setSelected(select)
+                inks.clear()
+                self.f.feedList.viewport().grab()
+                self.assertIn(("check", feed_page.GREEN if select else "#15803d"), inks)
+
     def test_a_file_that_cannot_be_read(self):
         (self.output / "broken.png").write_bytes(b"not a picture")
         self.picture("fine.png", age=30)

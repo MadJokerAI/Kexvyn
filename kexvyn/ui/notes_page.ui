@@ -30,12 +30,6 @@ QPlainTextEdit#noteTextEdit { padding: 6px 8px; }</string>
       <property name="rightMargin"><number>14</number></property>
       <property name="bottomMargin"><number>14</number></property>
       <item>
-       <widget class="QLabel" name="notesTitle">
-        <property name="text"><string>Notes &amp; Ideas</string></property>
-        <property name="heading" stdset="0"><bool>true</bool></property>
-       </widget>
-      </item>
-      <item>
        <layout class="QHBoxLayout" name="notesButtonRow">
         <property name="spacing"><number>8</number></property>
         <item>
@@ -67,17 +61,10 @@ QPlainTextEdit#noteTextEdit { padding: 6px 8px; }</string>
        </widget>
       </item>
       <item>
-       <widget class="QLabel" name="notesFolderLabel">
+       <widget class="QLabel" name="notesMessageLabel">
         <property name="text"><string/></property>
         <property name="wordWrap"><bool>true</bool></property>
         <property name="muted" stdset="0"><bool>true</bool></property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="notesFolderButton">
-        <property name="text"><string>Choose where notes are saved…</string></property>
-        <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-        <property name="toolTip"><string>Any folder. A Gallery folder gets its own Notes folder inside it, so notes don't mix with the gallery</string></property>
        </widget>
       </item>
      </layout>

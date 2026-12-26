@@ -91,7 +91,7 @@ class NotesTest(unittest.TestCase):
         self.page.shown()  # the first time, it asks; "In the Gallery" was answered
         self.assertEqual(self.asked, [self.gallery / "Notes"])
         self.assertEqual(self.page.root(), self.gallery / "Notes")
-        self.assertIn(str(self.gallery / "Notes"), self.ui.notesFolderLabel.text())
+        self.assertTrue(self.ui.notesMessageLabel.isHidden())  # the folder is in Settings, under Folders
         self.page.shown()
         self.assertEqual(len(self.asked), 1)  # only once
         with patch.object(notes_page.QFileDialog, "getExistingDirectory", lambda *a: str(self.gallery)):
@@ -110,7 +110,8 @@ class NotesTest(unittest.TestCase):
         page.shown()
         self.assertEqual(self.asked, [None])  # no gallery folder: "In the Gallery" isn't offered
         self.assertIsNone(page.root())
-        self.assertIn("No folder chosen", page.ui.notesFolderLabel.text())
+        self.assertIn("No folder chosen", page.ui.notesMessageLabel.text())
+        self.assertFalse(page.ui.notesMessageLabel.isHidden())
         page.new_note()  # asked again, "Later" again: no note
         self.assertEqual((len(self.asked), page.note), (2, None))
         # "Choose a folder…": a gallery folder still gets its own Notes folder
@@ -302,10 +303,10 @@ class NotesTest(unittest.TestCase):
         note = self.page.find(folder)
         self.assertEqual((note.title, note.text, note.files), ("Dragon clip", "Make the wings slower", ["idea å.png"]))
         self.assertIn("1 note had a missing or damaged note file and was recovered. Nothing was deleted.",
-                      self.ui.notesFolderLabel.text())
+                      self.ui.notesMessageLabel.text())
         self.assertTrue((folder / "note.json").is_file())  # written again, so it is told only once
         self.page.shown()
-        self.assertNotIn("recovered", self.ui.notesFolderLabel.text())
+        self.assertNotIn("recovered", self.ui.notesMessageLabel.text())
 
     def test_a_damaged_note_file_is_kept_beside_the_recovered_note(self):
         folder = self.make_note()
@@ -322,7 +323,7 @@ class NotesTest(unittest.TestCase):
         self.page.shown()
         note = self.page.find(folder)
         self.assertEqual((note.title, note.files), ("Recovered note", ["idea å.png"]))
-        self.assertIn("recovered", self.ui.notesFolderLabel.text())
+        self.assertIn("recovered", self.ui.notesMessageLabel.text())
 
     def test_folders_that_were_never_notes_are_left_alone(self):
         root = self.gallery / "Notes"

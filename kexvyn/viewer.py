@@ -51,7 +51,7 @@ SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN = "left", "center", "right", "ke
 AGAIN_SAME, AGAIN_ANOTHER, AGAIN_ASK = "same", "another", "ask"  # opening a file while a viewer is open
 HEARD_FRONT, HEARD_ALL = "front", "all"  # with several viewers open: which of them play sound
 STEP_ASIDE = 32  # how far to the side of the one before a new viewer opens, in pixels
-CAN_EDIT = ("Edit: correct the picture: colour, auto fix, turn, flip, crop and touch-up brushes. "
+CAN_EDIT = ("Edit: correct the picture: color, auto fix, turn, flip, crop and touch-up brushes. "
             "Nothing is saved until you choose Save.")
 CANT_EDIT = "Only pictures can be edited here"
 SAVED = "Saved ✓"  # on a button, for a moment

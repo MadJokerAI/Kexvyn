@@ -3317,6 +3317,48 @@ class AppTest(unittest.TestCase):
         self.assertTrue(self.ui.preview.frame.isNull())
         self.assertFalse(button.isEnabled())
 
+    def test_the_page_shown_keeps_its_button_blue(self):
+        ui = self.ui
+        for button in self.window.page_buttons:
+            for _ in range(3):  # clicked again and again
+                QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+                self.assertEqual([b.objectName() for b in self.window.page_buttons if b.isChecked()], [button.objectName()])
+        self.click(ui.videoPageButton)
+        for button in (ui.mergeIntoOneButton, ui.saveEachButton):  # the kind of video stays chosen as well
+            self.click(button)
+            self.click(ui.videoPageButton)
+            self.assertTrue(button.isChecked() and ui.videoPageButton.isChecked())
+
+    def test_project_saved_goes_away_in_single_batch(self):
+        self.window.projects.set_root(self.dir / "Projects")
+        self.click(self.ui.mergeIntoOneButton)
+        self.add(self.clip("a.mp4", seconds=1), self.clip("b.mp4", seconds=1))
+        self.save_project("Trip")
+        self.assertEqual(self.ui.statusLabel.text(), "Project saved")
+        self.click(self.ui.saveEachButton)
+        self.assertEqual(self.ui.statusLabel.text(), "")
+
+    def test_the_tabs_and_the_selected_logo_number_can_be_read(self):
+        ui = self.ui
+        ui.show()
+        for mode, card, ink in (("Dark", "#1d2027", "#e8eaf0"), ("Light", "#ffffff", "#1f2430")):
+            self.window.pick_theme(mode)
+            for tab in (ui.logoTab, ui.audioTab, ui.colorTab):
+                ui.settingsTabs.setCurrentWidget(tab)
+                QApplication.processEvents()
+                shot = tab.grab().toImage()
+                self.assertEqual(shot.pixelColor(5, shot.height() - 5).name(), card, (mode, tab.objectName()))
+            slot = next(b for b in self.window.slot_buttons if b.isChecked())
+            self.assertEqual(slot.palette().buttonText().color().name(), ink, mode)
+
+    def test_texts_say_color(self):
+        """One spelling in what is shown. The code and the settings file keep their own words."""
+        self.window.show_app_settings()
+        for window in (self.ui, self.window.settings_dialog):
+            for widget in [window, *window.findChildren(QWidget)]:
+                for prop in ("text", "toolTip", "placeholderText"):
+                    self.assertNotIn("colour", str(widget.property(prop) or "").lower(), widget.objectName())
+
     def test_light_mode_is_chosen_and_remembered(self):
         self.assertIn("#13151a", self.ui.styleSheet())
         self.click(self.ui.appSettingsButton)

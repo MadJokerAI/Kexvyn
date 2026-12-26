@@ -761,7 +761,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Ring…</string>
                </property>
                <property name="toolTip">
-                <string>The ring's colour. It fades to dark toward the bottom right, like the Kexvyn logo</string>
+                <string>The ring's color. It fades to dark toward the bottom right, like the Kexvyn logo</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -777,7 +777,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Symbol…</string>
                </property>
                <property name="toolTip">
-                <string>The merge symbol's colour</string>
+                <string>The merge symbol's color</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -874,7 +874,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Ring…</string>
                </property>
                <property name="toolTip">
-                <string>The ring's colour. It fades to dark toward the bottom right, like the Kexvyn logo</string>
+                <string>The ring's color. It fades to dark toward the bottom right, like the Kexvyn logo</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -890,7 +890,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Symbol…</string>
                </property>
                <property name="toolTip">
-                <string>The pencil's colour</string>
+                <string>The pencil's color</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -984,10 +984,10 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QPushButton" name="frameColourButton">
                <property name="text">
-                <string>Colour…</string>
+                <string>Color…</string>
                </property>
                <property name="toolTip">
-                <string>The frame's colour</string>
+                <string>The frame's color</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -1076,10 +1076,10 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QPushButton" name="overlayColourButton">
                <property name="text">
-                <string>Colour…</string>
+                <string>Color…</string>
                </property>
                <property name="toolTip">
-                <string>The text's colour</string>
+                <string>The text's color</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -2476,7 +2476,7 @@ QLabel:disabled { color: #6b7280; }</string>
          <item>
           <widget class="QLabel" name="foldersHint">
            <property name="text">
-            <string>Changing a folder moves nothing. Notes and projects you already have stay in the old folder, and show again if you choose it again.</string>
+            <string>Changing a folder moves nothing. Your gallery, notes, projects, prompts and audio stay in the old folder, and show again if you choose it again.</string>
            </property>
            <property name="wordWrap">
             <bool>true</bool>

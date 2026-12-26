@@ -56,8 +56,8 @@ QStackedWidget#metadataStack, QStackedWidget#metadataStack &gt; QWidget { backgr
 QLineEdit:disabled { color: #6b7280; }
 QWidget#logoSlots { background: transparent; }
 QWidget#logoSlots QPushButton { padding: 0px; border: 3px solid #2a2e37; }
-QWidget#logoSlots QPushButton:checked { background: #2a2e37; border: 3px solid #3b82f6; }
-QWidget#logoSlots QPushButton:checked:disabled { border: 3px solid #6b7280; }
+QWidget#logoSlots QPushButton:checked { background: #2a2e37; color: #e8eaf0; border: 3px solid #3b82f6; }
+QWidget#logoSlots QPushButton:checked:disabled { color: #6b7280; border: 3px solid #6b7280; }
 QFrame#promptDropCard, QFrame#promptCard, QFrame#promptSettingsCard { background: #1d2027; border-radius: 14px; }
 QTextEdit { background: #2a2e37; color: #f4f6f8; border: none; border-radius: 8px; padding: 6px; }
 QLabel#positiveLabel, QLabel#galleryPositiveLabel { color: #4ade80; }
@@ -67,6 +67,7 @@ QTreeWidget { background: #2a2e37; border: none; border-radius: 8px; padding: 4p
 QTreeWidget::item { padding: 4px; }
 QTreeWidget::item:hover { background: #363b46; }
 QTreeWidget::item:selected { background: #1e3a8a; color: #ffffff; }
+QTreeWidget#galleryTree::item:selected { background: #2563eb; color: #ffffff; }
 QListWidget#galleryList { outline: none; }
 QPushButton[sizeChoice="true"] { padding: 3px 7px; }
 QFrame#galleryMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
@@ -120,7 +121,7 @@ QPushButton#githubIconButton, QPushButton#supportIconButton { background: transp
 QPushButton#githubIconButton:hover, QPushButton#supportIconButton:hover { background: #363b46; }
 QPushButton#galleryUndoButton[highlight="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; padding: 4px 16px; }
 QPushButton#galleryUndoButton[highlight="true"]:hover { background: #2563eb; }
-QScrollArea#saveScroll, QWidget#saveScrollContents, QScrollArea#motionScroll, QWidget#motionScrollContents, QScrollArea#imageScroll, QWidget#imageScrollContents, QScrollArea#mergeScroll, QWidget#mergeScrollContents { background: transparent; }
+QScrollArea#audioScroll, QWidget#audioScrollContents, QScrollArea#saveScroll, QWidget#saveScrollContents, QScrollArea#motionScroll, QWidget#motionScrollContents, QScrollArea#imageScroll, QWidget#imageScrollContents, QScrollArea#mergeScroll, QWidget#mergeScrollContents { background: transparent; }
 QPushButton[primary="true"] { background: #3b82f6; color: #ffffff; font-weight: bold; }
 QPushButton[primary="true"]:hover { background: #2563eb; }
 QPushButton[primary="true"]:disabled { background: #363b46; color: #8b93a3; }

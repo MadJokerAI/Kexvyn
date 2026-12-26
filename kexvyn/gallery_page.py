@@ -2084,7 +2084,7 @@ class GalleryPage(QObject):
         theme.set_icon(ui.galleryEditButton, "image" if picture else "film")
         what = ("this file" if added else "this version") if path else "the gallery's copy"
         page = "Image" if picture else "Video"
-        ui.galleryEditButton.setToolTip(f"Edit in {page}: add {what} to the {page} page to add a logo, text or colour. "
+        ui.galleryEditButton.setToolTip(f"Edit in {page}: add {what} to the {page} page to add a logo, text or color. "
                                         "The result becomes a version of this item")
 
     def show_generate(self):

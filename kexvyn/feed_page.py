@@ -238,7 +238,9 @@ class TickDelegate(QStyledItemDelegate):
         shown = opt.fontMetrics.elidedText(opt.text, opt.textElideMode, box.width() - 6)
         left = box.left() + max(0, (box.width() - opt.fontMetrics.horizontalAdvance(shown)) // 2)
         size = opt.fontMetrics.height() - 2
-        painter.drawPixmap(left + 1, box.center().y() - size // 2 + 1, icons.pixmap("check", theme.color(GREEN).name(), size))
+        # a selected file is on blue, in light mode too: there the bright green is the one that can be seen
+        green = GREEN if opt.state & QStyle.StateFlag.State_Selected else theme.color(GREEN).name()
+        painter.drawPixmap(left + 1, box.center().y() - size // 2 + 1, icons.pixmap("check", green, size))
         self.paint_facts(painter, self.picture_place(opt), index)
 
     @staticmethod

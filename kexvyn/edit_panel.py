@@ -14,7 +14,7 @@ SLIDERS = (("brightness", "Brightness", -100, 100, 0, "{:+d}"),
            ("warmth", "Warmth", -100, 100, 0, "{:+d}"))
 # the brushes: name, button text, icon, tooltip
 BRUSHES = (("soften", "Soften", "droplet", "Paint to blur a small area, such as rough skin or a harsh edge"),
-           ("smudge", "Smudge", "smudge", "Drag to push the colours along, like a finger in wet paint"),
+           ("smudge", "Smudge", "smudge", "Drag to push the colors along, like a finger in wet paint"),
            ("clone", "Clone", "stamp", "Alt-click a good area to copy from, then paint over a bad one"),
            ("heal", "Spot heal", "bandage", "Paint over a spot or blemish: when you let go, it is filled in "
             "from the skin or background around it"))
@@ -45,7 +45,7 @@ class EditPanel(QWidget):
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(8)
 
-        layout.addWidget(self.heading("Colour"))
+        layout.addWidget(self.heading("Color"))
         self.sliders, self.values = {}, {}
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
@@ -64,7 +64,7 @@ class EditPanel(QWidget):
             grid.addWidget(slider, row * 2 + 1, 0, 1, 2)
             self.sliders[name], self.values[name] = slider, value
         layout.addLayout(grid)
-        self.auto_button = self.button("Auto fix", "Stretch the colours and contrast so the darkest parts are "
+        self.auto_button = self.button("Auto fix", "Stretch the colors and contrast so the darkest parts are "
                                        "black and the brightest white", self.autoWanted.emit)
         layout.addWidget(self.auto_button)
 

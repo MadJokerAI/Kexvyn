@@ -67,7 +67,7 @@ IMAGE_TEXTS = (
     ("useLogoCheck", "text", "Add logo to images"),
     ("metadataKeepHint", "text", "The original metadata is kept. This is what the selected image has:"),
     ("metadataRemoveHint", "text", "Everything is removed: location, title, author, dates, camera and software "
-                                   "details, and AI prompts. The colour profile stays, so the colours look the same."),
+                                   "details, and AI prompts. The color profile stays, so the colors look the same."),
     ("metaOwnDateCheck", "text", "Keep each image's own date"),
     ("outputFolderLabel", "text", "Save finished images to"),
     ("outputFolderEdit", "placeholderText", "Same folder as each image"),
@@ -483,6 +483,9 @@ class MainWindow(QObject):
         self.music_stop_timer.timeout.connect(self.music_player.stop)
 
         self.page_buttons = []
+        # one group, so the button of the page shown stays blue when it is clicked again. Without it, Qt also counts
+        # Single / Batch and Merge / Edit, further down in the window, and lets it be switched off
+        self.page_group = QButtonGroup(self)
         self.drag_over = None  # the page button a file is held over
         self.drag_timer = QTimer(self, singleShot=True, interval=500)
         self.drag_timer.timeout.connect(lambda: self.drag_over is not None and self.drag_over.click())
@@ -499,6 +502,7 @@ class MainWindow(QObject):
             button.setAcceptDrops(True)
             button.installEventFilter(self)
             self.page_buttons.append(button)
+            self.page_group.addButton(button)
         ui.saveEachButton.clicked.connect(lambda: self.set_mode("video"))
         ui.mergeIntoOneButton.clicked.connect(lambda: self.set_mode("merge"))
         ui.pages.setCurrentWidget(ui.videoPage)
@@ -1412,7 +1416,7 @@ class MainWindow(QObject):
     def pick_badge_colour(self, kind, part):
         """Settings: the colour of a badge's ring or symbol ("mark"), from the colour picker."""
         colour = QColorDialog.getColor(QColor(self.gallery.badges[kind][part]), self.settings_dialog,
-                                       "Ring colour" if part == "ring" else "Symbol colour")
+                                       "Ring color" if part == "ring" else "Symbol color")
         if colour.isValid():
             self.change_badge(kind, **{part: colour.name()})
 
@@ -1428,7 +1432,7 @@ class MainWindow(QObject):
             default.setEnabled(look != BADGE_DEFAULT)
 
     def pick_thumb_frame_colour(self):
-        colour = QColorDialog.getColor(QColor(self.gallery.frame["colour"]), self.settings_dialog, "Frame colour")
+        colour = QColorDialog.getColor(QColor(self.gallery.frame["colour"]), self.settings_dialog, "Frame color")
         if colour.isValid():
             self.change_thumb_frame(colour=colour.name())
 
@@ -1456,7 +1460,7 @@ class MainWindow(QObject):
             self.save_state()
 
     def pick_overlay_colour(self):
-        colour = QColorDialog.getColor(QColor(self.overlay.look["colour"]), self.settings_dialog, "Text colour")
+        colour = QColorDialog.getColor(QColor(self.overlay.look["colour"]), self.settings_dialog, "Text color")
         if colour.isValid():
             self.change_overlay(colour=colour.name())
 
@@ -1819,6 +1823,7 @@ class MainWindow(QObject):
         if page_of(mode) == page_of(self.mode):  # Single / Batch <-> Merge / Edit: the same list stays
             self.mode = mode
             self.show_mode()
+            self.progress.clear()  # "Project saved" and the like are about the other one
             if self.merging():
                 self.probe_clips()
                 self.load_frames()

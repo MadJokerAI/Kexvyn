@@ -71,7 +71,6 @@ class NotesPage(QObject):
         ui.removeNoteFileButton.clicked.connect(self.remove_file)
         files.itemDoubleClicked.connect(lambda _item: self.open_file())
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
-        ui.notesFolderButton.clicked.connect(self.choose_folder)
         # files dropped anywhere on the page go into the note (app.py handles the drop), not as text into a box
         for box in (ui.noteTitleEdit, ui.noteTextEdit, ui.notesSearchEdit):
             box.setAcceptDrops(False)
@@ -124,7 +123,7 @@ class NotesPage(QObject):
                           parent=QApplication.activeWindow() or over(self.ui))  # + Note can be clicked in the viewer
         box.setInformativeText(
             (f"In the Gallery, they get their own Notes folder:\n{place}\n\n" if place else "") +
-            "You can change it later with the button at the bottom of the Notes page.")
+            "You can change it later in Settings, under Folders.")
         gallery = box.addButton("In the Gallery", QMessageBox.ButtonRole.AcceptRole) if place else None
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
@@ -190,11 +189,13 @@ class NotesPage(QObject):
                     note.save()
                 except OSError:
                     pass  # still shown; tried again next time
-        self.ui.notesFolderLabel.setText(
-            (f"Saved in {root}" if root else "No folder chosen for notes yet.") +
-            (f"\n{recovered} {'note' if recovered == 1 else 'notes'} had a missing or damaged note file and "
-             f"{'was' if recovered == 1 else 'were'} recovered. Nothing was deleted." if recovered else ""))
-        self.ui.notesFolderLabel.setToolTip(str(root or ""))
+        # under the list, only when there is something to say
+        message = "" if root else "No folder chosen for notes yet. Choose one in Settings, under Folders."
+        if recovered:
+            message = (f"{recovered} {'note' if recovered == 1 else 'notes'} had a missing or damaged note file and "
+                       f"{'was' if recovered == 1 else 'were'} recovered. Nothing was deleted.")
+        self.ui.notesMessageLabel.setText(message)
+        self.ui.notesMessageLabel.setVisible(bool(message))
         self.fill_list(keep=keep)
 
     # ----- the list of notes
