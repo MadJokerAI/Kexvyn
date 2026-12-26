@@ -59,6 +59,7 @@ QComboBox QAbstractItemView::item:disabled { color: #6b7280; }
 QComboBox::separator { background: #4b5263; margin: 2px 8px; }
 QStackedWidget#metadataStack, QStackedWidget#metadataStack &gt; QWidget { background: #1d2027; }
 QLineEdit:disabled { color: #6b7280; }
+QScrollArea#tabScroll, QWidget#tabScrollContents { background: #1d2027; }
 QWidget#logoSlots { background: transparent; }
 QWidget#logoSlots QPushButton { padding: 0px; border: 3px solid #2a2e37; }
 QWidget#logoSlots QPushButton:checked { background: #2a2e37; color: #e8eaf0; border: 3px solid #3b82f6; }
@@ -708,7 +709,7 @@ QDialog { background: #13151a; }</string>
                  </item>
                 </layout>
                </widget>
-              </item><item><widget class="QLabel" name="mergeSizeWarning"><property name="text"><string></string></property><property name="wordWrap"><bool>true</bool></property><property name="visible"><bool>false</bool></property></widget></item>
+              </item><item><widget class="ShortLabel" name="mergeSizeWarning"><property name="text"><string></string></property><property name="visible"><bool>false</bool></property></widget></item>
               <item>
                <layout class="QHBoxLayout" name="fileButtons" stretch="0,1,0">
                 <property name="spacing">
@@ -4766,7 +4767,7 @@ QDialog { background: #13151a; }</string>
            </widget>
             <widget class="QWidget" name="timelinePane"><layout class="QVBoxLayout" name="timelinePaneLayout" stretch="0,1"><property name="spacing"><number>12</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
              <item><widget class="QWidget" name="controlBar">
-            <layout class="QHBoxLayout" name="controlBarLayout">
+            <layout class="QHBoxLayout" name="controlBarLayout" stretch="0,1">
              <property name="spacing">
               <number>8</number>
              </property>
@@ -4782,6 +4783,8 @@ QDialog { background: #13151a; }</string>
              <property name="bottomMargin">
               <number>0</number>
              </property>
+               <item>
+               <layout class="QHBoxLayout" name="controlTools"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
                <item>
                 <widget class="QPushButton" name="previewButton">
                  <property name="text">
@@ -4874,17 +4877,20 @@ QDialog { background: #13151a; }</string>
                 <widget class="QPushButton" name="splitButton">
                  <property name="checkable"><bool>true</bool></property>
                  <property name="text">
-                  <string>Split</string>
+                  <string></string>
                  </property>
                  <property name="minimumSize">
                   <size>
-                   <width>0</width>
+                   <width>38</width>
                    <height>32</height>
                   </size>
                  </property>
                  <property name="toolTip">
-                  <string>Turns the handle on the timeline into scissors: drag it to the spot and click it to split the clip there. Click Split again for the play handle. (S splits at once)</string>
+                  <string>Split: turns the handle on the timeline into scissors: drag it to the spot and click it to split the clip there. Click this button again for the play handle. (S splits at once)</string>
                  </property>
+                 <property name="iconOnly" stdset="0"><bool>true</bool></property>
+                 <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+                 <property name="accessibleName"><string>Split</string></property>
                  <property name="iconName" stdset="0">
                   <string>scissors</string>
                  </property>
@@ -4895,17 +4901,20 @@ QDialog { background: #13151a; }</string>
                  <property name="visible"><bool>false</bool></property>
                  <property name="checkable"><bool>true</bool></property>
                  <property name="text">
-                  <string>Sound</string>
+                  <string></string>
                  </property>
                  <property name="minimumSize">
                   <size>
-                   <width>0</width>
+                   <width>38</width>
                    <height>32</height>
                   </size>
                  </property>
                  <property name="toolTip">
-                  <string>Shows on each clip how loud it is, as a line. Click the line to add a point, drag a point to change the volume there, right-click it to remove it. Click Sound again to move and trim clips</string>
+                  <string>Sound: shows on each clip how loud it is, as a line. Click the line to add a point, drag a point to change the volume there, right-click it to remove it. Click this button again to move and trim clips</string>
                  </property>
+                 <property name="iconOnly" stdset="0"><bool>true</bool></property>
+                 <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+                 <property name="accessibleName"><string>Sound</string></property>
                  <property name="iconName" stdset="0">
                   <string>sound</string>
                  </property>
@@ -4950,6 +4959,11 @@ QDialog { background: #13151a; }</string>
                  </property>
                 </widget>
                </item>
+               <item><spacer name="controlToolsSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>10</height></size></property></spacer></item>
+               </layout>
+               </item>
+               <item>
+               <layout class="QHBoxLayout" name="controlFinish"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
                <item><widget class="QCheckBox" name="mergeCrossfadeCheck"><property name="visible"><bool>false</bool></property><property name="text"><string>Crossfade</string></property><property name="checked"><bool>true</bool></property><property name="toolTip"><string>The sound fades across with the picture in every transition. Off: the sound cuts straight over in the middle of each one</string></property></widget></item>
                <item>
                 <spacer name="controlBarSpacer">
@@ -4965,7 +4979,7 @@ QDialog { background: #13151a; }</string>
                 </spacer>
                </item>
                <item>
-                <widget class="QLabel" name="statusLabel">
+                <widget class="ShortLabel" name="statusLabel">
                  <property name="text">
                   <string></string>
                  </property>
@@ -5039,6 +5053,8 @@ QDialog { background: #13151a; }</string>
                   <string>x</string>
                  </property>
                 </widget>
+               </item>
+               </layout>
                </item>
             </layout>
            </widget></item>
@@ -7016,6 +7032,11 @@ QDialog { background: #13151a; }</string>
   <customwidget>
    <class>PreviewWidget</class>
    <extends>QFrame</extends>
+   <header>kexvyn.widgets</header>
+  </customwidget>
+  <customwidget>
+   <class>ShortLabel</class>
+   <extends>QLabel</extends>
    <header>kexvyn.widgets</header>
   </customwidget>
  </customwidgets>

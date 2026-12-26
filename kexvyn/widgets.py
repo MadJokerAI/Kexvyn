@@ -7,8 +7,8 @@ from PySide6.QtCore import (QEvent, QFile, QIODevice, QObject, QPoint, QPointF, 
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import (QApplication, QFrame, QLayout, QStyle, QStyledItemDelegate, QStyleOptionComboBox,
-                               QStyleOptionViewItem, QStylePainter, QToolTip, QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QLayout, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionComboBox,
+                               QStyleOptionViewItem, QStylePainter, QToolTip, QVBoxLayout, QWidget)
 
 from . import icons, theme
 from .color import LUMA, apply
@@ -26,6 +26,7 @@ def load_ui(name, parent=None):
     path = Path(__file__).resolve().parent / "ui" / name
     loader = QUiLoader()
     loader.registerCustomWidget(PreviewWidget)
+    loader.registerCustomWidget(ShortLabel)
     file = QFile(str(path))
     if not file.open(QIODevice.OpenModeFlag.ReadOnly):
         raise RuntimeError(f"Could not open {path}: {file.errorString()}")
@@ -67,6 +68,50 @@ class Spinner(QWidget):
         painter.setPen(QPen(QColor("#3b82f6"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         # three quarters of a circle; Qt counts angles in sixteenths of a degree, and against the clock
         painter.drawArc(QRectF(self.rect()).adjusted(2, 2, -2, -2), -self.angle * 16, 270 * 16)
+
+
+class ShortLabel(QLabel):
+    """A label that ends in … when there is no room for its text, instead of making the window wider. The whole text is then
+    its tooltip."""
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def setText(self, text):
+        super().setText(text)
+        self.setToolTip(text)
+
+    def paintEvent(self, event):
+        if self.sizeHint().width() <= self.width():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        self.style().drawItemText(painter, self.contentsRect(), int(self.alignment()), self.palette(), self.isEnabled(),
+                                  self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width()),
+                                  self.foregroundRole())
+
+
+class TabScroll(QScrollArea):
+    """What is in a tab, so it can be scrolled when the tab is lower than it needs. It asks for its full height."""
+    def __init__(self, tab, wide):
+        """Put everything in this tab into a scroll area. In Designer the tab is an ordinary one. wide: how wide the tab
+        is, as a text on several lines is higher when it is narrow."""
+        super().__init__()
+        self.wide = wide
+        self.setObjectName("tabScroll")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidgetResizable(True)
+        inside = QWidget()
+        inside.setObjectName("tabScrollContents")
+        inside.setLayout(tab.layout())  # its widgets come along
+        self.setWidget(inside)
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self)
+
+    def sizeHint(self):
+        inside = self.widget()
+        return inside.sizeHint().expandedTo(QSize(0, inside.layout().totalHeightForWidth(self.wide)))
 
 
 class WrapLayout(QLayout):

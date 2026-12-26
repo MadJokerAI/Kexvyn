@@ -637,9 +637,28 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
        </widget>
       </item>
       <item>
-       <widget class="QLabel" name="feedPositiveLabel">
-        <property name="text"><string>Positive</string></property>
-       </widget>
+       <layout class="QHBoxLayout" name="feedPositiveRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="feedPositiveLabel">
+          <property name="text"><string>Positive</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="feedPositiveSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedPositiveCopy">
+          <property name="text"><string></string></property>
+          <property name="minimumSize"><size><width>26</width><height>22</height></size></property>
+          <property name="maximumSize"><size><width>16777215</width><height>22</height></size></property>
+          <property name="toolTip"><string>Copy the positive prompt</string></property>
+          <property name="accessibleName"><string>Copy the positive prompt</string></property>
+          <property name="copyButton" stdset="0"><bool>true</bool></property>
+          <property name="enabled"><bool>false</bool></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <widget class="QPlainTextEdit" name="feedPositiveView">
@@ -649,9 +668,28 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
        </widget>
       </item>
       <item>
-       <widget class="QLabel" name="feedNegativeLabel">
-        <property name="text"><string>Negative</string></property>
-       </widget>
+       <layout class="QHBoxLayout" name="feedNegativeRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="feedNegativeLabel">
+          <property name="text"><string>Negative</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="feedNegativeSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="feedNegativeCopy">
+          <property name="text"><string></string></property>
+          <property name="minimumSize"><size><width>26</width><height>22</height></size></property>
+          <property name="maximumSize"><size><width>16777215</width><height>22</height></size></property>
+          <property name="toolTip"><string>Copy the negative prompt</string></property>
+          <property name="accessibleName"><string>Copy the negative prompt</string></property>
+          <property name="copyButton" stdset="0"><bool>true</bool></property>
+          <property name="enabled"><bool>false</bool></property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <widget class="QPlainTextEdit" name="feedNegativeView">

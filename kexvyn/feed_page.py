@@ -202,6 +202,15 @@ class ThumbMaker(QThread):
             self.made.emit(path, image, changed, side)
 
 
+def short_name(name, metrics, room):
+    """A file's name, shortened when it is wider than room, so that the number at its end is seen: first without its
+    ending (.png), then cut in the middle, or with little room at the start."""
+    if metrics.horizontalAdvance(name) <= room:
+        return name
+    where = Qt.TextElideMode.ElideMiddle if room >= 100 else Qt.TextElideMode.ElideLeft
+    return metrics.elidedText(Path(name).stem, where, room)
+
+
 class TickDelegate(QStyledItemDelegate):
     """Draws a file in the grid as usual, with a green tick in front of its name when it is in a gallery.
     Without names, only the picture is drawn, filling its place, with the tick in its top left corner."""
@@ -217,6 +226,11 @@ class TickDelegate(QStyledItemDelegate):
         opt.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
         opt.icon = self.page.icon_for(index.data(PATH_ROLE), index.data(CHANGED_ROLE))
         opt.decorationSize = self.page.picture_size(index.data(PATH_ROLE), index.data(CHANGED_ROLE))
+        if self.names and opt.rect.width() > 20:  # being drawn, not measured
+            tick = opt.fontMetrics.horizontalAdvance(TICK_ROOM) if index.data(ADDED_ROLE) else 0
+            style = opt.widget.style() if opt.widget else QApplication.style()
+            box = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, opt, opt.widget)
+            opt.text = short_name(opt.text, opt.fontMetrics, box.width() - 8 - tick)
 
     def paint(self, painter, option, index):
         if not self.names:
@@ -341,7 +355,7 @@ class FeedPage(QObject):
         self.sheet = SettingsSheet(ui.feedDetailCard, "feedSettingsSheet")
         self.sheet.toggled.connect(self.sheet.choose)
         self.sheet.toggled.connect(lambda _on: self.changed.emit())
-        self.sheet_over = (ui.feedDetailCard, ui.feedPositiveLabel, ui.feedNegativeLabel, ui.feedSettingsRoom)
+        self.sheet_over = (ui.feedDetailCard, ui.feedPositiveCopy, ui.feedNegativeCopy, ui.feedSettingsRoom)
         self.deleted = []  # for Undo, the newest last: each is a list of (where in the Recycle Bin, the file's path)
 
         self.watcher = QFileSystemWatcher(self)
@@ -437,6 +451,10 @@ class FeedPage(QObject):
         ui.feedSettingsView.anchorClicked.connect(lambda url: copy_setting(ui.feedSettingsView, url))
         ui.feedCopySettingsButton.clicked.connect(
             lambda: copy_text(settings_text(shown_settings(ui.feedSettingsView)), ui.feedCopySettingsButton))
+        for button, box in ((ui.feedPositiveCopy, ui.feedPositiveView), (ui.feedNegativeCopy, ui.feedNegativeView)):
+            theme.set_icon(button, "copy", "#8b93a3")
+            button.clicked.connect(lambda _=False, box=box, button=button: copy_text(box.toPlainText(), button))
+            box.textChanged.connect(lambda box=box, button=button: button.setEnabled(bool(box.toPlainText())))
         self.divider = PromptDivider(ui.feedDetailLayout, ui.feedPositiveView, ui.feedNegativeView,
                                      ui.feedSettingsView, 0.7, self.sheet)
         self.divider.moved.connect(self.changed)
@@ -1346,7 +1364,7 @@ class FeedPage(QObject):
             QTimer.singleShot(0, self, lambda: self.current() and self.show_preview(self.current()))  # at its new size
         if self.settings_mode == "expand":
             below = ui.feedDetailCard.height() - ui.feedSettingsRoom.geometry().bottom() - 1
-            self.sheet.place(ui.feedNegativeLabel.y() - 4, ui.feedPositiveLabel.y() - 4, below)
+            self.sheet.place(ui.feedNegativeCopy.y() - 4, ui.feedPositiveCopy.y() - 4, below)
 
     def read_prompt(self, path):
         try:

@@ -466,6 +466,30 @@ class FeedTest(unittest.TestCase):
         v.close()
         wait_for(lambda: self.feed.viewer is None, 5)
 
+    def test_copy_buttons_and_short_names(self):
+        self.picture("a.png")
+        self.open_feed()
+        self.watch(self.output)
+        self.assertEqual((self.f.feedPositiveCopy.isEnabled(), self.f.feedNegativeCopy.isEnabled()), (False, False))
+        with patch.object(feed_page.comfy, "read_all", lambda _path: ("a red fox", "", [], {})):
+            self.select("a.png")
+            self.feed.show_details()
+        self.assertEqual((self.f.feedPositiveCopy.isEnabled(), self.f.feedNegativeCopy.isEnabled()), (True, False))
+        copied = []
+        with patch.object(feed_page, "copy_text", lambda text, button: copied.append((text, button))):
+            self.click(self.f.feedPositiveCopy)
+        self.assertEqual(copied, [("a red fox", self.f.feedPositiveCopy)])
+
+        metrics, name = self.f.feedList.fontMetrics(), "ComfyUI_long_name_00042_.png"
+        wide = metrics.horizontalAdvance(name)
+        self.assertEqual(feed_page.short_name(name, metrics, wide), name)
+        self.assertEqual(feed_page.short_name(name, metrics, metrics.horizontalAdvance("ComfyUI_long_name_00042_")),
+                         "ComfyUI_long_name_00042_")
+        for room in (wide * 2 // 3, 70):  # the number at the end stays
+            short = feed_page.short_name(name, metrics, room)
+            self.assertTrue("…" in short and short.endswith("42_"), short)
+            self.assertLessEqual(metrics.horizontalAdvance(short), room)
+
     def test_viewer_zoom_and_drag_out(self):
         self.picture("fox.png")
         self.open_feed()
@@ -2168,7 +2192,7 @@ class FeedTest(unittest.TestCase):
         self.assertLess(sheet.geometry().bottom(), self.f.feedGalleryTitle.y())
         self.click(sheet.header)
         self.assertIn("1234567890", sheet.view.toPlainText())
-        self.assertGreaterEqual(sheet.y(), self.f.feedPositiveLabel.y() - 4)
+        self.assertGreaterEqual(sheet.y(), self.f.feedPositiveCopy.y() - 4)
         self.assertLess(sheet.geometry().bottom(), self.f.feedGalleryTitle.y())  # the gallery folder stays in sight
         self.window.pick_feed_settings("show")
         QTest.qWait(30)

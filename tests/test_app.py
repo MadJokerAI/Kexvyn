@@ -44,7 +44,8 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QStyle, QStyleOptionComboBox, QWidget
+from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
+                               QWidget)
 
 from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
 from kexvyn import app as kexvyn_app
@@ -5264,6 +5265,45 @@ class AppTest(unittest.TestCase):
             self.click(ui.metaExtraHelpButton)
         self.assertEqual(tip.showText.call_args.args[1], kexvyn_app.EXTRA_TAGS_HELP)
         self.assertIn("comment=Made with ComfyUI", kexvyn_app.EXTRA_TAGS_HELP)
+
+    def test_merge_edit_fits_a_small_window(self):
+        ui, app = self.ui, QApplication.instance()
+        ui.resize(*SMALLEST)
+        QTest.qWait(50)
+        size = ui.size()
+        for tab in (ui.logoTab, ui.textTab, ui.colorTab, ui.metadataTab):  # Single / Batch: next to nothing to scroll (Text: 6 px, see TODO 77)
+            ui.settingsTabs.setCurrentWidget(tab)
+            app.processEvents()
+            self.assertLess(tab.findChild(QScrollArea, "tabScroll").verticalScrollBar().maximum(), 10, tab.objectName())
+        self.merge_clips()  # one of them has another size, so there is a warning too
+        QTest.qWait(100)
+        self.assertTrue(ui.mergeSizeWarning.isVisible())
+        self.assertEqual(ui.size(), size)  # it doesn't make the window larger
+        self.assertGreaterEqual(ui.fileList.height(), 4 * ui.fileList.sizeHintForRow(0))
+        place = lambda part: part.mapTo(ui, QPoint())  # noqa: E731
+        self.assertLessEqual(place(ui.settingsTabs).y() + ui.settingsTabs.height(), ui.height())  # none of it is cut off
+        self.assertGreater(place(ui.startButton).y(), place(ui.previewButton).y())  # two rows
+        for button in (ui.splitButton, ui.soundButton, ui.addAudioButton, ui.undoPiecesButton, ui.startButton):
+            self.assertLessEqual(place(button).x() + button.width(), ui.width(), button.objectName())
+            self.assertGreaterEqual(button.width(), button.minimumSizeHint().width(), button.objectName())
+        ui.statusLabel.setText("A long message about something that was done just now, longer than there is room for")
+        QTest.qWait(50)
+        self.assertEqual((ui.size(), ui.statusLabel.toolTip()), (size, ui.statusLabel.text()))
+        ui.statusLabel.setText("")
+        ui.resize(1700, 900)
+        QTest.qWait(100)
+        self.assertEqual(place(ui.startButton).y(), place(ui.previewButton).y())  # room enough: one row
+        ui.resize(*SMALLEST)
+        QTest.qWait(100)
+        self.click(ui.saveEachButton)
+        QTest.qWait(100)
+        self.assertEqual((ui.size(), place(ui.startButton).y()), (size, place(ui.previewButton).y()))
+
+    def test_no_button_is_marked_at_the_start(self):
+        self.window.start_page = "gallery"
+        self.window.open_start_page()
+        self.assertIs(self.ui.pages.currentWidget(), self.ui.galleryPage)
+        self.assertIs(self.ui.focusWidget(), self.ui.centralWidget())  # or the Video button has a blue line around it
 
     def test_control_bar_between_preview_and_timeline(self):
         ui = self.ui

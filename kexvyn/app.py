@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
 from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
@@ -46,7 +46,7 @@ from .motion_controls import POSITIONS, MotionControls
 from .text import SHAPES, TextStyle
 from .timeline import DEFAULT_SECONDS, MUSIC_TYPES, Audio, Clip, Gap, Timeline
 from .sounds import OFF
-from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, copy_setting, copy_text,
+from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
                       draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
 
 HERE = Path(__file__).resolve().parent
@@ -110,6 +110,9 @@ VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
 # the pages by the name used in the settings file
 # the pages are in their default order, the same as in main_window.ui; Settings can change it (page_order.py)
+CLIPS_HEIGHT = 108  # the least height of the list with Merge / Edit: four clips
+TABS_LOWEST = 240  # the least height of the settings tabs there; they scroll when they need more
+STATUS_ROOM = 80  # pixels for the words beside the Merge button, or its row is split in two
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
                 "feed": "feedPageButton", "projects": "projectsPageButton", "prompts": "promptsPageButton",
                 "audio": "audioPageButton", "notes": "notesPageButton", "metadata": "metadataPageButton"}
@@ -429,6 +432,10 @@ class MainWindow(QObject):
         handle.setToolTip("Drag up for a taller timeline, down for a bigger preview")
         handle.installEventFilter(self)  # it draws a small grip
         splitter.splitterMoved.connect(self.timeline_dragged)
+        self.control_bar = ui.controlBar  # kept for the same reason
+        self.control_bar.installEventFilter(self)  # one row or two
+        self.left_panel = ui.leftPanel
+        self.left_panel.installEventFilter(self)  # room for the clips
         self.timeline.playheadNudged.connect(self.nudge_playhead)
         ui.splitButton.toggled.connect(self.timeline.set_cutting)  # on: the handle on the timeline is scissors
         ui.soundButton.toggled.connect(self.timeline.set_sounding)  # on: the clips show how loud they are
@@ -569,6 +576,8 @@ class MainWindow(QObject):
         self.show_search_button()
         self.show_gallery_tools()
         self.fit_page_buttons()
+        for tab in (ui.logoTab, ui.textTab, ui.colorTab, ui.metadataTab):  # the others have a scroll area of their own
+            TabScroll(tab, ui.leftPanel.minimumWidth())
         self.fit_to_fonts()
         # on the Video page only; a text box keeps its own S and Ctrl+Z
         # Space plays and pauses the clip, wherever on the page the last click was. Off on the other pages and for
@@ -1031,6 +1040,7 @@ class MainWindow(QObject):
         page = self.last_page if self.start_page == "last" else self.start_page
         if page != self.page_name():
             self.go_to_page(page)
+        self.ui.centralWidget().setFocus()  # or Qt gives the keyboard to the first button, Video, with a blue line around it
 
     def ask_folders(self):
         """The very first start: ask where everything is kept (first_start.py) and give the pages their folders."""
@@ -2165,6 +2175,14 @@ class MainWindow(QObject):
             if not self.projects.may_close() or not all(viewer.close() for viewer in list(self.feed.viewers)):
                 event.ignore()  # Cancel, because of unsaved changes
                 return True
+        if watched is self.left_panel:
+            if event.type() == QEvent.Type.Resize:
+                self.fit_clip_list()
+            return False
+        if watched is self.control_bar:
+            if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):  # also when a button comes or goes
+                self.fit_control_bar()
+            return False
         if watched in (self.split_handle, self.notes_handle):
             if event.type() == QEvent.Type.Paint:
                 self.paint_grip(watched)
@@ -2430,7 +2448,10 @@ class MainWindow(QObject):
 
         # The tabs are as high on every tab. Without this, the tabs that can scroll shrink a little in a small window,
         # and the file list above them changes height from tab to tab
-        ui.settingsTabs.setMinimumHeight(ui.settingsTabs.sizeHint().height())
+        for tab in ui.settingsTabs.findChildren(TabScroll):
+            tab.updateGeometry()  # Qt still has the height from before the style
+        self.tabs_height = ui.settingsTabs.sizeHint().height()
+        ui.settingsTabs.setMinimumHeight(self.tabs_height)
         fit_gallery_list()
         for padding in (5, 3, 1):
             if smallest_width() <= 1100:
@@ -3175,6 +3196,31 @@ class MainWindow(QObject):
         if self.merging():
             self.timeline_height = self.ui.previewSplitter.sizes()[1]
 
+    def fit_clip_list(self):
+        """In a low window with Merge / Edit, the list is only as tall as its clips, at least four and at most as tall as
+        usual. The settings tabs get the rest."""
+        ui, tallest = self.ui, 200
+        if self.merging():
+            others = ui.filesCard.sizeHint().height() - ui.fileList.sizeHint().expandedTo(
+                ui.fileList.minimumSize()).boundedTo(ui.fileList.maximumSize()).height()
+            room = ui.leftPanel.height() - ui.leftPanel.layout().spacing() - others - self.tabs_height
+            clips = ui.fileList.count() * max(ui.fileList.sizeHintForRow(0), 0) + 10  # 10: the list's own edges
+            tallest = min(200, max(CLIPS_HEIGHT, clips, room))
+        if ui.fileList.maximumHeight() != tallest:
+            ui.fileList.setMaximumHeight(tallest)
+
+    def fit_control_bar(self):
+        """The buttons above the timeline in one row, or in two when the window is too narrow for one."""
+        ui = self.ui
+        bar, tools, finish = ui.controlBar.layout(), ui.controlTools, ui.controlFinish
+        tools_wide, finish_wide = tools.minimumSize().width(), finish.minimumSize().width()
+        one = tools_wide + bar.spacing() + finish_wide + STATUS_ROOM <= ui.controlBar.width()
+        way = QBoxLayout.Direction.LeftToRight if one else QBoxLayout.Direction.TopToBottom
+        ui.controlBar.setMinimumWidth(max(tools_wide, finish_wide))  # what two rows need
+        if bar.direction() != way:
+            bar.setDirection(way)
+            QTimer.singleShot(0, self.fit_timeline)  # another height, known once Qt is done with it
+
     def fit_timeline(self):
         """With Merge / Edit, the timeline as tall as it was last dragged; otherwise only the control bar,
         and nothing to drag."""
@@ -3196,6 +3242,11 @@ class MainWindow(QObject):
     def show_merge_mode(self):
         """What is only there with Merge / Edit."""
         ui, merging_now = self.ui, self.merging()
+        # a low window: with Merge / Edit there is more above the tabs, so they scroll, and at least four clips are seen.
+        # They may shrink before the rest is shown, and grow again after it is hidden, or the window would get taller
+        ui.fileList.setMinimumHeight(CLIPS_HEIGHT if merging_now else 40)
+        if merging_now:
+            ui.settingsTabs.setMinimumHeight(min(TABS_LOWEST, self.tabs_height))
         for widget in (ui.mergeSummaryLabel, ui.mergeNameLabel, ui.mergeNameEdit, ui.mergeNameExample, ui.timelineCard,
                        ui.projectRow, ui.splitButton, ui.soundButton, ui.addAudioButton, ui.undoPiecesButton, ui.playAllButton, ui.previewTransitionsButton):
             widget.setVisible(merging_now)
@@ -3209,6 +3260,10 @@ class MainWindow(QObject):
                                     else ui.fileList.DragDropMode.NoDragDrop)
         ui.fileList.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.remove_buttons.set_numbered(merging_now)
+        if not merging_now:
+            ui.settingsTabs.setMinimumHeight(self.tabs_height)
+        self.fit_clip_list()
+        self.fit_control_bar()
         self.fit_timeline()
 
     def pairs(self):
@@ -4076,6 +4131,7 @@ class MainWindow(QObject):
         ui.mergeNameEdit.setPlaceholderText(f"{Path(files[0]).stem}{s.suffix}" if chosen else "The first clip's name")
         ui.mergeNameExample.setText(f"Saved as  {merging.output_path(files, s, options).name}" if chosen else
                                     "Without a name, the first clip's name and the ending above are used.")
+        self.fit_clip_list()
         self.show_timeline(rows, pairs, cuts)
         ui.undoPiecesButton.setEnabled(bool(self.piece_undo) and self.worker is None)
         ui.previewTransitionsButton.setEnabled(bool(chosen) and self.worker is None)
