@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 GROUPS = min(6, os.cpu_count() or 2)  # more than this makes them slower: they share the disk and FFmpeg
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no console window for a group or its FFmpeg
-TIME_LIMIT = 1800  # seconds a group may take before it is stopped and its stuck place printed
+TIME_LIMIT = 2700  # seconds a group may take before it is stopped and its stuck place printed. GitHub's Macs are slow
 
 
 def test_ids(word=""):

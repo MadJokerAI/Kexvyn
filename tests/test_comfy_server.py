@@ -155,7 +155,7 @@ class ComfyServerTest(unittest.TestCase):
             picker.online = True
             self.window.go_to_page("prompts")
             wait_for(lambda: picker.misses == 1)
-            self.assertTrue(picker.online)
+            self.assertTrue(picker.online, picker.said)
             picker.check()
             wait_for(lambda: picker.online is False)
 

@@ -13,7 +13,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
         run: python packaging/get_rife.py
 
       - name: Run the tests
-        # in groups: a test that hangs is stopped after 30 minutes and its place printed, and the other groups go on.
+        # in groups: a test that hangs is stopped after 45 minutes and its place printed, and the other groups go on.
         # All in one program is too slow on the Mac: the windows of earlier tests pile up.
         run: python tests/run_all.py
 
