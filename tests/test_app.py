@@ -889,13 +889,13 @@ class AppTest(unittest.TestCase):
         self.pick_preset_choice("Delete “Clean 20”…")
         self.assertEqual(self.preset_choices(), ["Preset…", "Instagram + logo", "", "Save current settings as new preset…"])
         self.assertEqual(ui.sizeSlider.value(), 20)  # the page's settings stay
-        # in Single / Batch and Merge / Edit, which share the settings, but not on the Image page
+        # in Single / Batch and Merge / Edit, which share the settings; the Image page has its own
         self.click(ui.mergeIntoOneButton)
         self.assertTrue(ui.presetCombo.isVisible())
         self.pick_preset_choice("Instagram + logo")
         self.assertEqual(ui.sizeSlider.value(), 33)
         self.click(ui.imagesPageButton)
-        self.assertFalse(ui.presetCombo.isVisible())
+        self.assertEqual(self.preset_choices(), ["Preset…", "Save current settings as new preset…"])
         self.click(ui.videoPageButton)
         self.click(ui.saveEachButton)
         self.assertTrue(ui.presetCombo.isVisible())
@@ -906,6 +906,56 @@ class AppTest(unittest.TestCase):
                          [{"name": "Old", "settings": {"size": 5}, "gallery": False}])
         self.window.use_preset({"name": "Old", "settings": {"size": 5}, "gallery": False})
         self.assertEqual((ui.sizeSlider.value(), ui.captionEdit.toPlainText()), (5, "Hello"))
+
+    def test_image_presets(self):
+        """The Image page has presets of its own, and the Video page's stay exactly as they were."""
+        ui, new = self.ui, "Save current settings as new preset…"
+        ui.sizeSlider.setValue(33)
+        self.pick_preset_choice(new, typed="Web")
+        before = json.dumps(self.window.presets)
+        self.assertNotIn("image_size", self.window.presets[0]["settings"])
+        self.click(ui.imagesPageButton)
+        self.assertTrue(ui.presetCombo.isVisible())
+        self.assertIn("The Video page has its own", ui.presetCombo.toolTip())
+        ui.sizeSlider.setValue(12)
+        ui.imageSizeCombo.setCurrentIndex(2)
+        ui.imageFormatPngButton.click()
+        ui.metadataRemoveButton.click()
+        self.pick_preset_choice(new, typed="Web")  # the same name as one of the Video page's
+        kept = self.window.image_presets[0]["settings"]
+        self.assertEqual((kept["size"], kept["image_format"]), (12, "PNG"))
+        for name in ("volume", "music", "smooth", "quality", "merge_cuts"):
+            self.assertNotIn(name, kept)
+        self.assertFalse([text for text in self.preset_choices() if "Quick-Clip" in text])
+        # other settings, and back with the preset
+        ui.sizeSlider.setValue(50)
+        ui.imageSizeCombo.setCurrentIndex(0)
+        ui.imageFormatJpegButton.click()
+        ui.metadataKeepButton.click()
+        ui.presetCombo.activated.emit(1)  # “Web” in the list; row 0 only shows the name
+        self.assertEqual((ui.sizeSlider.value(), ui.imageSizeCombo.currentIndex(), ui.imageFormatPngButton.isChecked(),
+                          ui.metadataRemoveButton.isChecked()), (12, 2, True, True))
+        # each page shows its own
+        self.click(ui.videoPageButton)
+        self.assertEqual((ui.presetCombo.currentText(), ui.sizeSlider.value()), ("Web", 33))
+        self.assertIn("Quick-Clip adds “Web” clips to the Gallery", self.preset_choices())
+        self.assertNotIn("The Video page has its own", ui.presetCombo.toolTip())
+        self.click(ui.imagesPageButton)
+        self.pick_preset_choice("Rename “Web”…", typed="Small PNG")
+        ui.sizeSlider.setValue(14)
+        self.pick_preset_choice("Update “Small PNG” with the current settings")
+        self.window.metadata_start = "Keep"  # a chosen preset keeps its own choice (Remove all) at the next start
+        self.click(ui.videoPageButton)
+        self.restart()  # remembered
+        ui = self.ui
+        self.assertEqual(json.dumps(self.window.presets), before)
+        self.click(ui.imagesPageButton)
+        self.assertEqual(self.preset_choices()[:2], ["Small PNG", "Small PNG"])
+        self.assertEqual(self.window.image_presets[0]["settings"]["size"], 14)
+        self.assertTrue(ui.metadataRemoveButton.isChecked())
+        self.pick_preset_choice("Delete “Small PNG”…")
+        self.assertEqual(self.preset_choices(), ["Preset…", new])
+        self.assertEqual(json.dumps(self.window.presets), before)
 
     def test_settings_survive_a_restart(self):
         self.add_logo()

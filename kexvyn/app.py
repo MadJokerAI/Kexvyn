@@ -64,6 +64,8 @@ PICTURE_FILTER = f"Images ({' '.join('*' + ext for ext in images.IMAGE_EXTS)})" 
 # texts that differ on the Image page: widget, property, text there
 IMAGE_TEXTS = (
     ("addVideoButton", "text", "+  Add images"),
+    ("presetCombo", "toolTip", "Presets for pictures: your own sets of all the settings in the tabs. Pick one to fill in "
+                               "every tab, or save the settings as a new one. The Video page has its own"),
     ("useLogoCheck", "text", "Add logo to images"),
     ("metadataKeepHint", "text", "The original metadata is kept. This is what the selected image has:"),
     ("metadataRemoveHint", "text", "Everything is removed: location, title, author, dates, camera and software "
@@ -694,6 +696,7 @@ class MainWindow(QObject):
         self.player.durationChanged.connect(self.show_time)
         self.presets = []  # named sets of the Video page's settings; see presets.py
         self.preset_name = ""  # the one picked last
+        self.image_presets, self.image_preset_name = [], ""  # the same for the Image page
         self.preset_combo = ui.presetCombo  # beside + Add video: the tab row has no room left
         ui.presetCombo.activated.connect(self.preset_picked)
         self.restore_state()
@@ -784,6 +787,7 @@ class MainWindow(QObject):
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
                  "presets": self.presets, "preset": self.preset_name,
+                 "image_presets": self.image_presets, "image_preset": self.image_preset_name,
                  "window": self.kept_window if self.viewer_only
                  else self.ui.saveGeometry().toBase64().toStdString()}
         if self.folders_unasked:
@@ -914,6 +918,9 @@ class MainWindow(QObject):
             self.merge_custom_folder = data["merge_custom_folder"]
         self.presets = presets.tidy(data.get("presets"))
         self.preset_name = data["preset"] if presets.find(self.presets, data.get("preset")) else ""
+        self.image_presets = presets.tidy(data.get("image_presets"))
+        self.image_preset_name = (data["image_preset"]
+                                  if presets.find(self.image_presets, data.get("image_preset")) else "")
         self.fill_presets()
         if data.get("metadata_start") in settings_choices.values("metadataStartCombo"):
             self.metadata_start = data["metadata_start"]
@@ -941,14 +948,16 @@ class MainWindow(QObject):
 
     def start_metadata(self):
         """At start: put the Metadata tab on Keep or Remove all when Settings says so, on both pages.
-        A preset still chosen on the Video page goes back to its own choice instead."""
+        A preset still chosen on a page goes back to its own choice instead."""
         if self.metadata_start == "last":
             return
-        preset = presets.find(self.presets, self.preset_name)
-        mode = preset["settings"].get("metadata") if preset else None
-        self.metadata_buttons[mode if mode in MODES else self.metadata_start].setChecked(True)
+
+        def wanted(preset):
+            mode = preset["settings"].get("metadata") if preset else None
+            return mode if mode in MODES else self.metadata_start
+        self.metadata_buttons[wanted(presets.find(self.presets, self.preset_name))].setChecked(True)
         if self.page_data.get("image"):
-            self.page_data["image"]["metadata"] = self.metadata_start
+            self.page_data["image"]["metadata"] = wanted(presets.find(self.image_presets, self.image_preset_name))
 
     def pick_metadata_start(self, mode):
         self.metadata_start = mode
@@ -1894,7 +1903,7 @@ class MainWindow(QObject):
                      "previewButton", "previewTimeLabel"):
             getattr(ui, name).setVisible(not pictures)
         ui.dropLocationCheck.setVisible(pictures)
-        self.preset_combo.setVisible(self.mode != "image")  # Single / Batch and Merge / Edit share the settings
+        self.fill_presets()  # Single / Batch and Merge / Edit share theirs, and the Image page has its own
         self.show_merge_mode()
         wanted = {(name, prop): text for name, prop, text in {"image": IMAGE_TEXTS, "merge": MERGE_TEXTS}.get(self.mode, ())}
         for name, prop, _text in IMAGE_TEXTS + MERGE_TEXTS:
@@ -1909,25 +1918,41 @@ class MainWindow(QObject):
             button.setChecked(self.mode == kind)
         self.remove_buttons.set_hint(IMAGE_HINT if pictures else MERGE_HINT if self.mode == "merge" else VIDEO_HINT)
 
-    # ----- presets: named sets of the Video page's settings (Single / Batch)
+    # ----- presets: named sets of the page's settings. The Video page and the Image page each have their own
+    def page_presets(self):
+        """The presets of the page in use."""
+        return self.image_presets if self.mode == "image" else self.presets
+
+    def chosen_preset(self):
+        """The name of the preset picked last on the page in use, or ""."""
+        return self.image_preset_name if self.mode == "image" else self.preset_name
+
+    def choose_preset(self, name):
+        if self.mode == "image":
+            self.image_preset_name = name
+        else:
+            self.preset_name = name
+
     def fill_presets(self):
         """The Preset dropdown: the presets, then what can be done with them."""
-        combo = self.preset_combo
+        combo, saved, chosen = self.preset_combo, self.page_presets(), self.chosen_preset()
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem("Preset…" if not self.preset_name else self.preset_name, "")  # shown when closed
-        for preset in self.presets:
+        combo.addItem(chosen or "Preset…", "")  # shown when closed
+        for preset in saved:
             combo.addItem(preset["name"], ("pick", preset["name"]))
-        if self.presets:
+        if saved:
             combo.insertSeparator(combo.count())
         combo.addItem("Save current settings as new preset…", ("new", ""))
-        if self.preset_name:
+        if chosen:
             for action, words in (("update", "Update “{}” with the current settings"), ("rename", "Rename “{}”…"),
                                   ("gallery", "Quick-Clip adds “{}” clips to the Gallery"), ("delete", "Delete “{}”…")):
-                combo.addItem(words.format(self.preset_name), (action, self.preset_name))
+                if action == "gallery" and self.mode == "image":
+                    continue  # Quick-Clip is for clips
+                combo.addItem(words.format(chosen), (action, chosen))
                 if action == "gallery":
                     combo.setItemData(combo.count() - 1, Qt.CheckState.Checked if presets.find(
-                        self.presets, self.preset_name)["gallery"] else Qt.CheckState.Unchecked,
+                        saved, chosen)["gallery"] else Qt.CheckState.Unchecked,
                         Qt.ItemDataRole.CheckStateRole)
         combo.setItemData(0, "Your presets: pick one to fill in every tab", Qt.ItemDataRole.ToolTipRole)
         combo.setCurrentIndex(0)
@@ -1940,7 +1965,7 @@ class MainWindow(QObject):
         if not picked:
             return
         action, name = picked
-        preset = presets.find(self.presets, name)
+        preset = presets.find(self.page_presets(), name)
         if action == "pick":
             self.use_preset(preset)
         elif action == "new":
@@ -1959,13 +1984,13 @@ class MainWindow(QObject):
             answer = QMessageBox.question(self.ui, "Delete preset",
                                           f"Delete the preset “{preset['name']}”? The settings on the page stay as they are.")
             if answer == QMessageBox.StandardButton.Yes:
-                self.presets.remove(preset)
-                self.preset_name = ""
+                self.page_presets().remove(preset)
+                self.choose_preset("")
         self.fill_presets()
         self.save_timer.start()
 
     def preset_settings(self):
-        return presets.from_page(self.page_state(), self.logo_slots[self.logo_slot])
+        return presets.from_page(self.page_state(), self.logo_slots[self.logo_slot], self.mode == "image")
 
     def ask_preset_name(self, title, text, keep=None):
         """A name typed by the user, checked; "" when cancelled."""
@@ -1974,7 +1999,7 @@ class MainWindow(QObject):
             name, ok = QInputDialog.getText(self.ui, title, "Name:", text=name)
             if not ok:
                 return ""
-            problem = presets.check_name(self.presets, name, keep)
+            problem = presets.check_name(self.page_presets(), name, keep)
             if not problem:
                 return name.strip()
             QMessageBox.warning(self.ui, title, problem)
@@ -1982,21 +2007,22 @@ class MainWindow(QObject):
     def new_preset(self):
         name = self.ask_preset_name("New preset", "")
         if name:
-            self.presets.append({"name": name, "settings": self.preset_settings(), "gallery": False})
-            self.preset_name = name
+            self.page_presets().append({"name": name, "settings": self.preset_settings(), "gallery": False})
+            self.choose_preset(name)
             self.ui.statusLabel.setText(f"Saved the settings as the preset “{name}”")
 
     def rename_preset(self, preset):
         name = self.ask_preset_name("Rename preset", preset["name"], keep=preset)
         if name:
-            preset["name"] = self.preset_name = name
+            preset["name"] = name
+            self.choose_preset(name)
 
     def use_preset(self, preset):
         """Set the page from a preset. A setting it doesn't hold stays as it is."""
         if preset is None:
             return
         self.set_from_preset(preset)
-        self.preset_name = preset["name"]
+        self.choose_preset(preset["name"])
         self.ui.statusLabel.setText(f"Using the preset “{preset['name']}”")
 
     def set_from_preset(self, preset):

@@ -7,16 +7,23 @@ settings file under "presets".
 "logo_path": the logo it uses. Picking a preset sets the page from it; anything it doesn't hold stays as it is,
 so a preset from an older version keeps working when new settings are added. "gallery": Quick-Clip also adds
 the saved clips to the Gallery.
+
+The Image page has its own presets, kept the same way under "image_presets". Quick-Clip doesn't use those.
 """
 
 # Settings of Merge / Edit and the Image page, not of a single clip
 LEFT_OUT = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_name", "timeline_height",
             "image_size", "image_canvas", "image_format")
+# Settings a picture has no use for: a preset of the Image page leaves these out
+VIDEO_ONLY = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_name", "merge_crossfade",
+              "timeline_height", "volume", "mute", "music", "music_on", "music_volume", "music_start", "music_length",
+              "smooth", "smooth_engine", "smooth_model", "gpu", "quality")
 
 
-def from_page(page_settings, logo_path):
-    """What a preset keeps of the Video page's settings."""
-    kept = {key: value for key, value in page_settings.items() if key not in LEFT_OUT}
+def from_page(page_settings, logo_path, pictures=False):
+    """What a preset keeps of the page's settings. pictures: it is the Image page, not the Video page."""
+    left_out = VIDEO_ONLY if pictures else LEFT_OUT
+    kept = {key: value for key, value in page_settings.items() if key not in left_out}
     return kept | {"logo_path": logo_path or ""}
 
 
