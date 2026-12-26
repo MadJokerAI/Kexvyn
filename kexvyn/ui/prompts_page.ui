@@ -2,7 +2,12 @@
 <ui version="4.0">
  <class>PromptsPage</class>
  <widget class="QWidget" name="promptsPage">
-  <property name="styleSheet"><string notr="true">QFrame#promptsMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
+  <property name="styleSheet"><string notr="true">QComboBox#promptsSortCombo { combobox-popup: 0; padding: 4px 12px; }
+QComboBox#promptsSortCombo:hover { background: #363b46; }
+QComboBox#promptsSortCombo QAbstractItemView { padding: 4px; outline: none; }
+QComboBox#promptsSortCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox#promptsSortCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QFrame#promptsMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
 QFrame#promptCategoriesCard, QFrame#promptsCard, QFrame#promptEditCard { background: #1d2027; border-radius: 14px; }
  QListWidget#promptsList, QListWidget#promptFilesList { outline: none; }
  QTreeWidget#promptCategoriesTree::item { padding: 6px 4px; }
@@ -377,6 +382,118 @@ QPushButton#promptSettingsButton[found="true"] { background: #854d0e; padding: 2
           <property name="minimumSize"><size><width>150</width><height>32</height></size></property>
           <property name="maximumSize"><size><width>150</width><height>32</height></size></property>
           <property name="placeholderText"><string>No ComfyUI</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="promptsSizeRow">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <item>
+         <widget class="QComboBox" name="promptsSortCombo">
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="toolTip"><string>The order of the prompts. Newest: the last one changed. Name: the title, or how the prompt starts without one. File size: all the files of a prompt</string></property>
+          <property name="accessibleName"><string>Sort by</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="promptsCountLabel">
+          <property name="text"><string/></property>
+          <property name="minimumSize"><size><width>40</width><height>0</height></size></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="promptsSizeSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>0</width>
+            <height>10</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptsSmallButton">
+          <property name="text"><string>Small</string></property>
+          <property name="toolTip"><string>Small thumbnails: more prompts at once</string></property>
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="checked"><bool>false</bool></property>
+          <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptsMediumButton">
+          <property name="text"><string>Medium</string></property>
+          <property name="toolTip"><string>Medium thumbnails</string></property>
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="checked"><bool>true</bool></property>
+          <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="promptsLargeButton">
+          <property name="text"><string>Large</string></property>
+          <property name="toolTip"><string>Large thumbnails</string></property>
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="checked"><bool>false</bool></property>
+          <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSlider" name="promptsSizeSlider">
+          <property name="minimum">
+           <number>60</number>
+          </property>
+          <property name="maximum">
+           <number>300</number>
+          </property>
+          <property name="value">
+           <number>160</number>
+          </property>
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>36</width>
+            <height>0</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>140</width>
+            <height>16777215</height>
+           </size>
+          </property>
+          <property name="accessibleName">
+           <string>Thumbnail size</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="promptsSpacingTitle">
+          <property name="text"><string>Spacing</string></property>
+          <property name="minimumSize"><size><width>1</width><height>0</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSlider" name="promptsSpacingSlider">
+          <property name="minimum"><number>0</number></property>
+          <property name="maximum"><number>40</number></property>
+          <property name="value"><number>6</number></property>
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="minimumSize"><size><width>36</width><height>0</height></size></property>
+          <property name="maximumSize"><size><width>140</width><height>16777215</height></size></property>
+          <property name="accessibleName"><string>Spacing</string></property>
          </widget>
         </item>
        </layout>

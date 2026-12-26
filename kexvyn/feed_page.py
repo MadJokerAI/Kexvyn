@@ -33,7 +33,7 @@ from . import comfy, icons, overlay, shapes, theme, video, win_thumbs
 from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
-from .gallery_page import Task, same_folder, show_in_folder
+from .gallery_page import Task, draw_frame, frame_edge, same_folder, show_in_folder
 from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, HEARD_ALL, HEARD_FRONT, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
@@ -251,6 +251,8 @@ class TickDelegate(QStyledItemDelegate):
     def paint_facts(self, painter, place, index):
         """The resolution, and a clip's length, along the bottom of the picture."""
         facts = self.page.overlay
+        edge = frame_edge(self.page.gallery.frame, 1)  # above the line around the picture, not on it
+        place = place.adjusted(edge, edge, -edge, -edge)
         if facts is not None and facts.look["on"]:
             overlay.draw(painter, place, facts.text(index.data(PATH_ROLE), index.data(CHANGED_ROLE)), facts.look)
 
@@ -1041,28 +1043,35 @@ class FeedPage(QObject):
         return icon
 
     def draw_icon(self, image, size, kind):
-        """A picture in its place, with its badge. No image: a grey square."""
+        """A picture in its place, with its badge and the Gallery's line around it. No image: a grey square."""
         ratio = self.ui.devicePixelRatioF()
         square = QPixmap(round(size.width() * ratio), round(size.height() * ratio))
         square.fill(Qt.GlobalColor.transparent)
+        frame = self.gallery.frame
+        edge = frame_edge(frame, ratio)
+        room = square.rect().adjusted(edge, edge, -edge, -edge)  # a little smaller, so the line covers nothing of it
         painter = QPainter(square)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if image is not None:
-            shown = image.scaled(square.size(), Qt.AspectRatioMode.KeepAspectRatio,
+            shown = image.scaled(room.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                     Qt.TransformationMode.SmoothTransformation)
-            near_x, near_y = (max(2, side * SAME_SHAPE) for side in (square.width(), square.height()))
-            if 0 < square.width() - shown.width() <= near_x or 0 < square.height() - shown.height() <= near_y:
+            near_x, near_y = (max(2, side * SAME_SHAPE) for side in (room.width(), room.height()))
+            if 0 < room.width() - shown.width() <= near_x or 0 < room.height() - shown.height() <= near_y:
                 # a rounding error: fill the place, so no hairline shows beside the picture
-                shown = image.scaled(square.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                shown = image.scaled(room.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
                                         Qt.TransformationMode.SmoothTransformation)
             left, top = (square.width() - shown.width()) // 2, (square.height() - shown.height()) // 2
             painter.drawImage(left, top, shown)
             picture = shown.rect().translated(left, top)
         else:  # not made yet, or it can't be read
-            painter.fillRect(square.rect(), theme.color("#1d2027"))
+            painter.fillRect(room, theme.color("#1d2027"))
             painter.setPen(theme.color("#6b7280"))
             painter.drawText(square.rect(), Qt.AlignmentFlag.AlignCenter, "Video" if kind == "film" else "Image")
-            picture = square.rect()
+            picture = room
+        painter.save()
+        painter.translate(picture.left() - edge, picture.top() - edge)
+        draw_frame(painter, picture.width() + 2 * edge, picture.height() + 2 * edge, frame, ratio)
+        painter.restore()
         # a small badge in the picture's top right corner: a film frame for a clip, a picture for an image
         badge, gap = round(22 * ratio), round(5 * ratio)
         if picture.width() > badge + 2 * gap and picture.height() > badge + 2 * gap:
@@ -1080,6 +1089,13 @@ class FeedPage(QObject):
         painter.end()
         square.setDevicePixelRatio(ratio)
         return QIcon(square)
+
+    def draw_again(self):
+        """Every picture again, after another line around them was picked, or light or dark mode."""
+        self.icons.clear()
+        self.icons_size = 0
+        self.drawn.clear()
+        self.fill_list()
 
     def redraw(self, row):
         self.ui.feedList.viewport().update(self.ui.feedList.visualItemRect(row))

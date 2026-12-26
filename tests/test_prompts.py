@@ -953,6 +953,37 @@ class PromptsTest(unittest.TestCase):
         self.page.new()  # a new prompt has no files, and must be seen
         self.assertEqual((ticks(), len(self.cards())), ((False, False, True), 5))
 
+    def test_sort_sizes_and_spacing(self):
+        self.page.shown()
+        for at, (title, size) in enumerate((("b", 300), ("C", 100), ("a", 200))):
+            prompt = prompts.new_prompt(self.root)
+            (prompt.folder / "x.png").write_bytes(b"0" * size)
+            prompt.title, prompt.files = title, ["x.png"]
+            prompt.save()
+            data = json.loads((prompt.folder / "prompt.json").read_text(encoding="utf-8"))
+            (prompt.folder / "prompt.json").write_text(json.dumps(data | {"changed": 1000 + at}), encoding="utf-8")
+        self.page.reload()
+        combo = self.ui.promptsSortCombo
+        for key, order in (("newest", "aCb"), ("oldest", "bCa"), ("name", "abC"), ("name_back", "Cba"), ("largest", "baC"),
+                           ("smallest", "Cab")):
+            combo.setCurrentIndex(combo.findData(key))
+            combo.activated.emit(combo.currentIndex())
+            self.assertEqual("".join(self.cards()), order, key)
+        self.assertEqual(self.page.row.count_text, "3 prompts")
+        view = self.ui.promptsList
+        self.assertTrue(self.ui.promptsMediumButton.isChecked())
+        self.click(self.ui.promptsLargeButton)
+        self.assertEqual((view.iconSize().height(), self.ui.promptsSizeSlider.value()), (240, 240))
+        self.assertEqual([button.isChecked() for button in self.page.row.buttons], [False, False, True])
+        self.ui.promptsSpacingSlider.setValue(20)
+        self.assertEqual(view.spacing(), 20)
+        again = prompts_page.PromptsPage(self.parent)  # remembered, but the order starts at Newest
+        again.restore(self.page.save())
+        self.assertEqual((again.ui.promptsSizeSlider.value(), again.ui.promptsList.spacing(),
+                          again.ui.promptsSortCombo.currentData()), (240, 20, "newest"))
+        again.restore({"prompts_size": 9999, "prompts_spacing": "x"})  # a damaged settings file
+        self.assertEqual((again.ui.promptsSizeSlider.value(), again.ui.promptsList.spacing()), (300, 20))
+
     def test_search(self):
         self.three()
         search = self.ui.promptsFindEdit

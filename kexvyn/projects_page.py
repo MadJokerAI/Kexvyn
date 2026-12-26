@@ -12,28 +12,36 @@ from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShort
 from PySide6.QtWidgets import QListView, QListWidgetItem, QMessageBox
 
 from . import category_list, gallery, highlight, projects, theme
+from .card_row import CardRow
 from .category_list import CategoryList
 from .find import FindBar, TextFinder
 from .gallery import TRASH_NAME, trash_file, untrash_file
-from .gallery_page import show_in_folder
+from .gallery_page import draw_frame, frame_edge, show_in_folder
 from .widgets import FloatingMessage, load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the list: the project's folder, as text
-PICTURE = QSize(240, 135)
+SIZES = (90, 135, 200)  # the pictures' heights: Small, Medium and Large
 SAVE_PAUSE = 600  # milliseconds after the last key before the notes are saved
 TIP_NOTES = 300  # letters of the notes shown when the mouse is over a card
 
 
-def card_picture(path, size=PICTURE):
-    """A project's (or a prompt's) picture in the middle of a dark field, so every card is the same size."""
+def card_picture(path, size, frame, ratio):
+    """A project's (or a prompt's) picture in the middle of a dark field, so every card is the same size, with the
+    Gallery's line around it. ratio: the screen's real pixels for each pixel."""
+    size = size * ratio
+    edge = frame_edge(frame, ratio)
     field = QPixmap(size)
     field.fill(QColor("#0e0f12"))
     picture = QPixmap(str(path))
     if not picture.isNull():
-        picture = picture.scaled(size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        painter = QPainter(field)
+        picture = picture.scaled(size - QSize(2 * edge, 2 * edge), Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+    painter = QPainter(field)
+    if not picture.isNull():
         painter.drawPixmap((size.width() - picture.width()) // 2, (size.height() - picture.height()) // 2, picture)
-        painter.end()
+    draw_frame(painter, size.width(), size.height(), frame, ratio)
+    painter.end()
+    field.setDevicePixelRatio(ratio)
     icon = QIcon(field)
     icon.addPixmap(field, QIcon.Mode.Selected)  # not tinted when it is selected
     return icon
@@ -68,8 +76,10 @@ class ProjectsPage(CategoryList, QObject):
         cards.setViewMode(QListView.ViewMode.IconMode)
         cards.setResizeMode(QListView.ResizeMode.Adjust)
         cards.setMovement(QListView.Movement.Static)
-        cards.setIconSize(PICTURE)
-        cards.setSpacing(8)
+        self.row = CardRow(ui, "projects", cards, ui.projectsCard, SIZES, 16 / 9)  # Sort, the sizes and the spacing
+        self.row.ordered.connect(self.fill)
+        self.row.redraw.connect(self.draw_cards)
+        self.row.changed.connect(lambda: bar.window.save_timer.start())
         cards.setWordWrap(False)
         cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
         self.set_up_categories(ui.projectCategoriesTree, ui.newProjectCategoryButton, ui.newProjectSubcategoryButton,
@@ -122,9 +132,10 @@ class ProjectsPage(CategoryList, QObject):
         splitter = self.ui.projectsSplitter
         if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
             self.widths = splitter.saveState().toBase64().toStdString()
-        return {"projects_split": self.widths}
+        return {"projects_split": self.widths} | self.row.save()
 
     def restore(self, data):
+        self.row.restore(data)
         split = data.get("projects_split")
         if isinstance(split, str):
             self.widths = split
@@ -150,11 +161,14 @@ class ProjectsPage(CategoryList, QObject):
         keep = str(keep or (self.current().folder if self.current() else ""))
         self.fill_categories()
         shown = [p for p in self.projects if p.matches(self.words) and self.in_view(p)]
+        shown = self.row.in_order(shown, lambda p: p.name, lambda p: projects.size_of(p.content))
+        self.row.show_count(len(shown), "project")
+        self.row.started()
         cards.blockSignals(True)
         cards.clear()
         for project in shown:
-            item = QListWidgetItem(card_picture(project.folder / projects.PICTURE), "")
-            self.name_card(item, project)
+            item = QListWidgetItem()
+            self.draw_card(item, project)
             item.setData(FOLDER_ROLE, str(project.folder))
             cards.addItem(item)
             if str(project.folder) == keep:
@@ -169,10 +183,24 @@ class ProjectsPage(CategoryList, QObject):
                       if not self.projects else "No projects found" if self.words else "No projects in this category")
         self.show_buttons()
 
+    def draw_card(self, item, project):
+        item.setIcon(card_picture(project.folder / projects.PICTURE, self.row.drawn, self.row.frame,
+                                  self.ui.devicePixelRatioF()))
+        self.name_card(item, project)
+
+    def draw_cards(self):
+        """The pictures again, in another size or with another line around them. The cards stay where they are."""
+        self.row.started()
+        by_folder = {str(project.folder): project for project in self.projects}
+        for row in range(self.ui.projectsList.count()):
+            item = self.ui.projectsList.item(row)
+            if item.data(FOLDER_ROLE) in by_folder:
+                self.draw_card(item, by_folder[item.data(FOLDER_ROLE)])
+
     def name_card(self, item, project):
         rows = len(project.content["rows"])
         measure = self.ui.projectsList.fontMetrics()
-        name = measure.elidedText(project.name, Qt.TextElideMode.ElideRight, PICTURE.width() - 10)
+        name = measure.elidedText(project.name, Qt.TextElideMode.ElideRight, self.row.drawn.width() - 10)
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(project.changed))
         kind = "own copies" if project.copies else "linked files"
         item.setText(f"{name}\n{when}\n{rows} clip{'' if rows == 1 else 's'} · {kind}")

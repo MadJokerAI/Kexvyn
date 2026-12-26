@@ -316,6 +316,8 @@ class MainWindow(QObject):
         ui.pages.addWidget(self.projects_page.ui)
         self.prompts = PromptsPage(ui)  # saved prompts (prompts_page.py and .ui)
         self.prompts.undo_seconds = lambda: self.gallery.undo_seconds
+        for page in (self.projects_page, self.prompts):
+            page.row.frame = self.gallery.frame  # the same line around the pictures, set in Settings
         ui.pages.addWidget(self.prompts.ui)
         self.prompts.changed.connect(self.save_timer.start)
         self.prompts.comfy.addressesWanted.connect(self.show_comfy_settings)
@@ -993,7 +995,7 @@ class MainWindow(QObject):
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
         self.prompts.comfy.show_state()
         self.generator.redraw()
-        self.feed.fill_list()  # its placeholder squares take the new colours
+        self.draw_frames()  # also the Feed's placeholder squares take the new colours
         self.ui.preview.update()
         redraw_settings()
         self.find_prompts()
@@ -1432,7 +1434,14 @@ class MainWindow(QObject):
 
     def change_thumb_frame(self, **look):
         self.gallery.set_frame(**look)
+        self.draw_frames()
         self.show_thumb_frame()
+
+    def draw_frames(self):
+        """The line around the thumbnails again, on the pages that follow the Gallery's."""
+        self.feed.draw_again()
+        self.projects_page.row.draw(always=True)
+        self.prompts.row.draw(always=True)
 
     def show_thumb_frame(self):
         dialog, look = self.settings_dialog, self.gallery.frame

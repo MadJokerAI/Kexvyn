@@ -177,10 +177,10 @@ class RowWheel(QObject):
 
 
 def fit_row(card, row, fixed, count, text, word, sliders):
-    """The row above the thumbnails on the Gallery and the Feed. fixed: the parts that keep their width; count: the label for
+    """The row above the thumbnails on the Gallery, Feed, Projects and Prompts pages. fixed: the parts that keep their width; count: the label for
     the number of files, and text what it says in full; word: "Spacing"; sliders: the size and the spacing.
     The two sliders share the room that is left, up to 140 pixels each. In a small window the word Spacing goes away first,
-    then the word "files", and last the number of files is cut short."""
+    then the word "files", and last the number is cut short."""
     margins, metrics = card.layout().contentsMargins(), count.fontMetrics()
     room = card.width() - margins.left() - margins.right() - sum(part.sizeHint().width() for part in fixed)
     room -= row.spacing() * (len(fixed) + 3)  # beside the number of files, the empty space and the sliders too
@@ -191,7 +191,7 @@ def fit_row(card, row, fixed, count, text, word, sliders):
     if shows_word:
         room -= with_word
     elif room - smallest < metrics.horizontalAdvance(text) + 2:
-        shown = text.removeprefix("The first ").removesuffix(" files")
+        shown = text.removeprefix("The first ").removesuffix(" files").removesuffix(" projects").removesuffix(" prompts")
         shown = metrics.elidedText(shown, Qt.TextElideMode.ElideRight, max(count.minimumWidth(), room - smallest) - 2)
     word.setVisible(shows_word)
     count.setText(shown)

@@ -950,7 +950,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Frame on thumbnails</string>
              </property>
              <property name="toolTip">
-              <string>The thin frame around clips and pictures in the Gallery</string>
+              <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects and Prompts pages</string>
              </property>
             </widget>
            </item>
@@ -977,7 +977,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string/>
                </property>
                <property name="toolTip">
-                <string>The thin frame around clips and pictures in the Gallery</string>
+                <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects and Prompts pages</string>
                </property>
               </widget>
              </item>

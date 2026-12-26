@@ -3,7 +3,12 @@
  <class>ProjectsPage</class>
  <widget class="QWidget" name="projectsPage">
   <property name="styleSheet">
-   <string notr="true">QFrame#projectsMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
+   <string notr="true">QComboBox#projectsSortCombo { combobox-popup: 0; padding: 4px 12px; }
+QComboBox#projectsSortCombo:hover { background: #363b46; }
+QComboBox#projectsSortCombo QAbstractItemView { padding: 4px; outline: none; }
+QComboBox#projectsSortCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox#projectsSortCombo QAbstractItemView::item:selected { background: #1e3a8a; color: #ffffff; }
+QFrame#projectsMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
 QPlainTextEdit#projectNotesEdit { padding: 6px 8px; }
 QLineEdit#projectNameEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
 QFrame#projectCategoriesCard, QFrame#projectsCard, QFrame#projectDetailsCard { background: #1d2027; border-radius: 14px; }
@@ -311,6 +316,118 @@ QListWidget#projectsList::item:selected { background: #2563eb; color: #ffffff; }
      <layout class="QVBoxLayout" name="projectsLayout">
       <property name="spacing"><number>10</number></property>
       <property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+      <item>
+       <layout class="QHBoxLayout" name="projectsSizeRow">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <item>
+         <widget class="QComboBox" name="projectsSortCombo">
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="toolTip"><string>The order of the projects. Newest: the last one saved. File size: all the files a project uses</string></property>
+          <property name="accessibleName"><string>Sort by</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="projectsCountLabel">
+          <property name="text"><string/></property>
+          <property name="minimumSize"><size><width>40</width><height>0</height></size></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="projectsSizeSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>0</width>
+            <height>10</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectsSmallButton">
+          <property name="text"><string>Small</string></property>
+          <property name="toolTip"><string>Small thumbnails: more projects at once</string></property>
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="checked"><bool>false</bool></property>
+          <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectsMediumButton">
+          <property name="text"><string>Medium</string></property>
+          <property name="toolTip"><string>Medium thumbnails</string></property>
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="checked"><bool>true</bool></property>
+          <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="projectsLargeButton">
+          <property name="text"><string>Large</string></property>
+          <property name="toolTip"><string>Large thumbnails</string></property>
+          <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="checked"><bool>false</bool></property>
+          <property name="sizeChoice" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSlider" name="projectsSizeSlider">
+          <property name="minimum">
+           <number>60</number>
+          </property>
+          <property name="maximum">
+           <number>300</number>
+          </property>
+          <property name="value">
+           <number>135</number>
+          </property>
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>36</width>
+            <height>0</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>140</width>
+            <height>16777215</height>
+           </size>
+          </property>
+          <property name="accessibleName">
+           <string>Thumbnail size</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="projectsSpacingTitle">
+          <property name="text"><string>Spacing</string></property>
+          <property name="minimumSize"><size><width>1</width><height>0</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSlider" name="projectsSpacingSlider">
+          <property name="minimum"><number>0</number></property>
+          <property name="maximum"><number>40</number></property>
+          <property name="value"><number>8</number></property>
+          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+          <property name="minimumSize"><size><width>36</width><height>0</height></size></property>
+          <property name="maximumSize"><size><width>140</width><height>16777215</height></size></property>
+          <property name="accessibleName"><string>Spacing</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
       <item>
        <widget class="QListWidget" name="projectsList">
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHe
 
 from . import comfy, comfy_server, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
+from .card_row import CardRow
 from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList  # noqa: F401
 from .find import FindBar, TextFinder
 from .gallery import NO_CATEGORY, TRASH_NAME, is_image, is_video, same, trash_file, untrash_file
@@ -27,7 +28,7 @@ from .widgets import FloatingMessage, PromptDivider, copy_text, flash_saved, loa
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
-PICTURE = QSize(160, 160)  # square, as prompts have tall pictures as often as wide ones
+SIZES = (100, 160, 240)  # the cards' pictures: Small, Medium and Large. Square, as prompts have tall ones as often as wide
 FILE_PICTURE = QSize(140, 84)
 
 
@@ -56,13 +57,16 @@ class PromptsPage(CategoryList, QObject):
         self.table_of = None  # the folder of the prompt whose settings are in the table
 
         cards, files = ui.promptsList, ui.promptFilesList
-        for view, size in ((cards, PICTURE), (files, FILE_PICTURE)):
+        for view in (cards, files):
             view.setViewMode(QListView.ViewMode.IconMode)
             view.setMovement(QListView.Movement.Static)
-            view.setIconSize(size)
             view.setWordWrap(False)
         cards.setResizeMode(QListView.ResizeMode.Adjust)
-        cards.setSpacing(6)
+        files.setIconSize(FILE_PICTURE)
+        self.row = CardRow(ui, "prompts", cards, ui.promptsCard, SIZES, 1)  # Sort, the sizes and the spacing
+        self.row.ordered.connect(lambda: self.fill(always=True))
+        self.row.redraw.connect(self.draw_cards)
+        self.row.changed.connect(self.changed)
         cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
         files.setWrapping(False)  # one row that scrolls sideways
         files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -191,7 +195,7 @@ class PromptsPage(CategoryList, QObject):
                 "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share,
                 "prompts_settings_open": self.settings_open,
                 "prompts_images": self.ui.promptImagesCheck.isChecked(), "prompts_videos": self.ui.promptVideosCheck.isChecked(),
-                "comfy_on": self.comfy_on, "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen}
+                "comfy_on": self.comfy_on, "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen} | self.row.save()
 
     def restore(self, data):
         self.divider.set_share(data.get("prompts_prompt_split"))
@@ -199,6 +203,7 @@ class PromptsPage(CategoryList, QObject):
         self.show_comfy(data.get("comfy_on") is True)
         self.open_settings(data.get("prompts_settings_open") is True)
         self.set_kinds(data.get("prompts_images") is True, data.get("prompts_videos") is True)
+        self.row.restore(data)
         split = data.get("prompts_split")
         if isinstance(split, str):
             self.widths = split
@@ -286,12 +291,15 @@ class PromptsPage(CategoryList, QObject):
         self.fill_categories()
         shown = [prompt for prompt in self.prompts if prompt.matches(self.words) and self.in_view(prompt) and self.of_kind(prompt)
                  or always and str(prompt.folder) == keep]
+        shown = self.row.in_order(shown, prompts.Prompt.name, self.size_of)
+        self.row.show_count(len(shown), "prompt")
+        self.row.started()
         cards.blockSignals(True)  # the shown prompt changes once, below, not for every card
         cards.clear()
         for prompt in shown:
-            item = QListWidgetItem(card_picture(prompt.thumb(prompt.files[0]) if prompt.files else "", PICTURE), "")
+            item = QListWidgetItem()
             item.setData(FOLDER_ROLE, str(prompt.folder))
-            self.name_card(item, prompt)
+            self.draw_card(item, prompt)
             cards.addItem(item)
             if str(prompt.folder) == keep:
                 cards.setCurrentItem(item)
@@ -305,8 +313,27 @@ class PromptsPage(CategoryList, QObject):
                                      ui.promptAllFilesCheck.isChecked() else "No prompts with these files in this category")
         self.show_prompt()
 
+    @staticmethod
+    def size_of(prompt):
+        """How many bytes its files take together."""
+        return sum(path.stat().st_size for path in map(prompt.path, prompt.files) if path.is_file())
+
+    def draw_card(self, item, prompt):
+        item.setIcon(card_picture(prompt.thumb(prompt.files[0]) if prompt.files else "", self.row.drawn, self.row.frame,
+                                  self.ui.devicePixelRatioF()))
+        self.name_card(item, prompt)
+
+    def draw_cards(self):
+        """The pictures again, in another size or with another line around them. The cards stay where they are."""
+        self.row.started()
+        by_folder = {str(prompt.folder): prompt for prompt in self.prompts}
+        for row in range(self.ui.promptsList.count()):
+            item = self.ui.promptsList.item(row)
+            if item.data(FOLDER_ROLE) in by_folder:
+                self.draw_card(item, by_folder[item.data(FOLDER_ROLE)])
+
     def name_card(self, item, prompt):
-        text = self.ui.promptsList.fontMetrics().elidedText(prompt.name(), Qt.TextElideMode.ElideRight, PICTURE.width() - 6)
+        text = self.ui.promptsList.fontMetrics().elidedText(prompt.name(), Qt.TextElideMode.ElideRight, self.row.drawn.width() - 6)
         item.setText(text)
         item.setToolTip(f"{prompt.name()}\nMade {when(prompt.made)}, changed {when(prompt.changed)}")
 

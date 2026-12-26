@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import quiet  # noqa: E402,F401  the tests make no sound
 
 from PySide6.QtMultimedia import QMediaPlayer
-from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QPushButton, QWidget
@@ -4919,6 +4919,37 @@ class AppTest(unittest.TestCase):
             self.click(page.ui.deleteProjectCategoryButton)
         self.assertEqual(lines(), ["All (2)", "Uncategorized (2)"])
         self.assertEqual(len(cards()), 2)
+
+    def test_project_sort_sizes_and_the_line(self):
+        ui, window, page = self.ui, self.window, self.window.projects_page
+        self.merge_clips()
+        window.projects.set_root(self.dir / "Projects")
+        for name in ("b", "a"):
+            self.save_project(name)
+            window.projects.forget()
+        self.click(ui.projectsPageButton)
+        view, combo = page.ui.projectsList, page.ui.projectsSortCombo
+        cards = lambda: [view.item(row).text().split("\n")[0] for row in range(view.count())]
+        for key, order in (("newest", ["a", "b"]), ("oldest", ["b", "a"]), ("name", ["a", "b"]), ("name_back", ["b", "a"])):
+            combo.setCurrentIndex(combo.findData(key))
+            combo.activated.emit(combo.currentIndex())
+            self.assertEqual(cards(), order)
+        chosen = page.current().name
+        self.click(page.ui.projectsSmallButton)
+        self.assertEqual((view.iconSize().height(), page.current().name), (90, chosen))
+        # the line around the pictures is the Gallery's, here, on the Prompts page and on the Feed
+        edge = lambda: view.item(0).icon().pixmap(view.iconSize()).toImage().pixelColor(1, 40).name()
+        window.show_thumb_frame = lambda: None  # its preview, in the Settings window, which is not open
+        window.change_thumb_frame(colour="#ff8800", size=2)
+        self.assertEqual(edge(), "#ff8800")
+        self.assertIs(window.prompts.row.frame, window.gallery.frame)
+        picture = QImage(300, 200, QImage.Format.Format_RGB32)
+        picture.fill(QColor("#00ff00"))
+        drawn = lambda: window.feed.draw_icon(picture, QSize(150, 100), "image").pixmap(150, 100).toImage()
+        self.assertEqual([drawn().pixelColor(x, 50).name() for x in (2, 3, 5)], ["#ff8800", "#ff8800", "#00ff00"])
+        window.change_thumb_frame(size=0)
+        self.assertNotEqual(edge(), "#ff8800")
+        self.assertEqual(drawn().pixelColor(0, 50).name(), "#00ff00")
 
     def test_project_notes(self):
         ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
