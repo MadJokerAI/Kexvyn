@@ -12,8 +12,9 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetI
 
 from . import highlight, notes
 from .add_window import NoteWindow
+from .card_row import in_order
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
-from .gallery_page import FILTER, show_in_folder
+from .gallery_page import FILTER, SORTS, show_in_folder
 from .viewer import Kept
 from .widgets import flash_saved, load_ui, over
 
@@ -59,6 +60,9 @@ class NotesPage(QObject):
         ui.notesSplitter.installEventFilter(self)
         files.installEventFilter(self)
 
+        for key, text in SORTS[:4]:  # by date and by name. Not remembered: Newest at every start, as in the Gallery
+            ui.notesSortCombo.addItem(text, key)
+        ui.notesSortCombo.activated.connect(lambda _row: self.fill_list())
         ui.newNoteButton.clicked.connect(self.new_note)
         ui.deleteNoteButton.clicked.connect(self.delete_note)
         ui.notesSearchEdit.textChanged.connect(self.fill_list)
@@ -205,7 +209,7 @@ class NotesPage(QObject):
         words = self.ui.notesSearchEdit.text()
         view.blockSignals(True)  # the shown note changes once, below, not for every row
         view.clear()
-        for note in self.notes:
+        for note in in_order(self.notes, self.ui.notesSortCombo.currentData(), lambda note: note.title or "Untitled"):
             if words and not note.matches(words):
                 continue
             item = QListWidgetItem(self.list_text(note))
@@ -220,6 +224,9 @@ class NotesPage(QObject):
             view.setCurrentRow(0)
         view.setIconSize(QSize(40, 28))
         view.blockSignals(False)
+        self.ui.notesCountLabel.setText(f"{view.count()} note{'' if view.count() == 1 else 's'}")
+        if view.currentItem():
+            view.scrollToItem(view.currentItem())
         self.show_note()
 
     @staticmethod

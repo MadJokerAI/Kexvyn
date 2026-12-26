@@ -336,6 +336,7 @@ class MainWindow(QObject):
         self.feed.promptWanted.connect(self.prompts.new_from_files)
         self.audio_page = AudioPage(ui)  # saved sounds (audio_page.py and .ui)
         ui.pages.addWidget(self.audio_page.ui)
+        self.audio_page.undo_seconds = lambda: self.gallery.undo_seconds
         self.audio_page.changed.connect(self.save_timer.start)
         self.audio_page.useWanted.connect(self.use_as_music)
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)

@@ -4,8 +4,11 @@
  <widget class="QWidget" name="audioPage">
   <property name="styleSheet">
    <string notr="true">QPlainTextEdit#audioNotesEdit { padding: 6px 8px; }
-QWidget#audioPlayer { background: transparent; }
-QFrame#audioCategoriesCard, QFrame#audioCard { background: #1d2027; border-radius: 14px; }
+QWidget#audioPlayer, QWidget#audioListPart { background: transparent; }
+QComboBox#audioSortCombo { padding: 4px 4px 4px 12px; }
+QFrame#audioMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
+QLineEdit#audioNameEdit { font-size: 15px; font-weight: bold; padding: 6px 10px; }
+QFrame#audioCategoriesCard, QFrame#audioCard, QFrame#audioDetailsCard { background: #1d2027; border-radius: 14px; }
 QTreeWidget#audioCategoriesTree::item { padding: 6px 4px; }
 QTreeWidget#audioCategoriesTree::item:selected { background: #2563eb; color: #ffffff; }
 QListWidget#audioList { outline: none; }
@@ -24,12 +27,6 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
      <property name="maximumSize"><size><width>500</width><height>16777215</height></size></property>
      <layout class="QVBoxLayout" name="audioCategoriesLayout">
       <property name="spacing"><number>8</number></property><property name="leftMargin"><number>10</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>10</number></property><property name="bottomMargin"><number>14</number></property>
-      <item>
-       <widget class="QLabel" name="audioCategoriesTitle">
-        <property name="text"><string>Categories</string></property>
-        <property name="heading" stdset="0"><bool>true</bool></property>
-       </widget>
-      </item>
       <item>
        <widget class="QTreeWidget" name="audioCategoriesTree">
         <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
@@ -80,35 +77,17 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
       </item>
      </layout>
     </widget>
+    <widget class="QWidget" name="audioRest">
+     <layout class="QHBoxLayout" name="audioRestLayout">
+      <property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+      <item>
     <widget class="QFrame" name="audioCard">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>3</horstretch><verstretch>0</verstretch></sizepolicy></property>
      <layout class="QVBoxLayout" name="audioLayout">
       <property name="spacing"><number>10</number></property>
       <property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
       <item>
        <layout class="QHBoxLayout" name="audioTopRow">
-        <property name="spacing"><number>8</number></property>
-        <item>
-         <widget class="QLabel" name="audioTitle">
-          <property name="text"><string>Audio</string></property>
-          <property name="heading" stdset="0"><bool>true</bool></property>
-         </widget>
-        </item>
-        <item>
-         <spacer name="audioTopSpacer">
-          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
-         </spacer>
-        </item>
-        <item>
-         <widget class="QLabel" name="audioStatusLabel">
-          <property name="text"><string></string></property>
-          <property name="muted" stdset="0"><bool>true</bool></property>
-         </widget>
-        </item>
-       </layout>
-      </item>
-      <item>
-       <layout class="QHBoxLayout" name="audioButtonRow">
         <property name="spacing"><number>8</number></property>
         <item>
          <widget class="QPushButton" name="audioAddButton">
@@ -119,69 +98,19 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="audioUseButton">
-          <property name="text"><string>Use as music</string></property>
+         <widget class="QComboBox" name="audioSortCombo">
           <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Put it in your video: on the timeline with Merge / Edit, on the Audio tab with Single / Batch</string></property>
+          <property name="toolTip"><string>The order of the sounds. Newest: the last one added or changed</string></property>
+          <property name="accessibleName"><string>Sort by</string></property>
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="audioRenameButton">
-          <property name="text"><string>Rename…</string></property>
-          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Give it another name (F2). The file keeps its own</string></property>
+         <widget class="QLabel" name="audioCountLabel">
+          <property name="text"><string/></property>
+          <property name="muted" stdset="0"><bool>true</bool></property>
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="audioFolderButton">
-          <property name="text"><string></string></property>
-          <property name="iconOnly" stdset="0"><bool>true</bool></property>
-          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
-          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
-          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
-          <property name="iconName" stdset="0"><string>folder</string></property>
-          <property name="accessibleName"><string>Show in folder</string></property>
-          <property name="toolTip"><string>Show in folder: where the file is on the disk</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="audioFindButton">
-          <property name="text"><string>Find file…</string></property>
-          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Point to the file where it is now</string></property>
-          <property name="visible"><bool>false</bool></property>
-         </widget>
-        </item>
-        <item>
-         <spacer name="audioButtonSpacer">
-          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
-         </spacer>
-        </item>
-        <item>
-         <widget class="QPushButton" name="audioUndoButton">
-          <property name="text"><string>Undo</string></property>
-          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>Put the sound deleted last back from the Recycle Bin (Ctrl+Z)</string></property>
-          <property name="primary" stdset="0"><bool>true</bool></property>
-          <property name="visible"><bool>false</bool></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="audioDeleteButton">
-          <property name="text"><string></string></property>
-          <property name="iconOnly" stdset="0"><bool>true</bool></property>
-          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
-          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
-          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
-          <property name="iconName" stdset="0"><string>bin</string></property>
-          <property name="accessibleName"><string>Delete</string></property>
-          <property name="toolTip"><string>Delete: take it off this page. Your own file is not touched</string></property>
-         </widget>
-        </item>
-       </layout>
-      </item>
-      <item>
        <widget class="QLineEdit" name="audioSearchEdit">
         <property name="placeholderText"><string>Search audio</string></property>
         <property name="clearButtonEnabled"><bool>true</bool></property>
@@ -189,10 +118,52 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
         <property name="toolTip"><string>Looks in names, notes, categories and file names, in every category</string></property>
        </widget>
       </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QWidget" name="audioListPart">
+        <layout class="QVBoxLayout" name="audioListLayout">
+         <property name="spacing"><number>0</number></property>
+         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
       <item>
        <widget class="QListWidget" name="audioList">
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="audioEmptyLabel">
+        <property name="text"><string>No audio yet. Click + Add audio, or drop sound files here</string></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QFrame" name="audioMessage">
+        <layout class="QHBoxLayout" name="audioMessageLayout" stretch="1,0">
+         <property name="spacing"><number>12</number></property>
+         <property name="leftMargin"><number>14</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>8</number></property>
+         <item>
+          <widget class="QLabel" name="audioStatusLabel">
+           <property name="text"><string/></property>
+          </widget>
+         </item>
+         <item>
+         <widget class="QPushButton" name="audioUndoButton">
+          <property name="text"><string>Undo</string></property>
+          <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
+          <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
+          <property name="toolTip"><string>Put the sound deleted last back from the Recycle Bin (Ctrl+Z)</string></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+          <property name="visible"><bool>false</bool></property>
+         </widget>
+        </item>
+        </layout>
+       </widget>
+      </item>
+        </layout>
        </widget>
       </item>
       <item>
@@ -242,45 +213,92 @@ QListWidget#audioList::item:selected { background: #2563eb; color: #ffffff; }</s
         </layout>
        </widget>
       </item>
+     </layout>
+    </widget>
+      </item>
+      <item>
+    <widget class="QFrame" name="audioDetailsCard">
+     <property name="minimumSize"><size><width>240</width><height>0</height></size></property>
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <layout class="QVBoxLayout" name="audioDetailsLayout">
+      <property name="spacing"><number>8</number></property>
+      <property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+      <item>
+       <widget class="QLineEdit" name="audioNameEdit">
+        <property name="maxLength"><number>100</number></property>
+        <property name="placeholderText"><string>No sound selected</string></property>
+        <property name="toolTip"><string>The sound's name. Click to change it (F2), and press Enter. The file keeps its own</string></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="audioButtonRow">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="audioUseButton">
+          <property name="text"><string>Use as music</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="primary" stdset="0"><bool>true</bool></property>
+          <property name="toolTip"><string>Put it in your video: on the timeline with Merge / Edit, on the Audio tab with Single / Batch</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="audioFolderButton">
+          <property name="text"><string></string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>folder</string></property>
+          <property name="accessibleName"><string>Show in folder</string></property>
+          <property name="toolTip"><string>Show in folder: where the file is on the disk</string></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+         <widget class="QPushButton" name="audioFindButton">
+          <property name="text"><string>Find file…</string></property>
+          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+          <property name="toolTip"><string>Point to the file where it is now</string></property>
+          <property name="visible"><bool>false</bool></property>
+         </widget>
+        </item>
+      <item>
+       <widget class="QLabel" name="audioNotesLabel">
+        <property name="text"><string>Notes</string></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
       <item>
        <widget class="QPlainTextEdit" name="audioNotesEdit">
         <property name="minimumSize"><size><width>0</width><height>100</height></size></property>
-        <property name="maximumSize"><size><width>16777215</width><height>100</height></size></property>
+        <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
         <property name="placeholderText"><string>Notes about this sound. They are saved as you type.</string></property>
        </widget>
       </item>
       <item>
-       <widget class="QLabel" name="audioEmptyLabel">
-        <property name="text"><string>No audio yet. Click + Add audio, or drop sound files here</string></property>
-        <property name="muted" stdset="0"><bool>true</bool></property>
-        <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
-        <property name="wordWrap"><bool>true</bool></property>
-        <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
-       </widget>
-      </item>
-      <item>
-       <layout class="QHBoxLayout" name="audioFolderRow">
+       <layout class="QHBoxLayout" name="audioDeleteRow">
         <property name="spacing"><number>8</number></property>
         <item>
-         <widget class="QLabel" name="audioFolderLabel">
+         <spacer name="audioDeleteSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property></spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="audioDeleteButton">
           <property name="text"><string></string></property>
-          <property name="muted" stdset="0"><bool>true</bool></property>
-         </widget>
-        </item>
-        <item>
-         <spacer name="audioFolderSpacer">
-          <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>10</width><height>10</height></size></property>
-         </spacer>
-        </item>
-        <item>
-         <widget class="QPushButton" name="audioChangeFolderButton">
-          <property name="text"><string>Change folder…</string></property>
-          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
-          <property name="toolTip"><string>The sounds you already have stay in the old folder</string></property>
+          <property name="iconOnly" stdset="0"><bool>true</bool></property>
+          <property name="sizePolicy"><sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+          <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          <property name="iconName" stdset="0"><string>bin</string></property>
+          <property name="accessibleName"><string>Delete</string></property>
+          <property name="toolTip"><string>Delete: take it off this page. Your own file is not touched</string></property>
          </widget>
         </item>
        </layout>
+      </item>
+     </layout>
+    </widget>
       </item>
      </layout>
     </widget>

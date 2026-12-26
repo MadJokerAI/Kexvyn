@@ -1,4 +1,5 @@
-"""The Audio page: the categories, the saved sounds as cards, and notes about the selected one.
+"""The Audio page: the categories, the saved sounds as cards, and the details of the selected one: its name, what can be
+done with it, and notes.
 
 How sounds are kept is in audio_library.py. As on the Notes page, typing is saved after a short pause.
 """
@@ -12,17 +13,26 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle
 
 from . import audio_library, category_list, gallery, highlight, theme
+from .card_row import in_order
 from .category_list import CategoryList
 from .gallery import TRASH_NAME, trash_file, untrash_file
-from .gallery_page import Task, show_in_folder
+from .gallery_page import SORTS, Task, show_in_folder
 from .notes_page import SAVE_PAUSE, when
 from .timeline import MUSIC_TYPES
-from .widgets import load_ui, over
+from .widgets import FloatingMessage, load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the sound's folder, as text
 PICTURE = QSize(180, 80)
 BUTTON = 18  # the radius of the pause button on the card of the sound that plays
 FILTER = f"Audio ({' '.join('*' + ending for ending in MUSIC_TYPES)})"
+
+
+def size_of(sound):
+    """How many bytes the sound file has; 0 when it is missing."""
+    try:
+        return sound.sound().stat().st_size
+    except OSError:
+        return 0
 
 
 def length_text(seconds):
@@ -99,8 +109,13 @@ class AudioPage(CategoryList, QObject):
         self.start_at = 0  # where to start in it, in milliseconds, once it is loaded
         self.marked = ""  # the folder of the sound whose card has the button
         ui.audioNotesEdit.textChanged.connect(self.notes_typed)
-        for box in (ui.audioNotesEdit, ui.audioSearchEdit):
+        for box in (ui.audioNotesEdit, ui.audioSearchEdit, ui.audioNameEdit):
             box.setAcceptDrops(False)  # a dropped file is added to the page (app.py), not put in as text
+        self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
+        self.message = FloatingMessage(ui.audioMessage, ui.audioStatusLabel, ui.audioListPart)  # as on the Feed
+        for key, text in SORTS:  # not remembered: Newest at every start, as in the Gallery
+            ui.audioSortCombo.addItem(text, key)
+        ui.audioSortCombo.activated.connect(self.sort_chosen)
         cards = ui.audioList
         cards.setViewMode(QListView.ViewMode.IconMode)
         cards.setResizeMode(QListView.ResizeMode.Adjust)
@@ -134,12 +149,11 @@ class AudioPage(CategoryList, QObject):
         theme.set_icon(ui.audioPlayButton, "play")
         ui.audioAddButton.clicked.connect(self.pick_files)
         ui.audioUseButton.clicked.connect(self.use)
-        ui.audioRenameButton.clicked.connect(self.rename)
+        ui.audioNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
         ui.audioFolderButton.clicked.connect(self.show_folder)
         ui.audioFindButton.clicked.connect(self.find_file)
         ui.audioDeleteButton.clicked.connect(self.delete)
         ui.audioUndoButton.clicked.connect(self.undo_delete)
-        ui.audioChangeFolderButton.clicked.connect(lambda: self.choose_folder())
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)  # a text box keeps its own
         for key, action in ((Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
@@ -179,7 +193,7 @@ class AudioPage(CategoryList, QObject):
         box = QMessageBox(QMessageBox.Icon.Question, "Audio", "Where should your audio be kept?",
                           parent=over(self.ui))
         box.setInformativeText(f"In Documents, it gets a folder of its own:\n{place}\n\n"
-                               "You can change it later on the Audio page.")
+                               "You can change it later in Settings, under Folders.")
         documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
         choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)  # asked again the next time
@@ -206,8 +220,12 @@ class AudioPage(CategoryList, QObject):
             self.ui.audioVolumeSlider.setValue(data["audio_volume"])  # the slider keeps it within 0 to 100
 
     # ----- the cards
-    def say(self, text):
-        self.ui.audioStatusLabel.setText(text)
+    def say(self, text, undo=False):
+        """A short message over the bottom of the cards. undo: with the Undo button, when there is something to put back,
+        and for as long as chosen in Settings. Ctrl+Z works after that too."""
+        undo = undo and bool(self.deleted)
+        self.ui.audioUndoButton.setVisible(undo)
+        self.message.show(text, self.undo_seconds() if undo else 5)
 
     def shown(self):
         """The page came into view: read the sounds again. The very first time, ask where they go."""
@@ -221,10 +239,11 @@ class AudioPage(CategoryList, QObject):
         self.save_notes()
         self.reread_items()
         self.fill(keep)
-        where = self.ui.audioFolderLabel  # a long folder is shortened in the middle, or it would widen the window
-        where.setText(where.fontMetrics().elidedText(f"Saved in {self.chosen}", Qt.TextElideMode.ElideMiddle, 420)
-                      if self.chosen else "You choose the folder with your first sound.")
-        where.setToolTip(self.chosen)
+
+    def sort_chosen(self):
+        self.fill()
+        if self.ui.audioList.currentItem():
+            self.ui.audioList.scrollToItem(self.ui.audioList.currentItem())
 
     def fill(self, keep=None):
         """Show the sounds of the chosen category that fit the search."""
@@ -232,6 +251,8 @@ class AudioPage(CategoryList, QObject):
         keep = str(keep or (self.current().folder if self.current() else ""))
         self.fill_categories()
         shown = [s for s in self.sounds if s.matches(self.words) and self.in_view(s)]
+        shown = in_order(shown, ui.audioSortCombo.currentData(), lambda s: s.name(), size_of)
+        ui.audioCountLabel.setText(f"{len(shown)} sound{'' if len(shown) == 1 else 's'}")
         cards.blockSignals(True)
         cards.clear()
         for sound in shown:
@@ -246,7 +267,6 @@ class AudioPage(CategoryList, QObject):
             cards.setCurrentRow(0)
         cards.blockSignals(False)
         cards.setVisible(bool(shown))
-        ui.audioNotesEdit.setVisible(bool(shown))
         ui.audioPlayer.setVisible(bool(shown))
         ui.audioEmptyLabel.setVisible(not shown)
         ui.audioEmptyLabel.setText("No audio yet. Click + Add audio, or drop sound files here" if not self.sounds else
@@ -271,19 +291,19 @@ class AudioPage(CategoryList, QObject):
     def show_buttons(self):
         ui, sound = self.ui, self.current()
         there = bool(sound) and sound.sound().is_file()
-        ui.audioRenameButton.setEnabled(sound is not None)
+        ui.audioNameEdit.setEnabled(sound is not None)
+        ui.audioNotesEdit.setEnabled(sound is not None)
         ui.audioDeleteButton.setEnabled(sound is not None)
         ui.audioFolderButton.setEnabled(there)
         ui.audioUseButton.setEnabled(there)
         ui.audioFindButton.setVisible(bool(sound and sound.linked) and not there)
-        ui.audioUndoButton.setVisible(bool(self.deleted))
         if self.playing_of and (not sound or str(sound.folder) != self.playing_of):
             self.stop()  # one sound at a time: the one now selected
         elif not self.playing_of:
             self.set_length(sound)
         ui.audioPlayButton.setEnabled(there)
         ui.audioSeekSlider.setEnabled(there)
-        self.show_notes(sound)
+        self.show_details(sound)
 
     # ----- the sounds' shapes, read in the background
     def shape_of(self, sound):
@@ -433,9 +453,12 @@ class AudioPage(CategoryList, QObject):
         self.draw_cards({self.marked, self.playing_of})
         self.marked = self.playing_of
 
-    # ----- notes about the selected one
-    def show_notes(self, sound):
+    # ----- the details on the right: the name of the selected one, and notes about it
+    def show_details(self, sound):
         self.save_notes()  # of the one shown until now
+        if sound is None or sound is not self.noted:
+            self.ui.audioNameEdit.setText(sound.name() if sound else "")
+            self.ui.audioNameEdit.setCursorPosition(0)  # a long name shows its start
         self.noted = sound
         box, text = self.ui.audioNotesEdit, sound.text if sound else ""
         if box.toPlainText() != text:  # or the cursor would jump while typing
@@ -450,6 +473,8 @@ class AudioPage(CategoryList, QObject):
         self.notes_timer.start()  # again with every key, so it saves in the first pause
 
     def save_notes(self):
+        """Save what was typed, the name too, if it isn't saved yet."""
+        self.save_name()
         self.notes_timer.stop()
         if not self.typed:
             return
@@ -461,10 +486,13 @@ class AudioPage(CategoryList, QObject):
         self.write(sound)
 
     def write(self, sound):
+        """Save it. False, and said why, when that fails."""
         try:
             sound.save()
+            return True
         except OSError as exc:
             QMessageBox.warning(over(self.ui), "Audio", f"It could not be saved:\n{sound.folder}\n\n{exc}")
+            return False
 
     def shut_down(self):
         """The program is closing: keep what was typed in the last moment."""
@@ -527,15 +555,28 @@ class AudioPage(CategoryList, QObject):
 
     # ----- the selected one
     def rename(self):
-        sound = self.current()
-        if sound is None:
+        """F2: type another name in the details."""
+        if self.current():
+            self.ui.audioNameEdit.setFocus()
+            self.ui.audioNameEdit.selectAll()
+
+    def save_name(self):
+        """Give the shown sound the name in the box. Left empty, or not possible: the old one is back."""
+        sound, box = self.noted, self.ui.audioNameEdit
+        name = box.text().strip()
+        if sound is None or name == sound.name()[:box.maxLength()].strip():  # an older, longer name is left alone
             return
-        name = self.ask_name("Rename", sound.name())
-        if name and name != sound.name():
-            self.save_notes()
+        if name:
+            before = sound.title, sound.changed
             sound.title, sound.changed = name, time.time()
-            self.write(sound)
-            self.reload(sound.folder)
+            box.setText(name)  # first: a message takes the focus, which would try again
+            if not self.write(sound):
+                sound.title, sound.changed = before
+            cards = self.ui.audioList
+            for row in range(cards.count()):  # only its card: the list stays as it is
+                if cards.item(row).data(FOLDER_ROLE) == str(sound.folder):
+                    self.name_card(cards.item(row), sound)
+        box.setText(sound.name())
 
     def use(self):
         sound = self.current()
@@ -586,7 +627,8 @@ class AudioPage(CategoryList, QObject):
         else:
             self.noted = None
             self.shapes.pop(str(sound.folder), None)  # a new one may get this number
-            self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”")
+            self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”",
+                     undo=bin_there)
         self.reload()
 
     def undo_delete(self):
@@ -600,7 +642,7 @@ class AudioPage(CategoryList, QObject):
             QMessageBox.warning(self.ui, "Audio", f"“{name}” was not put back.\n\n{exc}")
             self.show_buttons()
             return
-        self.say(f"Put “{name[:40]}” back")
+        self.say(f"Put “{name[:40]}” back", undo=True)  # for the delete before it
         self.ui.audioSearchEdit.clear()
         self.view = self.view_before = None  # All, so it is seen
         self.reload(back)

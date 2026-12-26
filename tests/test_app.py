@@ -3927,8 +3927,10 @@ class AppTest(unittest.TestCase):
             page.new_category()
         page.ui.audioList.setCurrentRow(0)
         page.move_item(("Calm", ""))
-        with patch.object(page, "ask_name", lambda *a: "Sea song"):
-            page.rename()
+        page.rename()  # F2: the name in the details
+        page.ui.audioNameEdit.setText("Sea song")
+        QTest.keyClick(page.ui.audioNameEdit, Qt.Key.Key_Return)
+        self.assertIn("Sea song", page.ui.audioList.currentItem().text())
         window.save_state()
         self.restart()
         ui, page = self.ui, self.window.audio_page
@@ -3959,6 +3961,55 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(page.sounds), 2)
         self.assertEqual((song.read_bytes(), away.read_bytes()), (own[song], own[tone]))
         self.assertEqual(self.boxes, [])
+
+    def test_audio_details_and_sort(self):
+        ui, page = self.ui, self.window.audio_page
+        self.click(ui.audioPageButton)
+        page.set_root(self.dir / "audio")
+        names = lambda: [page.ui.audioList.item(i).text().split("\n")[0] for i in range(page.ui.audioList.count())]  # noqa: E731
+        self.assertEqual((page.ui.audioNameEdit.isEnabled(), page.ui.audioNotesEdit.isEnabled()), (False, False))
+        with patch.object(page, "ask_how", lambda paths: "copy"):
+            for name, seconds in (("beta.wav", 2), ("alpha.wav", 6), ("gamma.wav", 4)):
+                page.add_files([str(self.music(name, seconds=seconds))])
+        for number, name in enumerate(("beta", "alpha", "gamma")):  # added one after another, whatever the clock says
+            sound = next(s for s in page.sounds if s.name() == name)
+            sound.changed = 1000 + number
+            sound.save()
+        page.reload()
+        self.assertEqual(page.ui.audioCountLabel.text(), "3 sounds")
+        page.ui.audioList.setCurrentRow(1)
+        for key, order in (("newest", "gamma alpha beta"), ("oldest", "beta alpha gamma"), ("name", "alpha beta gamma"),
+                           ("name_back", "gamma beta alpha"), ("largest", "alpha gamma beta"),
+                           ("smallest", "beta gamma alpha")):
+            page.ui.audioSortCombo.setCurrentIndex(page.ui.audioSortCombo.findData(key))
+            page.sort_chosen()
+            self.assertEqual((names(), page.current().name()), (order.split(), "alpha"), key)
+
+        # the name: Enter saves it, an empty one is not taken, and another card shows its own
+        box = page.ui.audioNameEdit
+        self.assertEqual(box.text(), "alpha")
+        box.setText("  ")
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        self.assertEqual((box.text(), page.current().name()), ("alpha", "alpha"))
+        box.setText("Waves")  # not saved with Enter: choosing another card saves it
+        page.ui.audioList.setCurrentRow(0)
+        self.assertEqual((box.text(), sorted(names())), ("beta", ["Waves", "beta", "gamma"]))
+        page.reload()
+        self.assertEqual(sorted(s.name() for s in page.sounds), ["Waves", "beta", "gamma"])
+        with patch.object(audio_library.Sound, "save", side_effect=OSError("full")):
+            box.setText("Lost")
+            QTest.keyClick(box, Qt.Key.Key_Return)
+        self.assertIn("could not be saved", str(self.boxes.pop()))
+        self.assertEqual((box.text(), page.current().name(), self.boxes), ("beta", "beta", []))
+
+        # Undo is in the message over the cards, not over the player
+        self.assertTrue(page.ui.audioUndoButton.isHidden())
+        with patch.object(audio_page.QMessageBox, "question", lambda *a: audio_page.QMessageBox.StandardButton.Yes):
+            self.click(page.ui.audioDeleteButton)
+        self.assertTrue(page.ui.audioUndoButton.isVisible())
+        self.assertTrue(page.ui.audioListPart.rect().contains(page.ui.audioMessage.geometry()))
+        self.click(page.ui.audioUndoButton)
+        self.assertEqual((len(page.sounds), box.text()), (3, "beta"))
 
     def test_audio_page_shapes_and_player(self):
         ui, window, page = self.ui, self.window, self.window.audio_page

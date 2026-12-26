@@ -16,6 +16,16 @@ from .widgets import fit_row
 SCROLL_ROOM = 50  # pixels beside a card for the scroll bar, the list's edges and the card's own
 
 
+def in_order(items, key, name, size=None):
+    """The items, which come with the newest first, in the order with this key from SORTS. name(item) is its name and
+    size(item) the bytes of its files."""
+    if key in ("name", "name_back"):
+        return sorted(items, key=lambda item: name(item).casefold(), reverse=key == "name_back")
+    if key in ("largest", "smallest"):
+        return sorted(items, key=size, reverse=key == "largest")
+    return items[::-1] if key == "oldest" else items
+
+
 class CardRow(QObject):
     ordered, redraw, changed = Signal(), Signal(), Signal()
 
@@ -57,14 +67,8 @@ class CardRow(QObject):
 
     # ----- the order
     def in_order(self, items, name, size):
-        """The items, which come with the newest first, in the order picked. name(item) is its name and size(item) the bytes
-        of its files."""
-        key = self.combo.currentData()
-        if key in ("name", "name_back"):
-            return sorted(items, key=lambda item: name(item).casefold(), reverse=key == "name_back")
-        if key in ("largest", "smallest"):
-            return sorted(items, key=size, reverse=key == "largest")
-        return items[::-1] if key == "oldest" else items
+        """The items in the order picked, see in_order() above."""
+        return in_order(items, self.combo.currentData(), name, size)
 
     def sort_chosen(self):
         self.ordered.emit()

@@ -164,6 +164,27 @@ class NotesTest(unittest.TestCase):
         self.ui.notesSearchEdit.clear()
         self.assertEqual(self.ui.notesList.count(), 2)
 
+    def test_sort(self):
+        self.page.shown()
+        for title in ("beta", "Alpha", "gamma"):
+            self.page.new_note()
+            self.type_note(title, "words")
+        self.page.save_note()
+        for number, title in enumerate(("beta", "Alpha", "gamma")):  # one after another, whatever the clock says
+            note = next(note for note in self.page.notes if note.title == title)
+            note.changed = 1000 + number
+            note.save()
+        self.page.reload()
+        self.assertEqual(self.ui.notesCountLabel.text(), "3 notes")
+        combo = self.ui.notesSortCombo
+        self.ui.notesList.setCurrentRow(1)
+        for key, order in (("newest", "gamma Alpha beta"), ("oldest", "beta Alpha gamma"), ("name", "Alpha beta gamma"),
+                           ("name_back", "gamma beta Alpha")):
+            combo.setCurrentIndex(combo.findData(key))
+            combo.activated.emit(combo.currentIndex())
+            titles = [self.ui.notesList.item(i).text().split("\n")[0] for i in range(self.ui.notesList.count())]
+            self.assertEqual((titles, self.ui.noteTitleEdit.text()), (order.split(), "Alpha"), key)  # it stays open
+
     def test_clips_and_pictures_are_copied_into_the_note(self):
         self.page.shown()
         self.page.new_note()
