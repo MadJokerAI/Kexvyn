@@ -174,7 +174,7 @@ class GenerateWindowTest(unittest.TestCase):
         ui.generatePositiveEdit.setPlainText("en räv – 狐")
         body = self.send(made)
         self.assertEqual(self.sent[0][:2], ("/prompt", "application/json"))
-        self.assertEqual(set(body), {"prompt", "extra_data"})  # nothing about the user or the file
+        self.assertEqual(set(body), {"prompt", "extra_data", "client_id"})  # nothing about the user or the file
         ran = body["prompt"]
         self.assertEqual((ran["2"]["inputs"]["value"], ran["4"]["inputs"]["text"], ran["7:1"]["inputs"]["seed"]), ("en räv – 狐", "blurry", 99))
         seed = ran["5"]["inputs"]["seed"]

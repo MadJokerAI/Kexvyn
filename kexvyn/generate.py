@@ -13,7 +13,7 @@ from PySide6.QtCore import QObject, QRegularExpression, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 
-from . import comfy, comfy_boxes, comfy_server
+from . import comfy, comfy_boxes, comfy_jobs, comfy_server
 from .widgets import load_ui
 
 NEW, SAME, OWN = range(3)  # the lines of the seed's dropdown
@@ -38,9 +38,10 @@ def complaints(answer):
     return "\n".join(lines[:MANY] + ([f"and {len(lines) - MANY} more"] if len(lines) > MANY else []))
 
 
-def send(manager, address, graphs, done):
-    """Put a workflow in ComfyUI's queue. done(whether it was taken, what ComfyUI said about it) is called later."""
-    body = {"prompt": graphs["prompt"]}
+def send(manager, address, client, graphs, done):
+    """Put a workflow in ComfyUI's queue. done(the job's number or "", what ComfyUI said about it) is called later.
+    client: whom ComfyUI tells how far it is (comfy_jobs.py)."""
+    body = {"prompt": graphs["prompt"], "client_id": client}
     if graphs.get("workflow"):  # goes into the new file, as when ComfyUI's own page sends it
         body["extra_data"] = {"extra_pnginfo": {"workflow": graphs["workflow"]}}
     request = QNetworkRequest(QUrl(address + "prompt"))
@@ -58,27 +59,28 @@ def send(manager, address, graphs, done):
         except (ValueError, AttributeError, TypeError):
             answer, said = {}, ""
         if reply.error() == kinds.NoError and "prompt_id" in answer:
-            done(True, said)
+            done(str(answer["prompt_id"]), said)
         elif said:
-            done(False, f"ComfyUI didn't take it:\n{said}")
+            done("", f"ComfyUI didn't take it:\n{said}")
         elif status:
-            done(False, f"It wasn't taken (answer {status}). Is this address ComfyUI's?")
+            done("", f"It wasn't taken (answer {status}). Is this address ComfyUI's?")
         elif reply.error() == kinds.ConnectionRefusedError:
-            done(False, comfy_server.NO_ANSWER)
+            done("", comfy_server.NO_ANSWER)
         else:  # it may have arrived
-            done(False, "No answer. Look in ComfyUI's queue before you send it again: it may be there.")
+            done("", "No answer. Look in ComfyUI's queue before you send it again: it may be there.")
     reply.finished.connect(finished)
 
 
 class GenerateWindow(QObject):
     """One window, for one file or saved prompt. It stays open after sending, so another version can be sent."""
 
-    def __init__(self, parent, path, name, graphs, manager, texts=None):
+    def __init__(self, parent, path, name, graphs, jobs, texts=None):
         """path: the file, or the saved prompt's folder. texts: a saved prompt's (positive, negative), which take the
         place of the workflow's own."""
         self.ui = ui = load_ui("generate.ui", parent)
         super().__init__(ui)
-        self.path, self.graphs, self.manager, self.texts = path, graphs, manager, texts
+        self.path, self.graphs, self.jobs, self.texts = path, graphs, jobs, texts
+        self.job = jobs.last(path)  # the one shown: sent from this window, or before it was closed and opened again
         self.positive, self.negative, self.seed = comfy_boxes.find(graphs["prompt"])
         self.sent = None  # the prompts and seed that were sent last, and where to
         self.sending = False
@@ -95,6 +97,9 @@ class GenerateWindow(QObject):
         ui.generateButton.clicked.connect(self.generate)
         ui.generateCloseButton.clicked.connect(ui.close)
         ui.finished.connect(self.picker.stop)
+        ui.generateCancelButton.clicked.connect(lambda: self.job and self.jobs.cancel(self.job))
+        jobs.changed.connect(self.show_job)
+        self.show_job(self.job)
         self.show_seed()
 
     def fill(self, name, texts):
@@ -147,6 +152,22 @@ class GenerateWindow(QObject):
             + ("This one is not changed" if self.texts is None else "Your saved prompt is not changed")
             if self.picker.online else "The chosen ComfyUI isn't online. Point at the monitor to see more")
 
+    def show_job(self, job):
+        """How far the job is that was sent last."""
+        if job is not self.job:
+            return
+        ui = self.ui
+        ui.generateJob.setVisible(job is not None)
+        if job is None:
+            return
+        ui.generateJobLabel.setText(job.words())
+        running = job.state == comfy_jobs.RUNNING and not job.lost
+        ui.generateJobBar.setVisible(running)
+        ui.generateJobBar.setRange(0, job.most)  # 0 to 0 is a bar that only moves to and fro
+        ui.generateJobBar.setValue(job.value)
+        ui.generateCancelButton.setVisible(job.active())
+        ui.generateCancelButton.setEnabled(not job.cancelling)
+
     def say(self, text):
         self.ui.generateMessage.setText(text)
 
@@ -156,7 +177,8 @@ class GenerateWindow(QObject):
                                    (self.negative, self.ui.generateNegativeEdit))]
         seed, server = self.typed_seed(), self.picker.chosen
         wanted = (*texts, seed)
-        again = self.sent == (wanted, server)
+        made = self.job is None or self.job.active() or self.job.state == comfy_jobs.DONE  # not cancelled or failed
+        again = made and self.sent == (wanted, server)
         # a saved prompt may be sent just as it is: its file may be gone, and this makes it again
         if again or self.texts is None and wanted == (self.positive.value, self.negative.value, self.seed.value):
             self.say("Nothing is different from " + ("what you sent last" if again else "this file")
@@ -169,11 +191,20 @@ class GenerateWindow(QObject):
         self.show_button()
         self.say(f"Sending to {server['name']}…")
 
-        def done(taken, said):
+        stops = self.jobs.stops
+
+        def done(number, said):
+            if self.jobs.stops != stops:
+                return  # Connect to ComfyUI was turned off in the meantime
+            job = comfy_jobs.Job(number, self.path, server, comfy_jobs.titles_of(graphs["prompt"])) if number else None
+            if job:
+                self.jobs.add(job)  # also when the window was closed in the meantime
             if not shiboken6.isValid(self.ui):
                 return  # closed in the meantime
             self.sending = False
-            if taken:
+            if job:
+                self.job = job
+                self.show_job(job)
                 self.sent = (wanted, server)
                 lines = [f"Sent to {server['name']}" + (f", with seed {seed}." if self.seed.places else ".")
                          + " The new file shows on the Feed if the Feed watches ComfyUI's output folder."]
@@ -184,7 +215,7 @@ class GenerateWindow(QObject):
                 said = "\n".join(lines)
             self.say(said)
             self.show_button()
-        send(self.manager, server["address"], graphs, done)
+        send(self.jobs.manager, server["address"], self.jobs.client, graphs, done)
 
 
 class WorkflowFinder(QObject):
@@ -242,7 +273,7 @@ class Generator(QObject):
     def __init__(self, parent, picker):
         super().__init__(parent)
         self.parent_ui, self.picker = parent, picker  # picker: the Prompts page's
-        self.manager = comfy_server.new_manager(self)  # not the window's: closing that doesn't stop what is being sent
+        self.jobs = comfy_jobs.Jobs(self)  # not a window's: closing one doesn't stop what is being sent or followed
         self.windows = []
         self.finder = WorkflowFinder(self)
 
@@ -257,7 +288,7 @@ class Generator(QObject):
                 return f"Couldn't read {Path(path).name}: {exc.strerror or exc}"
             if "prompt" not in graphs:
                 return f"There is no ComfyUI workflow in {Path(path).name} that can be sent again."
-            window = self.add(GenerateWindow(viewer or self.parent_ui, path, Path(path).name, graphs, self.manager))
+            window = self.add(GenerateWindow(viewer or self.parent_ui, path, Path(path).name, graphs, self.jobs))
             if viewer is not None:
                 viewer.finished.connect(lambda *_: shiboken6.isValid(window.ui) and window.ui.close())
         self.bring_forward(window)
@@ -271,7 +302,7 @@ class Generator(QObject):
             graphs = prompt.workflow()
             if "prompt" not in graphs:
                 return "The workflow kept with this prompt is damaged or missing, so it can't be sent."
-            window = self.add(GenerateWindow(self.parent_ui, path, prompt.name(), graphs, self.manager, texts))
+            window = self.add(GenerateWindow(self.parent_ui, path, prompt.name(), graphs, self.jobs, texts))
         elif window.texts != texts:  # changed on the Prompts page since; else what was typed in the window stays
             window.fill(prompt.name(), texts)
         self.bring_forward(window)
@@ -316,6 +347,11 @@ class Generator(QObject):
             if shiboken6.isValid(window.ui):
                 window.ui.close()
 
-    def shut_down(self):
+    def turn_off(self):
+        """Connect to ComfyUI was turned off: no windows, and no contact. Jobs that were sent go on in ComfyUI."""
         self.close_windows()
+        self.jobs.stop()
+
+    def shut_down(self):
+        self.turn_off()
         self.finder.shut_down()

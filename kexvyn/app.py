@@ -1269,7 +1269,7 @@ class MainWindow(QObject):
             self.prompts.show_comfy(on)
             self.save_timer.start()
         if not on:
-            self.generator.close_windows()
+            self.generator.turn_off()
 
     def show_generate_buttons(self, on):
         """Generate again on the Feed, in the Gallery and in the viewers."""
