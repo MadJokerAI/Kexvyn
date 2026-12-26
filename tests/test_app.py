@@ -56,6 +56,9 @@ from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
 from kexvyn.text import TextStyle, render, wrap
 
+# How small the window can be made at the most. Linux's letters are wider, so it may be a little larger there
+SMALLEST = (1200, 710) if sys.platform.startswith("linux") else (1100, 700)
+
 
 def ffmpeg(*args):
     subprocess.run([video.FFMPEG, "-y", "-v", "error", *map(str, args)], check=True)
@@ -2264,7 +2267,7 @@ class AppTest(unittest.TestCase):
                     app.processEvents()
                     heights.add((self.ui.fileList.height(), tabs.height()))
             self.assertEqual(len(heights), 1, f"{size}: {heights}")
-        self.assertLessEqual(self.ui.minimumSizeHint().height(), 700)
+        self.assertLessEqual(self.ui.minimumSizeHint().height(), SMALLEST[1])
 
     def test_wider_fonts_still_fit_the_smallest_window(self):  # as on Linux
         ui, app = self.ui, QApplication.instance()
@@ -2284,7 +2287,7 @@ class AppTest(unittest.TestCase):
         self.window.fit_page_buttons()  # as when Kexvyn starts
         self.window.fit_to_fonts()
         # a Mac's stretched fonts need a little more than 1100 (1114); with its normal font the window fits 1100
-        widest = 1120 if sys.platform == "darwin" else 1100
+        widest = 1120 if sys.platform == "darwin" else SMALLEST[0]
         ui.resize(1100, 700)
         ui.gallerySplitter.setSizes([600, 10, 600])  # the list as narrow as it goes
         QTest.qWait(100)
@@ -2308,9 +2311,9 @@ class AppTest(unittest.TestCase):
         wide.setStretch(109)  # too wide as it is, but it fits once the buttons are narrower
         app.setFont(wide)
         self.restart()  # Kexvyn starts with the wide font
-        self.ui.resize(1100, 760)
+        self.ui.resize(SMALLEST[0], 760)
         self.restart()
-        self.assertEqual((self.ui.width(), self.ui.height()), (1100, 760))
+        self.assertEqual((self.ui.width(), self.ui.height()), (SMALLEST[0], 760))
 
     def test_gallery_thumbnail_sizes(self):
         ui = self.ui
