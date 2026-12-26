@@ -151,7 +151,8 @@ class ComfyServerTest(unittest.TestCase):
         self.assertIs(json.loads(self.state.read_text(encoding="utf-8"))["comfy_on"], False)
 
     def test_too_slow_once_is_not_offline(self):
-        for slow in ({"delay": 0.6}, {"pause": 0.6}):  # no answer in time, and one that is begun but not finished
+        # no answer in time, and one that is begun but not finished. Many seconds, or a slow computer sees it as in time
+        for slow in ({"delay": 30}, {"pause": 30}):
             address, _asked, _end = self.comfy(**slow)
             with self.subTest(slow), patch.object(comfy_server, "PATIENCE", 0.2):
                 picker = self.open([{"name": "Busy", "address": address}])
