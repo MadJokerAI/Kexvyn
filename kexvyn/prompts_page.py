@@ -212,6 +212,7 @@ class PromptsPage(CategoryList, QObject):
         self.ui.comfyCombo.setVisible(on)
         self.ui.comfyStatusButton.setVisible(on)
         self.ui.promptSendButton.setVisible(on)
+        self.ui.comfyQueueButton.setVisible(on)
         if not on:
             self.comfy.stop()
 

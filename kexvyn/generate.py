@@ -14,6 +14,7 @@ from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 
 from . import comfy, comfy_boxes, comfy_jobs, comfy_server
+from .queue_window import QueueWindow, show_progress
 from .widgets import load_ui
 
 NEW, SAME, OWN = range(3)  # the lines of the seed's dropdown
@@ -104,7 +105,7 @@ class GenerateWindow(QObject):
 
     def fill(self, name, texts):
         """Show the prompts: the saved prompt's texts, or else those in the workflow."""
-        ui, self.texts = self.ui, texts
+        ui, self.texts, self.ui_name = self.ui, texts, name
         ui.generateFileLabel.setText(name)
         for box, view, note, text in zip((self.positive, self.negative), (ui.generatePositiveEdit, ui.generateNegativeEdit),
                                          (ui.generatePositiveNote, ui.generateNegativeNote), texts or (None, None)):
@@ -158,15 +159,8 @@ class GenerateWindow(QObject):
             return
         ui = self.ui
         ui.generateJob.setVisible(job is not None)
-        if job is None:
-            return
-        ui.generateJobLabel.setText(job.words())
-        running = job.state == comfy_jobs.RUNNING and not job.lost
-        ui.generateJobBar.setVisible(running)
-        ui.generateJobBar.setRange(0, job.most)  # 0 to 0 is a bar that only moves to and fro
-        ui.generateJobBar.setValue(job.value)
-        ui.generateCancelButton.setVisible(job.active())
-        ui.generateCancelButton.setEnabled(not job.cancelling)
+        if job is not None:
+            show_progress(job, ui.generateJobLabel, ui.generateJobBar, ui.generateCancelButton)
 
     def say(self, text):
         self.ui.generateMessage.setText(text)
@@ -196,7 +190,7 @@ class GenerateWindow(QObject):
         def done(number, said):
             if self.jobs.stops != stops:
                 return  # Connect to ComfyUI was turned off in the meantime
-            job = comfy_jobs.Job(number, self.path, server, comfy_jobs.titles_of(graphs["prompt"])) if number else None
+            job = comfy_jobs.Job(number, self.path, self.ui_name, server, comfy_jobs.titles_of(graphs["prompt"])) if number else None
             if job:
                 self.jobs.add(job)  # also when the window was closed in the meantime
             if not shiboken6.isValid(self.ui):
@@ -275,6 +269,7 @@ class Generator(QObject):
         self.parent_ui, self.picker = parent, picker  # picker: the Prompts page's
         self.jobs = comfy_jobs.Jobs(self)  # not a window's: closing one doesn't stop what is being sent or followed
         self.windows = []
+        self.queue = None  # the Queue window
         self.finder = WorkflowFinder(self)
 
     def open(self, path, viewer=None):
@@ -317,8 +312,25 @@ class Generator(QObject):
         window.picker.show(self.picker.servers, self.picker.chosen)
         window.picker.addressesWanted.connect(self.picker.addressesWanted)
         window.picker.changed.connect(lambda: self.chosen_in(window))
+        window.ui.generateQueueButton.clicked.connect(lambda: self.show_queue(window.ui.parent()))
         self.windows.append(window)
         return window
+
+    def show_queue(self, parent=None):
+        """The Queue window. parent: the viewer or main window it is asked for from, which it stays in front of."""
+        parent = parent or self.parent_ui
+        if self.queue is not None and shiboken6.isValid(self.queue.ui):
+            if self.queue.ui.parent() is not parent:
+                self.queue.ui.close()
+        if self.queue is None or not shiboken6.isValid(self.queue.ui) or not self.queue.ui.isVisible():
+            self.queue = queue = QueueWindow(parent, self.jobs)
+            if parent is not self.parent_ui:
+                parent.finished.connect(lambda *_: shiboken6.isValid(queue.ui) and queue.ui.close())
+        self.bring_forward(self.queue)
+
+    def dialogs(self):
+        """All its windows that are open."""
+        return [window.ui for window in (*self.windows, self.queue) if window is not None and shiboken6.isValid(window.ui)]
 
     def bring_forward(self, window):
         window.ui.show()
@@ -341,11 +353,13 @@ class Generator(QObject):
         for window in self.windows:
             if shiboken6.isValid(window.ui):
                 window.picker.show_state()
+                window.show_job(window.job)
+        if self.queue is not None and shiboken6.isValid(self.queue.ui):
+            self.queue.redraw()
 
     def close_windows(self):
-        for window in self.windows:
-            if shiboken6.isValid(window.ui):
-                window.ui.close()
+        for dialog in self.dialogs():
+            dialog.close()
 
     def turn_off(self):
         """Connect to ComfyUI was turned off: no windows, and no contact. Jobs that were sent go on in ComfyUI."""

@@ -244,8 +244,10 @@ class GenerateWindowTest(unittest.TestCase):
         self.assertEqual(made.ui.generateComfyCombo.currentText(), "Here")
         self.window.prompts.set_servers([{"name": "Renamed", "address": self.address}])
         self.assertEqual(made.ui.generateComfyCombo.itemText(0), "Renamed")
-        self.window.pick_theme("light")
-        self.window.pick_theme("dark")
+        self.window.pick_theme("Light")
+        self.assertNotIn("#2a2e37", made.ui.styleSheet())  # the dark colour
+        self.window.pick_theme("Dark")
+        self.assertIn("#2a2e37", made.ui.styleSheet())
         self.window.show_comfy_settings()
         self.window.settings_dialog.comfyOnCheck.click()  # turned off: its windows close
         self.assertFalse(made.ui.isVisible())

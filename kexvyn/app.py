@@ -12,7 +12,6 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
@@ -324,6 +323,7 @@ class MainWindow(QObject):
         self.feed.generateWanted.connect(self.generate_again)
         self.gallery.generateWanted.connect(self.generate_again)
         self.prompts.sendWanted.connect(self.send_prompt)
+        self.prompts.ui.comfyQueueButton.clicked.connect(lambda: self.generator.show_queue())
         self.feed.workflows = self.gallery.workflows = self.generator.finder
         self.generator.finder.found.connect(self.gallery.show_generate)
         self.show_generate_buttons(False)  # until it is turned on in Settings
@@ -986,7 +986,7 @@ class MainWindow(QObject):
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
                        self.audio_page.ui,
-                       *(window.ui for window in self.generator.windows if shiboken6.isValid(window.ui)),
+                       *self.generator.dialogs(),
                        *filter(None, (self.settings_dialog, self.about_dialog)))
         for viewer in self.feed.viewers:
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand

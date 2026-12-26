@@ -6,6 +6,7 @@ one of Kexvyn's jobs is waiting or running. Only jobs in this list are ever canc
 """
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -27,8 +28,10 @@ LONGEST = 500  # letters of an error that are shown
 class Job:
     id: str  # the number ComfyUI gave it
     path: str  # the file or saved prompt it was sent from
+    name: str  # what that is called
     server: dict  # {"name", "address"}
     titles: dict = field(default_factory=dict)  # the workflow's node ids and their names
+    sent: str = field(default_factory=lambda: time.strftime("%H:%M"))
     state: str = WAITING
     before: int = 0  # how many are ahead of it, running ones too
     step: str = ""  # the name of the node ComfyUI is on
@@ -73,6 +76,7 @@ def titles_of(graph):
 class Jobs(QObject):
     """All jobs sent since Kexvyn started. They go on in ComfyUI when Kexvyn is closed; it just stops looking."""
     changed = Signal(object)  # this job
+    cleared = Signal()  # some were taken off the list
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -99,6 +103,10 @@ class Jobs(QObject):
 
     def active(self, address):
         return [job for job in self.jobs if job.active() and job.server["address"] == address]
+
+    def clear_finished(self):
+        self.jobs = [job for job in self.jobs if job.active()]
+        self.cleared.emit()
 
     def stop(self):
         """Stop looking and listening, and forget the jobs. In ComfyUI they go on."""

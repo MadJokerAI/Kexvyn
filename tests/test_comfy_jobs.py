@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import shiboken6
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
@@ -125,7 +126,7 @@ class JobsTest(unittest.TestCase):
 
     def add(self, name, waiting=True):
         (self.comfy.waiting if waiting else self.comfy.running).append(name)
-        job = Job(name, "a.png", {"name": "Here", "address": self.comfy.address}, {"6": "KSampler", "9": "Save"})
+        job = Job(name, "a.png", "a.png", {"name": "Here", "address": self.comfy.address}, {"6": "KSampler", "9": "Save"})
         self.jobs.add(job)
         return job
 
@@ -233,10 +234,10 @@ class JobsTest(unittest.TestCase):
 
 
 class WindowTest(unittest.TestCase):
-    def test_in_the_generate_window(self):
+    def setUp(self):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
-        comfy = Comfy()
+        self.comfy = comfy = Comfy()
         self.addCleanup(comfy.close)
         folder = Path(temp.name)
         (folder / "state.json").write_text(json.dumps({"comfy_on": True, "comfy_servers": [
@@ -244,12 +245,67 @@ class WindowTest(unittest.TestCase):
         image = QImage(64, 64, QImage.Format.Format_RGB32)
         image.setText("prompt", json.dumps(RAN))
         image.setText("workflow", json.dumps(DRAWN))
-        path = str(folder / "a.png")
-        image.save(path)
-        window = kexvyn_app.MainWindow(folder / "state.json")
+        self.path = str(folder / "a.png")
+        image.save(self.path)
+        self.window = window = kexvyn_app.MainWindow(folder / "state.json")
         self.addCleanup(window.ui.close)
         self.addCleanup(window.shut_down)
         window.ui.show()
+
+    def test_the_queue_window(self):
+        comfy, window, jobs = self.comfy, self.window, self.window.generator.jobs
+        window.prompts.ui.comfyQueueButton.click()
+        queue = window.generator.queue
+        ui = queue.ui
+        self.assertTrue(ui.isVisible() and ui.queueEmptyLabel.isVisible())
+        self.assertFalse(ui.queueClearButton.isEnabled())
+        comfy.waiting = ["theirs"]
+        for name in ("one", "two", "a very long name " * 20):
+            comfy.waiting.append(name)
+            jobs.add(Job(name, name, name, {"name": "Here", "address": comfy.address}, {"6": "KSampler"}))
+        rows = queue.rows
+        self.assertEqual([row.job.id for row in rows][:2], ["one", "two"])
+        QTest.qWait(50)
+        self.assertGreater(rows[0].y(), rows[1].y())  # the newest is at the top
+        self.assertEqual((ui.queueEmptyLabel.isVisible(), ui.width()), (False, 560))  # a long name makes nothing wider
+        wait_for(lambda: rows[1].label.text() == "Waiting, 2 before it")
+        comfy.waiting.remove("theirs")
+        comfy.run("one")
+        wait_for(lambda: comfy.lines)
+        comfy.tell("progress", value=5, max=20, node="6", prompt_id="one")
+        wait_for(lambda: rows[0].bar.isVisible())
+        self.assertEqual((rows[0].label.text(), rows[0].bar.value(), rows[1].bar.isVisible()), ("Generating: KSampler, 5 of 20", 5, False))
+        rows[1].button.click()
+        wait_for(lambda: rows[1].label.text() == "Cancelled.")
+        self.assertEqual(comfy.done, [("/queue", {"delete": ["two"]})])  # that one only
+        self.assertTrue(rows[1].button.isHidden() and rows[0].button.isVisible())
+        ui.queueClearButton.click()
+        self.assertEqual([row.job.id for row in queue.rows][0], "one")
+        self.assertEqual((len(queue.rows), len(jobs.jobs), ui.queueClearButton.isEnabled()), (2, 2, False))
+        window.prompts.ui.comfyQueueButton.click()  # the same window, not another
+        self.assertIs(window.generator.queue, queue)
+        window.pick_theme("Light")
+        self.assertNotIn("#1d2027", ui.styleSheet())  # the dark colour of a row
+        window.pick_theme("Dark")
+        self.assertIn("#1d2027", ui.styleSheet())
+        # from a viewer's window: it goes with that viewer
+        viewer = window.feed.new_viewer([self.path], 0)
+        window.generate_again(self.path, viewer)
+        window.generator.windows[-1].ui.generateQueueButton.click()
+        ui = window.generator.queue.ui
+        self.assertEqual((ui.parent() is viewer, len(window.generator.queue.rows)), (True, 2))
+        viewer.close()
+        self.assertFalse(shiboken6.isValid(ui) and ui.isVisible())
+        window.prompts.ui.comfyQueueButton.click()
+        ui = window.generator.queue.ui
+        self.assertIs(ui.parent(), window.ui)
+        window.show_comfy_settings()
+        window.settings_dialog.comfyOnCheck.click()
+        self.assertFalse(shiboken6.isValid(ui) and ui.isVisible())
+        self.assertTrue(window.prompts.ui.comfyQueueButton.isHidden())
+
+    def test_in_the_generate_window(self):
+        comfy, window, path = self.comfy, self.window, self.path
         window.generate_again(path)
         made = window.generator.windows[-1]
         ui = made.ui
