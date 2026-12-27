@@ -143,6 +143,7 @@ class ShareCopy(QObject):
         self.menu = None
         self.thumbnail = False  # With a thumbnail: remembered
         self.thumbnail_kind = "PNG"  # or "JPEG": as it was saved last
+        self.thumbnail_text = {}  # its text settings, as TextControls.save() gives them
         self.websites = []  # the user's own, changed in Settings (Sharing)
 
     def show_menu(self, button, find_files, report, thumbnails=False):
@@ -214,11 +215,12 @@ class ShareCopy(QObject):
 
     def ask_thumbnail(self, path, window):
         """The thumbnail window: (picture, "PNG" or "JPEG"), or None when the user cancels."""
-        answer = thumbnail.ThumbnailWindow(window, path, self.thumbnail_kind).ask()
-        if answer and answer[1] != self.thumbnail_kind:
-            self.thumbnail_kind = answer[1]
-            self.changed.emit()
-        return answer
+        answer = thumbnail.ThumbnailWindow(window, path, self.thumbnail_kind, self.thumbnail_text).ask()
+        if not answer:
+            return None
+        image, self.thumbnail_kind, self.thumbnail_text = answer
+        self.changed.emit()
+        return image, self.thumbnail_kind
 
     def ask_where(self, paths, window):
         """Where the copies go, as (file, copy) pairs; none when the user cancels.

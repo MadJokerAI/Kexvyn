@@ -1,14 +1,14 @@
 """A thumbnail picture to share together with a clip or picture: the window that makes it, and saving it.
 
 The window opens from the Gallery's Share menu when "With a thumbnail" is ticked (share.py). For a clip, a slider chooses
-the frame. The thumbnail has the same width and height as the clip or picture, and never holds a prompt or workflow.
+the frame. Text can be put on it, with the settings of text_controls.py. The thumbnail has the same width and height as the clip or picture, and never holds a prompt or workflow.
 """
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QPointF, QTimer
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QDialog
 
@@ -16,6 +16,8 @@ from . import images, video
 from .color import LUMA
 from .gallery import default_times, is_video
 from .gallery_page import Task, clock
+from .text import render
+from .text_controls import TextControls
 from .widgets import load_ui
 
 KINDS = {"PNG": ".png", "JPEG": ".jpg"}
@@ -51,6 +53,23 @@ def without_notes(image):
     return clean
 
 
+def with_text(image, settings):
+    """The picture with the text drawn on it, where the preview shows it."""
+    if image.isNull() or not video.has_text(settings):
+        return image
+    image = image.copy()
+    size = image.width(), image.height()
+    layer = video.text_layer(settings, *size)
+    x, y, wide, tall = layer.box()  # the space the turned text box takes
+    painter = QPainter(image)
+    painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+    painter.translate(x + wide / 2, y + tall / 2)
+    painter.rotate(layer.motion.angle)
+    painter.drawImage(QPointF(-layer.w / 2, -layer.h / 2), render(settings.text, *size))
+    painter.end()
+    return image
+
+
 def save(image, path, kind):
     """Save the thumbnail as PNG or JPEG. Raises OSError."""
     if kind == "JPEG" and image.hasAlphaChannel():  # a JPEG can't be see-through: white behind it
@@ -71,9 +90,10 @@ def save(image, path, kind):
 
 
 class ThumbnailWindow(QObject):
-    """ask() shows the window and gives (picture, "PNG" or "JPEG"), or None when it is cancelled."""
+    """ask() shows the window and gives (picture, "PNG" or "JPEG", the text settings to remember), or None when it is
+    cancelled."""
 
-    def __init__(self, parent, path, kind="PNG"):
+    def __init__(self, parent, path, kind="PNG", text=None):
         super().__init__()
         self.ui = ui = load_ui("thumbnail.ui", parent)
         self.path, self.clip = str(path), is_video(path)
@@ -86,6 +106,11 @@ class ThumbnailWindow(QObject):
         ui.kindCombo.addItems(list(KINDS))
         ui.kindCombo.setCurrentText(kind)
         ui.framePicker.setVisible(self.clip)
+        self.text = TextControls(ui, self)
+        self.text.changed.connect(lambda: ui.preview.set_settings(self.text.settings(), QImage()))
+        self.text.restore(text or {})
+        ui.preview.set_active("text")
+        ui.preview.placeDragged.connect(lambda _layer, _place, where: self.text.set_position(where))
         ui.continueButton.clicked.connect(ui.accept)
         ui.cancelButton.clicked.connect(ui.reject)
         ui.continueButton.setEnabled(False)  # until there is a picture
@@ -145,7 +170,7 @@ class ThumbnailWindow(QObject):
 
     def ask(self):
         accepted = self.ui.exec() == QDialog.DialogCode.Accepted
-        answer = (self.image, self.ui.kindCombo.currentText())
+        answer = (with_text(self.image, self.text.settings()), self.ui.kindCombo.currentText(), self.text.save())
         self.open = False
         self.timer.stop()
         if self.task is not None:

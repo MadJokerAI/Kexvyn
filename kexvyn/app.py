@@ -44,6 +44,7 @@ from .metadata import MODES, Metadata, describe, parse_date, parse_extra
 from .metadata_window import SIZES, MetadataWindow, set_text_size
 from .motion_controls import POSITIONS, MotionControls
 from .text import SHAPES, TextStyle
+from .text_controls import show_color, show_values
 from .timeline import DEFAULT_SECONDS, MUSIC_TYPES, Audio, Clip, Gap, Timeline
 from .sounds import OFF
 from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
@@ -786,6 +787,7 @@ class MainWindow(QObject):
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "share_thumbnail": self.share.thumbnail, "share_thumbnail_kind": self.share.thumbnail_kind,
+                 "share_thumbnail_text": self.share.thumbnail_text,
                  "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
                  "presets": self.presets, "preset": self.preset_name,
                  "image_presets": self.image_presets, "image_preset": self.image_preset_name,
@@ -900,6 +902,8 @@ class MainWindow(QObject):
         self.share.thumbnail = data.get("share_thumbnail") is True
         if data.get("share_thumbnail_kind") in thumbnail.KINDS:
             self.share.thumbnail_kind = data["share_thumbnail_kind"]
+        if isinstance(data.get("share_thumbnail_text"), dict):
+            self.share.thumbnail_text = data["share_thumbnail_text"]
         self.share.websites = websites.tidy(data.get("websites"))
         self.notes.restore(data)
         self.projects.restore(data)
@@ -1667,29 +1671,9 @@ class MainWindow(QObject):
         ui.sizeValue.setText(f"{s.size_pct}% of width")
         ui.marginValue.setText(f"{s.margin_pct:.1f}%")
         ui.opacityValue.setText(f"{s.opacity}%")
-        ui.textSizeValue.setText(f"{s.text.size_pct:.1f}% of height")
-        ui.textBoxSizeValue.setText(f"{s.text.box_pct}% of width")
-        ui.textPaddingValue.setText(f"{s.text.padding_pct:.0f}% of text size")
-        bend = s.text.bend
-        if s.text.shape == "3d":
-            ui.textBendValue.setText("Flat" if not bend else f"Depth {bend}% right" if bend > 0 else f"Depth {-bend}% left")
-            ui.textBendSlider.setToolTip("0 is flat. Further from the middle gives the letters more depth; "
-                                         "right puts it toward the bottom right, left toward the bottom left.")
-        elif s.text.shape == "wave":
-            ui.textBendValue.setText("Straight" if not bend else f"Up first {bend}%" if bend > 0 else f"Down first {-bend}%")
-            ui.textBendSlider.setToolTip("0 is straight. Further from the middle makes higher waves; "
-                                         "right starts them going up, left going down.")
-        else:
-            ui.textBendValue.setText("Straight" if not bend else f"Arch {bend}%" if bend > 0 else f"Smile {-bend}%")
-            ui.textBendSlider.setToolTip("0 is straight. Right arches the text up, left curves it down like a smile.")
-        ui.textMarginValue.setText(f"{s.text_margin_pct:.1f}%")
-        ui.textOpacityValue.setText(f"{s.text.opacity}%")
-        ui.boxOpacityValue.setText(f"{s.text.box_opacity}%")
+        show_values(ui, s.text, s.text_margin_pct)
         for key, button in self.color_buttons.items():
-            ink = "#000000" if QColor(self.colors[key]).lightnessF() > 0.55 else "#ffffff"
-            button.setText(self.colors[key])
-            button.setStyleSheet(f"background: {self.colors[key]}; color: {ink}; "
-                                 f"border: 1px solid {theme.color('#8b93a3').name()};")
+            show_color(button, self.colors[key])
 
     @staticmethod
     def show_edge_distance(slider, label, value, on, motion):

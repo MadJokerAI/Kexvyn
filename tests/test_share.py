@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QColorSpace, QImage, QImageReader
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtGui import QColor, QColorSpace, QImage, QImageReader, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QPushButton
 
@@ -21,7 +21,7 @@ from kexvyn import app as kexvyn_app
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 import quiet  # noqa: E402,F401  the tests make no sound
-from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, thumbnail, video, websites
+from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, text_controls, thumbnail, video, websites
 from kexvyn import viewer as viewer_module
 
 SECRET = "SECRET"  # in every hidden note of the sample files: none may be left
@@ -594,6 +594,90 @@ class ShareButtonsTest(ShareTest):
         self.feed.ui.feedShareButton.click()
         self.assertEqual([box.text() for box in self.window.share.menu.findChildren(QCheckBox)], ["Keep the prompt and workflow"])
         self.window.share.menu.close()
+
+    def test_text_on_the_thumbnail(self):
+        ui = self.open_item(self.png("fox.png"))
+        page_text = (ui.useTextCheck.isChecked(), ui.captionEdit.toPlainText(), ui.textSizeSlider.value())
+        self.tick_thumbnail(True)
+        plain = []
+
+        def use(window):
+            box = window.ui
+            plain.append(window.image)
+            self.assertFalse(box.captionEdit.isEnabled())  # no text the first time
+            box.useTextCheck.click()
+            box.captionEdit.setPlainText("Hi")
+            box.textSizeSlider.setValue(40)
+            box.textBoxSizeSlider.setValue(30)
+            box.textAngleSlider.setValue(10)
+            window.text.colors["box_color"] = "#ff0000"
+            box.textPos_tl.click()
+            self.assertTrue(box.textMarginSlider.isEnabled())
+            return True
+        self.thumb_window(use)
+        self.share(ui.galleryShareButton)
+        self.wait(lambda: (self.out / "fox_share_thumbnail.png").exists())
+        self.check_clean(self.out / "fox_share_thumbnail.png")
+        saved = QImage(str(self.out / "fox_share_thumbnail.png"))
+        self.assertEqual(saved.size(), plain[0].size())
+        self.assertNotEqual(saved.convertToFormat(plain[0].format()), plain[0])
+        w, h = saved.width(), saved.height()
+        self.assertEqual(saved.pixelColor(w - 2, h - 2), plain[0].pixelColor(w - 2, h - 2))  # only where the text is
+        # the Video page has its own text
+        self.assertEqual((ui.useTextCheck.isChecked(), ui.captionEdit.toPlainText(), ui.textSizeSlider.value()), page_text)
+
+        # the next time it is as it was, also after a restart. Cancel remembers nothing
+        self.window.save_state()
+        self.window.share.thumbnail_text = {}
+        self.window.restore_state()
+        kept = dict(self.window.share.thumbnail_text)
+
+        def look(window):
+            self.assertTrue(window.ui.useTextCheck.isChecked())
+            self.assertEqual((window.ui.captionEdit.toPlainText(), window.ui.textAngleSlider.value(), window.text.position,
+                              window.ui.boxColorButton.text()), ("Hi", 10, "tl", "#ff0000"))
+            window.ui.captionEdit.setPlainText("something else")
+            return False
+        self.thumb_window(look)
+        self.share(ui.galleryShareButton)
+        self.assertEqual(self.window.share.thumbnail_text, kept)
+
+    def test_the_thumbnails_text_is_dragged_and_saved_where_it_shows(self):
+        window = thumbnail.ThumbnailWindow(self.window.ui, self.png("fox.png"))
+        ui, preview = window.ui, window.ui.preview
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("Hi")
+        ui.textAngleSlider.setValue(90)
+        ui.show()
+        start = preview.places("text")["start"].center().toPoint()
+        QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
+        move = QMouseEvent(QMouseEvent.Type.MouseMove, QPointF(start) - QPointF(0, 60), preview.mapToGlobal(QPointF(start) - QPointF(0, 60)),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(preview, move)
+        QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=start)
+        self.assertIsInstance(window.text.position, tuple)
+        self.assertFalse(ui.textMarginSlider.isEnabled())
+        self.assertFalse(any(button.isChecked() for button in window.text.positions.values()))
+        # what changed in the picture lies inside the box the preview shows, and fills it
+        settings, plain = window.text.settings(), window.image
+        drawn = thumbnail.with_text(plain, settings)
+        x, y, w, h = video.text_layer(settings, plain.width(), plain.height()).box()
+        spots = [(i, j) for i in range(plain.width()) for j in range(plain.height()) if drawn.pixel(i, j) != plain.pixel(i, j)]
+        left, top = min(i for i, _j in spots), min(j for _i, j in spots)
+        right, bottom = max(i for i, _j in spots) + 1, max(j for _i, j in spots) + 1
+        for found, wanted in ((left, max(0, x)), (top, max(0, y)), (right, min(plain.width(), x + w)), (bottom, min(plain.height(), y + h))):
+            self.assertAlmostEqual(found, wanted, delta=2)
+        # settings that can't be used are left out
+        window.text.restore({"caption": 5, "text_size": "big", "text_angle": 999, "text_position": [3, "x"], "box_color": "red",
+                             "text_shape": "round", "text_font": "No such font", "use_text": "yes"})
+        self.assertEqual((ui.useTextCheck.isChecked(), ui.captionEdit.toPlainText(), ui.textAngleSlider.value()), (False, "", 180))
+        self.assertIsInstance(window.text.position, tuple)
+        with patch.object(text_controls.QColorDialog, "getColor", lambda *_args: QColor("#00ff00")):
+            ui.useTextCheck.setChecked(True)
+            ui.textColorButton.click()
+        self.assertEqual((ui.textColorButton.text(), window.text.settings().text.color), ("#00ff00", "#00ff00"))
+        with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Rejected):
+            self.assertIsNone(window.ask())
 
     def test_a_damaged_file_has_no_thumbnail(self):
         for name in ("broken.mp4", "broken.png"):
