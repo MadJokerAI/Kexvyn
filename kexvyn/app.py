@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
+from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -314,7 +314,7 @@ class MainWindow(QObject):
         self.feed.quickClipWanted.connect(self.quick_clip_menu)
         self.share = ShareCopy(ui)  # the Share menu on the Feed, in the viewer and in the Gallery
         self.share.changed.connect(self.save_timer.start)
-        self.gallery.shareWanted.connect(self.share.show_menu)
+        self.gallery.shareWanted.connect(lambda *wanted: self.share.show_menu(*wanted, thumbnails=True))
         self.feed.shareWanted.connect(self.share.show_menu)
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
@@ -785,6 +785,7 @@ class MainWindow(QObject):
                  "merge_also_gallery": self.merge_also_gallery,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
+                 "share_thumbnail": self.share.thumbnail, "share_thumbnail_kind": self.share.thumbnail_kind,
                  "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
                  "presets": self.presets, "preset": self.preset_name,
                  "image_presets": self.image_presets, "image_preset": self.image_preset_name,
@@ -896,6 +897,9 @@ class MainWindow(QObject):
         self.feed.restore(data)
         if isinstance(data.get("share_last_folder"), str):
             self.share.folder = data["share_last_folder"]
+        self.share.thumbnail = data.get("share_thumbnail") is True
+        if data.get("share_thumbnail_kind") in thumbnail.KINDS:
+            self.share.thumbnail_kind = data["share_thumbnail_kind"]
         self.share.websites = websites.tidy(data.get("websites"))
         self.notes.restore(data)
         self.projects.restore(data)

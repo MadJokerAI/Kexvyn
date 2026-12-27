@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ThumbnailDialog</class>
+ <widget class="QDialog" name="ThumbnailDialog">
+  <property name="windowTitle"><string>Thumbnail</string></property>
+  <property name="geometry"><rect><x>0</x><y>0</y><width>960</width><height>620</height></rect></property>
+  <property name="minimumSize"><size><width>720</width><height>460</height></size></property>
+  <property name="styleSheet">
+   <string>QPushButton#continueButton { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }
+QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</string>
+  </property>
+  <layout class="QHBoxLayout" name="dialogLayout" stretch="1,0">
+   <property name="spacing"><number>14</number></property>
+   <property name="leftMargin"><number>18</number></property><property name="topMargin"><number>18</number></property><property name="rightMargin"><number>18</number></property><property name="bottomMargin"><number>18</number></property>
+   <item>
+    <widget class="PreviewWidget" name="preview">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>1</horstretch><verstretch>1</verstretch></sizepolicy></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="settingsSide">
+     <property name="minimumSize"><size><width>300</width><height>0</height></size></property>
+     <property name="maximumSize"><size><width>300</width><height>16777215</height></size></property>
+     <layout class="QVBoxLayout" name="settingsLayout">
+      <property name="spacing"><number>12</number></property>
+      <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+      <item>
+       <widget class="QWidget" name="framePicker">
+        <layout class="QGridLayout" name="frameGrid" columnstretch="1,0">
+         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+         <property name="verticalSpacing"><number>6</number></property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="frameLabel">
+           <property name="text"><string>Frame</string></property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QLabel" name="frameClock">
+           <property name="text"><string/></property>
+           <property name="muted" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="1" column="0" colspan="2">
+          <widget class="QSlider" name="frameSlider">
+           <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+           <property name="toolTip"><string>Which moment of the clip to show. The arrow keys move it a little at a time</string></property>
+           <property name="accessibleName"><string>Frame</string></property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="kindRow" stretch="1,0">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QLabel" name="kindLabel">
+          <property name="text"><string>Save as</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="kindCombo">
+          <property name="toolTip"><string>PNG keeps every detail. JPEG makes a smaller file</string></property>
+          <property name="accessibleName"><string>Save as</string></property>
+          <property name="minimumSize"><size><width>110</width><height>30</height></size></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="sizeLabel">
+        <property name="text"><string/></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="muted" stdset="0"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="settingsSpacer">
+        <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+        <property name="sizeHint"><size><width>0</width><height>0</height></size></property>
+       </spacer>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="buttonsRow" stretch="1,1">
+        <property name="spacing"><number>8</number></property>
+        <item>
+         <widget class="QPushButton" name="cancelButton">
+          <property name="text"><string>Cancel</string></property>
+          <property name="minimumSize"><size><width>100</width><height>34</height></size></property>
+          <property name="autoDefault"><bool>false</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="continueButton">
+          <property name="text"><string>Continue</string></property>
+          <property name="minimumSize"><size><width>110</width><height>34</height></size></property>
+          <property name="default"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>PreviewWidget</class>
+   <extends>QFrame</extends>
+   <header>kexvyn.widgets</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections/>
+</ui>

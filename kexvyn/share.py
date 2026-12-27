@@ -13,6 +13,8 @@ clean_copy() does the work. ShareCopy shows the Share menu and runs the choice i
 - E-mail... and the user's own websites (websites.py): the same as Copy, then a new e-mail or the website is opened,
   to paste into. Kexvyn uploads nothing itself.
 With "Keep the prompt and workflow" ticked, the copy is exactly the same file, with everything in it.
+With "With a thumbnail" ticked (in the Gallery), a window first makes a thumbnail picture (thumbnail.py), and it goes
+together with the copy: beside it, or on the clipboard with it.
 """
 import os
 import shutil
@@ -27,7 +29,7 @@ from PySide6.QtCore import QMimeData, QObject, QPoint, QStandardPaths, QUrl, Sig
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QMenu, QMessageBox, QWidgetAction
 
-from . import menus, video, websites
+from . import menus, thumbnail, video, websites
 from .gallery import free_path, in_a_gallery, is_video
 from .gallery_page import Task
 from .images import png_chunks
@@ -139,49 +141,60 @@ class ShareCopy(QObject):
         self.tasks = []
         self.keep = False  # Keep the prompt and workflow: off each time Kexvyn starts, so it is never left on by mistake
         self.menu = None
+        self.thumbnail = False  # With a thumbnail: remembered
+        self.thumbnail_kind = "PNG"  # or "JPEG": as it was saved last
         self.websites = []  # the user's own, changed in Settings (Sharing)
 
-    def show_menu(self, button, find_files, report):
+    def show_menu(self, button, find_files, report, thumbnails=False):
         """The Share menu under its button. find_files() gives the files once something is chosen (the viewer may have to
         save an edited picture first). report(text, state) is told how it goes: "saving" or "copying", then "saved",
-        "copied" or "failed"."""
+        "copied" or "failed". thumbnails: whether the menu offers a thumbnail with the copy."""
         self.menu = menu = QMenu(button)
         menu.aboutToHide.connect(menu.deleteLater)
         menu.setToolTipsVisible(True)
-        save = menu.addAction("Save a copy…", lambda: self.save(find_files(), report))
+        save = menu.addAction("Save a copy…", lambda: self.save(find_files(), report, thumbnails and self.thumbnail))
         save.setToolTip("Choose where to save it")
-        copy = menu.addAction("Copy", lambda: self.copy(find_files(), report))
+        copy = menu.addAction("Copy", lambda: self.copy(find_files(), report, (), thumbnails and self.thumbnail))
         copy.setToolTip("Then press Ctrl+V in Discord, a chat, an e-mail or a folder")
         send = "Opens it in your browser. Paste the copy there with Ctrl+V"
-        mail = menu.addAction("E-mail…", lambda: self.send(find_files, report, ["mailto:"]))
+        mail = menu.addAction("E-mail…", lambda: self.send(find_files, report, ["mailto:"], thumbnails and self.thumbnail))
         mail.setToolTip("Opens a new e-mail. Paste the copy into it with Ctrl+V")
         menu.addSeparator()
         for site in self.websites:
             row = menu.addAction(site["name"].replace("&", "&&"),  # a single & would only underline a letter
-                                 lambda a=site["address"]: self.send(find_files, report, [a]))
+                                 lambda a=site["address"]: self.send(find_files, report, [a], thumbnails and self.thumbnail))
             row.setToolTip(f"{send}\n{site['address']}")
             row.setProperty("icon_name", "globe")  # also when its name is that of another menu's row
         if len(self.websites) > 1:
             every = [site["address"] for site in self.websites]
-            menu.addAction("Open all", lambda: self.send(find_files, report, every)).setToolTip(send)
+            menu.addAction("Open all", lambda: self.send(find_files, report, every, thumbnails and self.thumbnail)).setToolTip(send)
         if not self.websites:
             add = menu.addAction("Add a website…", lambda: self.add_website(button.window()))
             add.setToolTip("A site you share on, to open from this menu")
         menu.addSeparator()
-        tick = QCheckBox("Keep the prompt and workflow")  # a real tick box, so the menu stays open when it is clicked
-        tick.setToolTip("Off: the copy has no prompt, workflow or other hidden data.\n"
-                        "On: the copy is exactly the same file, with everything in it.")
-        tick.setChecked(self.keep)
-        tick.toggled.connect(self.set_keep)
-        row = QWidgetAction(menu)
-        row.setDefaultWidget(tick)
-        menu.addAction(row)
+        self.add_tick(menu, "Keep the prompt and workflow", self.keep, self.set_keep,
+                      "Off: the copy has no prompt, workflow or other hidden data.\n"
+                      "On: the copy is exactly the same file, with everything in it.")
+        if thumbnails:
+            self.add_tick(menu, "With a thumbnail", self.thumbnail, self.set_thumbnail,
+                          "On: first choose a thumbnail picture, which is saved or copied together with the file.\n"
+                          "Off: only the file.")
         menus.dress(menu)
         menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
 
-    def send(self, find_files, report, addresses):
+    @staticmethod
+    def add_tick(menu, text, on, changed, hint):
+        tick = QCheckBox(text)  # a real tick box, so the menu stays open when it is clicked
+        tick.setToolTip(hint)
+        tick.setChecked(on)
+        tick.toggled.connect(changed)
+        row = QWidgetAction(menu)
+        row.setDefaultWidget(tick)
+        menu.addAction(row)
+
+    def send(self, find_files, report, addresses, with_thumbnail=False):
         """E-mail... and the websites: copy the files, then open these addresses to paste them into."""
-        self.copy(find_files(), report, addresses)
+        self.copy(find_files(), report, addresses, with_thumbnail)
 
     def add_website(self, window):
         site = websites.ask(window)
@@ -194,6 +207,18 @@ class ShareCopy(QObject):
 
     def set_keep(self, on):
         self.keep = on
+
+    def set_thumbnail(self, on):
+        self.thumbnail = on
+        self.changed.emit()
+
+    def ask_thumbnail(self, path, window):
+        """The thumbnail window: (picture, "PNG" or "JPEG"), or None when the user cancels."""
+        answer = thumbnail.ThumbnailWindow(window, path, self.thumbnail_kind).ask()
+        if answer and answer[1] != self.thumbnail_kind:
+            self.thumbnail_kind = answer[1]
+            self.changed.emit()
+        return answer
 
     def ask_where(self, paths, window):
         """Where the copies go, as (file, copy) pairs; none when the user cancels.
@@ -216,33 +241,40 @@ class ShareCopy(QObject):
     def kind(self, many=False):
         return ("" if self.keep else "clean ") + ("copies" if many else "copy")
 
-    def save(self, paths, report):
-        """Save a copy...: ask where, and make the copies there."""
+    def save(self, paths, report, with_thumbnail=False):
+        """Save a copy...: ask where, and make the copies there. The thumbnail is chosen first: Cancel there stops it all."""
         if not paths:
             return
         window = QApplication.activeWindow() or over(self.ui)
+        made = self.ask_thumbnail(paths[0], window) if with_thumbnail else None
+        if with_thumbnail and not made:
+            return
         pairs = self.ask_where(list(paths), window)
         if not pairs:
             return
         if in_a_gallery(pairs[0][1]):  # beside an item's own file, the gallery could take it for the item
             QMessageBox.warning(window, "Share", "This folder belongs to an item in a gallery. Choose another folder.")
             return
-        self.start(pairs, report, "saved")
+        self.start(pairs, report, "saved", thumb=made)
 
-    def copy(self, paths, report, then_open=()):
+    def copy(self, paths, report, then_open=(), with_thumbnail=False):
         """Copy: make the copies in a temporary folder and put them on the clipboard. then_open: addresses to open
         once they are there."""
         if not paths:
+            return
+        made = self.ask_thumbnail(paths[0], QApplication.activeWindow() or over(self.ui)) if with_thumbnail else None
+        if with_thumbnail and not made:
             return
         try:
             folder = clipboard_folder()
         except OSError as exc:
             QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Share", f"The copy could not be made:\n\n{exc}")
             return
-        self.start([(path, folder / copy_name(path)) for path in paths], report, "copied", then_open)
+        self.start([(path, folder / copy_name(path)) for path in paths], report, "copied", then_open, made)
 
-    def start(self, pairs, report, how, then_open=()):
-        """Make the copies in the background. how: "saved" or "copied"."""
+    def start(self, pairs, report, how, then_open=(), thumb=None):
+        """Make the copies in the background. how: "saved" or "copied". thumb: the thumbnail to put beside the copy, as
+        (picture, "PNG" or "JPEG")."""
         keep = self.keep  # as it was when this was chosen
 
         def work():
@@ -254,7 +286,16 @@ class ShareCopy(QObject):
                     failed.append(f"{Path(path).name}: not allowed to save in {target.parent}. Choose another folder.")
                 except (OSError, RuntimeError, ValueError) as exc:
                     failed.append(f"{Path(path).name}: {exc}")
-            return made, failed
+            extra = []
+            if thumb and made:
+                image, kind = thumb
+                target = free_path(made[0].parent, f"{made[0].stem}_thumbnail{thumbnail.KINDS[kind]}")  # never overwrites
+                try:
+                    thumbnail.save(image, target, kind)
+                    extra.append(target)
+                except OSError as exc:
+                    failed.append(f"{target.name}: {exc}")
+            return made, failed, extra
 
         report(f"Making a {self.kind()}…" if len(pairs) == 1 else f"Making {len(pairs)} {self.kind(True)}…",
                "saving" if how == "saved" else "copying")
@@ -264,8 +305,9 @@ class ShareCopy(QObject):
         task.start()
 
     def finished(self, task, report, how, keep, then_open=()):
-        made, failed = task.result or ([], [task.error])
+        made, failed, extra = task.result or ([], [task.error], [])
         what = made[0].name if len(made) == 1 else f"{len(made)} {'copies' if keep else 'clean copies'}"
+        what += " and its thumbnail" if extra else ""
         with_it = "with its prompt and workflow" if keep else "without hidden data"
         if not made:
             text = "No copy was made."
@@ -276,7 +318,7 @@ class ShareCopy(QObject):
             text = f"Saved {what} in {where}" + (f", {with_it}." if len(made) == 1 else ".")
         else:
             files = QMimeData()
-            files.setUrls([QUrl.fromLocalFile(str(path)) for path in made])
+            files.setUrls([QUrl.fromLocalFile(str(path)) for path in made + extra])
             QApplication.clipboard().setMimeData(files)
             text = f"Copied {what}" + (f", {with_it}" if len(made) == 1 else "") + ". Paste with Ctrl+V."
         report(text, "failed" if failed else how)

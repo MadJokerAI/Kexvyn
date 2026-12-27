@@ -21,7 +21,7 @@ from kexvyn import app as kexvyn_app
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 import quiet  # noqa: E402,F401  the tests make no sound
-from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, video, websites
+from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, thumbnail, video, websites
 from kexvyn import viewer as viewer_module
 
 SECRET = "SECRET"  # in every hidden note of the sample files: none may be left
@@ -468,6 +468,141 @@ class ShareButtonsTest(ShareTest):
         image = QImage(str(self.out / "fox1_edit_share.png"))
         self.assertEqual((image.width(), image.height()), (60, 90))
         viewer.close()
+
+    def open_item(self, path):
+        """The Gallery with this file as its only item, selected."""
+        root = self.dir / "gallery"
+        root.mkdir()
+        page, ui = self.window.gallery, self.window.ui
+        box = gallery.Gallery(root)
+        box.add(path, "", "")
+        page.folders, page.gallery = [str(root)], box
+        ui.galleryPageButton.click()
+        page.refresh()
+        ui.galleryList.setCurrentRow(0)
+        return ui
+
+    def thumb_window(self, use):
+        """Do this with the thumbnail window when it opens, instead of waiting for a click."""
+        def run(dialog):
+            window = next(w for w in opened if w.ui is dialog)
+            if window.clip:
+                self.wait(lambda: window.task is None and not window.timer.isActive())
+            dialog.show()
+            answer = use(window)
+            return thumbnail.QDialog.DialogCode.Accepted if answer else thumbnail.QDialog.DialogCode.Rejected
+        opened, first = [], thumbnail.ThumbnailWindow.__init__
+
+        def init(window, *args):
+            first(window, *args)
+            opened.append(window)
+        for p in (patch.object(thumbnail.QDialog, "exec", run), patch.object(thumbnail.ThumbnailWindow, "__init__", init)):
+            p.start()
+            self.addCleanup(p.stop)
+        return opened
+
+    def tick_thumbnail(self, on):
+        self.window.ui.galleryShareButton.click()
+        menu = self.window.share.menu
+        box = next(box for box in menu.findChildren(QCheckBox) if box.text() == "With a thumbnail")
+        box.setChecked(on)
+        self.assertTrue(menu.isVisible())
+        menu.close()
+
+    def test_a_clip_is_saved_with_its_thumbnail(self):
+        ui = self.open_item(self.clip("fox.mp4"))
+        opened = self.thumb_window(lambda window: True)
+        self.share(ui.galleryShareButton)  # off at first: as before
+        self.wait(lambda: ui.galleryStatus.text().startswith("Saved fox_share.mp4 in"))
+        self.assertEqual((opened, [p.name for p in self.out.iterdir()]), ([], ["fox_share.mp4"]))
+        (self.out / "fox_share.mp4").unlink()
+        self.tick_thumbnail(True)
+
+        frames_seen = []
+
+        def use(window):
+            slider, button = window.ui.frameSlider, window.ui.continueButton
+            self.assertTrue(button.isEnabled())
+            self.assertIn("160 × 120", window.ui.sizeLabel.text())
+            for value in (0, 7):
+                slider.setValue(value)
+                self.assertFalse(button.isEnabled())  # not the frame of another moment
+                self.wait(button.isEnabled)
+                frames_seen.append(window.image)
+            return True
+        self.thumb_window(use)
+        self.share(ui.galleryShareButton)
+        self.wait(lambda: "fox_share.mp4 and its thumbnail" in ui.galleryStatus.text())
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["fox_share.mp4", "fox_share_thumbnail.png"])
+        self.check_clean(self.out / "fox_share.mp4")
+        saved = QImage(str(self.out / "fox_share_thumbnail.png"))
+        self.assertEqual((saved.width(), saved.height()), (160, 120))
+        self.assertNotEqual(frames_seen[0], frames_seen[1])
+        self.assertEqual(saved.convertToFormat(QImage.Format.Format_RGB32), frames_seen[1])
+        # one that is there is never overwritten, and it can be a JPEG. Both choices are remembered
+        self.thumb_window(lambda window: window.ui.kindCombo.setCurrentText("JPEG") or True)
+        (self.out / "fox_share_thumbnail.jpg").write_bytes(b"mine")
+        self.name = "fox_share.mp4"  # the same name again, instead of the fox_share_2.mp4 it suggests
+        self.share(ui.galleryShareButton)
+        self.wait(lambda: (self.out / "fox_share_thumbnail_2.jpg").exists())
+        self.assertEqual((self.out / "fox_share_thumbnail.jpg").read_bytes(), b"mine")
+        self.assertEqual(QImageReader(str(self.out / "fox_share_thumbnail_2.jpg")).size().toTuple(), (160, 120))
+        self.wait(lambda: not self.window.share.tasks[-1].isRunning())
+        self.window.save_state()
+        self.window.share.thumbnail, self.window.share.thumbnail_kind = False, "PNG"
+        self.window.restore_state()
+        self.assertEqual((self.window.share.thumbnail, self.window.share.thumbnail_kind), (True, "JPEG"))
+
+    def test_the_thumbnail_of_a_picture_has_no_prompt(self):
+        ui = self.open_item(self.png("fox.png"))
+        self.tick_thumbnail(True)
+
+        def use(window):
+            self.assertTrue(window.ui.framePicker.isHidden())
+            return True
+        self.thumb_window(use)
+        self.share(ui.galleryShareButton, "Copy")
+        self.wait(lambda: ui.galleryStatus.text().startswith("Copied"))
+        made = self.on_clipboard()
+        self.assertEqual([p.name for p in made], ["fox_share.png", "fox_share_thumbnail.png"])
+        for path in made:
+            self.check_clean(path)
+        self.assertEqual(QImage(str(made[1])).pixelColor(40, 30), QImage(str(made[0])).pixelColor(40, 30))
+        self.assertEqual(QImage(str(made[1])).size(), QImage(str(made[0])).size())
+        # also when the copy keeps its prompt
+        self.window.share.keep = True
+        self.share(ui.galleryShareButton)
+        self.wait(lambda: (self.out / "fox_share_thumbnail.png").exists())
+        self.check_clean(self.out / "fox_share_thumbnail.png")
+        self.assertIn(SECRET.encode(), (self.out / "fox_share.png").read_bytes())
+
+    def test_cancel_in_the_thumbnail_window_saves_nothing(self):
+        ui = self.open_item(self.clip("fox.mp4"))
+        self.tick_thumbnail(True)
+        self.thumb_window(lambda window: False)
+        for choice in ("Save a copy…", "Copy"):
+            self.share(ui.galleryShareButton, choice)
+        self.assertEqual((self.suggested, list(self.out.iterdir()), self.window.share.tasks), ("", [], []))
+        # and Cancel where it asks for the name
+        self.thumb_window(lambda window: True)
+        self.name = None
+        self.share(ui.galleryShareButton)
+        self.assertEqual((list(self.out.iterdir()), self.window.share.tasks), ([], []))
+        # the Feed doesn't offer it
+        ui.feedPageButton.click()
+        self.feed.ui.feedList.setCurrentRow(0)
+        self.feed.ui.feedShareButton.click()
+        self.assertEqual([box.text() for box in self.window.share.menu.findChildren(QCheckBox)], ["Keep the prompt and workflow"])
+        self.window.share.menu.close()
+
+    def test_a_damaged_file_has_no_thumbnail(self):
+        for name in ("broken.mp4", "broken.png"):
+            path = self.dir / name
+            path.write_bytes(b"nothing")
+            window = thumbnail.ThumbnailWindow(self.window.ui, path)
+            self.assertFalse(window.ui.continueButton.isEnabled())
+            with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Accepted):
+                self.assertIsNone(window.ask())
 
     def test_gallery(self):
         root = self.dir / "gallery"
