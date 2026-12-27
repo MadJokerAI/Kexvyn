@@ -311,6 +311,89 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedStatus.text(), "")
         self.assertEqual(len(Gallery(root).load()["items"]), 2)
 
+    def drag_in_list(self, start, modifiers=Qt.KeyboardModifier.NoModifier):
+        """Press in the Feed's list, move in small steps and let go. Returns the files of each drag it started."""
+        area, dragged = self.f.feedList.viewport(), []
+
+        def fake(drag, *_args):
+            dragged.append([Path(url.toLocalFile()).name for url in drag.mimeData().urls()])
+            return Qt.DropAction.CopyAction
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        steps = [(QEvent.Type.MouseButtonPress, 0, left, left)]
+        steps += [(QEvent.Type.MouseMove, far, none, left) for far in (2, 4, 40, 60)]
+        steps += [(QEvent.Type.MouseButtonRelease, 60, left, none)]
+        with patch.object(feed_page.QDrag, "exec", fake):
+            for kind, far, button, buttons in steps:
+                where = QPointF(start) + QPointF(far, 0)
+                QApplication.sendEvent(area, QMouseEvent(kind, where, area.mapToGlobal(where), button, buttons, modifiers))
+        return dragged
+
+    def test_files_are_dragged_out_of_the_list(self):
+        for age, name in enumerate(("a.png", "b.png", "c.png")):
+            self.picture(name, age=age * 10)
+        self.open_feed()
+        self.watch(self.output)
+        self.thumbs_made()
+        view = self.f.feedList
+        middle = [view.visualItemRect(view.item(i)).center() for i in range(3)]
+        # one that isn't selected yet is selected and dragged
+        self.assertEqual(self.drag_in_list(middle[1]), [["b.png"]])
+        self.assertEqual([Path(p).name for p in self.feed.chosen()], ["b.png"])
+        # several selected files follow along
+        self.select("a.png", "c.png")
+        self.assertEqual(self.drag_in_list(middle[0]), [["a.png", "c.png"]])
+        # from the empty space nothing is dragged
+        empty = view.viewport().rect().bottomRight() - QPoint(80, 10)
+        self.assertIsNone(view.itemAt(empty))
+        self.assertEqual(self.drag_in_list(empty), [])
+        self.assertEqual(self.drag_in_list(middle[0], Qt.KeyboardModifier.ControlModifier), [])
+        # a click on one of several still selects only that one
+        self.select("a.png", "c.png")
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=middle[0])
+        self.assertEqual([Path(p).name for p in self.feed.chosen()], ["a.png"])
+
+    def test_add_to_an_item_of_the_gallery(self):
+        root = self.make_gallery("Pets")
+        for name in ("cat.png", "dog.png"):
+            self.picture(name)
+        self.open_feed()
+        self.watch(self.output)
+        button = self.f.feedToItemButton
+        self.f.feedList.clearSelection()
+        self.assertFalse(button.isEnabled())
+        self.select("cat.png", "dog.png")
+        self.click(button)  # an empty gallery: says so
+        self.assertIn("no items in Pets", self.f.feedStatus.text())
+        kept = Gallery(root)
+        for name, category in (("fox.png", "Forest"), ("owl.png", "Birds")):
+            kept.add(self.picture(name, folder=self.dir / "other"), category)
+        before = [(item["id"], item["file"]) for item in kept.load()["items"]]
+        seen = []
+
+        def pick(window):
+            wait_for(lambda: not window.waiting)
+            seen.extend(window.list.item(i).text().split()[0] for i in range(window.list.count()))
+            window.search.setText("nothing like this")
+            self.assertFalse(window.save_button.isEnabled())
+            window.accept()
+            self.assertEqual(window.result(), 0)  # still open
+            window.search.setText("FOREST fox")
+            self.assertTrue(window.save_button.isEnabled())
+            return choice
+        choice = 0
+        self.enterContext(patch.object(feed_page.ItemWindow, "exec", pick))
+        self.click(button)  # Cancel
+        self.assertEqual(seen, ["0002", "0001"])
+        self.assertFalse((root / "0001" / "versions").exists())
+        choice = 1
+        self.click(button)
+        self.gallery_idle()
+        self.assertEqual(sorted(p.name for p in (root / "0001" / "versions").iterdir()), ["cat.png", "dog.png"])
+        self.assertEqual([(item["id"], item["file"]) for item in kept.load()["items"]], before)  # no new items
+        self.assertFalse((root / "0002" / "versions").exists())
+        self.assertEqual(self.f.feedStatus.text(), "Added 2 files to 0001 in Pets.")
+        self.assertTrue((self.output / "cat.png").is_file())  # copied, not moved
+
     def test_the_button_turns_green_when_it_is_saved(self):
         self.make_gallery("Pets")
         for name in ("cat.png", "dog.png"):

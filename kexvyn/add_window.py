@@ -1,24 +1,25 @@
-"""The small windows of + Note and + Prompt (viewer, Feed and Gallery): where should the file go?
+"""The small windows of + Note and + Prompt (viewer, Feed and Gallery), and + To item (Feed): where should the file go?
 
-Both show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
-CategoryWindow: the category and subcategory of the new prompt. They only ask; the note or prompt is made by notes_page.py and
-prompts_page.py, and only when Save is chosen.
+They show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
+CategoryWindow: the category and subcategory of the new prompt. ItemWindow: an item of the gallery. They only ask; the rest is
+done by notes_page.py, prompts_page.py and feed_page.py, and only when Save is chosen.
 """
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
-                               QVBoxLayout)
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
+                               QPushButton, QSizePolicy, QVBoxLayout)
 
 from . import notes, theme
-from .gallery import NO_CATEGORY
+from .gallery import NO_CATEGORY, THUMBS
 from .gallery_page import Task
 from .prompts import NO_SUBCATEGORY, known
 from .widgets import ClickOpens
 
 PICTURE = QSize(150, 150)
+ITEM_PICTURE = QSize(96, 60)
 STYLE = """QComboBox { combobox-popup: 0; padding: 4px 10px; }
 QComboBox:hover { background: #363b46; }
 QComboBox QAbstractItemView { padding: 4px; outline: none; }
@@ -197,3 +198,89 @@ class CategoryWindow(AddWindow):
         if not category or known([NO_SUBCATEGORY], sub):
             sub = ""
         return category, known(self.names.get(category, []), sub) or sub
+
+
+class ItemWindow(AddWindow):
+    """items: the gallery's list, kept in the folder root; selected: the id of the one chosen at first. The answer: the item."""
+
+    def __init__(self, paths, parent, items, root, selected=None):
+        super().__init__(paths, parent, "Add to an item in the Gallery")
+        self.resize(640, 520)
+        self.root = root
+        self.save_button.setText("Add")
+        self.save_button.setToolTip("Add (Ctrl+Enter)")
+        self.search = QLineEdit(self)
+        self.search.setPlaceholderText("Search by number, title, file name or category")
+        self.search.setClearButtonEnabled(True)
+        self.list = QListWidget(self)
+        self.list.setIconSize(ITEM_PICTURE)
+        self.list.setUniformItemSizes(True)  # quicker with many items
+        self.waiting = []  # rows that have no picture yet
+        blank = QPixmap(ITEM_PICTURE)
+        blank.fill(Qt.GlobalColor.transparent)
+        for item in reversed(items):  # the last saved first
+            title = " ".join(str(item.get("title") or "").split())
+            place = " / ".join(filter(None, (item.get("category"), item.get("subcategory"))))
+            row = QListWidgetItem(QIcon(blank), f"{item['id']}{f'  {title}' if title else ''}\n{item.get('file') or ''}\n{place}",
+                                  self.list)
+            row.setData(Qt.ItemDataRole.UserRole, item)
+            self.waiting.append(row)
+            if item["id"] == selected:
+                self.list.setCurrentItem(row)
+        if self.list.currentItem() is None:
+            self.list.setCurrentRow(0)
+        self.waiting.reverse()
+        hint = QLabel("Copies are added to the item, beside its other versions. The files here stay as they are.", self)
+        hint.setProperty("muted", True)
+        hint.setWordWrap(True)
+        self.right.addWidget(self.search)
+        self.right.addWidget(self.list, 1)
+        self.right.addWidget(hint)
+        self.search.textChanged.connect(self.show_matches)
+        self.search.returnPressed.connect(self.accept)
+        self.list.currentItemChanged.connect(lambda *_: self.show_button())
+        self.list.itemDoubleClicked.connect(lambda _row: self.accept())
+        self.picture_timer = QTimer(self, interval=0)
+        self.picture_timer.timeout.connect(self.load_some_pictures)
+        self.picture_timer.start()
+        self.search.setFocus()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.list.scrollToItem(self.list.currentItem())
+
+    def load_some_pictures(self):
+        """A few at a time, so a big gallery opens at once."""
+        for _ in range(4):
+            if not self.waiting:
+                self.picture_timer.stop()
+                return
+            row, ratio = self.waiting.pop(), self.devicePixelRatioF()
+            image = QImage(str(self.root / row.data(Qt.ItemDataRole.UserRole)["id"] / THUMBS[0]))
+            if not image.isNull():
+                picture = QPixmap.fromImage(image.scaled(ITEM_PICTURE * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+                                                         Qt.TransformationMode.SmoothTransformation))
+                picture.setDevicePixelRatio(ratio)
+                row.setIcon(QIcon(picture))
+
+    def show_matches(self):
+        """Only the items that have every word that was typed."""
+        words = self.search.text().casefold().split()
+        rows = [self.list.item(i) for i in range(self.list.count())]
+        for row in rows:
+            row.setHidden(not all(word in row.text().casefold() for word in words))
+        current = self.list.currentItem()
+        if current is None or current.isHidden():
+            self.list.setCurrentItem(next((row for row in rows if not row.isHidden()), None))
+        self.show_button()
+
+    def show_button(self):
+        self.save_button.setEnabled(self.answer() is not None)
+
+    def accept(self):
+        if self.answer() is not None:  # nothing found: there is nothing to add to
+            super().accept()
+
+    def answer(self):
+        row = self.list.currentItem()
+        return row.data(Qt.ItemDataRole.UserRole) if row and not row.isHidden() else None

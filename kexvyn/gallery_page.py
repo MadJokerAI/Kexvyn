@@ -135,6 +135,7 @@ def draw_badge(painter, right, top, count, ratio, kind, look, size=None):
 
 VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
+HOLD_EDGE, HOLD_STEP = 28, 12  # pixels: files held this close to the top or bottom of the list scroll it, this much at a time
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
 REBUILD_FOLDER = "\0rebuild"  # the entry above it
 ADD_FOLDER = "\0add"  # the entry under the folders
@@ -486,6 +487,7 @@ class GalleryPage(QObject):
         ui.galleryList.viewport().installEventFilter(self)
         RowWheel(ui.galleryList)
         self.set_up_details_drop()
+        self.set_up_list_drop()
         self.refresh()
 
     # ----- files dropped on the selected item's details
@@ -495,12 +497,18 @@ class GalleryPage(QObject):
             inside.setAcceptDrops(False)  # or a box would take the drop for itself
         card.setAcceptDrops(True)
         card.installEventFilter(self)
-        self.drop_mark = QLabel(card)  # covers the details while files are held over them
-        self.drop_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.drop_mark.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.drop_mark.setStyleSheet("background: rgba(30, 58, 138, 215); color: #ffffff; border: 2px dashed #93c5fd;"
-                                     " border-radius: 14px; font-size: 18px; font-weight: bold;")
-        self.drop_mark.hide()
+        self.drop_mark = self.make_drop_mark(card, 18)  # covers the details while files are held over them
+
+    @staticmethod
+    def make_drop_mark(parent, size):
+        """The blue "Add to 0001". size: of its text, in pixels."""
+        mark = QLabel(parent)
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        mark.setStyleSheet("background: rgba(30, 58, 138, 215); color: #ffffff; border: 2px dashed #93c5fd;"
+                           f" border-radius: {size - 4}px; font-size: {size}px; font-weight: bold;")
+        mark.hide()
+        return mark
 
     def drag_on_details(self, event):
         """Files held over the details are added to the selected item, like its + To item button does. With nothing
@@ -527,6 +535,65 @@ class GalleryPage(QObject):
             self.drop_mark.raise_()
             self.drop_mark.show()
         return True
+
+    # ----- files dropped on an item in the list
+    def set_up_list_drop(self):
+        area = self.ui.galleryList.viewport()
+        area.setAcceptDrops(True)
+        self.item_mark = self.make_drop_mark(area, 13)  # covers the item that files are held over
+        self.held_at = None  # where in the list they are held
+        self.hold_timer = QTimer(self, interval=40)  # held near the top or bottom, the list scrolls
+        self.hold_timer.timeout.connect(self.scroll_held)
+
+    def drag_on_list(self, event):
+        """Files let go on an item in the list are added to it. Between the items they become new items, as anywhere else
+        on the page. An item dragged from the Gallery is ignored."""
+        kind = event.type()
+        if kind == QEvent.Type.DragLeave:
+            self.end_hold()
+            return True
+        data = event.mimeData()
+        paths = [url.toLocalFile() for url in data.urls() if url.isLocalFile()]
+        if not paths or data.hasFormat(GALLERY_DRAG):
+            event.ignore()
+            return True
+        event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are
+        event.accept()
+        point = event.position().toPoint()
+        if kind != QEvent.Type.Drop:
+            self.hold_over(point)
+            return True
+        self.end_hold()
+        row = self.ui.galleryList.itemAt(point)
+        item = row.data(ROLE) if row else None
+        if row:
+            self.ui.galleryList.setCurrentItem(row)  # so the added files are seen under Versions
+        # not inside the drop itself: a window that opens would freeze the program the files came from
+        QTimer.singleShot(0, self, (lambda: self.add_to(item, paths)) if item else (lambda: self.add(paths)))
+        return True
+
+    def hold_over(self, point):
+        """Mark the item under the files, and scroll when they are held near the top or bottom."""
+        view, self.held_at = self.ui.galleryList, point
+        row = view.itemAt(point)
+        if row:
+            self.item_mark.setText(f"Add to {row.data(ROLE)['id']}")
+            self.item_mark.setGeometry(view.visualItemRect(row))
+            self.item_mark.raise_()
+        self.item_mark.setVisible(row is not None)
+        if HOLD_EDGE <= point.y() <= view.viewport().height() - HOLD_EDGE:
+            self.hold_timer.stop()
+        elif not self.hold_timer.isActive():
+            self.hold_timer.start()
+
+    def scroll_held(self):
+        bar = self.ui.galleryList.verticalScrollBar()
+        bar.setValue(bar.value() + (-HOLD_STEP if self.held_at.y() < HOLD_EDGE else HOLD_STEP))
+        self.hold_over(self.held_at)  # another item is under the mouse now
+
+    def end_hold(self):
+        self.hold_timer.stop()
+        self.item_mark.hide()
 
     # ----- remembered between runs
     def save(self):
@@ -611,6 +678,8 @@ class GalleryPage(QObject):
             if kind == QEvent.Type.Resize:
                 QTimer.singleShot(0, self, self.fit_strip)
             return False
+        if kind in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.DragLeave, QEvent.Type.Drop):
+            return self.drag_on_list(event)
         if kind == QEvent.Type.Resize:
             QTimer.singleShot(0, self, self.fit)
         elif kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
@@ -1740,11 +1809,13 @@ class GalleryPage(QObject):
             paths, _ = QFileDialog.getOpenFileNames(self.ui, f"Add files to {item['id']}", "", FILTER)
             self.add_to(item, paths)
 
-    def add_to(self, item, paths):
-        """Copy other clips or pictures into an item, in the background."""
+    def add_to(self, item, paths, then=None):
+        """Copy other clips or pictures into an item, in the background. then: told how many once it is done."""
         gallery = self.gallery_of(item)
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
         if gallery is None or not paths:
+            if then is not None:
+                then(0)
             return
         self.save_text_now()
         key, item_id = self.key(item), item["id"]
@@ -1757,6 +1828,8 @@ class GalleryPage(QObject):
                 self.picked = (key, str(copies[0]))
             self.refresh()
             self.say(f"Added {len(copies)} {'file' if len(copies) == 1 else 'files'} to {item_id}" if copies else "")
+            if then is not None:
+                then(len(copies))
             if failed and not self.closing:
                 self.complain("Could not add:\n\n" + "\n".join(failed))
         self.run(lambda: gallery.add_files(item_id, paths), done)

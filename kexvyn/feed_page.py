@@ -23,13 +23,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import localtime, strftime
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
 from . import comfy, icons, overlay, shapes, theme, video, win_thumbs
+from .add_window import ItemWindow
 from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
@@ -381,7 +382,8 @@ class FeedPage(QObject):
         for moved in (view.verticalScrollBar().valueChanged, view.verticalScrollBar().rangeChanged):
             moved.connect(self.look_soon)
         self.list_area = view.viewport()
-        self.list_area.installEventFilter(self)  # a larger window shows more files
+        self.list_area.installEventFilter(self)  # a larger window shows more files, and a file can be dragged out
+        self.drag_from = None  # where the mouse was pressed on a selected file, to drag it out
         view.setItemDelegate(TickDelegate(self))
         ui.feedTitleTick.setProperty("iconSize", 16)
         theme.set_icon(ui.feedTitleTick, "check", GREEN)  # in front of the name of a file that is in a gallery
@@ -466,6 +468,7 @@ class FeedPage(QObject):
                              (QKeySequence.StandardKey.Undo, self.undo_delete)):
             QShortcut(QKeySequence(keys), view, context=Qt.ShortcutContext.WidgetShortcut).activated.connect(action)
         ui.feedAddButton.clicked.connect(lambda: self.add_to_gallery())
+        ui.feedToItemButton.clicked.connect(lambda: self.add_to_item())
         ui.feedRemoveButton.clicked.connect(lambda: self.remove_from_gallery())
         ui.feedPreview.installEventFilter(self)  # double-click opens the file, as on the list
         ui.feedGalleryCombo.activated.connect(self.gallery_picked)
@@ -486,11 +489,46 @@ class FeedPage(QObject):
             self.look_soon()
             if not self.place_timer.isActive():
                 self.place_timer.start()  # wide pictures may have more or less room now
+        if watched is self.list_area:
+            return self.mouse_on_list(event)
         if watched is self.ui.feedListCard and event.type() == QEvent.Type.Resize:
             self.fit_row()
         if watched in self.sheet_over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
             self.place_sheet()
         return False
+
+    # ----- dragging files out of the list
+    def mouse_on_list(self, event):
+        """A file is dragged out by pressing the mouse on it and moving. Pressed between the files, or with Ctrl or Shift,
+        Qt draws its selection rectangle as usual. True: the event is taken care of here."""
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            point = event.position().toPoint()
+            on_file = self.ui.feedList.itemAt(point) is not None
+            plain = event.button() == Qt.MouseButton.LeftButton and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            self.drag_from = point if on_file and plain else None
+        elif kind == QEvent.Type.MouseButtonRelease:
+            self.drag_from = None
+        elif kind == QEvent.Type.MouseMove and self.drag_from is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            if (event.position().toPoint() - self.drag_from).manhattanLength() >= QApplication.startDragDistance():
+                row = self.ui.feedList.itemAt(self.drag_from)
+                self.drag_from = None
+                if row is not None:
+                    self.drag_out(row)
+            return True  # or Qt would start its rectangle
+        return False
+
+    def drag_out(self, row):
+        """Drag the selected files to another page of Kexvyn, or to another program. They are copied there, never moved."""
+        paths = [path for path in self.chosen() if Path(path).is_file()]
+        if not paths:
+            return
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+        drag = QDrag(self.ui.feedList)
+        drag.setMimeData(data)
+        drag.setPixmap(row.icon().pixmap(96, 96))
+        drag.exec(Qt.DropAction.CopyAction)
 
     # ----- remembered between runs
     def save(self):
@@ -1282,6 +1320,9 @@ class FeedPage(QObject):
         ui.feedAddButton.setText(f"+ Gallery ({len(chosen)})" if len(chosen) > 1 else "+ Gallery")
         ui.feedAddButton.setToolTip(f"Add {len(chosen)} files to the gallery folder above" if len(chosen) > 1 else
                                     "Add to the gallery folder above")
+        ui.feedToItemButton.setEnabled(bool(chosen))
+        ui.feedToItemButton.setToolTip(f"Add {f'{len(chosen)} files' if many else 'it'} to an item that is already in the "
+                                       "gallery folder above. You choose which one")
         # − Gallery (remove from it): only for files that are in one; the tooltip names the gallery
         found = self.in_gallery()
         galleries = {file_key(root): Path(root).name for _path, root, _id in found}
@@ -1742,19 +1783,42 @@ class FeedPage(QObject):
             self.gallery.choose_folder()
         self.show_galleries()
 
+    def has_gallery(self):
+        """There is a gallery folder to add to. If not, the user is asked to choose one."""
+        if not self.gallery.gallery:
+            QMessageBox.information(over(self.ui), "Feed", "Choose a gallery folder to add to first.")
+            self.gallery.choose_folder()
+            self.show_galleries()
+        return bool(self.gallery.gallery)
+
+    def add_to_item(self):
+        """+ To item: choose an item of the gallery folder, and copy the selected files into it."""
+        paths = [path for path in self.chosen() if Path(path).is_file()]
+        if not paths or not self.has_gallery() or not self.gallery.ready():
+            return
+        items = self.gallery.reload()
+        name = self.gallery.gallery.root.name
+        if not items:
+            self.say(f"There are no items in {name} yet. Use + Gallery to make one.")
+            return
+        item = ItemWindow(paths, over(self.ui), items, self.gallery.gallery.root, self.gallery.selected).ask()
+        if item is None:
+            return
+        self.say("Adding…", busy=True)
+
+        def added(count):
+            self.say(f"Added {count} file{'s' if count != 1 else ''} to {item['id']} in {name}." if count else "")
+            if count == len(paths):
+                flash_saved(self.ui.feedToItemButton)
+        self.gallery.add_to(item, paths, then=added)
+
     def add_to_gallery(self, paths=None, button=None):
         """Add the selected files (or these) to the chosen gallery folder. The Gallery asks for the category,
         and copies them in the background; files_added() then ticks them here. button: the one clicked, when it
         isn't this page's; it turns green when every file is saved."""
         paths = [path for path in (paths or self.chosen()) if Path(path).is_file()]
-        if not paths:
+        if not paths or not self.has_gallery():
             return
-        if not self.gallery.gallery:
-            QMessageBox.information(over(self.ui), "Feed", "Choose a gallery folder to add to first.")
-            self.gallery.choose_folder()
-            self.show_galleries()
-            if not self.gallery.gallery:
-                return
         self.say("Adding…", busy=True)
 
         def saved(ids):

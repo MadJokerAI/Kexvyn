@@ -2480,6 +2480,66 @@ class AppTest(unittest.TestCase):
         self.gallery_idle()
         self.assertEqual(self.rows(), ["0001", "0002"])
 
+    def test_files_dropped_on_an_item_in_the_list_join_it(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.open_gallery()
+        self.gallery_add(*(self.picture(f"{i}.png") for i in range(12)))
+        ui.gallerySizeSlider.setValue(220)  # so there is something to scroll
+        QTest.qWait(300)
+        view, other = ui.galleryList, self.picture("other.png")
+        area = view.viewport()
+        view.setCurrentRow(0)
+        view.verticalScrollBar().setValue(0)
+
+        def drag(kind, mime, point):
+            args = (Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            event = QDropEvent(QPointF(point), *args) if kind == QEvent.Type.Drop else QDragEnterEvent(point, *args)
+            event.ignore()
+            QApplication.sendEvent(area, event)
+            return event.isAccepted()
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(other))])
+        second = view.visualItemRect(view.item(1)).center()
+        name = view.item(1).data(gallery_page.ROLE)["id"]
+        self.assertTrue(drag(QEvent.Type.DragEnter, mime, second))
+        self.assertEqual((page.item_mark.isHidden(), page.item_mark.text()), (False, f"Add to {name}"))
+        self.assertEqual(page.item_mark.geometry(), view.visualItemRect(view.item(1)))
+        QApplication.sendEvent(area, QDragLeaveEvent())
+        self.assertTrue(page.item_mark.isHidden())
+        drag(QEvent.Type.DragEnter, mime, second)
+        self.assertTrue(drag(QEvent.Type.Drop, mime, second))
+        QTest.qWait(50)
+        self.gallery_idle()
+        self.assertTrue(page.item_mark.isHidden())
+        self.assertEqual([p.name for p in (root / name / "versions").iterdir()], ["other.png"])
+        self.assertEqual(len(self.rows()), 12)
+        self.assertEqual(page.current()["id"], name)  # selected, so the added file is seen
+        # held near the bottom, the list scrolls; it stops when the files leave
+        bar = view.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        bar.setValue(0)
+        drag(QEvent.Type.DragEnter, mime, QPoint(second.x(), area.height() - 5))
+        QTest.qWait(200)
+        self.assertGreater(bar.value(), 0)
+        QApplication.sendEvent(area, QDragLeaveEvent())
+        self.assertFalse(page.hold_timer.isActive())
+        # an item dragged from the Gallery itself is ignored
+        own = QMimeData()
+        own.setUrls([QUrl.fromLocalFile(str(other))])
+        own.setData(gallery_page.GALLERY_DRAG, b"1")
+        self.assertFalse(drag(QEvent.Type.DragEnter, own, second))
+        # between the items: a new item
+        bar.setValue(bar.maximum())
+        gap = next(QPoint(x, y) for y in range(area.height() - 1, 0, -3) for x in range(area.width() - 1, 0, -3)
+                   if view.itemAt(QPoint(x, y)) is None)
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            drag(QEvent.Type.DragEnter, mime, gap)  # Qt only takes a drop after the drag came in
+            self.assertTrue(page.item_mark.isHidden())
+            self.assertTrue(drag(QEvent.Type.Drop, mime, gap))
+            QTest.qWait(50)
+        self.gallery_idle()
+        self.assertEqual(len(self.rows()), 13)
+
     def test_gallery_models_and_loras(self):
         ui = self.ui
         self.open_gallery()

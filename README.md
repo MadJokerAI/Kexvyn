@@ -260,7 +260,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/single.py`: only one Kexvyn at a time; `kexvyn/outside.py` handles files opened from outside it
 - `kexvyn/updates.py` and `kexvyn/update_window.py`: Check for updates (window: `kexvyn/ui/update.ui`)
 - `kexvyn/icons.py`: the button icons, and `kexvyn/selftest.py`: the built program's self-test
-- `kexvyn/add_window.py`: the small windows of + Note and + Prompt
+- `kexvyn/add_window.py`: the small windows of + Note, + Prompt and + To item
 - `kexvyn/prompts_page.py`: the Prompts page, with its own layout `kexvyn/ui/prompts_page.ui` and tests `tests/test_prompts.py`;
   `kexvyn/prompts.py` reads and writes the prompts, and `kexvyn/prompt_window.py` shows the prompts of a file
 - `kexvyn/comfy_server.py`: the ComfyUI addresses, and whether the chosen one is online. `kexvyn/generate.py` is the window
