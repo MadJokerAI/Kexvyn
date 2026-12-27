@@ -284,7 +284,7 @@ class FactsDelegate(QStyledItemDelegate):
         room = style.subElementRect(QStyle.SubElement.SE_ItemViewItemDecoration, opt, opt.widget)
         place = QStyle.alignedRect(opt.direction, opt.decorationAlignment, opt.icon.actualSize(opt.decorationSize), room)
         edge = frame_edge(self.page.frame, 1)
-        text = facts.text(self.page.gallery_of(item).media(item))
+        text = facts.text(self.page.gallery_of(item).shown(item))
         overlay.draw(painter, place.adjusted(edge, edge, -edge, -edge), text.split(overlay.APART)[0], facts.look)
 
 
@@ -395,6 +395,7 @@ class GalleryPage(QObject):
         strip.horizontalScrollBar().valueChanged.connect(lambda *_: self.show_version_arrows())
         self.version_thumbs = {}  # (file, when it changed) -> its small picture, made once
         self.version_temp = tempfile.TemporaryDirectory(prefix="kexvyn-", ignore_cleanup_errors=True)
+        ui.galleryThumbnailButton.clicked.connect(self.use_as_thumbnail)
         ui.galleryVersionsList.itemActivated.connect(lambda _row: self.open_item(alone=True))
         ui.gallerySourceButton.clicked.connect(self.open_source)
         ui.galleryRenameFileButton.clicked.connect(self.rename_file)
@@ -1455,13 +1456,12 @@ class GalleryPage(QObject):
 
     def picture(self, item):
         """The item's thumbnails, side by side."""
-        folder, ratio = self.gallery_of(item).root / item["id"], self.ui.devicePixelRatioF()
+        ratio = self.ui.devicePixelRatioF()
         height = round(self.ui.gallerySizeSlider.value() * ratio)
-        names = THUMBS if is_video(item.get("file") or "") else THUMBS[:1]
         edge = frame_edge(self.frame, ratio)
         inside = height - 2 * edge  # the pictures are a little smaller, so the frame covers nothing of them
         images = [image.scaledToHeight(inside, Qt.TransformationMode.SmoothTransformation)
-                  for image in (QImage(str(folder / name)) for name in names) if not image.isNull()]
+                  for image in (QImage(str(path)) for path in self.gallery_of(item).thumbs(item)) if not image.isNull()]
         if not images:
             images = [QImage(round(inside * 16 / 9), inside, QImage.Format.Format_RGB32)]
             images[0].fill(theme.color("#1d2027"))
@@ -1594,7 +1594,7 @@ class GalleryPage(QObject):
                        ui.galleryPromptButton, ui.galleryRemoveButton, ui.galleryFilingButton, ui.galleryAddFileButton):
             button.setEnabled(item is not None)
         ui.galleryGenerateButton.setEnabled(False)  # until show_generate() knows
-        clip = bool(item) and is_video(item.get("file") or "")
+        clip = bool(item) and is_video(self.gallery_of(item).shown(item))  # the file its thumbnail is of
         ui.galleryFilingButton.setToolTip("Category and thumbnails: move this item, or pick other frames to show"
                                           if clip else "Category: move this item")
         info = self.gallery_of(item).details(item) if item else {}
@@ -1987,7 +1987,7 @@ class GalleryPage(QObject):
         if not item:
             return
         gallery = self.gallery_of(item)
-        media = gallery.media(item)
+        media, chosen = gallery.shown(item), gallery.chosen(item)  # the file the thumbnail is of
         if not media.is_file():
             self.complain(f"{media.name} is no longer there.")
             return
@@ -1997,15 +1997,14 @@ class GalleryPage(QObject):
             self.complain(exc)
             return
         dialog = AddDialog(over(self.ui), [str(media)], data, item["category"], item["subcategory"],
-                           gallery.info(item["id"]).get("thumb_at"))
+                           (chosen or gallery.info(item["id"])).get("thumb_at"))
         clip = is_video(media)
         dialog.ui.setWindowTitle("Category and thumbnails" if clip else "Category")
         answer = dialog.ask()
         if answer is None:
             return
         category, sub, times = answer
-        folder = gallery.root / item["id"]
-        if times == dialog.first_times and all((folder / name).is_file() for name in THUMBS):
+        if times == dialog.first_times and all(path.is_file() for path in gallery.thumbs(item)):
             times = None  # not moved: the thumbnails stay as they are
         self.selected = self.key(item)
 
@@ -2016,6 +2015,25 @@ class GalleryPage(QObject):
                 self.view = place
         if self.change(refile):
             self.say(f"Saved {item['id']}")
+
+    def use_as_thumbnail(self):
+        """The file picked in the strip becomes the item's thumbnail in the list. Taking frames from a clip takes a moment,
+        so it is done in the background."""
+        item = self.current()
+        if not item:
+            return
+        self.save_text_now()
+        gallery, path = self.gallery_of(item), self.version()
+        name = (path or gallery.media(item)).name
+        self.ui.galleryThumbnailButton.setEnabled(False)  # refresh() below shows it as it should be
+        self.say("Changing the thumbnail…")
+
+        def done(task):
+            self.refresh()
+            self.say("" if task.error else f"The thumbnail of {item['id']} is now {name}")
+            if task.error and not self.closing:
+                self.complain(task.error)
+        self.run(lambda: gallery.set_thumbnail(item["id"], path), done)
 
     def show_metadata(self):
         item = self.current()
@@ -2146,7 +2164,12 @@ class GalleryPage(QObject):
         ui.galleryTitle.setText(f"{self.item_title}   ·   {kind} {path.name}" if path else self.item_title)
         there = path is None or path.is_file()
         if not ui.galleryVersionsBox.isHidden():  # without versions there is no strip to write under
-            ui.galleryVersionFacts.setText(shapes.facts(path or self.gallery_of(item).media(item)))
+            file_here = path or self.gallery_of(item).media(item)
+            ui.galleryVersionFacts.setText(shapes.facts(file_here))
+            is_shown = same_folder(file_here, self.gallery_of(item).shown(item))
+            ui.galleryThumbnailButton.setEnabled(file_here.is_file() and not is_shown)
+            ui.galleryThumbnailButton.setToolTip("This file is the item's thumbnail in the list" if is_shown else
+                                                 "Show this file as the item's thumbnail in the list")
         for button in (ui.galleryOpenButton, ui.galleryEditButton, ui.galleryRenameFileButton, ui.gallerySourceButton,
                        ui.galleryMetadataButton, ui.galleryExportButton, ui.galleryShareButton, ui.galleryNoteButton,
                        ui.galleryPromptButton):

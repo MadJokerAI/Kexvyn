@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdi
                                QPushButton, QSizePolicy, QVBoxLayout)
 
 from . import notes, theme
-from .gallery import NO_CATEGORY, THUMBS
+from .gallery import NO_CATEGORY, Gallery
 from .gallery_page import Task
 from .prompts import NO_SUBCATEGORY, known
 from .widgets import ClickOpens
@@ -206,7 +206,7 @@ class ItemWindow(AddWindow):
     def __init__(self, paths, parent, items, root, selected=None):
         super().__init__(paths, parent, "Add to an item in the Gallery")
         self.resize(640, 520)
-        self.root = root
+        self.gallery = Gallery(root)
         self.save_button.setText("Add")
         self.save_button.setToolTip("Add (Ctrl+Enter)")
         self.search = QLineEdit(self)
@@ -256,7 +256,7 @@ class ItemWindow(AddWindow):
                 self.picture_timer.stop()
                 return
             row, ratio = self.waiting.pop(), self.devicePixelRatioF()
-            image = QImage(str(self.root / row.data(Qt.ItemDataRole.UserRole)["id"] / THUMBS[0]))
+            image = QImage(str(self.gallery.thumbs(row.data(Qt.ItemDataRole.UserRole))[0]))
             if not image.isNull():
                 picture = QPixmap.fromImage(image.scaled(ITEM_PICTURE * ratio, Qt.AspectRatioMode.KeepAspectRatio,
                                                          Qt.TransformationMode.SmoothTransformation))

@@ -29,6 +29,7 @@ from . import comfy, video
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 THUMBS = ("thumb.jpg", "thumb_mid.jpg", "thumb_end.jpg")
+COVER = "cover"  # inside an item: the same pictures, of the version or added file chosen as its thumbnail
 PROJECT_FILE = "project.json"  # what makes a folder a project of Merge / Edit (projects.py)
 PROMPT_FILE = "prompt.json"  # what makes a folder a saved prompt (prompts.py)
 AUDIO_FILE = "audio.json"  # what makes a folder a saved sound (audio_library.py)
@@ -67,6 +68,11 @@ def inside_a_gallery(folder):
 
 def default_times(seconds):
     return [round(t, 3) for t in (min(0.5, seconds / 2), seconds / 2, max(0.0, seconds - 0.2))]
+
+
+def usable_times(times):
+    """Three moments, as the sliders for a clip's thumbnails give them."""
+    return isinstance(times, list) and len(times) == 3 and all(type(t) in (int, float) for t in times)
 
 
 def grab_frame(media, dest, at, width=THUMB_WIDTH):
@@ -456,10 +462,69 @@ class Gallery:
                 else:
                     raise ValueError("It is no longer in the gallery's Trash folder.")
             edits = item.get("edits") if isinstance(item.get("edits"), list) else []
+            if self.chosen(item) or not (self.root / item_id / COVER / THUMBS[0]).is_file():
+                edit.pop("thumbnail", None)  # another file was chosen meanwhile
             edits.insert(min(index, len(edits)), edit)
             item["edits"] = edits
             self._save(data)
             return item_id
+
+    # ----- the thumbnail: of the item's own file, or of the version or added file marked "thumbnail" in the list
+    def chosen(self, item):
+        """The entry in the item's edits that is chosen as its thumbnail, or None for the item's own file. A chosen file that
+        was deleted or moved doesn't count, so the item's own file is shown again."""
+        edits = item.get("edits") if isinstance(item.get("edits"), list) else []
+        return next((edit for edit in edits if isinstance(edit, dict) and edit.get("thumbnail") is True
+                     and isinstance(edit.get("path"), str) and self.edit_path(item, edit).is_file()), None)
+
+    def shown(self, item):
+        """The file the item's thumbnail is made of."""
+        edit = self.chosen(item)
+        return self.edit_path(item, edit) if edit else self.media(item)
+
+    def thumbs(self, item):
+        """The pictures shown for an item: three for a clip, one for a picture."""
+        folder, edit = self.root / item["id"], self.chosen(item)
+        for place, file in ((folder / COVER, self.edit_path(item, edit)),) if edit else ():
+            found = [place / name for name in (THUMBS if is_video(file) else THUMBS[:1])]
+            if found[0].is_file():
+                return found
+        return [folder / name for name in (THUMBS if is_video(str(item.get("file") or "")) else THUMBS[:1])]
+
+    def set_thumbnail(self, item_id, path=None):
+        """Show this version or added file as the item's thumbnail, or with None the item's own file. The pictures are
+        copies in the item's cover folder: no clip or picture of the user's is touched, nor the item's first thumbnails."""
+        folder = self.root / item_id
+        with tempfile.TemporaryDirectory(prefix="new-thumbs-", dir=folder) as temp:
+            made = []
+            if path is not None:
+                item, index = self._find_edit(self.load(), item_id, path)
+                times = item["edits"][index].get("thumb_at")
+                made = [Path(temp) / name for name in (THUMBS if is_video(path) else THUMBS[:1])]
+                make_thumbs(Path(path), Path(temp), times if usable_times(times) else None)
+                if not all(picture.is_file() for picture in made):
+                    raise ValueError(f"No picture could be taken from {Path(path).name}. The thumbnail is as it was.")
+            with self._lock:
+                data = self.load()
+                item = next((item for item in data["items"] if item["id"] == item_id), None)
+                if item is None:
+                    raise ValueError("That item is no longer in the gallery.")
+                index = self._find_edit(data, item_id, path)[1] if path is not None else -1
+                for place, edit in enumerate(item.get("edits") or []):
+                    if isinstance(edit, dict):
+                        edit.pop("thumbnail", None)
+                        if place == index:
+                            edit["thumbnail"] = True
+                cover = folder / COVER
+                for name in THUMBS:
+                    (cover / name).unlink(missing_ok=True)
+                if made:
+                    cover.mkdir(exist_ok=True)
+                    for picture in made:
+                        os.replace(picture, cover / picture.name)
+                elif cover.is_dir() and not any(cover.iterdir()):
+                    cover.rmdir()
+                self._save(data)
 
     def rename_edit(self, item_id, path, name):
         """Give a version's file a new name in the same folder; its extension stays. Returns the new name."""
@@ -643,6 +708,10 @@ class Gallery:
         before = sum((folder / name).is_file() for name in names)
         make_thumbs(media, folder)
         changed = sum((folder / name).is_file() for name in names) > before
+        if self.chosen(item) and self.thumbs(item)[0].parent == folder:  # the chosen one's pictures are gone
+            (folder / COVER).mkdir(exist_ok=True)
+            make_thumbs(self.shown(item), folder / COVER)
+            changed = True
         if is_video(media) and not isinstance(item.get("seconds"), (int, float)):
             seconds = seconds_of(media)
             if seconds is not None:
@@ -657,14 +726,16 @@ class Gallery:
         return changed
 
     def refile(self, item_id, category, subcategory="", times=None):
-        """Move an item to another category, and with times make a clip's thumbnails again from those moments.
+        """Move an item to another category, and with times make a clip's thumbnails again from those moments
+        (of the version or added clip that is chosen as its thumbnail, if there is one).
         The file itself is not touched. Returns (category, subcategory) as they are spelled in the list."""
         folder = self.root / item_id
         if times:
             item = next((item for item in self.load()["items"] if item["id"] == item_id), None)
             if item is None:
                 raise ValueError("That item is no longer in the gallery.")
-            self._new_thumbs(self.media(item), folder, times)
+            cover = self.chosen(item) is not None
+            self._new_thumbs(self.shown(item), folder / COVER if cover else folder, times)
         with self._lock:
             data = self.load()
             item = next((item for item in data["items"] if item["id"] == item_id), None)
@@ -678,7 +749,12 @@ class Gallery:
                 changes = {"category": category, "subcategory": subcategory}
                 item.update(changes)
                 self._save(data)
-            if times:
+            if times and cover:
+                edit = self.chosen(item)
+                if edit:
+                    edit["thumb_at"] = times
+                    self._save(data)
+            elif times:
                 changes["thumb_at"] = times
             if changes:
                 self._update_info(item_id, **changes)
@@ -687,6 +763,7 @@ class Gallery:
     @staticmethod
     def _new_thumbs(media, folder, times):
         """All three are made first and only then swapped in, so a failure leaves the old ones."""
+        folder.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="new-thumbs-", dir=folder) as temp:
             made = [Path(temp) / name for name in THUMBS]
             for dest, at in zip(made, times):

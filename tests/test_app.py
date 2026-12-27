@@ -55,6 +55,7 @@ from kexvyn import prompts as kexvyn_prompts
 from kexvyn import shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery
+from kexvyn.add_window import ItemWindow
 from kexvyn.text import TextStyle, render, wrap
 
 # How small it must be possible to make the window. Letters are wider on Linux and Mac, so it may be a little larger there
@@ -2640,6 +2641,121 @@ class AppTest(unittest.TestCase):
             QTest.qWait(50)
         self.gallery_idle()
         self.assertEqual(len(self.rows()), 13)
+
+    def test_choose_the_thumbnail_of_an_item(self):
+        ui, page = self.ui, self.window.gallery
+        root = self.open_gallery()
+        folder, button = root / "0001", ui.galleryThumbnailButton
+        sources = {}
+        for name, color in (("red.png", "#ff0000"), ("green.png", "#00ff00")):
+            image = QImage(300, 200, QImage.Format.Format_RGB32)
+            image.fill(QColor(color))
+            image.save(str(self.dir / name))
+            sources[name] = self.dir / name
+        self.gallery_add(sources["red.png"])
+        ui.galleryList.setCurrentRow(0)
+        self.assertTrue(ui.galleryVersionsBox.isHidden())  # one file: nothing to choose
+        page.add_to(page.current(), [str(sources["green.png"]), str(self.clip("blue.mp4", seconds=4))])
+        self.gallery_idle()
+        kept = page.gallery
+
+        def files():
+            return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*")
+                    if path.is_file() and not path.name.startswith("gallery.json") and path.parent.name != "cover"}
+        before = files()
+
+        def color():
+            """The main colour of the thumbnail in the list, and how many pictures it is of."""
+            item = page.current()
+            image = page.picture(item).toImage()
+            found = image.pixelColor(image.width() // 4, image.height() // 2)
+            return max(("red", "green", "blue"), key=lambda name: getattr(found, name)()), len(kept.thumbs(item))
+
+        def pick(name):
+            strip = ui.galleryVersionsList
+            strip.setCurrentRow(next(i for i in range(strip.count()) if Path(strip.item(i).data(gallery_page.ROLE)).name == name))
+
+        def use(name):
+            pick(name)
+            self.assertTrue(button.isEnabled())
+            self.click(button)
+            self.gallery_idle()
+            self.assertFalse(button.isEnabled())  # it is the thumbnail now
+            self.assertEqual(page.version().name if page.version() else "red.png", name)  # still picked
+        self.assertEqual(color(), ("red", 1))
+        pick("red.png")
+        self.assertFalse(button.isEnabled())
+        # another picture, and a clip with its three frames. The user's files and the first thumbnail stay as they were
+        use("green.png")
+        self.assertEqual(color(), ("green", 1))
+        use("blue.mp4")
+        self.assertEqual(color(), ("blue", 3))
+        self.assertEqual(files(), before)
+        self.assertEqual([edit.get("thumbnail") for edit in page.current()["edits"]], [None, True])
+        # the + To item window of the Feed shows the same one
+        window = ItemWindow([str(sources["red.png"])], ui, kept.load()["items"], root)
+        self.assertEqual(window.gallery.thumbs(page.current())[0].parent.name, "cover")
+        window.task.wait()
+        window.deleteLater()
+        # the window for category and thumbnails is about the clip that is shown
+        self.assertIn("thumbnails", ui.galleryFilingButton.toolTip())
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", [1.0, 2.0, 3.0]) if
+                          Path(dialog.path).name == "blue.mp4" else None):
+            self.click(ui.galleryFilingButton)
+        self.assertEqual(page.current()["edits"][1]["thumb_at"], [1.0, 2.0, 3.0])
+        self.assertEqual({k: v for k, v in files().items() if "info" not in k}, {k: v for k, v in before.items() if "info" not in k})
+        # renamed, after a restart, and with its pictures lost, it is still shown
+        kept.rename_edit("0001", folder / "versions" / "blue.mp4", "sea")
+        self.window.save_state()
+        shutil.rmtree(folder / "cover")
+        self.restart()
+        ui, page, button = self.ui, self.window.gallery, self.ui.galleryThumbnailButton
+        kept = page.gallery
+        self.click(ui.galleryPageButton)
+        self.gallery_idle()
+        ui.galleryList.setCurrentRow(0)
+        self.assertEqual((kept.shown(page.current()).name, color()), ("sea.mp4", ("blue", 3)))
+        # deleted: the item's own file is shown; Undo brings the choice back
+        pick("sea.mp4")
+        with patch.object(page, "confirm", lambda *a: True):
+            self.click(ui.galleryRemoveButton)
+        self.gallery_idle()
+        self.assertEqual(color(), ("red", 1))
+        page.undo()
+        self.gallery_idle()
+        self.assertEqual(color(), ("blue", 3))
+        # a file no picture can be taken from: said, and the thumbnail stays
+        (folder / "versions" / "green.png").write_bytes(b"damaged")
+        pick("green.png")
+        self.click(button)
+        self.gallery_idle()
+        self.assertIn("No picture could be taken from green.png", self.boxes.pop())
+        self.assertEqual(color(), ("blue", 3))
+        self.assertTrue(button.isEnabled())
+        # back to the item's own file: nothing extra is left behind
+        use("red.png")
+        self.assertEqual(color(), ("red", 1))
+        self.assertFalse((folder / "cover").exists())
+        self.assertFalse([path for path in folder.iterdir() if path.name.startswith("new-thumbs")])
+
+    def test_undo_does_not_give_an_item_two_thumbnails(self):
+        root = self.dir / "own"
+        root.mkdir()
+        kept = gallery.Gallery(root)
+        kept.add(self.picture("a.png"))
+        one, two = kept.add_files("0001", [self.picture("b.png"), self.picture("c.png")])[0]
+
+        def marked():
+            return [Path(edit["path"]).name for edit in kept.load()["items"][0]["edits"] if edit.get("thumbnail")]
+        kept.set_thumbnail("0001", one)
+        removed = kept.remove_edit("0001", one)
+        kept.set_thumbnail("0001", two)
+        kept.restore_edit(removed)
+        self.assertEqual(marked(), ["c.png"])
+        removed = kept.remove_edit("0001", two)
+        kept.set_thumbnail("0001", None)
+        kept.restore_edit(removed)
+        self.assertEqual(marked(), [])
 
     def test_gallery_models_and_loras(self):
         ui = self.ui
