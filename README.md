@@ -256,7 +256,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/category_list.py`: categories and subcategories, for the Prompts, Projects and Audio pages
 - `kexvyn/card_row.py`: Sort, the thumbnail sizes and the spacing above the cards on the Projects and Prompts pages
 - `kexvyn/find.py` and `kexvyn/highlight.py`: the search fields, and marking what is searched for
-- `kexvyn/presets.py`: the presets of the Video page and the Image page
+- `kexvyn/presets.py`: the presets of the Video page and the Image page (the question when settings differ from one is `kexvyn/ui/preset_changed.ui`)
 - `kexvyn/single.py`: only one Kexvyn at a time; `kexvyn/outside.py` handles files opened from outside it
 - `kexvyn/updates.py` and `kexvyn/update_window.py`: Check for updates (window: `kexvyn/ui/update.ui`)
 - `kexvyn/icons.py`: the button icons, and `kexvyn/selftest.py`: the built program's self-test

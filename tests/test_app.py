@@ -44,7 +44,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
+from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
                                QWidget)
 
 from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
@@ -906,6 +906,107 @@ class AppTest(unittest.TestCase):
                          [{"name": "Old", "settings": {"size": 5}, "gallery": False}])
         self.window.use_preset({"name": "Old", "settings": {"size": 5}, "gallery": False})
         self.assertEqual((ui.sizeSlider.value(), ui.captionEdit.toPlainText()), (5, "Hello"))
+
+    def start_with_preset(self, answer):
+        """Click Start or Merge. Returns the lines of each window about changed settings, answered with this button."""
+        seen = []
+
+        def show(dialog):
+            labels = [label.toolTip() or label.text() for label in dialog.changesInside.findChildren(QLabel)]
+            seen.append([tuple(labels[i:i + 3]) for i in range(3, len(labels), 3)])
+            seen_names.append(dialog.presetLabel.text())
+            getattr(dialog, answer).click()
+            return dialog.result()
+        seen_names = self.preset_names_seen = []
+        with patch.object(kexvyn_app.QDialog, "exec", show):
+            self.click(self.ui.startButton)
+            wait_for(lambda: self.window.worker is None)
+        return seen
+
+    def test_start_shows_what_differs_from_the_preset(self):
+        ui, new = self.ui, "Save current settings as new preset…"
+        self.add(self.clip(seconds=1))
+        self.add_logo()
+        ui.sizeSlider.setValue(33)
+        ui.sizeSlider.setValue(34)  # without a preset nothing is asked
+        self.assertEqual(self.start_with_preset("cancelButton"), [])
+        self.assertEqual(len(self.saved()), 1)
+        self.pick_preset_choice(new, typed="Insta")
+        self.assertEqual(self.start_with_preset("cancelButton"), [])  # nothing changed
+        # changed: they are listed, and Cancel saves nothing
+        ui.sizeSlider.setValue(20)
+        self.click(ui.pos_tl)
+        ui.useTextCheck.setChecked(True)
+        ui.captionEdit.setPlainText("Hello\nyou")
+        ui.brightnessSlider.setValue(40)  # Adjust colors is off, so this does nothing
+        files = sorted(self.dir.iterdir())
+        self.assertEqual(self.start_with_preset("cancelButton"), [[
+            ("Logo: Size", "34%", "20%"), ("Logo: Position", "Bottom right", "Top left"),
+            ("Text: Add a text box", "Off", "On"), ("Text: Text", "(empty)", "Hello\nyou")]])
+        self.assertEqual(self.preset_names_seen, ["Insta"])
+        self.assertEqual((sorted(self.dir.glob("*.mp4")), self.saved()), ([f for f in files if f.suffix == ".mp4"], []))
+        self.assertEqual(self.window.presets[0]["settings"]["size"], 34)  # the preset stays as it was
+        # Continue saves with the settings as they are now
+        self.assertEqual(len(self.start_with_preset("continueButton")[0]), 4)
+        self.assertEqual(len(self.saved()), 1)
+        # the preset picked again after a restart: nothing differs, also with places dragged by hand
+        self.window.motions["logo"].set_place("start", (0.25, 0.5))
+        self.pick_preset_choice("Update “Insta” with the current settings")
+        self.window.save_state()
+        self.restart()
+        self.assertEqual(self.window.preset_changes(), [])
+        self.window.motions["logo"].set_place("start", (0.3, 0.5))
+        self.assertEqual(self.window.preset_changes(), [("Logo", "Position", "Dragged to 25%, 50%", "Dragged to 30%, 50%")])
+
+    def test_merge_and_images_show_what_differs_from_the_preset(self):
+        ui, new = self.ui, "Save current settings as new preset…"
+        ui.useLogoCheck.setChecked(False)
+        self.pick_preset_choice(new, typed="Plain")
+        self.click(ui.mergeIntoOneButton)
+        self.add(self.clip("a.mp4", seconds=1), self.clip("b.mp4", seconds=1))
+        ui.qualitySmallButton.click()
+        ui.outputFolderEdit.setText(str(self.dir))  # Merge asks where instead
+        with patch.object(self.window, "ask_where_to_merge", side_effect=lambda *a: asked.append(a)):
+            asked = []
+            self.assertEqual(self.start_with_preset("cancelButton"),
+                             [[("Quality & Motion: Quality", "High", "Small file")]])
+            self.assertEqual(asked, [])
+            self.start_with_preset("continueButton")
+            self.assertEqual(len(asked), 1)  # and then where to save it, as before
+        # the Image page looks at its own preset
+        self.click(ui.imagesPageButton)
+        ui.useLogoCheck.setChecked(False)
+        self.assertEqual(self.window.preset_changes(), [])
+        self.pick_preset_choice(new, typed="Web")
+        ui.imageSizeCombo.setCurrentIndex(5)
+        ui.imageFormatPngButton.click()
+        self.assertEqual(self.window.preset_changes(), [("Format & Size", "Format", "Same as original", "PNG"),
+                                                        ("Format & Size", "Size", "Keep the size", "1080 px")])
+
+    def test_what_counts_as_a_change_from_a_preset(self):
+        ui, changes = self.ui, kexvyn_app.presets.changes
+        # every setting a preset holds has a name for the list, so a new setting isn't forgotten
+        for page in (ui.videoPageButton, ui.imagesPageButton):
+            self.click(page)
+            now = self.window.preset_settings()
+            self.assertEqual(set(now) - set(kexvyn_app.presets.SETTINGS) - set(kexvyn_app.presets.NOT_COMPARED), set())
+            self.assertEqual(changes(json.loads(json.dumps(now)), now), [])
+        self.click(ui.videoPageButton)
+        now = self.window.preset_settings() | {"music": "C:/a/song.mp3", "use_logo": True}
+        # damaged or missing in the preset: not compared, as picking the preset doesn't set it either
+        self.assertEqual(changes({"size": "big", "position": None, "opacity": True}, now), [])
+        self.assertEqual(changes({"size": 5}, now), [("Logo", "Size", "5%", "18%")])
+        # two files with the same name are told apart by their folders
+        self.assertEqual(changes({"music": "C:/b/song.mp3"}, now), [("Audio", "Added audio", "C:/b/song.mp3", "C:/a/song.mp3")])
+        # a preset from before there were shapes
+        self.assertEqual(changes({"size": 18}, now | {"use_text": True, "text_shape": "wave"}),
+                         [("Text", "Shape", "Bend", "Wave")])
+        # audio set to start later than a short clip lasts isn't a change the user made
+        self.window.presets = [{"name": "Late", "settings": {"music_start": 9999, "music_length": 9999}, "gallery": False}]
+        self.window.preset_name = "Late"
+        self.window.music_file = "C:/a/song.mp3"
+        ui.musicStartSlider.setValue(ui.musicStartSlider.maximum())
+        self.assertEqual(self.window.preset_changes(), [])
 
     def test_image_presets(self):
         """The Image page has presets of its own, and the Video page's stay exactly as they were."""

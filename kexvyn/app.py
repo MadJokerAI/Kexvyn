@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
-from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
 from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, video, websites
@@ -2038,6 +2038,53 @@ class MainWindow(QObject):
                     self.logo_slot = empty
                 self.set_logo(logo)
         self.show_logo()
+
+    def preset_changes(self):
+        """What is set differently on the page than in the preset chosen there; see presets.changes()."""
+        preset, ui = presets.find(self.page_presets(), self.chosen_preset()), self.ui
+        if preset is None:
+            return []
+        settings, unused = dict(preset["settings"]), set()
+        if self.merging():  # it asks where to save, and has its own audio on the timeline
+            unused |= {"folder", "music", "music_on", "music_volume", "music_start", "music_length"}
+        if ui.mergeCrossfadeCheck.isHidden():
+            unused.add("merge_crossfade")
+        # these two sliders end where the clip does: a short clip doesn't count as a change
+        start, length = settings.get("music_start"), settings.get("music_length")
+        if type(start) is int:
+            settings["music_start"] = min(start, ui.musicStartSlider.maximum())
+        if type(length) is int and length >= ui.musicLengthSlider.maximum():
+            settings["music_length"] = 0
+        return presets.changes(settings, self.preset_settings(), unused)
+
+    def go_on_with_changes(self):
+        """Start and Merge: when settings differ from the chosen preset, show which. False when the user cancels."""
+        changed = self.preset_changes()
+        if not changed:
+            return True
+        dialog = load_ui("preset_changed.ui", self.ui)
+        dialog.questionLabel.setText(f"{len(changed)} setting{'s differ' if len(changed) != 1 else ' differs'} from the preset")
+        dialog.presetLabel.setText(self.chosen_preset())
+        grid = dialog.changesInside.layout()
+        for row, (tab, name, old, new) in enumerate([("", "Setting", "Preset", "Now"), *changed]):
+            for column, text in enumerate((f"{tab}: {name}" if tab else name, old, new)):
+                label = QLabel(dialog.changesInside)
+                label.setTextFormat(Qt.TextFormat.PlainText)
+                line = " ".join(text.split())  # a text box can have several lines
+                label.setText(label.fontMetrics().elidedText(line, Qt.TextElideMode.ElideMiddle, 190))
+                label.setToolTip(text if label.text() != text else "")
+                label.setProperty("muted", not tab or column == 1)
+                grid.addWidget(label, row, column)
+        grid.setRowStretch(len(changed) + 1, 1)
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        dialog.changesArea.setMinimumHeight(min(320, grid.sizeHint().height() + 4))  # more than that scrolls
+        dialog.continueButton.clicked.connect(dialog.accept)
+        dialog.cancelButton.clicked.connect(dialog.reject)
+        dialog.adjustSize()
+        go_on = dialog.exec() == QDialog.DialogCode.Accepted
+        dialog.deleteLater()
+        return go_on
 
     # ----- Quick-Clip: the Feed's selected clips saved with a preset, without changing the Video page
     def quick_clip_menu(self, paths, button):
@@ -4450,7 +4497,7 @@ class MainWindow(QObject):
         if self.merging() and not self.ready_to_merge(self.ticked()):
             return
         settings = self.checked_settings()
-        if settings is None:
+        if settings is None or not self.go_on_with_changes():
             return
         if self.merging():
             folder = self.ask_where_to_merge(chosen, settings)
