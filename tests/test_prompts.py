@@ -260,7 +260,8 @@ class PromptsTest(unittest.TestCase):
             self.addCleanup(page.ui.close)
             return page.ui.promptsSplitter, page.ui.promptCategoriesCard
         splitter, categories = shown(self.page)
-        self.assertLess(categories.width(), 240)  # as narrow as its tick boxes allow, until it is dragged
+        # as narrow as its tick boxes allow, until it is dragged. Their texts are wider on a Mac
+        self.assertLessEqual(categories.width(), max(240, categories.minimumSizeHint().width()))
         splitter.moveSplitter(300, 1)
         self.assertEqual(categories.width(), 300)
         self.page.ui.resize(1400, 600)

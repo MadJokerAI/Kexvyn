@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QListWidgetItem, QWidget
 
 NAME_ROLE = Qt.ItemDataRole.UserRole  # in the list: the page's name
+EDGES = 10  # pixels: the list's own edges, above and below its rows
 
 
 def tidy(saved, default):
@@ -55,7 +56,14 @@ class OrderList(QObject):
             self.list.addItem(item)
         self.list.setCurrentRow(selected)
         self.list.blockSignals(False)
+        self.fit()
         self.show_buttons()
+
+    def fit(self):
+        """Tall enough for every page: the rows are a little higher on Mac and Linux. Never lower than in the layout file."""
+        self.list.ensurePolished()  # so the rows have the height they are drawn with
+        rows = sum(self.list.sizeHintForRow(row) for row in range(self.list.count()))
+        self.list.setFixedHeight(max(self.list.minimumHeight(), rows + EDGES))
 
     def show_buttons(self, *_):
         row = self.list.currentRow()

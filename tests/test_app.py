@@ -3706,6 +3706,11 @@ class AppTest(unittest.TestCase):
         QApplication.processEvents()
         order = dialog.pageOrderList
         self.assertEqual(order.verticalScrollBar().maximum(), 0)  # all nine pages are seen
+        order.setStyleSheet("QListWidget::item { padding: 7px; }")  # also with higher rows, as on Mac and Linux
+        dialog.order_list.show(self.window.page_order)
+        QApplication.processEvents()
+        self.assertGreater(order.sizeHintForRow(0), 27)
+        self.assertEqual(order.verticalScrollBar().maximum(), 0)
         for combo in (self.ui.gallerySortCombo, self.window.feed.ui.feedSortCombo, self.window.projects_page.ui.projectsSortCombo,
                       self.window.prompts.ui.promptsSortCombo, dialog.themeCombo, dialog.frameSizeCombo, dialog.overlaySizeCombo):
             longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
@@ -5607,6 +5612,15 @@ class AppTest(unittest.TestCase):
         self.assertTrue(ui.mergeSizeWarning.isVisible())
         self.assertEqual(ui.size(), size)  # it doesn't make the window larger
         self.assertGreaterEqual(ui.fileList.height(), 4 * ui.fileList.sizeHintForRow(0))
+        ui.fileList.setStyleSheet("QListWidget::item { padding: 7px; }")  # higher rows, as on a Mac
+        self.window.refresh()
+        QTest.qWait(100)
+        self.assertGreater(ui.fileList.sizeHintForRow(0), 27)
+        self.assertGreaterEqual(ui.fileList.viewport().height(), 4 * ui.fileList.sizeHintForRow(0))
+        self.assertEqual(ui.size(), size)
+        ui.fileList.setStyleSheet("")
+        self.window.refresh()
+        QTest.qWait(100)
         place = lambda part: part.mapTo(ui, QPoint())  # noqa: E731
         self.assertLessEqual(place(ui.settingsTabs).y() + ui.settingsTabs.height(), ui.height())  # none of it is cut off
         self.assertGreater(place(ui.startButton).y(), place(ui.previewButton).y())  # two rows

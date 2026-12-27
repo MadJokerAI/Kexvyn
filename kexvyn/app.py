@@ -112,7 +112,7 @@ VOLUME_PRESETS = (0, 50, 100, 150, 200)
 SHORT_NAMES = {"Fade to black": "To black", "Fade to white": "To white", "Seamless cut": "Seamless"}
 # the pages by the name used in the settings file
 # the pages are in their default order, the same as in main_window.ui; Settings can change it (page_order.py)
-CLIPS_HEIGHT = 108  # the least height of the list with Merge / Edit: four clips
+CLIPS_HEIGHT = 108  # the least height of the list with Merge / Edit: four clips (more where the rows are higher, as on Mac)
 TABS_LOWEST = 240  # the least height of the settings tabs there; they scroll when they need more
 STATUS_ROOM = 80  # pixels for the words beside the Merge button, or its row is split in two
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
@@ -3274,11 +3274,15 @@ class MainWindow(QObject):
         usual. The settings tabs get the rest."""
         ui, tallest = self.ui, 200
         if self.merging():
+            row = max(ui.fileList.sizeHintForRow(0), 0)
+            lowest = max(CLIPS_HEIGHT, 4 * row + 8)  # 8: the list's own edges
+            ui.fileList.setMaximumHeight(max(ui.fileList.maximumHeight(), lowest))
+            ui.fileList.setMinimumHeight(lowest)  # the tabs below give up the difference
             others = ui.filesCard.sizeHint().height() - ui.fileList.sizeHint().expandedTo(
                 ui.fileList.minimumSize()).boundedTo(ui.fileList.maximumSize()).height()
             room = ui.leftPanel.height() - ui.leftPanel.layout().spacing() - others - self.tabs_height
-            clips = ui.fileList.count() * max(ui.fileList.sizeHintForRow(0), 0) + 10  # 10: the list's own edges
-            tallest = min(200, max(CLIPS_HEIGHT, clips, room))
+            clips = ui.fileList.count() * row + 10
+            tallest = min(200, max(lowest, clips, room))
         if ui.fileList.maximumHeight() != tallest:
             ui.fileList.setMaximumHeight(tallest)
 

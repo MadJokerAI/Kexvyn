@@ -208,8 +208,11 @@ def short_name(name, metrics, room):
     ending (.png), then cut in the middle, or with little room at the start."""
     if metrics.horizontalAdvance(name) <= room:
         return name
+    stem = Path(name).stem
+    if metrics.horizontalAdvance(stem) <= room:  # on Mac and Linux, elidedText() also cuts a text that just fits
+        return stem
     where = Qt.TextElideMode.ElideMiddle if room >= 100 else Qt.TextElideMode.ElideLeft
-    return metrics.elidedText(Path(name).stem, where, room)
+    return metrics.elidedText(stem, where, room)
 
 
 class TickDelegate(QStyledItemDelegate):

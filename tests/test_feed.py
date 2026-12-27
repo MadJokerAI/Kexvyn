@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent))  # so test_app is found however the tests are started
@@ -567,6 +568,11 @@ class FeedTest(unittest.TestCase):
         wide = metrics.horizontalAdvance(name)
         self.assertEqual(feed_page.short_name(name, metrics, wide), name)
         self.assertEqual(feed_page.short_name(name, metrics, metrics.horizontalAdvance("ComfyUI_long_name_00042_")),
+                         "ComfyUI_long_name_00042_")
+        # on Mac and Linux elidedText() cuts a text that fits exactly
+        strict = SimpleNamespace(horizontalAdvance=metrics.horizontalAdvance,
+                                 elidedText=lambda text, where, room: metrics.elidedText(text, where, room - 1))
+        self.assertEqual(feed_page.short_name(name, strict, metrics.horizontalAdvance("ComfyUI_long_name_00042_")),
                          "ComfyUI_long_name_00042_")
         for room in (wide * 2 // 3, 70):  # the number at the end stays
             short = feed_page.short_name(name, metrics, room)
@@ -1506,11 +1512,16 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((panel.positive.toPlainText(), panel.negative.toPlainText()), (positive, negative))
         self.copied = []  # never the real clipboard
         clipboard = type("Clipboard", (), {"setText": lambda _self, text: self.copied.append(text)})()
-        with patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard):
+        later = []  # "Copied" is shown for a moment: the test ends that moment itself, however slow the computer is
+        with patch.object(widgets.QGuiApplication, "clipboard", lambda: clipboard), \
+                patch.object(widgets.QTimer, "singleShot", lambda *args: later.append(args[-1])):
             self.click(panel.copy_positive)
             self.click(panel.copy_negative)
         self.assertEqual(self.copied, [positive, negative])
-        self.assertEqual(panel.copy_positive.text(), "Copied")
+        self.assertEqual((panel.copy_positive.text(), panel.copy_negative.text()), ("Copied", "Copied"))
+        for action in later:
+            action()
+        self.assertEqual((panel.copy_positive.text(), panel.copy_negative.text()), ("", ""))
         # the line between the prompts: the closed Settings bar stays, and an opened one hides the line
         line, high = panel.divider, panel.positive.height()
         line.set_share(0.3)
