@@ -44,6 +44,32 @@ def show_color(button, color):
     button.setStyleSheet(f"background: {color}; color: {ink}; border: 1px solid {theme.color('#8b93a3').name()};")
 
 
+def show_position(buttons, position):
+    """Press the button of this position. Something dragged is on none of the nine."""
+    for code, button in buttons.items():
+        button.setAutoExclusive(False)
+        button.setChecked(position == code)
+        button.setAutoExclusive(True)
+
+
+def show_edge(widgets, on, motion):
+    """The distance from the edge only matters on the position buttons, so it is greyed out otherwise."""
+    usable = on and motion.uses_edge_distance()
+    for widget in widgets:
+        widget.setEnabled(usable)
+        widget.setToolTip("Distance from edge" if usable or not on else
+                          "Works when the position buttons are used (not the centre or a dragged spot).")
+
+
+def kept_position(where, now):
+    """A remembered position, or now when it can't be used."""
+    if isinstance(where, str) and where in POSITIONS:
+        return where
+    if isinstance(where, (list, tuple)) and len(where) == 2 and all(type(v) in (int, float) and -1 <= v <= 1 for v in where):
+        return tuple(where)
+    return now
+
+
 class TextControls(QObject):
     """Finds its widgets by name in the window: they are called the same as on the Text tab."""
 
@@ -107,19 +133,13 @@ class TextControls(QObject):
         for widget in (ui.captionEdit, ui.textFontCombo, ui.textShapeCombo, ui.textPositionPicker, ui.textResetAngleButton,
                        *self.color_buttons.values(), *self.sliders.values()):
             widget.setEnabled(s.use_text)
-        # the distance from the edge only matters on the position buttons, so it is greyed out otherwise
-        usable = s.use_text and s.text_motion.uses_edge_distance()
-        for widget in (ui.textMarginSlider, ui.textMarginLabel, ui.textMarginValue):
-            widget.setEnabled(usable)
-            widget.setToolTip("" if usable or not s.use_text else
-                              "Works when the position buttons are used (not the centre or a dragged spot).")
-        for code, button in self.positions.items():
-            button.setAutoExclusive(False)  # something dragged is on none of the nine
-            button.setChecked(self.position == code)
-            button.setAutoExclusive(True)
+        show_edge((ui.textMarginSlider, ui.textMarginLabel, ui.textMarginValue), s.use_text, s.text_motion)
+        show_position(self.positions, self.position)
         for key, button in self.color_buttons.items():
             show_color(button, self.colors[key])
         show_values(ui, s.text, s.text_margin_pct)
+        for label in (ui.textSizeValue, ui.textBoxSizeValue, ui.textPaddingValue):  # two sliders share a row here, so there
+            label.setText(label.text().split(" of ")[0])  # is no room for "of height": the sliders' hints say it
         ui.textAngleValue.setText(f"{s.text_motion.angle}°")
         self.changed.emit()
 
@@ -149,10 +169,6 @@ class TextControls(QObject):
         for name, slider in self.sliders.items():
             if type(data.get(name)) is int:
                 slider.setValue(max(slider.minimum(), min(slider.maximum(), data[name])))
-        where = data.get("text_position")
-        if isinstance(where, str) and where in POSITIONS:
-            self.position = where
-        elif isinstance(where, (list, tuple)) and len(where) == 2 and all(type(v) in (int, float) and -1 <= v <= 1 for v in where):
-            self.position = tuple(where)
+        self.position = kept_position(data.get("text_position"), self.position)
         ui.useTextCheck.setChecked(data.get("use_text") is True)
         self.refresh()

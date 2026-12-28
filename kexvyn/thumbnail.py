@@ -1,8 +1,8 @@
 """A thumbnail picture to share together with a clip or picture: the window that makes it, and saving it.
 
 The window opens from the Gallery's Share menu when "With a thumbnail" is ticked (share.py). For a clip, a slider chooses
-the frame, and it can show two frames: half and half, or cut from corner to corner. Text can be put on it, with the
-settings of text_controls.py. The thumbnail has the same width and height as the clip or picture, and never holds a
+the frame, and it can show two frames: half and half, or cut from corner to corner. A logo and text can be put
+on it, with the settings of logo_controls.py and text_controls.py. The thumbnail has the same width and height as the clip or picture, and never holds a
 prompt or workflow.
 """
 import math
@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, Qt, QTimer
@@ -20,6 +21,7 @@ from . import images, video
 from .color import LUMA
 from .gallery import default_times, is_video
 from .gallery_page import Task, clock
+from .logo_controls import LogoControls
 from .text import render
 from .text_controls import TextControls, show_color
 from .widgets import load_ui
@@ -129,19 +131,28 @@ def draw_line(image, start, end, color, width):
     painter.end()
 
 
-def with_text(image, settings):
-    """The picture with the text drawn on it, where the preview shows it."""
-    if image.isNull() or not video.has_text(settings):
+def with_layers(image, settings, logo=QImage()):
+    """The picture with the logo and the text drawn on it, where the preview shows them."""
+    size = image.width(), image.height()
+    layers = []
+    if settings.use_logo and not logo.isNull():
+        layer = video.logo_layer(settings, *size)
+        layers.append((layer, logo.scaled(layer.w, layer.h, mode=Qt.TransformationMode.SmoothTransformation), settings.opacity / 100))
+    if video.has_text(settings):
+        layers.append((video.text_layer(settings, *size), render(settings.text, *size), 1.0))
+    if image.isNull() or not layers:
         return image
     image = image.copy()
-    size = image.width(), image.height()
-    layer = video.text_layer(settings, *size)
-    x, y, wide, tall = layer.box()  # the space the turned text box takes
     painter = QPainter(image)
     painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-    painter.translate(x + wide / 2, y + tall / 2)
-    painter.rotate(layer.motion.angle)
-    painter.drawImage(QPointF(-layer.w / 2, -layer.h / 2), render(settings.text, *size))
+    for layer, picture, opacity in layers:
+        x, y, wide, tall = layer.box()  # the space it takes once it is turned
+        painter.save()
+        painter.setOpacity(opacity)
+        painter.translate(x + wide / 2, y + tall / 2)
+        painter.rotate(layer.motion.angle)
+        painter.drawImage(QPointF(-layer.w / 2, -layer.h / 2), picture)
+        painter.restore()
     painter.end()
     return image
 
@@ -166,10 +177,10 @@ def save(image, path, kind):
 
 
 class ThumbnailWindow(QObject):
-    """ask() shows the window and gives (picture, "PNG" or "JPEG", the text settings and the layout to remember), or None
-    when it is cancelled."""
+    """ask() shows the window and gives (picture, "PNG" or "JPEG", the settings to remember, the five logos), or None when it
+    is cancelled. The settings are {"text": ..., "layout": ..., "logo": ...}, and are given back the next time."""
 
-    def __init__(self, parent, path, kind="PNG", text=None, layout=None):
+    def __init__(self, parent, path, kind="PNG", text=None, layout=None, logo=None, slots=("",) * 5):
         super().__init__()
         self.ui = ui = load_ui("thumbnail.ui", parent)
         self.path, self.clip = str(path), is_video(path)
@@ -179,6 +190,8 @@ class ThumbnailWindow(QObject):
         self.open = True
         self.timer = QTimer(self, singleShot=True, interval=150)  # wait until the slider rests
         self.timer.timeout.connect(self.take_frame)
+        room = ui.screen().availableGeometry()
+        ui.resize(min(ui.width(), room.width() - 20), min(ui.height(), room.height() - 60))  # its title bar and a little air
         ui.kindCombo.addItems(list(KINDS))
         ui.kindCombo.setCurrentText(kind)
         self.facts = None  # what video.probe() says about the clip
@@ -197,10 +210,14 @@ class ThumbnailWindow(QObject):
         ui.lineColorButton.clicked.connect(self.pick_line_color)
         self.arrange()
         self.text = TextControls(ui, self)
-        self.text.changed.connect(lambda: ui.preview.set_settings(self.text.settings(), QImage()))
+        self.logo = LogoControls(ui, slots, self)
         self.text.restore(text or {})
-        ui.preview.set_active("text")
-        ui.preview.placeDragged.connect(lambda _layer, _place, where: self.text.set_position(where))
+        self.logo.restore(logo or {})
+        self.text.changed.connect(self.show_layers)
+        self.logo.changed.connect(self.show_layers)
+        self.show_layers()
+        ui.preview.placePicked.connect(lambda layer, _place: ui.preview.set_active(layer))  # the last one touched is on top
+        ui.preview.placeDragged.connect(lambda layer, _place, where: (self.text if layer == "text" else self.logo).set_position(where))
         ui.continueButton.clicked.connect(ui.accept)
         ui.cancelButton.clicked.connect(ui.reject)
         ui.continueButton.setEnabled(False)  # until there is a picture
@@ -225,6 +242,14 @@ class ThumbnailWindow(QObject):
             self.show_picture(without_notes(images.read(self.path)))
             if not self.image.isNull():
                 ui.sizeLabel.setText(f"{self.image.width()} × {self.image.height()}, the same as the picture")
+
+    # ----- the logo and the text
+    def layers(self):
+        """Their settings together, as the preview and with_layers() want them."""
+        return replace(self.text.settings(), **self.logo.settings())
+
+    def show_layers(self):
+        self.ui.preview.set_settings(self.layers(), self.logo.logo)
 
     # ----- one image or two
     def layout(self):
@@ -350,8 +375,8 @@ class ThumbnailWindow(QObject):
 
     def ask(self):
         accepted = self.ui.exec() == QDialog.DialogCode.Accepted
-        answer = (with_text(self.image, self.text.settings()), self.ui.kindCombo.currentText(), self.text.save(),
-                  self.save_layout())
+        answer = (with_layers(self.image, self.layers(), self.logo.logo), self.ui.kindCombo.currentText(),
+                  {"text": self.text.save(), "layout": self.save_layout(), "logo": self.logo.save()}, self.logo.slots)
         self.open = False
         self.timer.stop()
         if self.task is not None:

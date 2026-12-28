@@ -143,8 +143,9 @@ class ShareCopy(QObject):
         self.menu = None
         self.thumbnail = False  # With a thumbnail: remembered
         self.thumbnail_kind = "PNG"  # or "JPEG": as it was saved last
-        self.thumbnail_text = {}  # its text settings, as TextControls.save() gives them
-        self.thumbnail_layout = {}  # one image or two, as ThumbnailWindow.save_layout() gives it
+        self.thumbnail_settings = {}  # what ThumbnailWindow.ask() gives to remember: its text, layout and logo
+        self.logo_slots = lambda: [""] * 5  # the Logo tab's five logos, and how to change them: app.py sets both
+        self.set_logo_slots = lambda slots: None
         self.websites = []  # the user's own, changed in Settings (Sharing)
 
     def show_menu(self, button, find_files, report, thumbnails=False):
@@ -217,11 +218,12 @@ class ShareCopy(QObject):
     def ask_thumbnail(self, path):
         """The thumbnail window: (picture, "PNG" or "JPEG"), or None when the user cancels. It belongs to Kexvyn's window
         and not to the active one: that may be something small that goes away, and takes this window with it."""
-        answer = thumbnail.ThumbnailWindow(over(self.ui), path, self.thumbnail_kind, self.thumbnail_text,
-                                           self.thumbnail_layout).ask()
+        answer = thumbnail.ThumbnailWindow(over(self.ui), path, self.thumbnail_kind, slots=self.logo_slots(),
+                                           **self.thumbnail_settings).ask()
         if not answer:
             return None
-        image, self.thumbnail_kind, self.thumbnail_text, self.thumbnail_layout = answer
+        image, self.thumbnail_kind, self.thumbnail_settings, slots = answer
+        self.set_logo_slots(slots)
         self.changed.emit()
         return image, self.thumbnail_kind
 

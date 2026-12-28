@@ -21,11 +21,11 @@ from kexvyn import app as kexvyn_app
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 import quiet  # noqa: E402,F401  the tests make no sound
-from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, share, text_controls, thumbnail, video, websites
+from kexvyn import comfy, exiftool, feed_page, gallery, gallery_page, logo_controls, share, text_controls, thumbnail, video, websites
 from kexvyn import viewer as viewer_module
 
 SECRET = "SECRET"  # in every hidden note of the sample files: none may be left
-GRAPH = json.dumps({"1": {"class_type": "CLIPTextEncode", "inputs": {"text": SECRET + " fox " + "x" * 200_000}}})
+GRAPH = json.dumps({"1": {"class_type": "CLIPTextEncode", "inputs": {"text": SECRET + " fox " + "long prompt " * 17_000}}})  # words: one endless word takes Qt half a minute to show
 
 
 def chunk(kind, body):
@@ -632,9 +632,9 @@ class ShareButtonsTest(ShareTest):
 
         # the next time it is as it was, also after a restart. Cancel remembers nothing
         self.window.save_state()
-        self.window.share.thumbnail_text = {}
+        self.window.share.thumbnail_settings = {}
         self.window.restore_state()
-        kept = dict(self.window.share.thumbnail_text)
+        kept = dict(self.window.share.thumbnail_settings)
 
         def look(window):
             self.assertTrue(window.ui.useTextCheck.isChecked())
@@ -644,7 +644,7 @@ class ShareButtonsTest(ShareTest):
             return False
         self.thumb_window(look)
         self.share(ui.galleryShareButton)
-        self.assertEqual(self.window.share.thumbnail_text, kept)
+        self.assertEqual(self.window.share.thumbnail_settings, kept)
 
     def test_two_images_cut_in_half_or_from_corner_to_corner(self):
         def striped(*colors):  # upright stripes, 20 wide
@@ -789,9 +789,9 @@ class ShareButtonsTest(ShareTest):
         self.check_clean(self.out / "fox_share_thumbnail.png")
         # the layout is remembered, also after a restart, and a picture has no use for it
         self.window.save_state()
-        kept, self.window.share.thumbnail_layout = self.window.share.thumbnail_layout, {}
+        kept, self.window.share.thumbnail_settings = self.window.share.thumbnail_settings["layout"], {}
         self.window.restore_state()
-        self.assertEqual(self.window.share.thumbnail_layout, kept)
+        self.assertEqual(self.window.share.thumbnail_settings["layout"], kept)
         self.assertEqual(kept, {"layout": "corner", "other_corners": True, "part": 0, "second_part": 100, "cut": 60,
                                 "angle": -15, "line_width": 25, "line_color": "#ff8800"})
 
@@ -811,6 +811,104 @@ class ShareButtonsTest(ShareTest):
         with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Rejected):
             self.assertIsNone(window.ask())
 
+    def test_a_logo_on_the_thumbnail(self):
+        def logo_file(name, color):
+            image = QImage(40, 20, QImage.Format.Format_ARGB32)
+            image.fill(QColor(color))
+            image.save(str(self.dir / name))
+            return str(self.dir / name)
+        red, blue = logo_file("red.png", "#ff0000"), logo_file("blue.png", "#0000ff")
+        window, ui = self.window, self.open_item(self.png("fox.png"))
+        window.logo_slots = [red, "", str(self.dir / "gone.png"), "", ""]
+        window.show_logo()
+        page = (window.logo_slot, ui.useLogoCheck.isChecked(), ui.sizeSlider.value(), window.motions["logo"].save())
+        self.tick_thumbnail(True)
+        shown = []
+
+        def choose(path):
+            return patch.object(logo_controls.QFileDialog, "getOpenFileName", lambda *_args: (path, ""))
+
+        def use(thumb):
+            box, preview = thumb.ui, thumb.ui.preview
+            self.assertFalse(box.useLogoCheck.isChecked())  # no logo the first time
+            self.assertFalse(box.logoSizeSlider.isEnabled())
+            self.assertEqual(preview.layers(), {})
+            box.useLogoCheck.click()
+            self.assertEqual((box.logoLabel.text(), list(preview.layers())), ("red.png", ["logo"]))
+            box.logoSlot3Button.click()
+            self.assertEqual((box.logoLabel.text(), list(preview.layers())), ("Logo not found: gone.png", []))
+            box.logoSlot2Button.click()
+            self.assertEqual((box.logoLabel.text(), box.deleteLogoButton.isEnabled()), ("No logo in this slot", False))
+            with choose(str(self.dir / "nothing.png")), patch.object(logo_controls.QMessageBox, "warning") as warning:
+                box.loadLogoButton.click()
+                warning.assert_called_once()
+            with choose(blue):
+                box.loadLogoButton.click()
+            self.assertEqual((thumb.logo.slots[1], box.logoLabel.text()), (blue, "blue.png"))
+            box.deleteLogoButton.click()
+            self.assertEqual(thumb.logo.slots[1], "")
+            box.undoLogoButton.click()
+            self.assertEqual(thumb.logo.slots[1], blue)
+            self.assertEqual(window.logo_slots[1], "")  # the Logo tab gets it with Continue
+            box.logoSizeSlider.setValue(50)
+            box.logoMarginSlider.setValue(0)
+            box.logoPos_tr.click()
+            # the logo is dragged, also while the text is there
+            box.useTextCheck.setChecked(True)
+            box.captionEdit.setPlainText("Hi")
+            preview.placePicked.emit("logo", "start")
+            self.assertEqual(preview.active, "logo")
+            preview.placeDragged.emit("logo", "start", (0.1, 0.2))
+            self.assertEqual((thumb.logo.position, thumb.text.position), ((0.1, 0.2), "bc"))
+            self.assertFalse(box.logoMarginSlider.isEnabled())
+            box.useTextCheck.setChecked(False)
+            box.logoPos_tr.click()
+            shown.append(thumb.image)
+            return True
+        self.thumb_window(use)
+        self.share(ui.galleryShareButton)
+        self.wait_for_picture("fox_share_thumbnail.png")
+        saved, plain = QImage(str(self.out / "fox_share_thumbnail.png")), shown[0]
+        w, h = saved.width(), saved.height()
+        # half as wide as the picture and half as high as that, in the top right corner
+        for spot in ((w - 2, 1), (w // 2 + 2, 1), (w - 2, w // 4 - 2)):
+            self.assertEqual(saved.pixelColor(*spot).name(), "#0000ff")
+        for spot in ((w // 2 - 2, 1), (w - 2, w // 4 + 2), (1, h - 2)):
+            self.assertEqual(saved.pixelColor(*spot), plain.pixelColor(*spot))
+        # the Logo tab has the new logo, with Undo, and its own settings are as they were
+        self.assertEqual(window.logo_slots, [red, blue, str(self.dir / "gone.png"), "", ""])
+        self.assertEqual((window.logo_slot, ui.useLogoCheck.isChecked(), ui.sizeSlider.value(), window.motions["logo"].save()), page)
+        # remembered, also after a restart. Cancel leaves the logos alone
+        window.save_state()
+        kept, window.share.thumbnail_settings = window.share.thumbnail_settings, {}
+        window.restore_state()
+        self.assertEqual(window.share.thumbnail_settings["logo"], kept["logo"])
+
+        def look(thumb):
+            box = thumb.ui
+            self.assertEqual((box.useLogoCheck.isChecked(), box.logoLabel.text(), box.logoSizeSlider.value(), thumb.logo.position),
+                             (True, "blue.png", 50, "tr"))
+            box.deleteLogoButton.click()
+            thumb.logo.restore({"use_logo": 1, "slot": 9, "position": "up", "size": "big", "opacity": 500})
+            self.assertEqual(thumb.logo.save(), dict(kept["logo"], use_logo=False, opacity=100))
+            return False
+        self.thumb_window(look)
+        self.share(ui.galleryShareButton)
+        self.assertEqual(window.logo_slots[1], blue)
+        window.undo_logo()
+        self.assertEqual(window.logo_slots[1], "")
+
+    def test_the_thumbnails_logo_can_be_see_through_and_turned(self):
+        plain, logo = QImage(200, 100, QImage.Format.Format_RGB32), QImage(400, 100, QImage.Format.Format_ARGB32)
+        plain.fill("#000000")
+        logo.fill(QColor("#ffffff"))
+        settings = video.Settings(use_logo=True, logo_dims=(400, 100), size_pct=40, opacity=50, motion=video.Motion(position="c", angle=90))
+        made = thumbnail.with_layers(plain, settings, logo)  # 80 x 20, on its side
+        self.assertAlmostEqual(made.pixelColor(100, 50).red(), 128, delta=2)
+        self.assertEqual([made.pixelColor(*spot).red() > 100 for spot in ((100, 13), (100, 87), (80, 50), (120, 50), (100, 5))],
+                         [True, True, False, False, False])
+        self.assertIs(thumbnail.with_layers(plain, settings, QImage()), plain)
+
     def test_the_thumbnails_text_is_dragged_and_saved_where_it_shows(self):
         window = thumbnail.ThumbnailWindow(self.window.ui, self.png("fox.png"))
         ui, preview = window.ui, window.ui.preview
@@ -829,7 +927,7 @@ class ShareButtonsTest(ShareTest):
         self.assertFalse(any(button.isChecked() for button in window.text.positions.values()))
         # what changed in the picture lies inside the box the preview shows, and fills it
         settings, plain = window.text.settings(), window.image
-        drawn = thumbnail.with_text(plain, settings)
+        drawn = thumbnail.with_layers(plain, settings)
         x, y, w, h = video.text_layer(settings, plain.width(), plain.height()).box()
         spots = [(i, j) for i in range(plain.width()) for j in range(plain.height()) if drawn.pixel(i, j) != plain.pixel(i, j)]
         left, top = min(i for i, _j in spots), min(j for _i, j in spots)

@@ -315,6 +315,7 @@ class MainWindow(QObject):
         self.feed.quickClipWanted.connect(self.quick_clip_menu)
         self.share = ShareCopy(ui)  # the Share menu on the Feed, in the viewer and in the Gallery
         self.share.changed.connect(self.save_timer.start)
+        self.share.logo_slots, self.share.set_logo_slots = lambda: self.logo_slots, self.set_logo_slots  # for its thumbnails
         self.gallery.shareWanted.connect(lambda *wanted: self.share.show_menu(*wanted, thumbnails=True))
         self.feed.shareWanted.connect(self.share.show_menu)
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
@@ -787,7 +788,7 @@ class MainWindow(QObject):
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "share_thumbnail": self.share.thumbnail, "share_thumbnail_kind": self.share.thumbnail_kind,
-                 "share_thumbnail_text": self.share.thumbnail_text, "share_thumbnail_layout": self.share.thumbnail_layout,
+                 **{f"share_thumbnail_{part}": kept for part, kept in self.share.thumbnail_settings.items()},
                  "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
                  "presets": self.presets, "preset": self.preset_name,
                  "image_presets": self.image_presets, "image_preset": self.image_preset_name,
@@ -902,10 +903,8 @@ class MainWindow(QObject):
         self.share.thumbnail = data.get("share_thumbnail") is True
         if data.get("share_thumbnail_kind") in thumbnail.KINDS:
             self.share.thumbnail_kind = data["share_thumbnail_kind"]
-        if isinstance(data.get("share_thumbnail_text"), dict):
-            self.share.thumbnail_text = data["share_thumbnail_text"]
-        if isinstance(data.get("share_thumbnail_layout"), dict):
-            self.share.thumbnail_layout = data["share_thumbnail_layout"]
+        self.share.thumbnail_settings = {part: data[f"share_thumbnail_{part}"] for part in ("text", "layout", "logo")
+                                         if isinstance(data.get(f"share_thumbnail_{part}"), dict)}
         self.share.websites = websites.tidy(data.get("websites"))
         self.notes.restore(data)
         self.projects.restore(data)
@@ -3198,6 +3197,13 @@ class MainWindow(QObject):
     def pick_slot(self, index):
         self.logo_slot = index
         self.show_logo()
+
+    def set_logo_slots(self, slots):
+        """The five logos as they were changed in the thumbnail window. Undo takes them back."""
+        if slots != self.logo_slots:
+            self.logo_undo.append((list(self.logo_slots), self.logo_slot))
+            self.logo_slots = list(slots)
+            self.show_logo()
 
     def undo_logo(self):
         if self.logo_undo:
