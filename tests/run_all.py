@@ -3,9 +3,11 @@
 The same tests as  py -m unittest discover tests,  but split into groups that run side by side, each in its
 own Python process, so the whole run takes a few minutes instead of about ten.
 
-How it works: the tests are listed, then dealt out over GROUPS groups like cards, so the slow ones are
+How it works: the tests are listed, then dealt out over small groups like cards, so the slow ones are
 spread out. Each group runs in its own process with its own temporary folder, so they never share files.
-At the end the results are added up, and any failure is printed in full.
+A few groups run at a time; when one is done, the next starts. The groups are small because the windows of
+finished tests stay in memory and make the next tests slower: a new group starts fresh. (On GitHub's Macs,
+big groups took over 45 minutes.) At the end the results are added up, and any failure is printed in full.
 
     py tests/run_all.py            all the tests
     py tests/run_all.py feed       only the tests whose name contains "feed"
@@ -16,13 +18,15 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-GROUPS = min(6, os.cpu_count() or 2)  # more than this makes them slower: they share the disk and FFmpeg
+AT_A_TIME = min(6, os.cpu_count() or 2)  # more than this makes them slower: they share the disk and FFmpeg
+GROUP_SIZE = 40  # about how many tests a group gets
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no console window for a group or its FFmpeg
-TIME_LIMIT = 2700  # seconds a group may take before it is stopped and its stuck place printed. GitHub's Macs are slow
+TIME_LIMIT = 1200  # seconds a group may take before it is stopped and its stuck place printed. GitHub's Macs are slow
 
 
 def test_ids(word=""):
@@ -46,35 +50,38 @@ def run_group(ids):
     sys.exit(0 if result.wasSuccessful() else 1)
 
 
+def start_group(number, ids, folder):
+    """Runs one group in its own process and waits for it. Gives back its output if it failed, else ""."""
+    (folder / "temp").mkdir(parents=True)
+    (folder / "ids.txt").write_text("\n".join(ids), encoding="utf-8")
+    env = dict(os.environ, TEMP=str(folder / "temp"), TMP=str(folder / "temp"), PYTHONIOENCODING="utf-8")
+    start = time.time()
+    with open(folder / "output.txt", "w", encoding="utf-8") as log:
+        code = subprocess.run([sys.executable, str(Path(__file__)), "--group", str(folder / "ids.txt")],
+                              creationflags=NO_WINDOW,
+                              cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+    print(f"  group {number}: {'OK' if code == 0 else 'FAILED'} ({len(ids)} tests, {time.time() - start:.0f} s)",
+          flush=True)
+    if code == 0:
+        return ""
+    return (folder / "output.txt").read_text(encoding="utf-8", errors="replace") or f"No output (exit code {code})"
+
+
 def main():
     word = sys.argv[1] if len(sys.argv) > 1 else ""
     ids = test_ids(word)
     if not ids:
         print(f"No tests found with “{word}” in their name.")
         return 1
-    groups = [ids[i::GROUPS] for i in range(GROUPS) if ids[i::GROUPS]]
-    print(f"{len(ids)} tests in {len(groups)} groups, side by side…", flush=True)
+    count = max(-(-len(ids) // GROUP_SIZE), min(AT_A_TIME, len(ids)))  # rounded up, and all places used
+    groups = [ids[i::count] for i in range(count)]
+    print(f"{len(ids)} tests in {count} groups, {min(count, AT_A_TIME)} at a time…", flush=True)
     start = time.time()
     work = Path(tempfile.mkdtemp(prefix="kexvyn-tests-"))
-    running = []
-    for number, group in enumerate(groups, 1):
-        folder = work / f"group{number}"
-        (folder / "temp").mkdir(parents=True)
-        (folder / "ids.txt").write_text("\n".join(group), encoding="utf-8")
-        env = dict(os.environ, TEMP=str(folder / "temp"), TMP=str(folder / "temp"), PYTHONIOENCODING="utf-8")
-        log = open(folder / "output.txt", "w", encoding="utf-8")
-        process = subprocess.Popen([sys.executable, str(Path(__file__)), "--group", str(folder / "ids.txt")],
-                                   creationflags=NO_WINDOW,
-                                   cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
-        running.append((number, process, log, folder))
-    failed = []
-    for number, process, log, folder in running:
-        process.wait()
-        log.close()
-        output = (folder / "output.txt").read_text(encoding="utf-8", errors="replace")
-        print(f"  group {number}: {'OK' if process.returncode == 0 else 'FAILED'}", flush=True)
-        if process.returncode != 0:
-            failed.append(output)
+    with ThreadPoolExecutor(AT_A_TIME) as pool:  # each thread only waits for its group's process
+        jobs = [pool.submit(start_group, number, group, work / f"group{number}")
+                for number, group in enumerate(groups, 1)]
+    failed = [job.result() for job in jobs if job.result()]
     minutes, seconds = divmod(round(time.time() - start), 60)
     for output in failed:
         print("\n" + "=" * 70 + "\n" + output)

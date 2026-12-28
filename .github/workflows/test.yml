@@ -47,8 +47,8 @@ jobs:
         run: python packaging/get_rife.py
 
       - name: Run the tests
-        # in groups: a test that hangs is stopped after 45 minutes and its place printed, and the other groups go on.
-        # All in one program is too slow on the Mac: the windows of earlier tests pile up.
+        # in small groups, a few at a time: a group that hangs is stopped after 20 minutes and its place printed,
+        # and the other groups go on. Big groups are too slow on the Mac: the windows of earlier tests pile up.
         run: python tests/run_all.py
 
       - name: Self-test of the program
