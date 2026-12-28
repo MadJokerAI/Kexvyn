@@ -144,6 +144,7 @@ class ShareCopy(QObject):
         self.thumbnail = False  # With a thumbnail: remembered
         self.thumbnail_kind = "PNG"  # or "JPEG": as it was saved last
         self.thumbnail_text = {}  # its text settings, as TextControls.save() gives them
+        self.thumbnail_layout = {}  # one image or two, as ThumbnailWindow.save_layout() gives it
         self.websites = []  # the user's own, changed in Settings (Sharing)
 
     def show_menu(self, button, find_files, report, thumbnails=False):
@@ -213,12 +214,14 @@ class ShareCopy(QObject):
         self.thumbnail = on
         self.changed.emit()
 
-    def ask_thumbnail(self, path, window):
-        """The thumbnail window: (picture, "PNG" or "JPEG"), or None when the user cancels."""
-        answer = thumbnail.ThumbnailWindow(window, path, self.thumbnail_kind, self.thumbnail_text).ask()
+    def ask_thumbnail(self, path):
+        """The thumbnail window: (picture, "PNG" or "JPEG"), or None when the user cancels. It belongs to Kexvyn's window
+        and not to the active one: that may be something small that goes away, and takes this window with it."""
+        answer = thumbnail.ThumbnailWindow(over(self.ui), path, self.thumbnail_kind, self.thumbnail_text,
+                                           self.thumbnail_layout).ask()
         if not answer:
             return None
-        image, self.thumbnail_kind, self.thumbnail_text = answer
+        image, self.thumbnail_kind, self.thumbnail_text, self.thumbnail_layout = answer
         self.changed.emit()
         return image, self.thumbnail_kind
 
@@ -248,7 +251,7 @@ class ShareCopy(QObject):
         if not paths:
             return
         window = QApplication.activeWindow() or over(self.ui)
-        made = self.ask_thumbnail(paths[0], window) if with_thumbnail else None
+        made = self.ask_thumbnail(paths[0]) if with_thumbnail else None
         if with_thumbnail and not made:
             return
         pairs = self.ask_where(list(paths), window)
@@ -264,7 +267,7 @@ class ShareCopy(QObject):
         once they are there."""
         if not paths:
             return
-        made = self.ask_thumbnail(paths[0], QApplication.activeWindow() or over(self.ui)) if with_thumbnail else None
+        made = self.ask_thumbnail(paths[0]) if with_thumbnail else None
         if with_thumbnail and not made:
             return
         try:

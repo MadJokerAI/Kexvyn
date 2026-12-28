@@ -787,7 +787,7 @@ class MainWindow(QObject):
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "share_thumbnail": self.share.thumbnail, "share_thumbnail_kind": self.share.thumbnail_kind,
-                 "share_thumbnail_text": self.share.thumbnail_text,
+                 "share_thumbnail_text": self.share.thumbnail_text, "share_thumbnail_layout": self.share.thumbnail_layout,
                  "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
                  "presets": self.presets, "preset": self.preset_name,
                  "image_presets": self.image_presets, "image_preset": self.image_preset_name,
@@ -904,6 +904,8 @@ class MainWindow(QObject):
             self.share.thumbnail_kind = data["share_thumbnail_kind"]
         if isinstance(data.get("share_thumbnail_text"), dict):
             self.share.thumbnail_text = data["share_thumbnail_text"]
+        if isinstance(data.get("share_thumbnail_layout"), dict):
+            self.share.thumbnail_layout = data["share_thumbnail_layout"]
         self.share.websites = websites.tidy(data.get("websites"))
         self.notes.restore(data)
         self.projects.restore(data)

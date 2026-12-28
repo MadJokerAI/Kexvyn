@@ -8,6 +8,7 @@
   <property name="styleSheet">
    <string>QScrollArea, QWidget#settingsInside { background: transparent; border: none; }
 QPushButton#continueButton { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }
+QWidget#textPositionPicker QPushButton { border-radius: 6px; }
 QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</string>
   </property>
   <layout class="QHBoxLayout" name="dialogLayout" stretch="1,0">
@@ -35,6 +36,29 @@ QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</st
           <property name="spacing"><number>8</number></property>
           <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>0</number></property>
            <item>
+            <widget class="QWidget" name="layoutPicker">
+             <layout class="QHBoxLayout" name="layoutRow" stretch="1,0">
+              <property name="spacing"><number>8</number></property>
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <item>
+               <widget class="QLabel" name="layoutLabel">
+                <property name="text"><string>Layout</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QComboBox" name="layoutCombo">
+                <property name="toolTip"><string>One image, or two moments of the clip in the same thumbnail</string></property>
+                <property name="accessibleName"><string>Layout</string></property>
+                <property name="minimumSize"><size><width>160</width><height>30</height></size></property>
+                <item><property name="text"><string>One image</string></property></item>
+                <item><property name="text"><string>Half and half</string></property></item>
+                <item><property name="text"><string>Corner to corner</string></property></item>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
             <widget class="QWidget" name="framePicker">
              <layout class="QGridLayout" name="frameGrid" columnstretch="1,0">
               <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
@@ -55,6 +79,127 @@ QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</st
                 <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
                 <property name="toolTip"><string>Which moment of the clip to show. The arrow keys move it a little at a time</string></property>
                 <property name="accessibleName"><string>Frame</string></property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="partPicker">
+             <layout class="QGridLayout" name="partGrid" columnstretch="1,0">
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <property name="verticalSpacing"><number>6</number></property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="partLabel">
+                <property name="text"><string>Part shown</string></property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLabel" name="partValue">
+                <property name="text"><string/></property>
+                <property name="muted" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QSlider" name="partSlider">
+                <property name="minimum"><number>0</number></property>
+                <property name="maximum"><number>100</number></property>
+                <property name="value"><number>50</number></property>
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="toolTip"><string>Only half of this image fits: which part of it to show, from its left side to its right side</string></property>
+                <property name="accessibleName"><string>Part of the left image</string></property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="secondPicker">
+             <layout class="QGridLayout" name="secondGrid" columnstretch="1,0">
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <property name="verticalSpacing"><number>6</number></property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="secondLabel">
+                <property name="text"><string>Second image</string></property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLabel" name="secondClock">
+                <property name="text"><string/></property>
+                <property name="muted" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QSlider" name="secondSlider">
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="toolTip"><string>Which moment of the clip the other image shows. The arrow keys move it a little at a time</string></property>
+                <property name="accessibleName"><string>Second image</string></property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="secondPartPicker">
+             <layout class="QGridLayout" name="secondPartGrid" columnstretch="1,0">
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <property name="verticalSpacing"><number>6</number></property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="secondPartLabel">
+                <property name="text"><string>Part shown</string></property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLabel" name="secondPartValue">
+                <property name="text"><string/></property>
+                <property name="muted" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QSlider" name="secondPartSlider">
+                <property name="minimum"><number>0</number></property>
+                <property name="maximum"><number>100</number></property>
+                <property name="value"><number>50</number></property>
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="toolTip"><string>Only half of this image fits: which part of it to show, from its left side to its right side</string></property>
+                <property name="accessibleName"><string>Part of the right image</string></property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="cutPicker">
+             <layout class="QGridLayout" name="cutGrid" columnstretch="1,0">
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <property name="verticalSpacing"><number>6</number></property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="cutLabel">
+                <property name="text"><string>Cut</string></property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLabel" name="cutValue">
+                <property name="text"><string/></property>
+                <property name="muted" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QSlider" name="cutSlider">
+                <property name="minimum"><number>10</number></property>
+                <property name="maximum"><number>90</number></property>
+                <property name="value"><number>50</number></property>
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="toolTip"><string>Moves the cut between the two images. In the middle it goes exactly from corner to corner</string></property>
+                <property name="accessibleName"><string>Cut</string></property>
+               </widget>
+              </item>
+              <item row="2" column="0" colspan="2">
+               <widget class="QPushButton" name="cornersButton">
+                <property name="text"><string>Use the other two corners</string></property>
+                <property name="toolTip"><string>Turns the cut the other way</string></property>
+                <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
+                <property name="autoDefault"><bool>false</bool></property>
                </widget>
               </item>
              </layout>

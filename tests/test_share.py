@@ -15,7 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QColorSpace, QImage, QImageReader, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QPushButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QPushButton, QWidget
 
 from kexvyn import app as kexvyn_app
 import sys
@@ -209,6 +209,10 @@ class ShareButtonsTest(ShareTest):
         while not condition():
             self.assertLess(time.monotonic(), end, "timed out")
             QTest.qWait(20)
+
+    def wait_for_picture(self, name):
+        """Until it can be read: for a moment after it gets its name, Windows may not open it yet."""
+        self.wait(lambda: not QImage(str(self.out / name)).isNull())
 
     def share(self, button, choice="Save a copy…", keep=None):
         """Open the Share menu and choose something in it."""
@@ -493,8 +497,8 @@ class ShareButtonsTest(ShareTest):
             return thumbnail.QDialog.DialogCode.Accepted if answer else thumbnail.QDialog.DialogCode.Rejected
         opened, first = [], thumbnail.ThumbnailWindow.__init__
 
-        def init(window, *args):
-            first(window, *args)
+        def init(window, *args, **named):
+            first(window, *args, **named)
             opened.append(window)
         for p in (patch.object(thumbnail.QDialog, "exec", run), patch.object(thumbnail.ThumbnailWindow, "__init__", init)):
             p.start()
@@ -544,7 +548,7 @@ class ShareButtonsTest(ShareTest):
         (self.out / "fox_share_thumbnail.jpg").write_bytes(b"mine")
         self.name = "fox_share.mp4"  # the same name again, instead of the fox_share_2.mp4 it suggests
         self.share(ui.galleryShareButton)
-        self.wait(lambda: (self.out / "fox_share_thumbnail_2.jpg").exists())
+        self.wait_for_picture("fox_share_thumbnail_2.jpg")
         self.assertEqual((self.out / "fox_share_thumbnail.jpg").read_bytes(), b"mine")
         self.assertEqual(QImageReader(str(self.out / "fox_share_thumbnail_2.jpg")).size().toTuple(), (160, 120))
         self.wait(lambda: not self.window.share.tasks[-1].isRunning())
@@ -572,7 +576,7 @@ class ShareButtonsTest(ShareTest):
         # also when the copy keeps its prompt
         self.window.share.keep = True
         self.share(ui.galleryShareButton)
-        self.wait(lambda: (self.out / "fox_share_thumbnail.png").exists())
+        self.wait_for_picture("fox_share_thumbnail.png")
         self.check_clean(self.out / "fox_share_thumbnail.png")
         self.assertIn(SECRET.encode(), (self.out / "fox_share.png").read_bytes())
 
@@ -616,7 +620,7 @@ class ShareButtonsTest(ShareTest):
             return True
         self.thumb_window(use)
         self.share(ui.galleryShareButton)
-        self.wait(lambda: (self.out / "fox_share_thumbnail.png").exists())
+        self.wait_for_picture("fox_share_thumbnail.png")
         self.check_clean(self.out / "fox_share_thumbnail.png")
         saved = QImage(str(self.out / "fox_share_thumbnail.png"))
         self.assertEqual(saved.size(), plain[0].size())
@@ -641,6 +645,112 @@ class ShareButtonsTest(ShareTest):
         self.thumb_window(look)
         self.share(ui.galleryShareButton)
         self.assertEqual(self.window.share.thumbnail_text, kept)
+
+    def test_two_images_cut_in_half_or_from_corner_to_corner(self):
+        def striped(*colors):  # upright stripes, 20 wide
+            image = QImage(20 * len(colors), 60, QImage.Format.Format_RGB32)
+            for x in range(image.width()):
+                for y in range(60):
+                    image.setPixelColor(x, y, QColor(colors[x // 20]))
+            return image
+
+        def at(image, *spots):
+            return [image.pixelColor(*spot).name() for spot in spots]
+        red, blue, green, white = "#ff0000", "#0000ff", "#00ff00", "#ffffff"
+        first, second = striped(red, blue, red, blue), striped(green, white, green, white)
+        for parts, wanted in (((0, 1), [red, blue, green, white]), ((0.5, 0.5), [blue, red, white, green])):
+            half = thumbnail.half_and_half(first, second, *parts)
+            self.assertEqual((half.size(), at(half, (5, 30), (25, 30), (45, 30), (65, 30))), (first.size(), wanted))
+        odd = thumbnail.half_and_half(first.copy(0, 0, 79, 60), second.copy(0, 0, 79, 60), 1, 1)
+        self.assertEqual((odd.width(), at(odd, (0, 5), (38, 5), (40, 5), (78, 5))), (79, [red, blue, green, white]))
+
+        first, second = striped(red, red, red, red), striped(green, green, green, green)
+        corners = ((1, 1), (78, 1), (1, 58), (78, 58), (40, 30))
+        cut = thumbnail.corner_to_corner(first, second)
+        self.assertEqual((cut.size(), cut.format()), (first.size(), first.format()))
+        self.assertEqual(at(cut, corners[0], corners[3], (76, 0), (0, 56), (79, 3), (4, 59)), [red, green, red, red, green, green])
+        self.assertEqual(at(thumbnail.corner_to_corner(first, second, 0.3), *corners), [red, green, green, green, green])
+        self.assertEqual(at(thumbnail.corner_to_corner(first, second, 0.7), *corners), [red, red, red, green, red])
+        other = thumbnail.corner_to_corner(first, second, 0.3, True)
+        self.assertEqual(at(other, *corners), [green, green, red, green, green])
+        self.assertEqual(at(thumbnail.corner_to_corner(first, second, 0.7, True), *corners), [red, green, red, red, red])
+        # a clip that is see-through stays so
+        clear = QImage(80, 60, QImage.Format.Format_ARGB32)
+        clear.fill(0)
+        see = thumbnail.corner_to_corner(clear, second.convertToFormat(QImage.Format.Format_ARGB32))
+        self.assertEqual((see.pixelColor(1, 1).alpha(), see.pixelColor(78, 58).alpha()), (0, 255))
+
+    def test_a_thumbnail_with_two_images(self):
+        ui = self.open_item(self.clip("fox.mp4"))
+        self.tick_thumbnail(True)
+        shown = []
+
+        def shows(window):
+            box = window.ui
+            return [name for name in ("layoutPicker", "framePicker", "partPicker", "secondPicker", "secondPartPicker", "cutPicker")
+                    if not getattr(box, name).isHidden()]
+
+        def use(window):
+            box = window.ui
+            ready = box.continueButton.isEnabled
+            self.assertEqual(shows(window), ["layoutPicker", "framePicker"])
+            self.assertIsNone(window.frames[1])  # not taken before it is needed
+            box.layoutCombo.setCurrentText("Half and half")
+            self.assertFalse(ready())  # the second image isn't there yet
+            self.assertEqual(shows(window), ["layoutPicker", "framePicker", "partPicker", "secondPicker", "secondPartPicker"])
+            self.assertEqual((box.frameLabel.text(), box.secondLabel.text()), ("Left image", "Right image"))
+            box.frameSlider.setValue(1)
+            box.secondSlider.setValue(8)
+            self.wait(ready)
+            one, two = (frame[1] for frame in window.frames)
+            self.assertNotEqual(one, two)
+            box.partSlider.setValue(0)
+            box.secondPartSlider.setValue(100)
+            self.assertEqual(window.image, thumbnail.half_and_half(one, two, 0, 1))
+            self.assertEqual((box.partValue.text(), box.secondPartValue.text(), box.cutValue.text()), ("0%", "100%", "Middle"))
+            box.layoutCombo.setCurrentText("Corner to corner")
+            self.assertTrue(ready())  # both frames are there already
+            self.assertEqual(shows(window), ["layoutPicker", "framePicker", "secondPicker", "cutPicker"])
+            self.assertEqual(window.image, thumbnail.corner_to_corner(one, two))
+            box.cutSlider.setValue(60)
+            box.cornersButton.click()
+            self.assertEqual(window.image, thumbnail.corner_to_corner(one, two, 0.6, True))
+            self.assertEqual((box.frameLabel.text(), box.secondLabel.text()), ("Bottom left image", "Top right image"))
+            shown.append(window.image)
+            return True
+        # it belongs to Kexvyn's window, also when something small is active that goes away meanwhile
+        small = QWidget()
+        with patch.object(QApplication, "activeWindow", lambda *_args: small):
+            opened = self.thumb_window(lambda window: self.assertIs(window.ui.parent(), self.window.ui) or use(window))
+            self.share(ui.galleryShareButton)
+        self.assertEqual(len(opened), 1)
+        self.wait_for_picture("fox_share_thumbnail.png")
+        saved = QImage(str(self.out / "fox_share_thumbnail.png"))
+        self.assertEqual(saved.size().toTuple(), (160, 120))
+        self.assertEqual(saved.convertToFormat(shown[0].format()), shown[0])
+        self.check_clean(self.out / "fox_share_thumbnail.png")
+        # the layout is remembered, also after a restart, and a picture has no use for it
+        self.window.save_state()
+        kept, self.window.share.thumbnail_layout = self.window.share.thumbnail_layout, {}
+        self.window.restore_state()
+        self.assertEqual(self.window.share.thumbnail_layout, kept)
+        self.assertEqual(kept, {"layout": "corner", "other_corners": True, "part": 0, "second_part": 100, "cut": 60})
+
+        def look(window):
+            self.assertEqual((window.ui.layoutCombo.currentText(), window.ui.cutSlider.value(), window.other_corners),
+                             ("Corner to corner", 60, True))
+            self.assertLess(window.ui.frameSlider.value(), window.ui.secondSlider.value())
+            self.assertTrue(window.ui.continueButton.isEnabled())
+            return False
+        self.thumb_window(look)
+        self.share(ui.galleryShareButton)
+        window = thumbnail.ThumbnailWindow(self.window.ui, self.png("cat.png"), layout=kept)
+        self.assertEqual((shows(window), window.image.size()), ([], QImage(str(self.dir / "cat.png")).size()))
+        self.assertTrue(window.ui.continueButton.isEnabled())
+        window.restore_layout({"layout": "round", "cut": 500, "part": "x", "other_corners": 1})
+        self.assertEqual(window.save_layout(), dict(kept, cut=90, other_corners=False))
+        with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Rejected):
+            self.assertIsNone(window.ask())
 
     def test_the_thumbnails_text_is_dragged_and_saved_where_it_shows(self):
         window = thumbnail.ThumbnailWindow(self.window.ui, self.png("fox.png"))

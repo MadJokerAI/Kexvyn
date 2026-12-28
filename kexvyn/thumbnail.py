@@ -1,15 +1,17 @@
 """A thumbnail picture to share together with a clip or picture: the window that makes it, and saving it.
 
 The window opens from the Gallery's Share menu when "With a thumbnail" is ticked (share.py). For a clip, a slider chooses
-the frame. Text can be put on it, with the settings of text_controls.py. The thumbnail has the same width and height as the clip or picture, and never holds a prompt or workflow.
+the frame, and it can show two frames: half and half, or cut from corner to corner. Text can be put on it, with the
+settings of text_controls.py. The thumbnail has the same width and height as the clip or picture, and never holds a
+prompt or workflow.
 """
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QTimer
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QObject, QPointF, QRect, QTimer
+from PySide6.QtGui import QBrush, QImage, QPainter, QPainterPath, QPolygonF
 from PySide6.QtWidgets import QDialog
 
 from . import images, video
@@ -21,6 +23,7 @@ from .text_controls import TextControls
 from .widgets import load_ui
 
 KINDS = {"PNG": ".png", "JPEG": ".jpg"}
+LAYOUTS = ("one", "half", "corner")  # in the order of the dropdown
 LAST = 0.1  # seconds: the slider stops this long before the end, where there may be no frame
 
 
@@ -51,6 +54,43 @@ def without_notes(image):
     painter.drawImage(0, 0, image)
     painter.end()
     return clean
+
+
+def half_and_half(left, right, left_part=0.5, right_part=0.5):
+    """Two frames of the same size side by side, with a straight cut. Each fills half the picture, so only half of it
+    fits: left_part and right_part say which, from 0 (its left side) to 1 (its right side)."""
+    w, h = left.width(), left.height()
+    middle = w // 2
+    image = left.copy()
+    painter = QPainter(image)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+    painter.drawImage(0, 0, left, round((w - middle) * left_part), 0, middle, h)
+    painter.drawImage(middle, 0, right, round(middle * right_part), 0, w - middle, h)
+    painter.end()
+    return image
+
+
+def corner_to_corner(first, second, cut=0.5, other_corners=False):
+    """Two frames of the same size with a slanting cut between them. first is at the top left and second at the bottom
+    right; with other_corners, first is at the bottom left and second at the top right. At 0.5 the cut goes exactly from
+    corner to corner; less gives the first image less room, more gives it more."""
+    w, h = first.width(), first.height()
+    # the first image's part is a triangle in its corner; what is outside the picture doesn't matter
+    wide, tall = 2 * cut * w, 2 * cut * h
+    corner, up = (h, -1) if other_corners else (0, 1)
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(0, corner), QPointF(wide, corner), QPointF(0, corner + up * tall)]))
+    path.closeSubpath()
+    image = second.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    # first cut the triangle out, then add the first image there: that keeps see-through clips right
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+    painter.fillPath(path, QBrush("black"))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+    painter.fillPath(path, QBrush(first))
+    painter.end()
+    return image.convertToFormat(first.format())
 
 
 def with_text(image, settings):
@@ -90,10 +130,10 @@ def save(image, path, kind):
 
 
 class ThumbnailWindow(QObject):
-    """ask() shows the window and gives (picture, "PNG" or "JPEG", the text settings to remember), or None when it is
-    cancelled."""
+    """ask() shows the window and gives (picture, "PNG" or "JPEG", the text settings and the layout to remember), or None
+    when it is cancelled."""
 
-    def __init__(self, parent, path, kind="PNG", text=None):
+    def __init__(self, parent, path, kind="PNG", text=None, layout=None):
         super().__init__()
         self.ui = ui = load_ui("thumbnail.ui", parent)
         self.path, self.clip = str(path), is_video(path)
@@ -105,7 +145,17 @@ class ThumbnailWindow(QObject):
         self.timer.timeout.connect(self.take_frame)
         ui.kindCombo.addItems(list(KINDS))
         ui.kindCombo.setCurrentText(kind)
-        ui.framePicker.setVisible(self.clip)
+        self.facts = None  # what video.probe() says about the clip
+        self.frames = [None, None]  # the two images, each as (the slider's value, the frame); the second only when it is used
+        self.frame_sliders = (ui.frameSlider, ui.secondSlider)
+        self.layout_sliders = {"part": ui.partSlider, "second_part": ui.secondPartSlider, "cut": ui.cutSlider}
+        self.other_corners = False  # Corner to corner: from the top left to the bottom right
+        self.restore_layout(layout or {})
+        ui.layoutCombo.currentIndexChanged.connect(self.arrange)
+        for slider in self.layout_sliders.values():
+            slider.valueChanged.connect(self.arrange)
+        ui.cornersButton.clicked.connect(self.switch_corners)
+        self.arrange()
         self.text = TextControls(ui, self)
         self.text.changed.connect(lambda: ui.preview.set_settings(self.text.settings(), QImage()))
         self.text.restore(text or {})
@@ -123,9 +173,11 @@ class ThumbnailWindow(QObject):
             size, seconds = (self.facts["width"], self.facts["height"]), self.facts["duration"]
             ui.preview.set_video(size, "Loading")
             ui.sizeLabel.setText(f"{size[0]} × {size[1]}, the same as the clip")
-            ui.frameSlider.setRange(0, int(max(0.0, seconds - LAST) * 10))  # tenths of a second
-            ui.frameSlider.setValue(round(default_times(seconds)[1] * 10))
-            ui.frameSlider.valueChanged.connect(self.moved)
+            early, middle, late = default_times(seconds)
+            for slider, at in zip(self.frame_sliders, (middle if self.layout() == "one" else early, late)):
+                slider.setRange(0, int(max(0.0, seconds - LAST) * 10))  # tenths of a second
+                slider.setValue(round(at * 10))
+                slider.valueChanged.connect(self.moved)
             self.show_time()
             self.take_frame()
         else:
@@ -133,8 +185,60 @@ class ThumbnailWindow(QObject):
             if not self.image.isNull():
                 ui.sizeLabel.setText(f"{self.image.width()} × {self.image.height()}, the same as the picture")
 
+    # ----- one image or two
+    def layout(self):
+        return LAYOUTS[max(0, self.ui.layoutCombo.currentIndex())] if self.clip else "one"
+
+    def restore_layout(self, data):
+        """Anything that can't be used is left as it is."""
+        if data.get("layout") in LAYOUTS:
+            self.ui.layoutCombo.setCurrentIndex(LAYOUTS.index(data["layout"]))
+        for name, slider in self.layout_sliders.items():
+            if type(data.get(name)) is int:
+                slider.setValue(max(slider.minimum(), min(slider.maximum(), data[name])))
+        self.other_corners = data.get("other_corners") is True
+
+    def save_layout(self):
+        return {"layout": LAYOUTS[max(0, self.ui.layoutCombo.currentIndex())], "other_corners": self.other_corners,
+                **{name: slider.value() for name, slider in self.layout_sliders.items()}}
+
+    def switch_corners(self):
+        self.other_corners = not self.other_corners
+        self.arrange()
+
+    def arrange(self):
+        """Show the sliders this layout uses, and the picture with them."""
+        ui, layout = self.ui, self.layout()
+        ui.layoutPicker.setVisible(self.clip)
+        ui.framePicker.setVisible(self.clip)
+        ui.secondPicker.setVisible(layout != "one")
+        ui.partPicker.setVisible(layout == "half")
+        ui.secondPartPicker.setVisible(layout == "half")
+        ui.cutPicker.setVisible(layout == "corner")
+        first, second = {"one": ("Frame", ""), "half": ("Left image", "Right image"),
+                         "corner": ("Bottom left image", "Top right image") if self.other_corners else
+                                   ("Top left image", "Bottom right image")}[layout]
+        ui.frameLabel.setText(first)
+        ui.secondLabel.setText(second)
+        for slider, value in ((ui.partSlider, ui.partValue), (ui.secondPartSlider, ui.secondPartValue), (ui.cutSlider, ui.cutValue)):
+            value.setText("Middle" if slider.value() == 50 else f"{slider.value()}%")
+        self.show_result()
+        if self.missing() is not None:
+            self.timer.start()
+
+    # ----- the frames, taken in the background
+    def missing(self):
+        """Which image still needs its frame: 0 or 1, or None when all are there."""
+        if self.facts is None:
+            return None
+        for index in range(1 if self.layout() == "one" else 2):
+            if self.frames[index] is None or self.frames[index][0] != self.frame_sliders[index].value():
+                return index
+        return None
+
     def show_time(self):
         self.ui.frameClock.setText(clock(self.ui.frameSlider.value() / 10))
+        self.ui.secondClock.setText(clock(self.ui.secondSlider.value() / 10))
 
     def moved(self):
         self.show_time()
@@ -142,10 +246,12 @@ class ThumbnailWindow(QObject):
         self.timer.start()
 
     def take_frame(self):
-        if self.task is not None:
+        index = self.missing()
+        if self.task is not None or index is None:
             return  # frame_taken() takes the next one
-        at = self.ui.frameSlider.value()
-        self.task = Task(lambda: (at, without_notes(frame_of(self.path, at / 10, self.facts, self.temp.name))), self)
+        at = self.frame_sliders[index].value()
+        self.task = Task(lambda: without_notes(frame_of(self.path, at / 10, self.facts, self.temp.name)), self)
+        self.task.index, self.task.at = index, at
         self.task.done.connect(self.frame_taken)
         self.task.start()
 
@@ -154,11 +260,25 @@ class ThumbnailWindow(QObject):
             return
         task.wait()
         self.task = None
-        at, image = task.result or (self.ui.frameSlider.value(), QImage())
-        if at != self.ui.frameSlider.value():  # moved again meanwhile
-            if not self.timer.isActive():
-                self.take_frame()
+        self.frames[task.index] = (task.at, task.result or QImage())
+        self.show_result()
+        if not self.timer.isActive():
+            self.take_frame()  # the other image's, or this one's when the slider moved again meanwhile
+
+    def show_result(self):
+        """The picture from the frames that are there."""
+        if self.facts is None:
             return
+        first, second = (frame[1] if frame else None for frame in self.frames)
+        if first is None:
+            return  # still loading
+        ui, layout = self.ui, self.layout()
+        if layout == "one" or second is None or first.isNull() or second.isNull():
+            image = first if layout == "one" or second is None else QImage()
+        elif layout == "half":
+            image = half_and_half(first, second, ui.partSlider.value() / 100, ui.secondPartSlider.value() / 100)
+        else:
+            image = corner_to_corner(first, second, ui.cutSlider.value() / 100, self.other_corners)
         self.show_picture(image)
 
     def show_picture(self, image):
@@ -166,11 +286,12 @@ class ThumbnailWindow(QObject):
         size = (image.width(), image.height()) if not image.isNull() else self.ui.preview.video_size
         self.ui.preview.set_video(size, "No picture could be read here")
         self.ui.preview.set_frame(image)
-        self.ui.continueButton.setEnabled(not image.isNull())
+        self.ui.continueButton.setEnabled(not image.isNull() and self.missing() is None)
 
     def ask(self):
         accepted = self.ui.exec() == QDialog.DialogCode.Accepted
-        answer = (with_text(self.image, self.text.settings()), self.ui.kindCombo.currentText(), self.text.save())
+        answer = (with_text(self.image, self.text.settings()), self.ui.kindCombo.currentText(), self.text.save(),
+                  self.save_layout())
         self.open = False
         self.timer.stop()
         if self.task is not None:
