@@ -1187,6 +1187,44 @@ class AppTest(unittest.TestCase):
             self.assertGreater(top.red(), top.green() + 100)
             self.assertGreater(bottom.green(), bottom.red() + 100)
 
+    def test_the_logo_and_the_text_turn_around_their_middle(self):
+        picture = self.dir / "sky.png"
+        blue = QImage(640, 360, QImage.Format.Format_RGB32)
+        blue.fill(QColor("#0000ff"))
+        blue.save(str(picture))
+        ui, preview = self.ui, self.ui.preview
+        for page, file in (("video", self.clip(size="640x360")), ("image", picture)):
+            self.click(ui.videoPageButton if page == "video" else ui.imagesPageButton)
+            self.add(file)
+            self.add_logo()
+            ui.useTextCheck.setChecked(True)
+            ui.captionEdit.setPlainText("Hi")
+            wait_for(lambda: not preview.frame.isNull() and preview.video_size == (640, 360))
+            for name, slider in (("logo", ui.angleSlider), ("text", ui.textAngleSlider)):
+                for where in ("tl", "br", "c", (0.3, 0.4)):
+                    self.window.motions[name].set_place("start", where)
+                    slider.setValue(0)
+                    x, y, w, h = preview.layers()[name].box()
+                    for angle in (-180, -90, -35, 20, 90, 145):
+                        slider.setValue(angle)
+                        x2, y2, w2, h2 = preview.layers()[name].box()
+                        for a, b in ((x + w / 2, x2 + w2 / 2), (y + h / 2, y2 + h2 / 2)):
+                            self.assertAlmostEqual(a, b, delta=1, msg=(page, name, where, angle))
+                slider.setValue(0)
+        # a logo close to the corner that hangs outside once it is turned: the saved picture is as the preview
+        ui.useTextCheck.setChecked(False)
+        ui.marginSlider.setValue(0)
+        self.window.motions["logo"].set_place("start", "tl")
+        ui.angleSlider.setValue(90)
+        x, y, w, h = preview.layers()["logo"].box()
+        self.assertLess(y, 0)
+        self.export()
+        self.assertEqual(self.boxes, [])
+        saved = QImage(str(next(path for path in self.dir.rglob("sky_*.png"))))
+        self.assertEqual((saved.width(), saved.height()), (640, 360))
+        for a, b in zip(self.red_box(saved), (x, 0, x + w, y + h)):
+            self.assertAlmostEqual(a, b, delta=2, msg=(self.red_box(saved), (x, y, w, h)))
+
     def drag_preview(self, start, end):
         preview = self.ui.preview
         left = Qt.MouseButton.LeftButton

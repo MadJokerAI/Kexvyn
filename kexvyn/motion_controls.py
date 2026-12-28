@@ -53,7 +53,7 @@ class MotionControls(QObject):
 
     def motion(self):
         return Motion(position=self.places["start"], end=self.places["end"], appear=self.places["appear"],
-                      finish=self.places["finish"], area=self.area, angle=self.angle.value(),
+                      finish=self.places["finish"], area=self.area, angle=self.angle.value(), middle=True,
                       move=self.moves[self.move_combo.currentIndex()] if self.moves else "Still")
 
     def set_move(self, move):

@@ -425,6 +425,9 @@ class Layer:
             x, y = round(place[0] * vw), round(place[1] * vh)
         x, y, w, h = x + round((w - turned_w) / 2), y + round((h - turned_h) / 2), turned_w, turned_h  # the same middle
         out_x, out_y = int(vw * self.overhang), int(vh * self.overhang)
+        if self.motion.middle:  # what turning adds may hang outside too, or the edge would push the middle away
+            out_x += max(0, round((turned_w - self.w) / 2))
+            out_y += max(0, round((turned_h - self.h) / 2))
         return max(-out_x, min(x, vw - w + out_x)), max(-out_y, min(y, vh - h + out_y)), w, h
 
     def place_of(self, x, y):
@@ -502,7 +505,7 @@ class Layer:
 def logo_layer(s, vw, vh):
     w = max(4, round(vw * s.size_pct / 100))
     h = max(2, round(s.logo_dims[1] * w / s.logo_dims[0]))
-    return Layer(vw, vh, w, h, s.motion, round(vw * s.margin_pct / 100), overhang=0.22 if s.motion.middle else 0.0)
+    return Layer(vw, vh, w, h, s.motion, round(vw * s.margin_pct / 100))
 
 
 def text_layer(s, vw, vh):
