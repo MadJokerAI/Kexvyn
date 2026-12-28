@@ -973,8 +973,8 @@ class PreviewWidget(QFrame):
         elif what == "area":
             self.areaDragged.emit(name, clamp_area((*fraction(pos - anchor), *layer.motion.area[2:])))
         else:
-            x, y, _w, _h = layer.box(fraction(pos - anchor))  # keeps it within its limits
-            self.placeDragged.emit(name, what, (x / layer.vw, y / layer.vh))
+            x, y, _w, _h = layer.box(layer.place_of(*fraction(pos - anchor)))  # keeps it within its limits
+            self.placeDragged.emit(name, what, layer.place_of(x / layer.vw, y / layer.vh))
 
     def mouseReleaseEvent(self, event):
         self.drag = None

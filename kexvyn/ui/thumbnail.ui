@@ -1286,7 +1286,11 @@ QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</st
                   <widget class="QComboBox" name="textShapeCombo">
                    <property name="minimumSize"><size><width>90</width><height>24</height></size></property>
                    <property name="maximumSize"><size><width>16777215</width><height>24</height></size></property>
-                   <property name="toolTip"><string>Bend: an arch or a smile. Wave: the text rides waves. 3D: the letters stand out with depth</string></property>
+                   <property name="toolTip"><string>Disabled: straight text. Bend: an arch or a smile. Wave: the text rides waves. 3D: the letters stand out with depth</string></property>
+                   <property name="currentIndex"><number>1</number></property>
+                   <item>
+                    <property name="text"><string>Disabled</string></property>
+                   </item>
                    <item>
                     <property name="text"><string>Bend</string></property>
                    </item>

@@ -41,6 +41,8 @@ class Motion:
     finish: str | tuple = "tr"
     area: tuple = (0.0, 0.0, 1.0, 1.0)  # x, y, width, height that Bounce stays in, as fractions
     angle: int = 0  # degrees, clockwise
+    middle: bool = False  # True: it turns around its middle, and the place is where it is before it is turned. So it can
+    # hang outside the edge. False: the place is for the turned picture, which moves to keep its distance from the edge
 
     def uses_edge_distance(self):
         """True when the distance from the edge moves something: only a place on one of the
@@ -412,7 +414,8 @@ class Layer:
         """x, y, width, height of the turned picture in video pixels."""
         vw, vh = self.vw, self.vh
         place = self.motion.position if place is None else place
-        w, h = rotated_size(self.w, self.h, self.motion.angle)
+        turned_w, turned_h = rotated_size(self.w, self.h, self.motion.angle)
+        w, h = (self.w, self.h) if self.motion.middle else (turned_w, turned_h)
         if isinstance(place, str):
             m = self.margin
             code = "mc" if place == "c" else place
@@ -420,8 +423,16 @@ class Layer:
             y = {"t": m, "m": (vh - h) // 2, "b": vh - h - m}[code[0]]
         else:
             x, y = round(place[0] * vw), round(place[1] * vh)
+        x, y, w, h = x + round((w - turned_w) / 2), y + round((h - turned_h) / 2), turned_w, turned_h  # the same middle
         out_x, out_y = int(vw * self.overhang), int(vh * self.overhang)
         return max(-out_x, min(x, vw - w + out_x)), max(-out_y, min(y, vh - h + out_y)), w, h
+
+    def place_of(self, x, y):
+        """The place that puts the turned picture's top left corner here. All are fractions of the video."""
+        if not self.motion.middle:
+            return x, y
+        w, h = rotated_size(self.w, self.h, self.motion.angle)
+        return x + (w - self.w) / 2 / self.vw, y + (h - self.h) / 2 / self.vh
 
     def drift_reach(self):
         """How far Drift goes from its place, in pixels: sideways and up/down."""
@@ -491,7 +502,7 @@ class Layer:
 def logo_layer(s, vw, vh):
     w = max(4, round(vw * s.size_pct / 100))
     h = max(2, round(s.logo_dims[1] * w / s.logo_dims[0]))
-    return Layer(vw, vh, w, h, s.motion, round(vw * s.margin_pct / 100))
+    return Layer(vw, vh, w, h, s.motion, round(vw * s.margin_pct / 100), overhang=0.22 if s.motion.middle else 0.0)
 
 
 def text_layer(s, vw, vh):

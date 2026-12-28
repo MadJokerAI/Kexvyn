@@ -94,7 +94,7 @@ class LogoControls(QObject):
         return {"use_logo": ui.useLogoCheck.isChecked() and not self.logo.isNull(),
                 "logo_dims": (self.logo.width(), self.logo.height()), "size_pct": ui.logoSizeSlider.value(),
                 "margin_pct": ui.logoMarginSlider.value() / 10, "opacity": ui.logoOpacitySlider.value(),
-                "motion": Motion(position=self.position, angle=ui.logoAngleSlider.value())}
+                "motion": Motion(position=self.position, angle=ui.logoAngleSlider.value(), middle=True)}
 
     def show_slots(self):
         """Use the logo in the chosen slot, and draw the slots."""

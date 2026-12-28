@@ -909,6 +909,67 @@ class ShareButtonsTest(ShareTest):
                          [True, True, False, False, False])
         self.assertIs(thumbnail.with_layers(plain, settings, QImage()), plain)
 
+    def test_the_thumbnails_logo_and_text_turn_around_their_middle(self):
+        logo = self.dir / "logo.png"
+        self.picture("logo.png")
+        window = thumbnail.ThumbnailWindow(self.window.ui, self.png("fox.png"), slots=[str(logo), "", "", "", ""],
+                                           text={"use_text": True, "caption": "Hi", "text_size": 40, "text_box_size": 20},
+                                           logo={"use_logo": True, "size": 30})
+        ui, preview = window.ui, window.ui.preview
+
+        def middle(name):
+            layer = preview.layers()[name]
+            x, y, w, h = layer.box()
+            return x + w / 2, y + h / 2
+        for name, slider, controls in (("logo", ui.logoAngleSlider, window.logo), ("text", ui.textAngleSlider, window.text)):
+            for where in ("tl", "br", "c", (0.3, 0.4)):
+                controls.set_position(where)
+                slider.setValue(0)
+                x, y = middle(name)
+                for angle in range(-180, 181, 15):
+                    slider.setValue(angle)
+                    now = middle(name)
+                    self.assertAlmostEqual(now[0], x, delta=1, msg=(name, where, angle))
+                    self.assertAlmostEqual(now[1], y, delta=1, msg=(name, where, angle))
+            # dragged while it is turned: it follows the mouse, and doesn't jump
+            slider.setValue(40)
+            ui.show()
+            start = preview.places(name)["start"].center()
+            preview.set_active(name)
+            QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start.toPoint())
+            for step in (QPointF(0, 0), QPointF(20, 15)):
+                spot = QPointF(start.toPoint()) + step
+                QApplication.sendEvent(preview, QMouseEvent(QMouseEvent.Type.MouseMove, spot, preview.mapToGlobal(spot), Qt.MouseButton.NoButton,
+                                                            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+                found = preview.places(name)["start"].center() - start - step
+                self.assertLessEqual(max(abs(found.x()), abs(found.y())), 2 * preview.scale(), (name, step))  # rounding
+            QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=start.toPoint())
+        # the Logo and Text tabs place the turned picture, as before
+        layer = video.Layer(200, 100, 40, 10, video.Motion(position="tl", angle=90), 6)
+        self.assertEqual((layer.box(), layer.place_of(0.1, 0.2)), ((6, 6, 10, 40), (0.1, 0.2)))
+        with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Rejected):
+            self.assertIsNone(window.ask())
+
+    def test_the_thumbnails_text_without_a_shape(self):
+        window = thumbnail.ThumbnailWindow(self.window.ui, self.png("fox.png"), text={"use_text": True, "caption": "Hi", "text_bend": 60})
+        ui, combo = window.ui, window.ui.textShapeCombo
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ["Disabled", "Bend", "Wave", "3D"])
+        self.assertEqual((combo.currentText(), window.text.settings().text.bend), ("Bend", 60))
+        bent = thumbnail.with_layers(window.image, window.layers())
+        combo.setCurrentText("Disabled")
+        self.assertEqual((window.text.settings().text.bend, ui.textBendSlider.isEnabled(), ui.textBendValue.text()), (0, False, "Off"))
+        self.assertNotEqual(thumbnail.with_layers(window.image, window.layers()), bent)
+        kept = window.text.save()
+        self.assertEqual((kept["text_shape"], kept["text_bend"]), ("none", 60))
+        for name, shape in (("Wave", "wave"), ("3D", "3d"), ("Bend", "bend")):  # its strength comes back
+            combo.setCurrentText(name)
+            text = window.text.settings().text
+            self.assertEqual((text.shape, text.bend, ui.textBendSlider.isEnabled()), (shape, 60, True))
+        window.text.restore(kept)
+        self.assertEqual(combo.currentText(), "Disabled")
+        with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Rejected):
+            self.assertIsNone(window.ask())
+
     def test_the_thumbnails_text_is_dragged_and_saved_where_it_shows(self):
         window = thumbnail.ThumbnailWindow(self.window.ui, self.png("fox.png"))
         ui, preview = window.ui, window.ui.preview

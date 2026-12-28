@@ -70,6 +70,9 @@ def kept_position(where, now):
     return now
 
 
+SHAPE_CHOICES = ("none", *SHAPES)  # in the order of the dropdown. "none" is Disabled: straight text
+
+
 class TextControls(QObject):
     """Finds its widgets by name in the window: they are called the same as on the Text tab."""
 
@@ -112,9 +115,12 @@ class TextControls(QObject):
             self.colors[key] = color.name()
             self.refresh()
 
+    def shape(self):
+        return SHAPE_CHOICES[max(0, self.ui.textShapeCombo.currentIndex())]
+
     def settings(self):
         """As the video settings, which the preview and the drawing understand."""
-        ui = self.ui
+        ui, shape = self.ui, self.shape()
         return Settings(
             use_logo=False, use_text=ui.useTextCheck.isChecked(),
             text=TextStyle(
@@ -122,10 +128,10 @@ class TextControls(QObject):
                 size_pct=ui.textSizeSlider.value() / 10, box_pct=ui.textBoxSizeSlider.value(),
                 color=self.colors["text_color"], box_color=self.colors["box_color"],
                 opacity=ui.textOpacitySlider.value(), box_opacity=ui.boxOpacitySlider.value(),
-                padding_pct=ui.textPaddingSlider.value(), bend=ui.textBendSlider.value(),
-                shape=SHAPES[max(0, ui.textShapeCombo.currentIndex())]),
+                padding_pct=ui.textPaddingSlider.value(), bend=0 if shape == "none" else ui.textBendSlider.value(),
+                shape="bend" if shape == "none" else shape),
             text_margin_pct=ui.textMarginSlider.value() / 10,
-            text_motion=Motion(position=self.position, angle=ui.textAngleSlider.value()))
+            text_motion=Motion(position=self.position, angle=ui.textAngleSlider.value(), middle=True))
 
     def refresh(self):
         """Make the window match the settings."""
@@ -140,6 +146,9 @@ class TextControls(QObject):
         show_values(ui, s.text, s.text_margin_pct)
         for label in (ui.textSizeValue, ui.textBoxSizeValue, ui.textPaddingValue):  # two sliders share a row here, so there
             label.setText(label.text().split(" of ")[0])  # is no room for "of height": the sliders' hints say it
+        if self.shape() == "none":  # its strength is kept for when a shape is chosen again
+            ui.textBendSlider.setEnabled(False)
+            ui.textBendValue.setText("Off")
         ui.textAngleValue.setText(f"{s.text_motion.angle}°")
         self.changed.emit()
 
@@ -148,7 +157,7 @@ class TextControls(QObject):
         ui = self.ui
         return {"use_text": ui.useTextCheck.isChecked(), "caption": ui.captionEdit.toPlainText(),
                 "text_font": ui.textFontCombo.currentFont().family(),
-                "text_shape": SHAPES[max(0, ui.textShapeCombo.currentIndex())], "text_position": self.position,
+                "text_shape": self.shape(), "text_position": self.position,
                 **self.colors, **{name: slider.value() for name, slider in self.sliders.items()}}
 
     def restore(self, data):
@@ -161,8 +170,8 @@ class TextControls(QObject):
         ui.captionEdit.setPlainText(text("caption"))
         if text("text_font") and QFontDatabase.hasFamily(text("text_font")):
             ui.textFontCombo.setCurrentFont(QFont(text("text_font")))
-        if text("text_shape") in SHAPES:
-            ui.textShapeCombo.setCurrentIndex(SHAPES.index(text("text_shape")))
+        if text("text_shape") in SHAPE_CHOICES:
+            ui.textShapeCombo.setCurrentIndex(SHAPE_CHOICES.index(text("text_shape")))
         for key in self.colors:
             if re.fullmatch("#[0-9a-f]{6}", text(key)):
                 self.colors[key] = text(key)
