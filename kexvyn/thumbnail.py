@@ -5,21 +5,23 @@ the frame, and it can show two frames: half and half, or cut from corner to corn
 settings of text_controls.py. The thumbnail has the same width and height as the clip or picture, and never holds a
 prompt or workflow.
 """
+import math
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QRect, QTimer
-from PySide6.QtGui import QBrush, QImage, QPainter, QPainterPath, QPolygonF
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import QColorDialog, QDialog
 
 from . import images, video
 from .color import LUMA
 from .gallery import default_times, is_video
 from .gallery_page import Task, clock
 from .text import render
-from .text_controls import TextControls
+from .text_controls import TextControls, show_color
 from .widgets import load_ui
 
 KINDS = {"PNG": ".png", "JPEG": ".jpg"}
@@ -56,9 +58,10 @@ def without_notes(image):
     return clean
 
 
-def half_and_half(left, right, left_part=0.5, right_part=0.5):
+def half_and_half(left, right, left_part=0.5, right_part=0.5, line=("#ffffff", 0)):
     """Two frames of the same size side by side, with a straight cut. Each fills half the picture, so only half of it
-    fits: left_part and right_part say which, from 0 (its left side) to 1 (its right side)."""
+    fits: left_part and right_part say which, from 0 (its left side) to 1 (its right side).
+    line: color and width, for draw_line()."""
     w, h = left.width(), left.height()
     middle = w // 2
     image = left.copy()
@@ -67,30 +70,63 @@ def half_and_half(left, right, left_part=0.5, right_part=0.5):
     painter.drawImage(0, 0, left, round((w - middle) * left_part), 0, middle, h)
     painter.drawImage(middle, 0, right, round(middle * right_part), 0, w - middle, h)
     painter.end()
+    draw_line(image, QPointF(middle, 0), QPointF(middle, h), *line)
     return image
 
 
-def corner_to_corner(first, second, cut=0.5, other_corners=False):
+def cut_direction(w, h, other_corners=False, angle=0):
+    """Which way the second image lies from the cut, as (x, y) of length 1. Without an angle the cut goes from corner to
+    corner; angle turns it, in degrees clockwise."""
+    turned = math.degrees(math.atan2(-w if other_corners else w, h)) + angle
+    straight = round(turned / 90) * 90
+    if abs(turned - straight) <= 0.5:  # the slider goes in whole degrees, and would just miss upright and level
+        turned = straight
+    return math.cos(math.radians(turned)), math.sin(math.radians(turned))
+
+
+def side_names(x, y):
+    """What the two images are called, for a cut_direction()."""
+    def name(x, y):
+        words = ("bottom" if y > 0.001 else "top" if y < -0.001 else "", "right" if x > 0.001 else "left" if x < -0.001 else "")
+        return f"{' '.join(word for word in words if word).capitalize()} image"
+    return name(-x, -y), name(x, y)
+
+
+def corner_to_corner(first, second, cut=0.5, other_corners=False, angle=0, line=("#ffffff", 0)):
     """Two frames of the same size with a slanting cut between them. first is at the top left and second at the bottom
-    right; with other_corners, first is at the bottom left and second at the top right. At 0.5 the cut goes exactly from
-    corner to corner; less gives the first image less room, more gives it more."""
+    right; with other_corners, first is at the bottom left and second at the top right. angle turns the cut. At 0.5 it goes
+    through the middle; less gives the first image less room, more gives it more. line: color and width, for draw_line()."""
     w, h = first.width(), first.height()
-    # the first image's part is a triangle in its corner; what is outside the picture doesn't matter
-    wide, tall = 2 * cut * w, 2 * cut * h
-    corner, up = (h, -1) if other_corners else (0, 1)
+    x, y = cut_direction(w, h, other_corners, angle)
+    reach = (abs(x) * w + abs(y) * h) * (cut - 0.5)  # how far from the middle the cut is: at 0 and 1 in the last corner
+    middle = QPointF(w / 2 + x * reach, h / 2 + y * reach)
+    along, away = QPointF(-y, x) * (w + h), QPointF(x, y) * (w + h)  # far enough to end outside the picture
     path = QPainterPath()
-    path.addPolygon(QPolygonF([QPointF(0, corner), QPointF(wide, corner), QPointF(0, corner + up * tall)]))
+    path.addPolygon(QPolygonF([middle + along, middle - along, middle - along - away, middle + along - away]))
     path.closeSubpath()
     image = second.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    # first cut the triangle out, then add the first image there: that keeps see-through clips right
+    # first cut the first image's side out, then add that image there: this keeps see-through clips right
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
     painter.fillPath(path, QBrush("black"))
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
     painter.fillPath(path, QBrush(first))
     painter.end()
+    draw_line(image, middle + along, middle - along, *line)
     return image.convertToFormat(first.format())
+
+
+def draw_line(image, start, end, color, width):
+    """The line over the cut. width: % of the picture's shorter side, so it looks the same on small and large clips."""
+    if width <= 0:
+        return
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(color), max(1, round(min(image.width(), image.height()) * width / 100)),
+                        Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+    painter.drawLine(start, end)
+    painter.end()
 
 
 def with_text(image, settings):
@@ -148,13 +184,17 @@ class ThumbnailWindow(QObject):
         self.facts = None  # what video.probe() says about the clip
         self.frames = [None, None]  # the two images, each as (the slider's value, the frame); the second only when it is used
         self.frame_sliders = (ui.frameSlider, ui.secondSlider)
-        self.layout_sliders = {"part": ui.partSlider, "second_part": ui.secondPartSlider, "cut": ui.cutSlider}
+        self.layout_sliders = {"part": ui.partSlider, "second_part": ui.secondPartSlider, "cut": ui.cutSlider,
+                               "angle": ui.turnSlider, "line_width": ui.lineSlider}  # the width in tenths of a percent
+        self.line_color = "#ffffff"
         self.other_corners = False  # Corner to corner: from the top left to the bottom right
         self.restore_layout(layout or {})
         ui.layoutCombo.currentIndexChanged.connect(self.arrange)
         for slider in self.layout_sliders.values():
             slider.valueChanged.connect(self.arrange)
         ui.cornersButton.clicked.connect(self.switch_corners)
+        ui.resetTurnButton.clicked.connect(lambda: ui.turnSlider.setValue(0))
+        ui.lineColorButton.clicked.connect(self.pick_line_color)
         self.arrange()
         self.text = TextControls(ui, self)
         self.text.changed.connect(lambda: ui.preview.set_settings(self.text.settings(), QImage()))
@@ -172,6 +212,7 @@ class ThumbnailWindow(QObject):
                 return
             size, seconds = (self.facts["width"], self.facts["height"]), self.facts["duration"]
             ui.preview.set_video(size, "Loading")
+            self.arrange()  # what the two images are called depends on the clip's shape
             ui.sizeLabel.setText(f"{size[0]} × {size[1]}, the same as the clip")
             early, middle, late = default_times(seconds)
             for slider, at in zip(self.frame_sliders, (middle if self.layout() == "one" else early, late)):
@@ -197,14 +238,27 @@ class ThumbnailWindow(QObject):
             if type(data.get(name)) is int:
                 slider.setValue(max(slider.minimum(), min(slider.maximum(), data[name])))
         self.other_corners = data.get("other_corners") is True
+        if isinstance(data.get("line_color"), str) and re.fullmatch("#[0-9a-f]{6}", data["line_color"]):
+            self.line_color = data["line_color"]
 
     def save_layout(self):
         return {"layout": LAYOUTS[max(0, self.ui.layoutCombo.currentIndex())], "other_corners": self.other_corners,
+                "line_color": self.line_color,
                 **{name: slider.value() for name, slider in self.layout_sliders.items()}}
 
     def switch_corners(self):
+        """The cut exactly between the other two corners."""
         self.other_corners = not self.other_corners
+        self.ui.turnSlider.setValue(0)
         self.arrange()
+
+    def pick_line_color(self):
+        color = QColorDialog.getColor(QColor(self.line_color), self.ui, "Line color")
+        if color.isValid():
+            self.line_color = color.name()
+            if self.ui.lineSlider.value() == 0:
+                self.ui.lineSlider.setValue(10)  # or the color would not be seen
+            self.arrange()
 
     def arrange(self):
         """Show the sliders this layout uses, and the picture with them."""
@@ -215,13 +269,17 @@ class ThumbnailWindow(QObject):
         ui.partPicker.setVisible(layout == "half")
         ui.secondPartPicker.setVisible(layout == "half")
         ui.cutPicker.setVisible(layout == "corner")
+        ui.turnPicker.setVisible(layout == "corner")
+        ui.linePicker.setVisible(layout != "one")
         first, second = {"one": ("Frame", ""), "half": ("Left image", "Right image"),
-                         "corner": ("Bottom left image", "Top right image") if self.other_corners else
-                                   ("Top left image", "Bottom right image")}[layout]
+                         "corner": side_names(*cut_direction(*ui.preview.video_size, self.other_corners, ui.turnSlider.value()))}[layout]
         ui.frameLabel.setText(first)
         ui.secondLabel.setText(second)
         for slider, value in ((ui.partSlider, ui.partValue), (ui.secondPartSlider, ui.secondPartValue), (ui.cutSlider, ui.cutValue)):
             value.setText("Middle" if slider.value() == 50 else f"{slider.value()}%")
+        ui.turnValue.setText(f"{ui.turnSlider.value()}°")
+        ui.lineValue.setText(f"{ui.lineSlider.value() / 10:.1f}%" if ui.lineSlider.value() else "No line")
+        show_color(ui.lineColorButton, self.line_color)
         self.show_result()
         if self.missing() is not None:
             self.timer.start()
@@ -273,12 +331,14 @@ class ThumbnailWindow(QObject):
         if first is None:
             return  # still loading
         ui, layout = self.ui, self.layout()
+        line = self.line_color, ui.lineSlider.value() / 10
         if layout == "one" or second is None or first.isNull() or second.isNull():
             image = first if layout == "one" or second is None else QImage()
         elif layout == "half":
-            image = half_and_half(first, second, ui.partSlider.value() / 100, ui.secondPartSlider.value() / 100)
+            image = half_and_half(first, second, ui.partSlider.value() / 100, ui.secondPartSlider.value() / 100, line)
         else:
-            image = corner_to_corner(first, second, ui.cutSlider.value() / 100, self.other_corners)
+            image = corner_to_corner(first, second, ui.cutSlider.value() / 100, self.other_corners,
+                                     ui.turnSlider.value(), line)
         self.show_picture(image)
 
     def show_picture(self, image):

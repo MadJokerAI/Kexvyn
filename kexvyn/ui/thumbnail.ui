@@ -9,6 +9,7 @@
    <string>QScrollArea, QWidget#settingsInside { background: transparent; border: none; }
 QPushButton#continueButton { background: #3b82f6; color: #ffffff; padding: 0px 16px; font-weight: bold; }
 QWidget#textPositionPicker QPushButton { border-radius: 6px; }
+QPushButton#resetTurnButton { padding: 2px 6px; border-radius: 8px; }
 QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</string>
   </property>
   <layout class="QHBoxLayout" name="dialogLayout" stretch="1,0">
@@ -190,16 +191,97 @@ QPushButton#continueButton:disabled { background: #2a2e37; color: #6b7280; }</st
                 <property name="maximum"><number>90</number></property>
                 <property name="value"><number>50</number></property>
                 <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-                <property name="toolTip"><string>Moves the cut between the two images. In the middle it goes exactly from corner to corner</string></property>
+                <property name="toolTip"><string>Moves the cut between the two images. In the middle, without rotation, it goes exactly from corner to corner</string></property>
                 <property name="accessibleName"><string>Cut</string></property>
                </widget>
               </item>
               <item row="2" column="0" colspan="2">
                <widget class="QPushButton" name="cornersButton">
                 <property name="text"><string>Use the other two corners</string></property>
-                <property name="toolTip"><string>Turns the cut the other way</string></property>
+                <property name="toolTip"><string>Puts the cut exactly between the other two corners</string></property>
                 <property name="minimumSize"><size><width>0</width><height>28</height></size></property>
                 <property name="autoDefault"><bool>false</bool></property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="turnPicker">
+             <layout class="QGridLayout" name="turnPickerGrid" columnstretch="0,1,0,0">
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <property name="horizontalSpacing"><number>8</number></property>
+              <property name="verticalSpacing"><number>6</number></property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="turnLabel">
+                <property name="text"><string>Rotation</string></property>
+               </widget>
+              </item>
+              <item row="0" column="2">
+               <widget class="QLabel" name="turnValue">
+                <property name="text"><string/></property>
+                <property name="muted" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item row="0" column="3">
+               <widget class="QPushButton" name="resetTurnButton">
+                <property name="text"><string>Reset</string></property>
+                <property name="toolTip"><string>Back to exactly corner to corner</string></property>
+                <property name="accessibleName"><string>Back to exactly corner to corner</string></property>
+                <property name="minimumSize"><size><width>50</width><height>24</height></size></property>
+                <property name="maximumSize"><size><width>50</width><height>24</height></size></property>
+                <property name="autoDefault"><bool>false</bool></property>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="4">
+               <widget class="QSlider" name="turnSlider">
+                <property name="minimum"><number>-90</number></property>
+                <property name="maximum"><number>90</number></property>
+                <property name="value"><number>0</number></property>
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="toolTip"><string>Turns the cut. It stops exactly at upright and level too</string></property>
+                <property name="accessibleName"><string>Rotation of the cut</string></property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="linePicker">
+             <layout class="QGridLayout" name="linePickerGrid" columnstretch="0,0,1,0">
+              <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+              <property name="horizontalSpacing"><number>8</number></property>
+              <property name="verticalSpacing"><number>6</number></property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="lineLabel">
+                <property name="text"><string>Line</string></property>
+               </widget>
+              </item>
+              <item row="0" column="3">
+               <widget class="QLabel" name="lineValue">
+                <property name="text"><string/></property>
+                <property name="minimumSize"><size><width>46</width><height>0</height></size></property>
+                <property name="muted" stdset="0"><bool>true</bool></property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QPushButton" name="lineColorButton">
+                <property name="text"><string></string></property>
+                <property name="toolTip"><string>Line color</string></property>
+                <property name="accessibleName"><string>Line color</string></property>
+                <property name="minimumSize"><size><width>84</width><height>28</height></size></property>
+                <property name="maximumSize"><size><width>84</width><height>28</height></size></property>
+                <property name="autoDefault"><bool>false</bool></property>
+               </widget>
+              </item>
+              <item row="0" column="2">
+               <widget class="QSlider" name="lineSlider">
+                <property name="minimum"><number>0</number></property>
+                <property name="maximum"><number>50</number></property>
+                <property name="value"><number>0</number></property>
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="toolTip"><string>How wide the line between the images is, as a part of the shorter side. All the way to the left: no line</string></property>
+                <property name="accessibleName"><string>Line width</string></property>
                </widget>
               </item>
              </layout>

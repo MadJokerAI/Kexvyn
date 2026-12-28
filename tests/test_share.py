@@ -680,6 +680,44 @@ class ShareButtonsTest(ShareTest):
         see = thumbnail.corner_to_corner(clear, second.convertToFormat(QImage.Format.Format_ARGB32))
         self.assertEqual((see.pixelColor(1, 1).alpha(), see.pixelColor(78, 58).alpha()), (0, 255))
 
+    def test_the_line_between_two_images(self):
+        def plain(color, w=160, h=90):
+            image = QImage(w, h, QImage.Format.Format_RGB32)
+            image.fill(color)
+            return image
+        red, green, white = "#ff0000", "#00ff00", "#ffffff"
+        first, second = plain(red), plain(green)
+        # upright and level are reached with whole degrees: every row, or every column, is the same
+        across = [thumbnail.corner_to_corner(first, second, angle=angle) for angle in range(-90, 91)]
+        rows = [i - 90 for i, image in enumerate(across) if all(image.copy(0, y, 160, 1) == image.copy(0, 0, 160, 1) for y in (44, 89))]
+        columns = [i - 90 for i, image in enumerate(across) if all(image.copy(x, 0, 1, 90) == image.copy(0, 0, 1, 90) for x in (80, 159))]
+        self.assertEqual((rows, columns), ([-61], [29]))
+        self.assertEqual([across[rows[0] + 90].pixelColor(x, 9).name() for x in (0, 79, 80, 159)], [red, red, green, green])
+        self.assertEqual([across[columns[0] + 90].pixelColor(9, y).name() for y in (0, 44, 45, 89)], [red, red, green, green])
+        # the names follow the turn
+        for other, angle, wanted in ((False, 0, ("Top left image", "Bottom right image")), (True, 0, ("Bottom left image", "Top right image")),
+                                     (False, -61, ("Left image", "Right image")), (False, 29, ("Top image", "Bottom image")),
+                                     (False, 60, ("Top right image", "Bottom left image"))):
+            self.assertEqual(thumbnail.side_names(*thumbnail.cut_direction(160, 90, other, angle)), wanted)
+        # each image's side is where its name says, with the cut in the middle, at every angle
+        for angle, image in zip(range(-90, 91), across):
+            x, y = thumbnail.cut_direction(160, 90, False, angle)
+            self.assertEqual([image.pixelColor(round(80 + s * x * 30), round(45 + s * y * 30)).name() for s in (-1, 1)], [red, green], angle)
+        # the line: 10% of 90 pixels is 9, on both layouts
+        line = (white, 10)
+        upright = thumbnail.corner_to_corner(first, second, angle=-61, line=line)
+        half = thumbnail.half_and_half(first, second, line=line)
+        for image in (upright, half):
+            for y in (0, 89):
+                self.assertEqual([image.pixelColor(x, y).name() for x in (74, 76, 80, 83, 85)], [red, white, white, white, green])
+        slanting = thumbnail.corner_to_corner(first, second, line=line)
+        self.assertEqual([slanting.pixelColor(*spot).name() for spot in ((159, 0), (80, 45), (0, 89), (60, 40), (100, 50))],
+                         [white, white, white, red, green])
+        # the thinnest line is still a pixel, and 0 is none
+        thin = thumbnail.half_and_half(first, second, line=(white, 0.1))
+        self.assertNotEqual(thin, thumbnail.half_and_half(first, second))
+        self.assertEqual(thumbnail.half_and_half(first, second, line=(white, 0)), thumbnail.half_and_half(first, second))
+
     def test_a_thumbnail_with_two_images(self):
         ui = self.open_item(self.clip("fox.mp4"))
         self.tick_thumbnail(True)
@@ -687,7 +725,8 @@ class ShareButtonsTest(ShareTest):
 
         def shows(window):
             box = window.ui
-            return [name for name in ("layoutPicker", "framePicker", "partPicker", "secondPicker", "secondPartPicker", "cutPicker")
+            return [name for name in ("layoutPicker", "framePicker", "partPicker", "secondPicker", "secondPartPicker", "cutPicker",
+                                      "turnPicker", "linePicker")
                     if not getattr(box, name).isHidden()]
 
         def use(window):
@@ -697,7 +736,8 @@ class ShareButtonsTest(ShareTest):
             self.assertIsNone(window.frames[1])  # not taken before it is needed
             box.layoutCombo.setCurrentText("Half and half")
             self.assertFalse(ready())  # the second image isn't there yet
-            self.assertEqual(shows(window), ["layoutPicker", "framePicker", "partPicker", "secondPicker", "secondPartPicker"])
+            self.assertEqual(shows(window), ["layoutPicker", "framePicker", "partPicker", "secondPicker", "secondPartPicker",
+                                             "linePicker"])
             self.assertEqual((box.frameLabel.text(), box.secondLabel.text()), ("Left image", "Right image"))
             box.frameSlider.setValue(1)
             box.secondSlider.setValue(8)
@@ -710,12 +750,30 @@ class ShareButtonsTest(ShareTest):
             self.assertEqual((box.partValue.text(), box.secondPartValue.text(), box.cutValue.text()), ("0%", "100%", "Middle"))
             box.layoutCombo.setCurrentText("Corner to corner")
             self.assertTrue(ready())  # both frames are there already
-            self.assertEqual(shows(window), ["layoutPicker", "framePicker", "secondPicker", "cutPicker"])
+            self.assertEqual(shows(window), ["layoutPicker", "framePicker", "secondPicker", "cutPicker", "turnPicker", "linePicker"])
             self.assertEqual(window.image, thumbnail.corner_to_corner(one, two))
             box.cutSlider.setValue(60)
             box.cornersButton.click()
             self.assertEqual(window.image, thumbnail.corner_to_corner(one, two, 0.6, True))
             self.assertEqual((box.frameLabel.text(), box.secondLabel.text()), ("Bottom left image", "Top right image"))
+            # turned, with a line. The other corners start without a turn
+            box.turnSlider.setValue(20)
+            self.assertEqual(box.turnValue.text(), "20°")
+            self.assertEqual(window.image, thumbnail.corner_to_corner(one, two, 0.6, True, 20))
+            box.cornersButton.click()
+            box.cornersButton.click()
+            self.assertEqual((box.turnSlider.value(), window.other_corners), (0, True))
+            self.assertEqual(box.lineValue.text(), "No line")
+            for picked, wanted in (("#ff8800", "#ff8800"), ("", "#ff8800")):  # and the color window cancelled
+                with patch.object(thumbnail.QColorDialog, "getColor", lambda *_args: QColor(picked) if picked else QColor()):
+                    box.lineColorButton.click()
+                self.assertEqual((box.lineColorButton.text(), box.lineValue.text()), (wanted, "1.0%"))
+            box.lineSlider.setValue(25)
+            box.layoutCombo.setCurrentText("Half and half")
+            self.assertEqual(window.image, thumbnail.half_and_half(one, two, 0, 1, ("#ff8800", 2.5)))
+            box.layoutCombo.setCurrentText("Corner to corner")
+            box.turnSlider.setValue(-15)
+            self.assertEqual(window.image, thumbnail.corner_to_corner(one, two, 0.6, True, -15, ("#ff8800", 2.5)))
             shown.append(window.image)
             return True
         # it belongs to Kexvyn's window, also when something small is active that goes away meanwhile
@@ -734,7 +792,8 @@ class ShareButtonsTest(ShareTest):
         kept, self.window.share.thumbnail_layout = self.window.share.thumbnail_layout, {}
         self.window.restore_state()
         self.assertEqual(self.window.share.thumbnail_layout, kept)
-        self.assertEqual(kept, {"layout": "corner", "other_corners": True, "part": 0, "second_part": 100, "cut": 60})
+        self.assertEqual(kept, {"layout": "corner", "other_corners": True, "part": 0, "second_part": 100, "cut": 60,
+                                "angle": -15, "line_width": 25, "line_color": "#ff8800"})
 
         def look(window):
             self.assertEqual((window.ui.layoutCombo.currentText(), window.ui.cutSlider.value(), window.other_corners),
@@ -747,7 +806,7 @@ class ShareButtonsTest(ShareTest):
         window = thumbnail.ThumbnailWindow(self.window.ui, self.png("cat.png"), layout=kept)
         self.assertEqual((shows(window), window.image.size()), ([], QImage(str(self.dir / "cat.png")).size()))
         self.assertTrue(window.ui.continueButton.isEnabled())
-        window.restore_layout({"layout": "round", "cut": 500, "part": "x", "other_corners": 1})
+        window.restore_layout({"layout": "round", "cut": 500, "part": "x", "other_corners": 1, "line_color": "orange", "angle": 1.5})
         self.assertEqual(window.save_layout(), dict(kept, cut=90, other_corners=False))
         with patch.object(thumbnail.QDialog, "exec", lambda dialog: thumbnail.QDialog.DialogCode.Rejected):
             self.assertIsNone(window.ask())
