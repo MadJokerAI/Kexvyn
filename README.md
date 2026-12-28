@@ -22,7 +22,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Logo**: place a logo on your videos, with size, distance from the edge, opacity, rotation and position. Choose when it
   appears and leaves, and let it stay still, slide, drift or bounce. Several logo slots to switch between
 - **Text**: a text box with its own font, size, space inside, position, timing, movement and rotation.
-  Give it a shape: bend it into an arch or a smile, let it ride waves, or give the letters 3D depth.
+  The logo and the text turn around their middle. Give the text a shape: bend it into an arch or a smile, let it ride waves, or give the letters 3D depth.
   Effects: Fade in, Fade in and out, or Slide in, as long as you like
 - **Audio**: change the volume up to 200% (a limiter keeps loud sound clean), mute it, or remove the sound track.
   Add music or a voice on top, with its own volume, and choose when it starts and how long it plays.
@@ -35,7 +35,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Save**: choose the name ending and the folder; many videos are saved in one go. A saved clip keeps the original's
   thumbnail
 - A live preview shows the logo, text and colors while you set them up
-- **Presets** keep all these settings under a name, to pick again from a dropdown
+- **Presets** keep all these settings under a name, to pick again from a dropdown. If you changed something since, Start
+  first shows what differs, and you choose to continue or cancel
 
 **Merge / Edit** (on the Video page)
 - The switch above the list chooses **Single / Batch** (a finished file for every video) or **Merge / Edit**
@@ -62,7 +63,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 **Image**
 - The same logo, text, color and metadata tools for pictures
 - Choose the format, size and sharpening, and place the picture on a canvas
-- **Presets** of its own keep all the page's settings under a name
+- **Presets** of its own keep all the page's settings under a name, and Start shows what differs from the chosen one
 
 **Metadata**
 - See every metadata tag of a video or picture (with ExifTool)
@@ -70,7 +71,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 **Gallery**
 - Keep your videos and pictures in categories, with thumbnails in the size and with the space between them you like.
   Sort them: Newest (at every start), Oldest, by name or by file size
-- Give an item a title and comments, and add more clips or pictures to it, also by dropping them on its details
+- Give an item a title and comments, and add more clips or pictures to it, also by dropping them on it
+- Choose which of an item's pictures or clips is its thumbnail
 - Keep several gallery folders and switch between them from the dropdown at the top, which also adds more.
   Search one gallery or all of them
 - **Add** takes files, or copies a whole folder's pictures and clips in
@@ -79,6 +81,10 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
 - Open a file in the viewer, where pictures can be edited too
+- **Share with a thumbnail**: save or copy a thumbnail picture together with a file, in the same size. Use one frame of a
+  clip, or two: half and half, or cut from corner to corner, with a line between them. Add your logo and a text
+
+![The thumbnail window: two moments of a clip cut from corner to corner, with a logo and the text "Demo textbox"](docs/screenshots/share-thumbnail.png)
 
 ![The Gallery: pictures and clips in categories, and the ComfyUI prompt and settings of the chosen one](docs/screenshots/gallery-prompt.png)
 
@@ -94,6 +100,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   own file. Kexvyn uploads nothing itself
 - **+ Gallery**, **+ Note** and **+ Prompt** put a copy of a file where you want to keep it. The button turns green when
   it is saved
+- **+ To item** adds files to an item that is already in the Gallery. You can also drag them from the Feed onto the item
+- Drag files from the Feed to another program or a folder; they are copied there
 - Choose how large the thumbnails are and the space between them, and hide the file names
 - Delete files, with Undo
 - **Viewer**: double-click a file to see it large. It isn't a normal picture viewer: it's made for AI pictures and clips.
@@ -104,6 +112,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   - Add the file to the Gallery, a note or your prompts, save a copy to share, or drag it out to ComfyUI or a folder
   - Open several viewers at once, each with its own taskbar button, and choose whether only the one in front plays
     sound. Or set Settings to open your Windows program instead
+  - Choose whether the page behind it selects each file you go to, or stays on the item you had selected
   - Open a picture or clip with Kexvyn from File Explorer, and only the viewer opens
 - **Edit pictures in the viewer**: color, Auto fix, turn, flip and crop, and touch up with the Soften, Smudge,
   Clone and Spot heal brushes. Undo every step, then save over the original, as a new file or into the Gallery.
@@ -250,6 +259,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/menus.py`: the look of every menu: an icon or a dot on each row that can be clicked
 - `kexvyn/share.py`: the Share menu: a copy without the prompt, the workflow or other hidden data. `kexvyn/websites.py`
   is the user's own websites in it (window: `kexvyn/ui/website.ui`)
+- `kexvyn/thumbnail.py`: the thumbnail that is saved with a shared file, and its window (`kexvyn/ui/thumbnail.ui`).
+  `kexvyn/logo_controls.py` and `kexvyn/text_controls.py` are the window's Logo and Text settings
 - `kexvyn/audio_page.py`: the Audio page, with its own layout `kexvyn/ui/audio_page.ui`; `kexvyn/audio_library.py` reads
   and writes the saved sounds
 - `kexvyn/audio_track.py`: your own audio on the timeline with Merge / Edit
