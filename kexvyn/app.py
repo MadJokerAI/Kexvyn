@@ -1350,6 +1350,7 @@ class MainWindow(QObject):
                                   (dialog.viewerSizeCombo, self.pick_viewer_size),
                                   (dialog.viewerSideCombo, self.feed.set_viewer_side),
                                   (dialog.viewerAgainCombo, self.feed.set_viewer_again),
+                                  (dialog.viewerFollowCombo, self.feed.set_viewer_follow),
                                   (dialog.viewerHeardCombo, self.feed.set_viewer_heard),
                                   (dialog.volumeStartCombo, self.pick_volume_start),
                                   (dialog.endSoundCombo, self.pick_end_sound),
@@ -1415,6 +1416,7 @@ class MainWindow(QObject):
                              (dialog.openWithCombo, self.feed.open_with), (dialog.viewerSizeCombo, self.feed.viewer_size),
                              (dialog.viewerSideCombo, self.feed.viewer_side), (dialog.saveModeCombo, self.feed.save_mode),
                              (dialog.viewerAgainCombo, self.feed.viewer_again),
+                             (dialog.viewerFollowCombo, self.feed.viewer_follow),
                              (dialog.viewerHeardCombo, self.feed.viewer_heard)):
             settings_choices.show(combo, value)
         dialog.order_list.show(self.page_order)

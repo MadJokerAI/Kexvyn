@@ -1417,6 +1417,67 @@ QLabel:disabled { color: #6b7280; }</string>
             </layout>
            </item>
            <item row="4" column="0">
+            <widget class="QLabel" name="viewerFollowLabel">
+             <property name="text">
+              <string>While browsing</string>
+             </property>
+             <property name="toolTip">
+              <string>Going to another file in the viewer: what the page behind it selects</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1">
+            <layout class="QHBoxLayout" name="settingsLineFollow">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="viewerFollowCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>Going to another file in the viewer: what the page behind it selects</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapFollow">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="5" column="0">
             <widget class="QLabel" name="viewerHeardLabel">
              <property name="text">
               <string>Sound with several open</string>
@@ -1426,7 +1487,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="4" column="1">
+           <item row="5" column="1">
             <layout class="QHBoxLayout" name="settingsLineHeard">
              <property name="spacing">
               <number>8</number>
@@ -1477,14 +1538,14 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="5" column="0">
+           <item row="6" column="0">
             <widget class="QLabel" name="viewerSoundLabel">
              <property name="text">
               <string>Sound</string>
              </property>
             </widget>
            </item>
-           <item row="5" column="1">
+           <item row="6" column="1">
             <widget class="QCheckBox" name="viewerSoundCheck">
              <property name="text">
               <string>Play clips with sound</string>
@@ -1494,7 +1555,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="6" column="0">
+           <item row="7" column="0">
             <widget class="QLabel" name="volumeStartLabel">
              <property name="text">
               <string>Volume at start</string>
@@ -1504,7 +1565,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="6" column="1">
+           <item row="7" column="1">
             <layout class="QHBoxLayout" name="settingsLine22">
              <property name="spacing">
               <number>8</number>
@@ -1555,7 +1616,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="7" column="1">
+           <item row="8" column="1">
             <layout class="QHBoxLayout" name="volumeFixedLayout">
              <property name="spacing">
               <number>8</number>
@@ -1622,13 +1683,13 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="8" column="0">
+           <item row="9" column="0">
             <widget class="QLabel" name="endSoundLabel">
              <property name="text"><string>At the first and last file</string></property>
              <property name="toolTip"><string>A sound when you try to go on and there is no file further on</string></property>
             </widget>
            </item>
-           <item row="8" column="1">
+           <item row="9" column="1">
             <layout class="QHBoxLayout" name="endSoundLayout">
              <property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
              <item>
@@ -1651,12 +1712,12 @@ QLabel:disabled { color: #6b7280; }</string>
              <item><spacer name="endSoundGap"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property></spacer></item>
             </layout>
            </item>
-           <item row="9" column="0">
+           <item row="10" column="0">
             <widget class="QLabel" name="endVolumeLabel">
              <property name="text"><string>Volume of that sound</string></property>
             </widget>
            </item>
-           <item row="9" column="1">
+           <item row="10" column="1">
             <layout class="QHBoxLayout" name="endVolumeLayout">
              <property name="spacing"><number>8</number></property><property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
              <item>

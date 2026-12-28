@@ -35,7 +35,7 @@ from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, draw_frame, frame_edge, same_folder, show_in_folder
-from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, HEARD_ALL, HEARD_FRONT, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
+from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, FOLLOW_EACH, FOLLOW_STAY, HEARD_ALL, HEARD_FRONT, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
@@ -347,6 +347,7 @@ class FeedPage(QObject):
         self.viewer_side = SIDE_CENTER  # where it opens: one of the SIDE_ choices
         self.viewer_place = ""  # the size and place it had last, as text
         self.viewer_heard = HEARD_FRONT  # with several viewers open: one of the HEARD_ choices
+        self.viewer_follow = FOLLOW_EACH  # what the page selects while you browse in the viewer
         self.viewer_again = AGAIN_SAME  # opening a file while a viewer is open: one of the AGAIN_ choices
         self.open_with = VIEWER  # what a double-click opens: Kexvyn's viewer, or the Windows program
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
@@ -542,7 +543,7 @@ class FeedPage(QObject):
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
                 "viewer_size": self.viewer_size, "viewer_side": self.viewer_side, "viewer_place": self.viewer_place,
-                "viewer_again": self.viewer_again, "viewer_heard": self.viewer_heard,
+                "viewer_again": self.viewer_again, "viewer_follow": self.viewer_follow, "viewer_heard": self.viewer_heard,
                 "viewer_prompt": self.viewer_prompt, "viewer_sound": self.viewer_sound_start,
                 "viewer_settings": self.viewer_settings, "viewer_prompt_split": self.viewer_split,
                 "viewer_top_bar": self.viewer_top_bar,
@@ -582,6 +583,8 @@ class FeedPage(QObject):
             self.viewer_heard = data["viewer_heard"]
         if data.get("viewer_again") in (AGAIN_SAME, AGAIN_ANOTHER, AGAIN_ASK):
             self.viewer_again = data["viewer_again"]
+        if data.get("viewer_follow") in (FOLLOW_EACH, FOLLOW_STAY):
+            self.viewer_follow = data["viewer_follow"]
         if isinstance(data.get("viewer_place"), str):
             self.viewer_place = data["viewer_place"]
         if isinstance(data.get("viewer_prompt"), bool):
@@ -1464,6 +1467,13 @@ class FeedPage(QObject):
 
     def set_viewer_again(self, again):
         self.viewer_again = again
+        self.changed.emit()
+
+    def set_viewer_follow(self, follow):
+        """From Settings: whether the page selects each file you go to in the viewer. Now too."""
+        self.viewer_follow = follow
+        if self.viewer is not None:
+            self.viewer.follow()
         self.changed.emit()
 
     def set_viewer_heard(self, heard):

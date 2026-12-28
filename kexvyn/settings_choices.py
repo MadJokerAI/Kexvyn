@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS
 from .sounds import OFF
-from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, HEARD_ALL, HEARD_FRONT, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE,
+from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, FOLLOW_EACH, FOLLOW_STAY, HEARD_ALL, HEARD_FRONT, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST, SIZE_MAXIMIZED, SIZE_PICTURE,
                      SIZE_WINDOW)
 
 BADGE_CHOICES = tuple((size, name, f"{size} pixels across. Smaller on a small thumbnail, so the picture still shows")
@@ -45,6 +45,9 @@ CHOICES = {
         (AGAIN_SAME, "Use the same window", "One viewer at a time: it shows the new file"),
         (AGAIN_ANOTHER, "Open another window", "Each time a new viewer, a little to the side of the one before"),
         (AGAIN_ASK, "Ask each time", "A question: another window, or the same one")),
+    "viewerFollowCombo": (
+        (FOLLOW_EACH, "Select each file", "The page behind the viewer selects the file you go to, and shows its details"),
+        (FOLLOW_STAY, "Stay on the selected item", "The page keeps what you had selected, however far you go in the viewer")),
     "viewerHeardCombo": (
         (HEARD_FRONT, "Only the one in front", "The others play without sound until you click them"),
         (HEARD_ALL, "All of them", "Every open viewer plays its sound; M or the sound button turns off one of them")),

@@ -2433,6 +2433,70 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.feed.viewers, [])
         self.assertIsNone(self.feed.viewer)
 
+    def test_the_page_can_keep_its_selection_while_browsing(self):
+        a, b, c = self.three_files()
+        files = [str(a), str(b), str(c)]
+        self.assertEqual(self.feed.viewer_follow, "each")  # as before this setting
+        self.window.show_app_settings()
+        combo = self.window.settings_dialog.viewerFollowCombo
+        self.assertEqual(combo.currentText(), "Select each file")
+
+        def pick(value):
+            combo.setCurrentIndex(combo.findData(value))
+            combo.activated.emit(combo.currentIndex())
+        pick("stay")
+        self.window.settings_dialog.accept()
+        self.feed.select_only(str(b))
+        self.feed.show_viewer(files, files.index(str(b)))
+        v = self.feed.viewer
+        for key in (Qt.Key.Key_Home, Qt.Key.Key_Right, Qt.Key.Key_End):
+            QTest.keyClick(v, key)
+            self.assertEqual(self.feed.chosen(), [str(b)])
+        self.assertEqual(v.path(), files[-1])
+        with patch.object(self.feed, "add_to_gallery") as add:  # the viewer's buttons are about its own file
+            self.click(v.add_button)
+        add.assert_called_once_with([files[-1]], v.add_button)
+        pick("each")  # with the viewer open: the page goes to its file at once
+        self.assertEqual(self.feed.chosen(), [files[-1]])
+        QTest.keyClick(v, Qt.Key.Key_Home)
+        self.assertEqual(self.feed.chosen(), [files[0]])
+        pick("stay")
+        self.assertEqual(self.feed.chosen(), [files[0]])
+        v.close()
+
+        # a note's files, which are followed in another way
+        page = self.window.notes
+        page.set_root(self.dir / "Notes")
+        page.new_note()
+        page.add_files(files)
+        self.click(self.ui.notesPageButton)
+        view = page.ui.noteFilesList
+        view.setCurrentRow(0)
+        view.itemDoubleClicked.emit(view.currentItem())
+        v = self.feed.viewer
+        QTest.keyClick(v, Qt.Key.Key_Right)
+        self.assertEqual((v.index, view.currentRow()), (1, 0))
+        v.close()
+        self.restart()
+        self.assertEqual(self.feed.viewer_follow, "stay")  # remembered
+
+    def test_the_page_keeps_the_gallery_item_while_browsing(self):
+        page, view = self.window.gallery, self.ui.galleryList
+        self.make_gallery()
+        for name in ("a.png", "b.png", "c.png"):
+            page.gallery.add(str(self.picture(name)), "Animals")
+        self.click(self.ui.galleryPageButton)
+        page.refresh()
+        self.assertEqual(view.count(), 3)
+        for follow, row in (("stay", 0), ("each", 1)):
+            self.feed.set_viewer_follow(follow)
+            view.setCurrentRow(0)
+            page.open_item()
+            v = self.feed.viewer
+            QTest.keyClick(v, Qt.Key.Key_Right)
+            self.assertEqual((v.index, view.currentRow()), (1, row), follow)
+            v.close()
+
     def test_opening_with_a_viewer_already_open(self):
         a, b, c = self.three_files()
         files = [str(a), str(b), str(c)]

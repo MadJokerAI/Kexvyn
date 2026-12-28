@@ -49,6 +49,8 @@ SIZE_WINDOW, SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_LAST = "window", "maximized", "p
 # where it opens with Kexvyn's or the picture's size: a place on the screen, or over the middle of Kexvyn's window
 SIDE_LEFT, SIDE_CENTER, SIDE_RIGHT, SIDE_KEXVYN = "left", "center", "right", "kexvyn"
 AGAIN_SAME, AGAIN_ANOTHER, AGAIN_ASK = "same", "another", "ask"  # opening a file while a viewer is open
+# going to another file in the viewer: the page behind it selects that file too, or keeps what was selected
+FOLLOW_EACH, FOLLOW_STAY = "each", "stay"
 HEARD_FRONT, HEARD_ALL = "front", "all"  # with several viewers open: which of them play sound
 STEP_ASIDE = 32  # how far to the side of the one before a new viewer opens, in pixels
 CAN_EDIT = ("Edit: correct the picture: color, auto fix, turn, flip, crop and touch-up brushes. "
@@ -854,8 +856,8 @@ class Viewer(QDialog):
         self.show_buttons()
 
     def follow(self):
-        """The page's details are about the file shown here too."""
-        if self.shown:
+        """The page's details are about the file shown here too, unless Settings says the page keeps its selection."""
+        if self.shown and self.feed.viewer_follow == FOLLOW_EACH:
             (self.kept.follow if self.kept else self.feed.select_only)(self.shown)
 
     def show_size(self):
