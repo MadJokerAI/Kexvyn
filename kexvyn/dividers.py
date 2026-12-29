@@ -122,7 +122,7 @@ def draw(painter, room, name, font, look):
     font = QFont(font)
     font.setBold(True)
     metrics, colour = QFontMetrics(font), QColor(look["colour"])
-    text = metrics.elidedText(name, Qt.TextElideMode.ElideRight, room.width() - 80)
+    text = metrics.elidedText(name, Qt.TextElideMode.ElideRight, room.width() * 3 // 4)  # some of the line always shows
     painter.setFont(font)
     painter.setPen(colour)
     wide = metrics.horizontalAdvance(text)
@@ -160,11 +160,12 @@ class DividerDelegate(QStyledItemDelegate):
 
 def preview(look, font, ratio=2):
     """A small sample for the Settings window."""
-    picture = QPixmap(round(150 * ratio), round(28 * ratio))
+    room = QRect(0, 0, 94, 28)  # what the window has room for
+    picture = QPixmap(round(room.width() * ratio), round(room.height() * ratio))
     picture.setDevicePixelRatio(ratio)
     picture.fill(Qt.GlobalColor.transparent)
     painter = QPainter(picture)
     painter.setOpacity(1.0 if look["on"] else 0.4)
-    draw(painter, QRect(0, 0, 150, 28), "Jungle", font, look)
+    draw(painter, room, "Jungle", font, look)
     painter.end()
     return picture

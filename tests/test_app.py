@@ -7025,6 +7025,10 @@ class AppTest(unittest.TestCase):
             combo.setCurrentIndex(row)
             combo.activated.emit(row)
             self.assertEqual(line_at(), lines, combo.currentText())
+        dialog.settingsSections.setCurrentRow(1)
+        QTest.qWait(50)
+        sample = dialog.dividersPreview
+        self.assertGreaterEqual(sample.width(), sample.pixmap().deviceIndependentSize().width())  # not cut off
         self.click(dialog.dividersDefaultButton)
         self.assertEqual((window.dividers.look, combo.currentText()), (dividers.DEFAULT | {"on": True}, "Left"))
         self.assertFalse(dialog.dividersDefaultButton.isEnabled())
