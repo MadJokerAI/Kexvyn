@@ -32,6 +32,7 @@ REST = 300  # seconds before Civitai is asked again after it didn't answer
 MANY = 5  # numbers that Civitai had trouble with, before all of them are left alone for a while
 HINT_OFF = "The file has only a number for this. To see the name, turn on Look up model names on Civitai in Settings"
 HINT_ASKING = "Asking Civitai for the name…"
+HINT_UNKNOWN = "Civitai doesn't know this model's file"
 HINT_GONE = "Civitai has no name for this number. The model may have been removed"
 HINT_NO_ANSWER = "Civitai didn't answer. Kexvyn asks again later"
 
@@ -125,6 +126,13 @@ class Names(QObject):
         if ask and not number:
             self.ask(key)
         return number, self.known.get(number, "")
+
+    def hash_hint(self, fingerprint):
+        """What to say about a fingerprint without a link."""
+        key = BY_HASH + fingerprint.strip().lower()
+        if key in self.gone:
+            return HINT_UNKNOWN
+        return HINT_ASKING if key in self.asking or key in self.waiting else HINT_NO_ANSWER
 
     def page_hint(self):
         return f"Open the model's page on {self.site} in your browser"

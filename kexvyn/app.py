@@ -47,6 +47,7 @@ from .text import SHAPES, TextStyle
 from .text_controls import show_color, show_values
 from .timeline import DEFAULT_SECONDS, MUSIC_TYPES, Audio, Clip, Gap, Timeline
 from .sounds import OFF
+from .model_files import models
 from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, SettingGlow, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
                       draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
 
@@ -554,6 +555,7 @@ class MainWindow(QObject):
         self.check_updates_at_start = False  # off unless chosen in Settings
         civitai.names.found.connect(self.names_found)
         civitai.names.settingsWanted.connect(self.show_names_setting)
+        models.found.connect(self.names_found)
         ui.appSettingsButton.clicked.connect(self.show_app_settings)
         ui.aboutButton.clicked.connect(self.show_about)
         QGuiApplication.styleHints().colorSchemeChanged.connect(self.system_theme_changed)
@@ -790,6 +792,7 @@ class MainWindow(QObject):
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
                  "check_updates_at_start": self.check_updates_at_start, "civitai_names": civitai.names.on,
                  "civitai_site": civitai.names.site,
+                 "models_folder": models.folder,
                  "page_order": self.page_order, "start_page": self.start_page,
                  # a window that was never shown keeps the page that was open before
                  "last_page": self.last_page if self.viewer_only else self.page_name(),
@@ -910,6 +913,7 @@ class MainWindow(QObject):
         self.show_logo()
         civitai.names.set_site(data.get("civitai_site"))
         civitai.names.start(data.get("civitai_names") is True, Path(self.state_file).with_suffix(".civitai.json"))
+        models.start(data.get("models_folder"), Path(self.state_file).with_suffix(".models.json"))
         self.gallery.restore(data)
         self.feed.shapes.load(Path(self.state_file).with_suffix(".shapes.json"))
         self.feed.texts.file = Path(self.state_file).with_suffix(".searchtexts.json")
@@ -1225,6 +1229,8 @@ class MainWindow(QObject):
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
         show_path(dialog.promptsFolderPath, self.prompts.chosen, "Not chosen yet")
         show_path(dialog.audioFolderPath, self.audio_page.chosen, "Not chosen yet")
+        show_path(dialog.modelsFolderPath, models.folder, "Not chosen yet")
+        dialog.modelsFolderNone.setVisible(bool(models.folder))
         show_path(dialog.mergeFolderPath, self.merge_custom_folder, "Not chosen yet")
         settings_choices.show(dialog.mergeWhereCombo, self.merge_where)
         for widget in (dialog.mergeFolderLabel, dialog.mergeFolderChange, dialog.mergeFolderPath):
@@ -1408,6 +1414,8 @@ class MainWindow(QObject):
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.rememberSearchCheck.toggled.connect(self.pick_remember_search)
             dialog.civitaiNamesCheck.toggled.connect(self.pick_names)
+            dialog.modelsFolderChange.clicked.connect(self.change_models_folder)
+            dialog.modelsFolderNone.clicked.connect(lambda: self.set_models_folder(""))
             dialog.civitaiSiteCombo.activated.connect(
                 lambda _row: self.pick_names_site(dialog.civitaiSiteCombo.currentData()))
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
@@ -1441,7 +1449,8 @@ class MainWindow(QObject):
         dialog.rememberSearchCheck.setChecked(self.feed.texts.remember)
         dialog.civitaiNamesCheck.setChecked(civitai.names.on)
         settings_choices.show(dialog.civitaiSiteCombo, civitai.names.site)
-        dialog.civitaiSite.setEnabled(civitai.names.on)  # without the names there are no links
+        for part in (dialog.civitaiSite, dialog.modelsFolder):
+            part.setEnabled(civitai.names.on)  # without the names there are no links
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
@@ -1530,9 +1539,22 @@ class MainWindow(QObject):
     # ----- the names of Civitai's models (civitai.py)
     def pick_names(self, on):
         if on != civitai.names.on:
+            if not on:
+                models.shut_down()  # what it was reading isn't needed any more
             civitai.names.set_on(on)
-            self.settings_dialog.civitaiSite.setEnabled(on)
+            for part in (self.settings_dialog.civitaiSite, self.settings_dialog.modelsFolder):
+                part.setEnabled(on)
             self.save_state()
+
+    def change_models_folder(self):
+        folder = QFileDialog.getExistingDirectory(self.settings_dialog, "ComfyUI's models folder", models.folder)
+        if folder:
+            self.set_models_folder(folder)
+
+    def set_models_folder(self, folder):
+        models.set_folder(folder)
+        self.save_state()
+        self.show_folders()
 
     def pick_names_site(self, site):
         """Which of Civitai's websites a click on a model opens."""
@@ -4891,6 +4913,8 @@ class MainWindow(QObject):
         civitai.names.shut_down()
         civitai.names.found.disconnect(self.names_found)
         civitai.names.settingsWanted.disconnect(self.show_names_setting)
+        models.shut_down()
+        models.found.disconnect(self.names_found)
         if self.gpu_task is not None:
             self.gpu_task.wait()
         self.transitions.shut_down()

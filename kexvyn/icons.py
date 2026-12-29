@@ -12,6 +12,8 @@ from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer  # also makes the packaged app include the SVG plugin
 
+LINK = ('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/>'
+        '<path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>')
 # 24 x 24, drawn with lines in COLOR; FILL means a filled shape
 SHAPES = {
     "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
@@ -58,6 +60,9 @@ SHAPES = {
     "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
     "monitor": '<rect x="2" y="3.5" width="20" height="13.5" rx="2"/><path d="M8 21h8M12 17v4"/>',
     "monitor-off": '<path d="M17 17H4a2 2 0 0 1-2-2V5.5M7 3.5h13a2 2 0 0 1 2 2V15c0 .6-.2 1-.5 1.4M8 21h8M12 17v4M2 2l20 20"/>',
+    # a link with a cross over it, which keeps its colour: red for a model that is missing, yellow for one without a link
+    "link-missing": f'{LINK}<path d="M5 5l14 14M19 5 5 19" stroke="#ef4444" stroke-width="2.2"/>',
+    "link-none": f'{LINK}<path d="M5 5l14 14M19 5 5 19" stroke="#f59e0b" stroke-width="2.2"/>',
     "globe": '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c5 5.5 5 13.5 0 19M12 2.5c-5 5.5-5 13.5 0 19"/>',
     "heart": 'FILL<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>',
     # GitHub's mark (Octicons, MIT licence), used to link to a GitHub page

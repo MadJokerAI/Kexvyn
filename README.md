@@ -82,7 +82,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
   their files, and searches them
 - Files from Civitai can have only a number for a model or LoRA. Kexvyn can look up the names, if you turn that on in
   Settings. A click on the name then opens the model's page in your browser, on civitai.com or
-  civitai.red. Models in Automatic1111 and Forge files get such a link too, when Civitai knows them
+  civitai.red. Models in Automatic1111 and Forge files get such a link too, when Civitai knows them,
+  and those in ComfyUI files when you choose your models folder (also on a network drive)
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
 - Open a file in the viewer, where pictures can be edited too
@@ -228,7 +229,8 @@ There are two other uses of the network:
   turn that on in Settings).
 - **Look up model names on Civitai** (off at first): some files have only a number for a model or LoRA. With this on,
   Kexvyn asks civitai.com for its name and remembers it. Files from Automatic1111 and Forge often have a fingerprint
-  (hash) of the model, which Kexvyn asks about too, to link to it. Only the number or fingerprint is sent. Like any website, Civitai sees your IP
+  (hash) of the model, which Kexvyn asks about too, to link to it. For files from ComfyUI, choose your models folder: Kexvyn calculates the fingerprint from the
+  model's own file there. Only the number or fingerprint is sent. Like any website, Civitai sees your IP
   address, and here also which models you look up.
 
 More in the [Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
@@ -261,7 +263,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/color.py`: brightness, contrast, saturation and warmth
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos. `kexvyn/parameters.py` reads those of
   Automatic1111, Forge and Civitai (tests in `tests/test_parameters.py`), and `kexvyn/civitai.py` looks up the names of
-  Civitai's models (tests in `tests/test_civitai.py`)
+  Civitai's models (tests in `tests/test_civitai.py`). `kexvyn/model_files.py` calculates the fingerprints of the
+  models in your models folder (tests in `tests/test_model_files.py`)
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`

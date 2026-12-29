@@ -481,6 +481,57 @@ QLabel:disabled { color: #6b7280; }</string>
                </layout>
               </widget>
              </item>
+             <item>
+              <widget class="QWidget" name="modelsFolder">
+               <layout class="QVBoxLayout" name="modelsFolderLayout">
+                <property name="spacing"><number>4</number></property>
+                <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QLabel" name="modelsFolderTitle">
+                  <property name="text"><string>ComfyUI's models folder, to link the models in its files too</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <layout class="QHBoxLayout" name="modelsFolderLine">
+                  <property name="spacing"><number>8</number></property>
+                  <item>
+                   <widget class="QPushButton" name="modelsFolderChange">
+                    <property name="text"><string>Choose…</string></property>
+                    <property name="toolTip"><string>Choose the folder your models and LoRAs are in. It can be on a network drive</string></property>
+                    <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <widget class="QPushButton" name="modelsFolderNone">
+                    <property name="text"><string>Clear</string></property>
+                    <property name="toolTip"><string>Don't look at models any more. The folder and what is in it are not touched</string></property>
+                    <property name="minimumSize"><size><width>70</width><height>32</height></size></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <widget class="QLabel" name="modelsFolderPath">
+                    <property name="text"><string/></property>
+                    <property name="muted" stdset="0"><bool>true</bool></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <spacer name="modelsFolderGap">
+                    <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                    <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+                   </spacer>
+                  </item>
+                 </layout>
+                </item>
+                <item>
+                 <widget class="QLabel" name="modelsFolderHint">
+                  <property name="text"><string>ComfyUI's files only have the model's file name. Kexvyn reads that file in the background to calculate its fingerprint, and sends only that. The first time a model is read can take a while: minutes for a large one, above all from a network drive. After that it is remembered.</string></property>
+                  <property name="wordWrap"><bool>true</bool></property>
+                  <property name="muted" stdset="0"><bool>true</bool></property>
+                 </widget>
+                </item>
+               </layout>
+              </widget>
+             </item>
             </layout>
            </item>
           </layout>

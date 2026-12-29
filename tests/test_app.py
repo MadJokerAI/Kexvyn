@@ -3668,6 +3668,10 @@ class AppTest(unittest.TestCase):
         self.assertNotIn("version", ui.galleryTitle.text())
 
     def test_gallery_remove_and_undo(self):
+        # all saved in the same minute, also when the clock goes to the next one during the test
+        clock = patch.object(gallery.time, "strftime", lambda *_: "2026-01-02 03:04")
+        clock.start()
+        self.addCleanup(clock.stop)
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(*(self.picture(f"{n}.png") for n in "abc"), category="X")
         before = json.loads((root / "gallery.json").read_text())

@@ -5,13 +5,14 @@ from pathlib import Path
 import shiboken6
 from PySide6.QtCore import (QEvent, QFile, QIODevice, QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QImage, QPainter, QPen, QTextDocument
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QLayout, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionComboBox,
                                QStyleOptionViewItem, QStylePainter, QToolTip, QVBoxLayout, QWidget)
 
 from . import icons, theme
-from .civitai import hashes, names
+from .civitai import HINT_ASKING, hashes, names
+from .model_files import HINT_MISSING, HINT_READING, models
 from .color import LUMA, apply
 from .dividers import is_divider
 from .text import render
@@ -65,11 +66,52 @@ class Spinner(QWidget):
         self.update()
 
     def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#3b82f6"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        # three quarters of a circle; Qt counts angles in sixteenths of a degree, and against the clock
-        painter.drawArc(QRectF(self.rect()).adjusted(2, 2, -2, -2), -self.angle * 16, 270 * 16)
+        draw_circle(QPainter(self), QRectF(self.rect()), self.angle, 2.5)
+
+
+def draw_circle(painter, rect, angle, thick):
+    """Three quarters of a circle, turned this many degrees."""
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#3b82f6"), thick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    # Qt counts angles in sixteenths of a degree, and against the clock
+    painter.drawArc(rect.adjusted(2, 2, -2, -2), -angle * 16, 270 * 16)
+
+
+class TextCircle(QObject):
+    """The same circle among the words of a text box, wherever its HTML has TextCircle.HTML. A text can't have a widget in
+    it, so it is a picture, which is swapped for one that is turned a little further. They all turn together."""
+    SIZE, URL = 13, QUrl("kexvyn:circle")
+    HTML = f"&nbsp;&nbsp;<img src='kexvyn:circle' width='{SIZE}' height='{SIZE}'>"
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view, self.angle = view, 0
+        self.timer = QTimer(self, interval=60)
+        self.timer.timeout.connect(self.turn)
+
+    def set_busy(self, busy):
+        if busy:
+            self.put()  # a new text has lost the picture
+            if not self.timer.isActive():
+                self.timer.start()
+        else:
+            self.timer.stop()
+
+    def turn(self):
+        self.angle = (self.angle + 24) % 360
+        if self.view.isVisible():
+            self.put()
+            self.view.viewport().update()
+
+    def put(self):
+        ratio = self.view.devicePixelRatioF()  # sharp on a screen with larger text too
+        picture = QImage(QSize(self.SIZE, self.SIZE) * ratio, QImage.Format.Format_ARGB32_Premultiplied)
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(picture)
+        draw_circle(painter, QRectF(0, 0, self.SIZE, self.SIZE), self.angle, 2)
+        painter.end()
+        self.view.document().addResource(QTextDocument.ResourceType.ImageResource, self.URL, picture)
 
 
 class TreeHold(QObject):
@@ -572,24 +614,43 @@ def show_settings(view, rows):
             link = (f"&nbsp;&nbsp;<a href='copy:{i}'><img src='{copy}' width='14' height='14'"
                     f" title='Copy this {html.escape(name)}'></a>")
         parts.append(f"<p><b style='color: {ACCENT.name()}'>{html.escape(name)}</b>{link}<br>"
-                     f"{'<br>'.join(setting_line(line, fingerprint) for line in value.split(chr(10)))}</p>")
-    view.setHtml("".join(parts))
+                     f"{'<br>'.join(setting_line(line, fingerprint, name in ("Model", "LoRA")) for line in value.split(chr(10)))}</p>")
+    text = "".join(parts)
+    busy, circle = TextCircle.HTML in text, view.findChild(TextCircle)
+    if busy and circle is None:
+        circle = TextCircle(view)
+    if busy:
+        circle.put()  # there before the text asks for it
+    view.setHtml(text)
+    if circle is not None:
+        circle.set_busy(busy)
 
 
-def setting_line(line, fingerprint=""):
-    """One line of a setting's value, as HTML. fingerprint: of the model or LoRA it names, when the file has it."""
+def setting_line(line, fingerprint="", is_model=False):
+    """One line of a setting's value, as HTML. fingerprint: of the model or LoRA it names, when the file has it. When it
+    hasn't, a ComfyUI model's own file is looked for (model_files.py)."""
     text = names.named(line, ask=True)
     hint = names.hint(text)
-    page = names.page(line)
+    page, after = names.page(line), ""  # after: a small picture behind the name
     if not page and not hint and fingerprint:  # the file has a name of its own: that stays, and Civitai's is in the tip
         page, hint = names.of_hash(fingerprint, ask=True)
+    elif is_model and names.on and not page and not hint:
+        fingerprint, hint = models.fingerprint(line)
+        if fingerprint:
+            page, hint = names.of_hash(fingerprint, ask=True)
+            hint = hint or names.hash_hint(fingerprint)
+        if not page and hint in (HINT_READING, HINT_ASKING):
+            after = TextCircle.HTML
+        elif not page and hint:  # no link, and the hint says why
+            picture = QUrl.fromLocalFile(icons.file("link-missing" if hint == HINT_MISSING else "link-none", theme.color("#e8eaf0").name())).toString()
+            after = f"&nbsp;&nbsp;<img src='{picture}' width='18' height='18'>"
     if page:  # the name, or the number while there is no name, opens the model's page
         hint = "\n".join(filter(None, (hint, names.page_hint())))
     elif not hint:
         return html.escape(text)
     hint = html.escape(hint, quote=False)  # in double quotes: Qt doesn't know the code for a ' in a tip
     if names.on and not page:
-        return f'<span title="{hint}">' f"{html.escape(text)}</span>"
+        return f'<span title="{hint}">' f"{html.escape(text)}{after}</span>"
     return (f"<a href='{f'civitai:{page}' if page else 'names:'}' title=\"{hint}\" style='color: {theme.color('#93b4f5').name()};"
             f" text-decoration: underline'>{html.escape(text)}</a>")
 
