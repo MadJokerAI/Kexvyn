@@ -9,6 +9,10 @@ import json
 import os
 from pathlib import Path
 
+# Written with the texts. One higher when Kexvyn learns to read more from the files: they are then all read again.
+# 2: the prompts of Automatic1111, Forge and Civitai
+READS = 2
+
 
 class SearchTexts:
     def __init__(self):
@@ -41,8 +45,10 @@ class SearchTexts:
             return
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
+            if data.pop("", [1])[0] != READS:  # no file is called "", so that is where the number is
+                return
             saved = {key: (float(changed), str(text)) for key, (changed, text) in data.items()}
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, AttributeError, LookupError):
             return  # not there yet, or damaged: the files are read again
         self.known = saved | self.known
 
@@ -56,7 +62,7 @@ class SearchTexts:
             return
         part = Path(f"{self.file}.part")  # written beside it first, so a half-written file never takes its place
         try:
-            part.write_text(json.dumps(self.known, ensure_ascii=False), encoding="utf-8")
+            part.write_text(json.dumps({"": (READS, "")} | self.known, ensure_ascii=False), encoding="utf-8")
             os.replace(part, self.file)
             self.unsaved = False
         except OSError:

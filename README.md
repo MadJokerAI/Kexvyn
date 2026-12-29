@@ -8,7 +8,7 @@ with the AI prompts that made them.
 
 **Made for AI-created content.** For now, Kexvyn is built for people who make pictures and clips with AI,
 especially **ComfyUI** users. The Gallery reads the prompts saved inside ComfyUI files, and the Feed page watches
-your ComfyUI output folders. It works on any video or picture, but that's who it's made for first.
+your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's generator are read too. It works on any video or picture, but that's who it's made for first.
 
 > **Early version:** Kexvyn works, but it's still young and you may run into bugs. The Mac and Linux versions are
 > the newest and least tested. If something goes wrong, please tell me in
@@ -78,7 +78,8 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
   Search one gallery or all of them
 - **Add** takes files, or copies a whole folder's pictures and clips in
 - Each thumbnail shows its resolution, and the lines under Versions show resolution and length
-- Reads the prompts, negative prompts and settings that ComfyUI stores in its files, and searches them
+- Reads the prompts, negative prompts and settings that ComfyUI, Automatic1111, Forge and Civitai's generator store in
+  their files, and searches them
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
 - Open a file in the viewer, where pictures can be edited too
@@ -247,7 +248,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/app.py`: what the buttons do
 - `kexvyn/widgets.py`: custom widgets, such as the preview
 - `kexvyn/color.py`: brightness, contrast, saturation and warmth
-- `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos
+- `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos. `kexvyn/parameters.py` reads those of
+  Automatic1111, Forge and Civitai (tests in `tests/test_parameters.py`)
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`

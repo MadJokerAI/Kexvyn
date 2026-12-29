@@ -1,11 +1,12 @@
-"""Prompts and settings that ComfyUI stores in the pictures and videos it makes."""
+"""Prompts and settings stored in pictures and videos: ComfyUI's are found here, and those that Automatic1111, Forge
+and Civitai write in parameters.py. read() and read_all() give both kinds."""
 import json
 import re
 from pathlib import Path
 
 from PySide6.QtGui import QImageReader
 
-from . import video
+from . import parameters, video
 
 # how the two kinds of ComfyUI data begin, for finding them in the middle of a file
 START = re.compile(r'\{\s*"[^"{}]{1,60}"\s*:\s*\{\s*"(?:inputs|class_type|_meta)"'
@@ -460,10 +461,17 @@ def read(path):
     return read_all(path)[:3]
 
 
+def read_quickly(path):
+    """What read() gives for a picture from Automatic1111, Forge or Civitai, or None. Only the picture's headers are
+    read, so it is quick enough for many files."""
+    return parameters.find(parameters.texts(path))
+
+
 def read_all(path):
     """What read() gives, and then ComfyUI's own data as {"workflow": as drawn, "prompt": as it ran}, with only those
     that are in the file."""
-    prompt, workflow = _find_graphs(_tags(path))
+    tags = [text for text in parameters.texts(path) if text] or _tags(path)
+    prompt, workflow = _find_graphs(tags)
     if prompt is None and workflow is None:
         for text in _raw(path):
             prompt, workflow = _find_graphs([text])
@@ -473,5 +481,7 @@ def read_all(path):
     if workflow and not positives:
         drawn_rows, positives, drawn_negatives = _settings_from_workflow(workflow)
         rows, negatives = rows or drawn_rows, negatives or drawn_negatives
+    if not positives and (found := parameters.find(tags)):  # not ComfyUI's, or no prompt was found in its data
+        positives, negatives, rows = [found[0]], [found[1]], found[2]
     graphs = {name: graph for name, graph in (("workflow", workflow), ("prompt", prompt)) if graph}
     return "\n\n".join(positives), "\n\n".join(negatives), rows, graphs

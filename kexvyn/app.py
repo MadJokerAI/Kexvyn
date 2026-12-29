@@ -2490,7 +2490,7 @@ class MainWindow(QObject):
             self.prompt_values = {"positive": positive or "", "negative": negative or ""}
             self.ui.positiveView.setPlainText(positive or problem or "No positive prompt was found in this file.")
             self.ui.negativeView.setPlainText(negative or problem or "No negative prompt was found in this file.")
-            nothing = problem or "No ComfyUI settings were found in this file."
+            nothing = problem or "No settings were found in this file."
             show_settings(self.ui.promptSettingsView, rows)
             if not rows:
                 self.ui.promptSettingsView.setPlainText(nothing)

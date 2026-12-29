@@ -671,7 +671,7 @@ QLabel:disabled { color: #6b7280; }</string>
            <item row="2" column="0">
             <widget class="QLabel" name="comfySettingsLabel">
              <property name="text">
-              <string>ComfyUI settings</string>
+              <string>Prompt settings</string>
              </property>
             </widget>
            </item>
@@ -690,7 +690,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item row="0" column="1">
               <widget class="QComboBox" name="promptSettingsCombo">
-               <property name="toolTip"><string>The ComfyUI settings (model, LoRA, seed and so on) on the Metadata page</string></property>
+               <property name="toolTip"><string>The settings stored in a file (model, LoRA, seed and so on) on the Metadata page</string></property>
                <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
               </widget>
              </item>
@@ -701,7 +701,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item row="0" column="3">
               <widget class="QComboBox" name="gallerySettingsCombo">
-               <property name="toolTip"><string>The ComfyUI settings (model, LoRA, seed and so on) on the Gallery page</string></property>
+               <property name="toolTip"><string>The settings stored in a file (model, LoRA, seed and so on) on the Gallery page</string></property>
                <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
               </widget>
              </item>
@@ -712,7 +712,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item row="1" column="1">
               <widget class="QComboBox" name="feedSettingsCombo">
-               <property name="toolTip"><string>The ComfyUI settings (model, LoRA, seed and so on) on the Feed page</string></property>
+               <property name="toolTip"><string>The settings stored in a file (model, LoRA, seed and so on) on the Feed page</string></property>
                <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
               </widget>
              </item>

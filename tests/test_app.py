@@ -4374,7 +4374,7 @@ class AppTest(unittest.TestCase):
         # a file without any says so, and that text is not a match
         with patch.object(kexvyn_app.comfy, "read", lambda _path: ("", "", [])):
             window.read_prompts(str(self.picture("plain.png")))
-            wait_for(lambda: "No ComfyUI settings" in sheet.view.placeholderText())
+            wait_for(lambda: "No settings" in sheet.view.placeholderText())
         self.assertEqual((sheet.view.toPlainText(), sheet.copy.isEnabled()), ("", False))
         self.click(sheet.header)
         window.save_state()

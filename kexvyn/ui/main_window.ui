@@ -5195,7 +5195,7 @@ QDialog { background: #13151a; }</string>
            <item>
             <widget class="QLabel" name="promptFileLabel">
              <property name="text">
-              <string>Drop a video or image here to read its ComfyUI prompt and settings.</string>
+              <string>Drop a video or image here to read its prompt and settings.</string>
              </property>
              <property name="muted" stdset="0">
               <bool>true</bool>

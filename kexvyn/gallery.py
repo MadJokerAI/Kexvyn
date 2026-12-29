@@ -339,6 +339,8 @@ class Gallery:
         Nothing is written; Rebuild writes a new info.json."""
         info = self.info(item["id"])
         if info:
+            if not (info.get("positive") or info.get("negative") or info.get("settings")):
+                info |= self._read_quickly(self.media(item))
             return info
         found = self._read_file(self.media(item))
         if found is None:
@@ -369,6 +371,19 @@ class Gallery:
                 _FROM_FILE[key] = {"positive": positive, "negative": negative, "settings": [list(row) for row in rows]}
         except Exception:  # noqa: BLE001  not there, or not readable
             return None
+        return dict(_FROM_FILE[key])
+
+    def _read_quickly(self, path):
+        """The prompts of a picture from Automatic1111, Forge or Civitai that was added before Kexvyn could read those
+        (0.14.0 and older), so its info.json has none. {} when the picture has none either."""
+        try:
+            key = ("quick", os.path.normcase(str(path)), Path(path).stat().st_mtime)
+            if key not in _FROM_FILE:
+                found = comfy.read_quickly(path) if is_image(path) else None
+                _FROM_FILE[key] = {"positive": found[0], "negative": found[1],
+                                   "settings": [list(row) for row in found[2]]} if found else {}
+        except Exception:  # noqa: BLE001  not there, or not readable
+            return {}
         return dict(_FROM_FILE[key])
 
     def _update_info(self, item_id, **changes):
