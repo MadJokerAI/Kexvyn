@@ -7032,12 +7032,41 @@ class AppTest(unittest.TestCase):
         self.click(dialog.dividersDefaultButton)
         self.assertEqual((window.dividers.look, combo.currentText()), (dividers.DEFAULT | {"on": True}, "Left"))
         self.assertFalse(dialog.dividersDefaultButton.isEnabled())
-        chosen = {"on": True, "colour": "#ff0000", "text": "right"}
+        # the background behind each subcategory, in the empty space at the right. The items' own colours stay
+        def behind():
+            QTest.qWait(30)
+            shot, x = view.viewport().grab().toImage(), round((view.viewport().width() - 12) * ratio)
+            return [shot.pixelColor(x, round(view.visualItemRect(view.item(row)).center().y() * ratio)).name() for row in (0, 2, 5, 7)]
+        # the four places: in no subcategory, birds, birds > Parrots, Cats
+        box = dialog.dividersBackgroundCombo
+        self.assertEqual([box.itemText(row) for row in range(box.count())], ["None", "Shaded", "Colored"])
+        for mode in ("Dark", "Light"):
+            window.pick_theme(mode)
+            window.change_dividers(background="none")
+            plain, = set(behind())
+            box.setCurrentIndex(1)
+            box.activated.emit(1)
+            first, birds, parrots, cats = behind()
+            self.assertEqual((first, parrots, cats), (plain, plain, birds), mode)
+            self.assertNotEqual(birds, plain)
+            box.setCurrentIndex(2)
+            box.activated.emit(2)
+            self.assertEqual(behind()[0], plain)
+            self.assertEqual(len(set(behind())), 4, mode)
+        self.choose_category("Cats")
+        QTest.qWait(30)
+        shot = view.viewport().grab().toImage()
+        self.assertEqual(shot.pixelColor(shot.width() - 12, 60).name(), plain)  # no subcategories in it: no background
+        self.choose_category("Animals")
+        window.pick_theme("Dark")
+        window.change_dividers(on=False)
+        self.assertFalse(box.isEnabled())
+        chosen = {"on": True, "colour": "#ff0000", "text": "right", "background": "colored"}
         window.change_dividers(**chosen)
         window.save_state()
         self.restart()
         self.assertEqual(self.window.dividers.look, chosen)
-        for bad in ({"on": 1, "colour": "no colour", "text": "up"}, {"text": ["left"]}, "broken"):
+        for bad in ({"on": 1, "colour": "no colour", "text": "up", "background": "pink"}, {"text": ["left"], "background": 1}, "broken"):
             self.window.dividers.restore(bad)
         self.assertEqual(self.window.dividers.look, chosen)  # a bad one is left out
 

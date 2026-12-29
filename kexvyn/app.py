@@ -1388,6 +1388,10 @@ class MainWindow(QObject):
                 dialog.dividersTextCombo.addItem(name, place)
             dialog.dividersTextCombo.activated.connect(
                 lambda _row: self.change_dividers(text=dialog.dividersTextCombo.currentData()))
+            for choice, name in dividers.BACKGROUNDS:
+                dialog.dividersBackgroundCombo.addItem(name, choice)
+            dialog.dividersBackgroundCombo.activated.connect(
+                lambda _row: self.change_dividers(background=dialog.dividersBackgroundCombo.currentData()))
             dialog.dividersDefaultButton.clicked.connect(
                 lambda: self.change_dividers(**dividers.DEFAULT | {"on": self.dividers.look["on"]}))
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
@@ -1548,6 +1552,8 @@ class MainWindow(QObject):
         dialog.dividersTextCombo.setCurrentIndex(dialog.dividersTextCombo.findData(look["text"]))
         dialog.dividersColourButton.setEnabled(look["on"])
         dialog.dividersTextCombo.setEnabled(look["on"])
+        dialog.dividersBackgroundCombo.setCurrentIndex(dialog.dividersBackgroundCombo.findData(look["background"]))
+        dialog.dividersBackgroundCombo.setEnabled(look["on"])
         dialog.dividersDefaultButton.setEnabled(look["on"] and look != dividers.DEFAULT | {"on": True})
 
     def pick_update_check(self, on):

@@ -5,12 +5,16 @@ group. It is off until turned on in Settings, which also has its colour. A divid
 are, but it can't be selected. So anything that counts or steps through the items uses cards(), number_of_current(),
 select() and step() below, which leave the dividers out.
 """
-from PySide6.QtCore import QObject, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPixmap
 from PySide6.QtWidgets import QListWidgetItem, QStyledItemDelegate
 
-DEFAULT = {"on": False, "colour": "#3e88ff", "text": "left"}  # until changed in Settings
+from . import theme
+
+DEFAULT = {"on": False, "colour": "#3e88ff", "text": "left", "background": "none"}  # until changed in Settings
 TEXT_PLACES = ("left", "Left"), ("center", "Centered"), ("right", "Right")  # where the name is, as in Settings
+BACKGROUNDS = ("none", "None"), ("shaded", "Shaded"), ("colored", "Colored")  # behind each subcategory's items
+HUES = 215, 150, 35, 285, 0, 185  # blue, green, brown, purple, red, teal, and then blue again
 DIVIDER_ROLE = Qt.ItemDataRole.UserRole + 50  # in the list: the divider's name; an item has none
 HINT = "Tip: a divider between subcategories can be turned on in Settings, under Appearance"
 HINT_SECONDS = 15
@@ -53,8 +57,9 @@ class Dividers(QObject):
                     self.hinted = saved["hinted"]
         if isinstance(saved.get("colour"), str) and QColor.isValidColorName(saved["colour"]):
             self.look["colour"] = saved["colour"]
-        if saved.get("text") in [place for place, _name in TEXT_PLACES]:
-            self.look["text"] = saved["text"]
+        for name, choices in (("text", TEXT_PLACES), ("background", BACKGROUNDS)):
+            if saved.get(name) in [choice for choice, _shown in choices]:
+                self.look[name] = saved[name]
 
     def groups(self, items, shown, place_of):
         """[(divider's name, its items), ...] for the items of the shown place, which keep their order within a group.
@@ -135,6 +140,69 @@ def draw(painter, room, name, font, look):
     painter.restore()
 
 
+def background(look, number):
+    """The see-through colour behind subcategory number 0, 1, 2 and so on, or None."""
+    if look["background"] == "colored":
+        return QColor.fromHsv(HUES[number % len(HUES)], 170, 200 if theme.light() else 255, 38 if theme.light() else 30)
+    if look["background"] == "shaded" and number % 2 == 0:  # every other one
+        return QColor(0, 0, 0, 16) if theme.light() else QColor(255, 255, 255, 16)
+    return None
+
+
+def draw_background(painter, room, colour):
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(colour)
+    painter.drawRoundedRect(room, 8, 8)
+
+
+class Backgrounds(QObject):
+    """Draws the background behind each subcategory: the list's viewport shows it here every paint event before the list
+    itself gets it, so what is drawn here ends up behind the items."""
+
+    def __init__(self, view, look):
+        super().__init__(view)
+        self.view, self.look = view, look
+        self.found = None  # the dividers' rows, looked up once after the list was filled
+        for changed in (view.model().rowsInserted, view.model().rowsRemoved, view.model().modelReset):
+            changed.connect(self.forget)
+        view.viewport().installEventFilter(self)
+
+    def forget(self, *_what):
+        self.found = None
+
+    def eventFilter(self, viewport, event):
+        if event.type() == QEvent.Type.Paint and self.look()["background"] != "none":
+            self.draw(viewport)
+        return False  # the list draws its items as always
+
+    def draw(self, viewport):
+        if self.found is None:
+            self.found = [row for row in map(self.view.item, range(self.view.count())) if is_divider(row)]
+        if not self.found:
+            return
+        tops = [self.view.visualItemRect(row).top() for row in self.found]
+        painter = QPainter(viewport)
+        for number, (top, below) in enumerate(zip(tops, tops[1:] + [self.end()])):
+            colour = background(self.look(), number)
+            if colour and top < viewport.height() and below > 0:  # in sight
+                draw_background(painter, QRect(0, top - 1, viewport.width(), below - top - 1), colour)
+        painter.end()
+
+    def end(self):
+        """Where the last subcategory ends: below the highest item in the last line."""
+        number = self.view.count() - 1
+        place = self.view.visualItemRect(self.view.item(number))
+        end = place.bottom()
+        while number > 0:
+            number -= 1
+            other = self.view.visualItemRect(self.view.item(number))
+            if other.top() != place.top():
+                break
+            end = max(end, other.bottom())
+        return end + 4
+
+
 class DividerDelegate(QStyledItemDelegate):
     """Draws the dividers, and everything else as usual."""
 
@@ -142,6 +210,7 @@ class DividerDelegate(QStyledItemDelegate):
         """look(): the Dividers' look now."""
         super().__init__(view)
         self.view, self.look = view, look
+        Backgrounds(view, look)
 
     def sizeHint(self, option, index):
         if index.data(DIVIDER_ROLE) is None:
@@ -166,6 +235,8 @@ def preview(look, font, ratio=2):
     picture.fill(Qt.GlobalColor.transparent)
     painter = QPainter(picture)
     painter.setOpacity(1.0 if look["on"] else 0.4)
-    draw(painter, room, "Jungle", font, look)
+    if colour := background(look, 0):
+        draw_background(painter, room, colour)
+    draw(painter, room.adjusted(4, 0, -4, 0), "Jungle", font, look)
     painter.end()
     return picture

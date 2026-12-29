@@ -1200,7 +1200,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Default</string>
                </property>
                <property name="toolTip">
-                <string>Back to blue, with the name on the left</string>
+                <string>Back to blue, with the name on the left and no background</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -1212,6 +1212,46 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <spacer name="settingsGapDividers">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="8" column="0">
+            <widget class="QLabel" name="dividersBackgroundLabel">
+             <property name="text">
+              <string>Subcategory background</string>
+             </property>
+             <property name="toolTip">
+              <string>Behind each subcategory's items, together with the dividers. Shaded: every other one a little lighter or darker. Colored: a faint color for each</string>
+             </property>
+            </widget>
+           </item>
+           <item row="8" column="1">
+            <layout class="QHBoxLayout" name="dividersBackgroundLayout">
+             <item>
+              <widget class="QComboBox" name="dividersBackgroundCombo">
+               <property name="toolTip">
+                <string>Behind each subcategory's items, together with the dividers. Shaded: every other one a little lighter or darker. Colored: a faint color for each</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapBackground">
                <property name="orientation">
                 <enum>Qt::Orientation::Horizontal</enum>
                </property>
