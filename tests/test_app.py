@@ -3176,6 +3176,33 @@ class AppTest(unittest.TestCase):
         QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
         self.assertEqual(view.currentRow(), 0)
 
+    def test_dragged_out_is_the_file_the_thumbnail_shows(self):
+        view, root = self.ui.galleryList, self.open_gallery()
+        self.gallery_add(self.picture("fox.png"))
+        page, gallery = self.window.gallery, self.window.gallery.gallery
+        versions = root / "0001" / gallery_page.VERSIONS
+        versions.mkdir()
+        logo = versions / "fox_logo.png"
+        shutil.copyfile(self.picture("other.png"), logo)
+        gallery.add_edit("0001", str(logo))
+
+        def dragged():
+            page.refresh()
+            self.gallery_idle()
+            files = []
+            with patch.object(gallery_page.QDrag, "exec", lambda drag, *_args: files.extend(drag.mimeData().urls())):
+                page.drag_out(view.item(0))
+            return [Path(url.toLocalFile()) for url in files]
+        own = root / "0001" / "fox.png"
+        self.assertEqual(dragged(), [own])  # a new version alone changes nothing
+        gallery.set_thumbnail("0001", str(logo))
+        self.assertEqual(dragged(), [logo])
+        logo.rename(self.dir / "gone.png")
+        self.assertEqual(dragged(), [own])  # that version is gone: the item's own file
+        (self.dir / "gone.png").rename(logo)
+        gallery.set_thumbnail("0001", None)
+        self.assertEqual(dragged(), [own])
+
     def test_gallery_export(self):
         ui, root = self.ui, self.open_gallery()
         self.gallery_add(self.clip())

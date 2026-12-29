@@ -777,12 +777,13 @@ class GalleryPage(QObject):
         return False
 
     def drag_out(self, row):
-        """Drag the gallery's copy of the file to another program, for example ComfyUI in the browser,
-        which then opens the workflow saved in it. The file is copied there, never moved.
+        """Drag the file the thumbnail shows (the item's own, or the version chosen with Use as thumbnail) to another
+        program, for example ComfyUI in the browser, which then opens the workflow saved in it. The file is copied
+        there, never moved.
         Let go on one of the categories, the item moves to it."""
         item = row.data(ROLE)
         gallery = self.gallery_of(item)
-        path = gallery.media(item) if gallery else None
+        path = gallery.shown(item) if gallery else None
         if path is None or not Path(path).is_file():
             return
         data = QMimeData()
