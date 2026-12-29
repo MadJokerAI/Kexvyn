@@ -38,8 +38,8 @@ jobs:
             unzip -o -q $name.zip -d tools/ffmpeg
           done
           chmod +x tools/ffmpeg/ffmpeg tools/ffmpeg/ffprobe
-          # these builds are under the GPL version 3, whose text goes along with Kexvyn
-          curl -sSfL -o tools/ffmpeg/LICENSE https://www.gnu.org/licenses/gpl-3.0.txt
+          # these builds are under the GPL version 3, as Kexvyn is: the same text goes along with them
+          cp LICENSE tools/ffmpeg/LICENSE
           tools/ffmpeg/ffmpeg -hide_banner -version | head -1
 
       - name: Get ExifTool (it runs with the Perl that macOS has)
