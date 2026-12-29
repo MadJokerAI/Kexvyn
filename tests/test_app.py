@@ -54,7 +54,7 @@ from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
 from kexvyn import shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
-from kexvyn.gallery import Gallery
+from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
 from kexvyn.text import TextStyle, render, wrap
 
@@ -3517,6 +3517,69 @@ class AppTest(unittest.TestCase):
         self.assertIn("deleted too: Parrots, Night birds", asked[0])
         self.assertEqual(self.tree(), ["All (3)", "Animals (3)", "Uncategorized (0)"])
         self.assertEqual((page.view, sorted(self.rows())), (("Animals", "", ""), ["0001", "0002", "0003"]))
+
+    def test_an_item_is_dragged_onto_a_category(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")
+        self.gallery_add(self.picture("c.png"), category="Animals", sub="Birds", third="Parrots")
+        tree, view = ui.galleryTree, ui.galleryList
+        self.choose_category("Cars")
+
+        def line(text):
+            found, = tree.findItems(text, Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)
+            return found
+
+        def over(data, text, kind):
+            """A drag event over this line of the tree. Whether it was accepted."""
+            tree.scrollToItem(line(text))
+            point = tree.visualItemRect(line(text)).center()
+            args = Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+            event = QDropEvent(QPointF(point), *args) if kind == QEvent.Type.Drop else QDragEnterEvent(point, *args)
+            QApplication.sendEvent(tree.viewport(), event)
+            return event.isAccepted()
+
+        def drag(row, *steps):
+            """Drag this item of the list, with these steps while the mouse button is down."""
+            view.setCurrentRow(row)
+            with patch.object(gallery_page.QDrag, "exec", lambda drag, *_args: [step(drag.mimeData()) for step in steps]):
+                page.drag_out(view.item(row))
+            self.gallery_idle()
+
+        def drop(text):
+            def step(data):
+                over(data, text, QEvent.Type.DragEnter)
+                self.assertEqual([found.text(0) for found in tree.selectedItems()], [line(text).text(0)])  # marked
+                self.assertTrue(over(data, text, QEvent.Type.Drop))
+            return step
+        drag(0, drop("Parrots"))
+        self.assertEqual(self.tree(), ["All (3)", "Animals (2)", "Birds (2)", "Parrots (2)", "Cars (1)", "Uncategorized (0)"])
+        self.assertIn("Moved 0001 to Animals › Birds › Parrots", ui.galleryStatus.text())
+        # the category shown stays, with the next item selected
+        self.assertEqual((page.view, self.rows(), page.current()["id"]), (("Cars", "", ""), ["0002"], "0002"))
+        self.assertEqual(place_of(Gallery(root).info("0001")), ("Animals", "Birds", "Parrots"))
+        self.choose_category("Parrots")
+        drag(0, drop("Birds"))  # one level up
+        drag(0, drop("Uncategorized"))
+        self.assertEqual({item["id"]: place_of(item) for item in Gallery(root).load()["items"]},
+                         {"0001": ("Animals", "Birds", ""), "0002": ("Cars", "", ""), "0003": ("Uncategorized", "", "")})
+
+        # nothing happens on All, on the item's own category, or with a file from elsewhere
+        self.choose_category("Cars")
+        before = (root / "gallery.json").read_bytes()
+        drag(0, lambda data: self.assertFalse(over(data, "All", QEvent.Type.Drop)),
+             lambda data: self.assertFalse(over(data, "Cars", QEvent.Type.Drop)))
+        self.assertEqual((root / "gallery.json").read_bytes(), before)
+        # a folded category opens when the item is held over it
+        line("Animals").setExpanded(False)
+
+        def hold(data):
+            over(data, "Animals", QEvent.Type.DragEnter)
+            wait_for(lambda: line("Animals").isExpanded(), 5)
+            QApplication.sendEvent(tree.viewport(), QDragLeaveEvent())
+            self.assertFalse(page.tree_timer.isActive())
+            self.assertEqual([found.text(0) for found in tree.selectedItems()], ["Cars (1)"])
+        drag(0, hold)
+        self.assertEqual((root / "gallery.json").read_bytes(), before)
 
     def test_the_add_window_has_three_levels(self):
         data = {"categories": ["Animals", "Cars"], "subcategories": {"Animals": ["Birds", "Cats"], "Cars": []},

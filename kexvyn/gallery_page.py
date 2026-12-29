@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QItemSelectionModel, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
@@ -137,6 +137,7 @@ def draw_badge(painter, right, top, count, ratio, kind, look, size=None):
 VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 HOLD_EDGE, HOLD_STEP = 28, 12  # pixels: files held this close to the top or bottom of the list scroll it, this much at a time
+TREE_TICK, TREE_OPENS = 120, 6  # an item held over the categories: ms between two steps, and steps until a folded one opens
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
 REBUILD_FOLDER = "\0rebuild"  # the entry above it
 ADD_FOLDER = "\0add"  # the entry under the folders
@@ -327,6 +328,7 @@ class GalleryPage(QObject):
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
         self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
+        self.tree_area = ui.galleryTree.viewport()  # kept for eventFilter(), which is called from here on
         self.view = ALL  # category, subcategory, sub-subcategory; "" from some level on: everything in the one above
         self.removed = []  # for undo: (gallery, what its remove() returned)
         self.undo_offered = False  # the Undo button is there for a while after something was removed
@@ -508,6 +510,7 @@ class GalleryPage(QObject):
         RowWheel(ui.galleryList)
         self.set_up_details_drop()
         self.set_up_list_drop()
+        self.set_up_tree_drop()
         self.refresh()
 
     # ----- files dropped on the selected item's details
@@ -615,6 +618,80 @@ class GalleryPage(QObject):
         self.hold_timer.stop()
         self.item_mark.hide()
 
+    # ----- an item dragged onto a category
+    def set_up_tree_drop(self):
+        self.tree_area.setAcceptDrops(True)
+        self.tree_area.installEventFilter(self)
+        self.dragged = None  # the item being dragged out of the list
+        self.tree_at, self.tree_row, self.tree_ticks = None, None, 0  # where it is held, over which line, for how long
+        self.tree_timer = QTimer(self, interval=TREE_TICK)
+        self.tree_timer.timeout.connect(self.held_over_tree)
+
+    def place_for_dragged(self, row):
+        """The place of this line in the tree, if the dragged item can move there. Otherwise None."""
+        place = tuple(row.data(0, ROLE)) if row else ALL
+        fits = self.dragged and place != ALL and not self.everywhere and place != place_of(self.dragged)
+        return place if fits else None
+
+    def drag_on_tree(self, event):
+        """An item dragged over the categories: the one under the mouse is marked, and takes it when it is let go.
+        Files from elsewhere are left to the page, which asks for their category."""
+        kind = event.type()
+        if kind == QEvent.Type.DragLeave:
+            self.end_tree_hold()
+            return False
+        if not self.dragged or not event.mimeData().hasFormat(GALLERY_DRAG):
+            return False
+        point = event.position().toPoint()
+        place = self.place_for_dragged(self.ui.galleryTree.itemAt(point))
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.setAccepted(place is not None or kind == QEvent.Type.DragEnter)  # refused on entering, the rest wouldn't come
+        if kind != QEvent.Type.Drop:
+            self.tree_at = point
+            self.mark_held()
+            self.tree_timer.start()
+            return True
+        self.end_tree_hold()
+        if place:
+            item = self.dragged
+            QTimer.singleShot(0, self, lambda: self.move_to(item, place))  # when the dragging is over
+        return True
+
+    def mark_held(self):
+        """Colour the category under the mouse. The list doesn't change: it follows the tree's current line."""
+        tree = self.ui.galleryTree
+        row = tree.itemAt(self.tree_at) if self.tree_at else None
+        if row is not self.tree_row:
+            self.tree_row, self.tree_ticks = row, 0
+        shown = row if self.place_for_dragged(row) else tree.currentItem()
+        tree.selectionModel().select(tree.indexFromItem(shown), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+
+    def held_over_tree(self):
+        """Again and again while an item is held over the tree: near the top or bottom it scrolls, and a folded
+        category opens after a moment."""
+        tree, y = self.ui.galleryTree, self.tree_at.y()
+        step = -1 if y < HOLD_EDGE else 1 if y > tree.viewport().height() - HOLD_EDGE else 0
+        bar = tree.verticalScrollBar()
+        bar.setValue(bar.value() + step * bar.singleStep())
+        self.mark_held()
+        self.tree_ticks += 1
+        if self.tree_row and self.tree_ticks == TREE_OPENS and not self.tree_row.isExpanded():
+            self.tree_row.setExpanded(True)
+
+    def end_tree_hold(self):
+        self.tree_timer.stop()
+        self.tree_at = None
+        self.mark_held()  # back to the category that is shown
+
+    def move_to(self, item, place):
+        """Put an item in this place. The category shown stays, so several can be moved one after the other."""
+        rows = self.ui.galleryList
+        row = rows.currentRow()
+        if self.change(lambda: self.gallery.refile(item["id"], place)):
+            self.say(f"Moved {item['id']} to {' › '.join(name[:30] for name in place if name)}")
+        if self.current() is None and rows.count():  # it left this category: the next one is selected, to go on with
+            rows.setCurrentRow(max(0, min(row, rows.count() - 1)))
+
     # ----- remembered between runs
     def save(self):
         splitter = self.ui.gallerySplitter
@@ -698,7 +775,10 @@ class GalleryPage(QObject):
             if kind == QEvent.Type.Resize:
                 QTimer.singleShot(0, self, self.fit_strip)
             return False
-        if kind in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.DragLeave, QEvent.Type.Drop):
+        dragging = kind in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.DragLeave, QEvent.Type.Drop)
+        if watched is self.tree_area:  # not asked of the tree: events still come while the window closes, when it is gone
+            return self.drag_on_tree(event) if dragging else False
+        if dragging:
             return self.drag_on_list(event)
         if kind == QEvent.Type.Resize:
             QTimer.singleShot(0, self, self.fit)
@@ -718,7 +798,8 @@ class GalleryPage(QObject):
 
     def drag_out(self, row):
         """Drag the gallery's copy of the file to another program, for example ComfyUI in the browser,
-        which then opens the workflow saved in it. The file is copied there, never moved."""
+        which then opens the workflow saved in it. The file is copied there, never moved.
+        Let go on one of the categories, the item moves to it."""
         item = row.data(ROLE)
         gallery = self.gallery_of(item)
         path = gallery.media(item) if gallery else None
@@ -730,7 +811,11 @@ class GalleryPage(QObject):
         drag = QDrag(self.ui.galleryList)
         drag.setMimeData(data)
         drag.setPixmap(row.icon().pixmap(96, 96))
-        drag.exec(Qt.DropAction.CopyAction)
+        self.dragged = item
+        try:
+            drag.exec(Qt.DropAction.CopyAction)
+        finally:
+            self.dragged = None
 
     def shown(self):
         self.refresh()  # the old Kexvyn may have changed it
