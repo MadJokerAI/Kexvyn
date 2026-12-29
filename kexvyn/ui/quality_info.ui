@@ -40,7 +40,7 @@
      <property name="markdown">
       <string>### Quality
 
-A video is always compressed again when it is saved, so a little is lost each time. Quality decides how little. The picture keeps its size and its frame rate, whichever you choose.
+A video is compressed again when it is saved, so a little is lost each time. Quality decides how little. The picture keeps its size and its frame rate, whichever you choose.
 
 - **Maximum** stays closest to the original. Files are up to twice as large as with High. Choose it for a video you will edit or save again.
 - **High (Recommended for most users)** looks the same as the original, with files of about the same size.
@@ -54,7 +54,7 @@ The sizes are what AI clips usually give. A clip with much movement or grain get
 - **Quality can't add detail.** Maximum keeps more of what is there, but it doesn't make a soft clip sharper.
 - **Save from the original.** Every save loses a little, so go back to the original instead of saving a saved video again.
 - **Websites compress again.** Most sites make their own copy of what you upload. High is a good start for them, and Maximum rarely shows.
-- **Merging** uses the same choice, also for the temporary files on the way.
+- **Merging** uses the same choice, also for the temporary files on the way. With plain cuts between clips of the same kind, and no logo, text or color change, you can also tick **Lossless picture** when you merge: then the picture is copied exactly.
 - **Sound** is copied unchanged when nothing about it is changed. When it has to be saved again, as in a merge or with another volume, it is AAC at 320 kbit/s with Maximum and 192 kbit/s with the others.
 
 ### Smooth motion

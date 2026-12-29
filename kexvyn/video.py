@@ -586,9 +586,10 @@ def smooth_filter(rate):
     return f"minterpolate=fps={rate:.6g}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
 
 
-def build_command(src, dst, s, info, text_file="", frames=None, film=None):
+def build_command(src, dst, s, info, text_file="", frames=None, film=None, copy_picture=False):
     """frames: (file pattern, rate) of pictures already smoothed by RIFE, used in place of the video's own.
     film: the same for a logo that moves, one round of it.
+    copy_picture: the video's pictures go into the file as they are, so nothing may be drawn on them.
     The video is still the first input, for its sound and its metadata."""
     vw, vh = info["width"], info["height"]
     cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", str(src)]
@@ -614,7 +615,7 @@ def build_command(src, dst, s, info, text_file="", frames=None, film=None):
             cmd += ["-i", str(file)]
         added, current = stamp(current, index, name, layer, opacity, info["duration"], moving)
         steps += added
-    graph = ";".join([*steps, f"[{current}]format=yuv420p[v]"])
+    graph = "" if copy_picture else ";".join([*steps, f"[{current}]format=yuv420p[v]"])
     gain = s.volume / 100
     keep_audio = info["audio_codec"] and not s.mute and gain > 0
     change_volume = keep_audio and gain != 1
@@ -640,10 +641,16 @@ def build_command(src, dst, s, info, text_file="", frames=None, film=None):
     if s.metadata.mode == "Keep" and info.get("tags_file"):  # a merged video: the first clip's, read from its own file
         keep_from = cmd.count("-i")  # the next input's number
         cmd += ["-i", str(info["tags_file"])]
-    cmd += ["-filter_complex", graph, "-map", "[v]",
-            "-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf), "-pix_fmt", "yuv420p"]
+    if graph:
+        cmd += ["-filter_complex", graph.lstrip(";")]
+    if copy_picture:
+        cmd += ["-map", "0:v:0", "-c:v", "copy"]
+    else:
+        cmd += ["-map", "[v]", "-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf), "-pix_fmt", "yuv420p"]
     # key frames where Windows will look for a thumbnail (FFmpeg still adds its own where the picture changes)
-    if info.get("tags_file"):  # a merged video has no single original: one every 2 seconds
+    if copy_picture:
+        pass  # it keeps the clips' own
+    elif info.get("tags_file"):  # a merged video has no single original: one every 2 seconds
         cmd += ["-force_key_frames", "expr:gte(t,n_forced*2)"]
     elif info.get("key_times"):  # the original's, a millisecond early so rounding can't push one a frame later
         cmd += ["-force_key_frames", ",".join(f"{max(0.0, t - 0.001):.3f}" for t in info["key_times"])]
@@ -691,11 +698,13 @@ class Exporter:
         if proc is not None and proc.poll() is None:
             proc.terminate()
 
-    def export(self, src, dst, s, on_progress=lambda fraction: None, start=None, length=None, metadata_from=None):
+    def export(self, src, dst, s, on_progress=lambda fraction: None, start=None, length=None, metadata_from=None,
+               copy_picture=False):
         """Encode to a temporary file, then move it in place, so a failed or
         cancelled export never damages a video that was already there.
         start and length (seconds) save only a part, as for the smooth motion sample.
-        metadata_from: the file whose metadata Keep keeps, when src is a joined video made from it."""
+        metadata_from: the file whose metadata Keep keeps, when src is a joined video made from it.
+        copy_picture: only the sound is saved anew (see lossless.py)."""
         if self._cancel.is_set():
             raise Cancelled
         info = probe(src)
@@ -752,7 +761,8 @@ class Exporter:
                                            "Choose Auto or FFmpeg under Smooth motion to save it without RIFE.")
                 self.engine = "RIFE" if frames else "FFmpeg" if rate else ""
                 film = self._logo_film(s, info["duration"], temp) if s.use_logo and s.logo_film else None
-                self._run(build_command(src, part, s, info, text_file, frames, film), info["duration"], encode)
+                self._run(build_command(src, part, s, info, text_file, frames, film, copy_picture),
+                          info["duration"], encode)
             os.replace(part, dst)
         finally:
             part.unlink(missing_ok=True)

@@ -294,6 +294,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/theme.py`: dark and light mode
 - `kexvyn/exiftool.py` and `kexvyn/metadata_window.py`: the full metadata list (window: `kexvyn/ui/metadata_window.ui`)
 - `kexvyn/metadata.py`: the hidden details in video files
+- `kexvyn/lossless.py`: joins clips with plain cuts without compressing the picture again, and says when that can't be done
 - `kexvyn/merge.py`: Merge / Edit's saving: makes the clips alike, joins them with each cut's transition
   (FFmpeg's xfade, or Seamless cut with RIFE), then saves the result like a single video.
   The page uses the Video page's controls with its own settings and list, kept under `merge_page` in the settings file

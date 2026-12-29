@@ -13,10 +13,10 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import sound_line, video
+from . import lossless, sound_line, video
 
 SEAMLESS = "Seamless cut"
 # the buttons: name -> FFmpeg's xfade transition (None: a plain cut)
@@ -66,6 +66,7 @@ class MergeOptions:
     # a cut's own choice: (the clip before, the clip after, transition, seconds, frames). Keyed by the two clips,
     # so a cut keeps its transition when the clips around it are moved.
     cuts: tuple = ()
+    lossless: bool = False  # join the clips without compressing the picture again: see lossless.py
     sounds: tuple = ()  # (a clip's name, its sound line in seconds of its file): see sound_line.py
 
 
@@ -154,6 +155,15 @@ def fit(width, height, fill):
             f"[back][front]overlay=(W-w)/2:(H-h)/2,setsar=1")
 
 
+def sound_filters(stream, info, seconds, line=()):
+    """A clip's sound as stereo, exactly this long; silence when it has none. line: its sound line."""
+    if not info["audio_codec"]:
+        return f"anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.6f}"
+    return (f"[{stream}]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"apad,atrim=duration={seconds:.6f},asetpts=PTS-STARTPTS"
+            f"{',' + sound_line.audio_filter(line) if line else ''}")
+
+
 class Merger(video.Exporter):
     """Merges clips, then saves the result as video.Exporter saves one clip. cancel() works throughout."""
 
@@ -174,8 +184,33 @@ class Merger(video.Exporter):
         self.use_quality(s.crf)
         parts = [part_of(clip, pieces) for clip in clips]
         with tempfile.TemporaryDirectory(prefix="kexvyn-merge-", ignore_cleanup_errors=True) as temp:
+            if options.lossless:
+                self._join(clips, parts, dst, s, options, Path(temp), on_progress)
+                return
             master = self.master(parts, options, Path(temp), lambda f: on_progress(f * 0.5), names=clips)
             self.export(master, dst, s, lambda f: on_progress(0.5 + f * 0.5), metadata_from=parts[0][0])
+
+    def _join(self, clips, parts, dst, s, options, temp, on_progress):
+        """Merge without loss: every clip's pictures are copied as they are."""
+        why = lossless.problem(parts, cuts_of(clips, options), s)
+        if why:
+            raise RuntimeError(f"These clips can't be joined without quality loss. {why}")
+        files, joined = [file for file, _start, _length in parts], temp / "joined.mov"
+        lines = dict(options.sounds)
+
+        def sound(number, info, seconds):
+            return sound_filters(f"{number}:a:0", info, seconds, lines.get(clips[number - 1], ()))
+        alone = {}
+        for file, (cmd, picture) in lossless.picture_commands(files, temp).items():
+            self._run(cmd, 1, lambda _f: None)
+            alone[file] = picture
+        cmd, seconds, frames = lossless.join_command(files, alone, joined, temp, sound)
+        self._run(cmd, seconds, lambda f: on_progress(f * 0.5))
+        made = lossless.facts(joined)
+        if made["frames"] != frames or not made["even"]:  # never seen: rather nothing than a video with a fault
+            raise RuntimeError("These clips could not be joined without quality loss. Merge them without that choice.")
+        self.export(joined, dst, replace(s, crf=video.QUALITY["Maximum"]), lambda f: on_progress(0.5 + f * 0.5),
+                    metadata_from=files[0], copy_picture=True)
 
     def sample(self, first, second, dst, s, options, around=2.0, on_progress=lambda fraction: None, pieces=None):
         """The cut between two clips, with a little of each: to try a transition before saving it all."""
@@ -264,12 +299,7 @@ class Merger(video.Exporter):
                  f"tpad=stop_mode=clone:stop_duration=2,trim=end_frame={count},setpts=PTS-STARTPTS[v]")
         maps = ["-map", "[v]"]
         if sound:
-            if info["audio_codec"]:
-                graph += (f";[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                          f"apad,atrim=duration={seconds:.6f},asetpts=PTS-STARTPTS"
-                          f"{',' + sound_line.audio_filter(line) if line else ''}[a]")
-            else:
-                graph += f";anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.6f}[a]"
+            graph += f";{sound_filters('0:a:0', info, seconds, line)}[a]"
             maps += ["-map", "[a]", "-c:a", "flac"]
         self._run(cmd + ["-filter_complex", graph, *maps, *self.nearly, "-map_metadata", "-1", str(out)],
                   seconds, on_progress)

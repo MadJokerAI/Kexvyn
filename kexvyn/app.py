@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, comfy_server, dividers, exiftool, generate, images, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
+from . import __version__, audio_track, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -416,6 +416,8 @@ class MainWindow(QObject):
         self.clip_frames = set()  # the clips whose frames were asked for
         self.frames_task = None
         self.merge_where = "original"  # where Merge saves: the "gallery", the "custom" folder, or the first ("original") clip's
+        self.merge_lossless = False  # join clips without compressing the picture again, when they allow it
+        self.lossless_now = False  # and for the merge being made
         self.merge_also_gallery = False  # with the custom folder: a copy goes into the Gallery too
         self.merging_to = "original"  # the same, for the merge being made
         self.saving_project = False  # Merge was started by Save to Gallery on the Projects page
@@ -792,7 +794,7 @@ class MainWindow(QObject):
                  "message_seconds": self.gallery.undo_seconds,
                  "metadata_start": self.metadata_start,
                  "merge_where": self.merge_where, "merge_custom_folder": self.merge_custom_folder,
-                 "merge_also_gallery": self.merge_also_gallery,
+                 "merge_also_gallery": self.merge_also_gallery, "merge_lossless": self.merge_lossless,
                  "version_where": self.version_where, "version_custom_folder": self.outside_gallery,
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "share_thumbnail": self.share.thumbnail, "share_thumbnail_kind": self.share.thumbnail_kind,
@@ -932,6 +934,8 @@ class MainWindow(QObject):
             self.merge_where = data["merge_where"]
         if isinstance(data.get("merge_also_gallery"), bool):
             self.merge_also_gallery = data["merge_also_gallery"]
+        if isinstance(data.get("merge_lossless"), bool):
+            self.merge_lossless = data["merge_lossless"]
         if isinstance(data.get("merge_custom_folder"), str):
             self.merge_custom_folder = data["merge_custom_folder"]
         self.presets = presets.tidy(data.get("presets"))
@@ -4414,6 +4418,11 @@ class MainWindow(QObject):
         if galleries:
             show_folder(dialog.galleryFolder, combo.currentData())
         dialog.alsoGalleryCheck.setChecked(self.merge_also_gallery)
+        why = self.why_not_lossless(settings)
+        dialog.losslessCheck.setEnabled(not why)
+        dialog.losslessCheck.setChecked(self.merge_lossless and not why)
+        dialog.losslessHint.setText(f"Not possible for this merge. {why}" if why else
+                                    "The picture is copied exactly, so Quality isn't used. The sound is saved at 320 kbit/s.")
         # the name can be changed here; it starts as the name the merged video would get
         suggested = merging.output_path(chosen, replace(settings, outdir=""), self.merge_options()).stem
         automatic = merging.output_path(chosen, replace(settings, outdir=""),
@@ -4472,9 +4481,13 @@ class MainWindow(QObject):
         dialog.exec()
         gallery_folder = combo.currentData() or ""
         also = dialog.alsoGalleryCheck.isChecked()
+        lossless_now = dialog.losslessCheck.isChecked()
         dialog.deleteLater()
         if not merge:
             return None
+        self.lossless_now = lossless_now
+        if not why:  # when it isn't possible the usual choice stays
+            self.merge_lossless = lossless_now
         self.merging_to = choice[0]
         if not self.saving_project:  # that is about this video: the usual place stays
             self.merge_where = choice[0]
@@ -4485,6 +4498,16 @@ class MainWindow(QObject):
             return tempfile.mkdtemp(prefix="merged-", dir=self.temp.name)
         self.merge_to_gallery = gallery_folder if choice[0] == "custom" and also else ""
         return self.merge_custom_folder if choice[0] == "custom" else ""
+
+    def why_not_lossless(self, settings):
+        """Why the ticked clips can't be joined without compressing them again; "" when they can."""
+        names, pieces = self.ticked(), self.pieces()
+        QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # a moment, with many clips
+        try:
+            return lossless.problem([merging.part_of(name, pieces) for name in names],
+                                    merging.cuts_of(names, self.merge_options()), settings)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
 
     def ready_to_merge(self, chosen):
         name = self.ui.mergeNameEdit.text().strip()
@@ -4586,6 +4609,7 @@ class MainWindow(QObject):
         if settings is None or not self.go_on_with_changes():
             return
         if self.merging():
+            self.lossless_now = False
             folder = self.ask_where_to_merge(chosen, settings)
             if folder is None:
                 return
@@ -4619,7 +4643,8 @@ class MainWindow(QObject):
         if self.merging():
             self.merged = ""
             self.merge_made_from = self.made_from(self.ticked())
-            self.worker = MergeThread(self.ticked(), settings, self.merge_options(), self, pieces=self.pieces())
+            self.worker = MergeThread(self.ticked(), settings, replace(self.merge_options(), lossless=self.lossless_now),
+                                      self, pieces=self.pieces())
         else:
             self.worker = ExportThread(chosen, sources, settings, self, pictures=self.mode == "image", folders=folders)
         self.worker.progress.connect(self.export_progress)

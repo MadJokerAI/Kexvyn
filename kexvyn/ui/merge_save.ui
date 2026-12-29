@@ -5,7 +5,8 @@
   <property name="windowTitle"><string>Kexvyn</string></property>
   <property name="minimumSize"><size><width>460</width><height>0</height></size></property>
   <property name="styleSheet">
-   <string>QLabel#questionLabel { font-size: 15px; font-weight: bold; }
+   <string>QCheckBox:disabled { color: #6b7280; }
+QLabel#questionLabel { font-size: 15px; font-weight: bold; }
 QPushButton#galleryButton, QPushButton#originalButton, QPushButton#customButton { text-align: left; padding: 0px 12px; }
 QLabel#galleryFolder, QLabel#originalFolder, QLabel#customFolder { margin: 0px 0px 6px 2px; }
 QCheckBox#alsoGalleryCheck { margin: 0px 0px 6px 2px; }
@@ -95,6 +96,25 @@ QPushButton#mergeButton { background: #3b82f6; color: #ffffff; padding: 0px 16px
    </item>
    <item>
     <widget class="QLabel" name="originalFolder">
+     <property name="muted" stdset="0"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="losslessGap">
+     <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+     <property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property>
+     <property name="sizeHint"><size><width>0</width><height>8</height></size></property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="losslessCheck">
+     <property name="text"><string>Lossless picture</string></property>
+     <property name="toolTip"><string>Joins the clips without compressing the picture again, so no quality is lost</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="losslessHint">
+     <property name="wordWrap"><bool>true</bool></property>
      <property name="muted" stdset="0"><bool>true</bool></property>
     </widget>
    </item>

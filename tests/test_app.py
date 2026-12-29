@@ -53,7 +53,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import dividers, moving_logo, shapes, sound_line
+from kexvyn import dividers, lossless, moving_logo, shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
@@ -788,6 +788,95 @@ class AppTest(unittest.TestCase):
         self.click(ui.qualityInfoButton)
         self.assertIs(self.window.quality_dialog, info)
         info.close()
+
+    def test_lossless_merge(self):
+        ui, window = self.ui, self.window
+        ui.useLogoCheck.setChecked(False)
+        silent = ("-an",)  # one clip without sound, and one whose sound is longer than its picture
+        for name, sound in (("a.mp4", ()), ("it's b.mp4", silent), ("c.mp4", ("-af", "apad=pad_dur=0.3"))):
+            ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=1", "-f", "lavfi", "-i", "sine=d=1", "-pix_fmt", "yuv420p",
+                   *sound, self.dir / name)
+        files = [self.dir / name for name in ("a.mp4", "it's b.mp4", "c.mp4")]
+        self.click(ui.mergeIntoOneButton)
+        self.add(*files)
+        wait_for(lambda: window.facts_task is None and len(window.clip_facts) == 3)
+        seen = []
+
+        def merge(tick=None, button="mergeButton"):
+            def answer(dialog):
+                seen.append((dialog.losslessCheck.isEnabled(), dialog.losslessCheck.isChecked(), dialog.losslessHint.text()))
+                dialog.originalButton.click()
+                if tick is not None:
+                    dialog.losslessCheck.setChecked(tick)
+                getattr(dialog, button).click()
+            with patch.object(QDialog, "exec", answer):
+                self.export()
+            return seen[-1]
+
+        def frames(path):
+            out = subprocess.run([video.FFMPEG, "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "framemd5", "-"],
+                                 capture_output=True, text=True).stdout
+            return [line.split(",")[-1].strip() for line in out.splitlines() if not line.startswith("#")]
+        possible, ticked, hint = merge(button="cancelButton")
+        self.assertEqual((possible, ticked), (False, False))  # it starts with fades
+        self.assertIn("Set every transition to Cut.", hint)
+        for number in range(2):
+            window.set_cut(number, transition="Cut")
+        self.assertEqual(merge(button="cancelButton")[:2], (True, False))  # possible, and off until it is chosen
+        ui.volumeSlider.setValue(50)  # changed sound is no hindrance
+        merge(tick=True)
+        self.assertEqual((self.boxes, ui.statusLabel.text()), ([], "Completed"))
+        merged = self.saved()[0]
+        self.assertEqual(frames(merged), sum(map(frames, files), []))  # every frame is exactly the original's
+        facts, info = lossless.facts(merged), video.probe(merged)
+        self.assertTrue(facts["even"] and facts["whole"])
+        self.assertEqual((facts["frames"], round(info["duration"], 2), info["audio_codec"]), (72, 3.0, "aac"))
+        loud = [float(re.search(r"max_volume: (\S+)", subprocess.run(
+            [video.FFMPEG, "-hide_banner", "-ss", str(at), "-t", "0.6", "-i", str(merged), "-af", "volumedetect", "-f", "null", "-"],
+            capture_output=True, text=True).stderr).group(1)) for at in (0.2, 1.2, 2.2)]
+        self.assertTrue(loud[1] < -60 < -40 < loud[0] and abs(loud[0] - loud[2]) < 1, loud)  # each clip's own sound, in place
+        # the choice is remembered, also past a merge where it isn't possible
+        ui.useColorCheck.setChecked(True)
+        ui.saturationSlider.setValue(ui.saturationSlider.value() + 20)
+        ui.smooth2xButton.click()
+        possible, ticked, hint = merge()
+        self.assertEqual((possible, ticked), (False, False))
+        self.assertIn("Turn off Color and Smooth motion.", hint)
+        self.assertNotEqual(frames(self.saved()[0]), frames(files[0]) * 3)
+        ui.useColorCheck.setChecked(False)
+        ui.smoothOffButton.click()
+        self.assertEqual(merge(button="cancelButton")[:2], (True, True))
+        window.save_state()
+        self.restart()
+        self.assertTrue(self.window.merge_lossless)
+
+    def test_why_a_merge_cannot_be_lossless(self):
+        def make(name, *extra, size="320x180", rate=24):
+            ffmpeg("-f", "lavfi", "-i", f"testsrc2=s={size}:r={rate}:d=1", "-pix_fmt", "yuv420p", *extra, self.dir / name)
+            return str(self.dir / name)
+        plain, s = make("plain.mp4"), video.Settings(use_logo=False)
+        cut, fade = merging.Cut("Cut"), merging.Cut("Fade")
+
+        def why(other, cuts=(cut,), settings=s, span=(None, None)):
+            return lossless.problem([(plain, None, None), (other, *span)], cuts, settings)
+        self.assertEqual(why(make("same.mp4")), "")
+        self.assertEqual(why(plain), "")  # the same clip twice
+        self.assertIn("Cut", why(plain, (fade,)))
+        self.assertIn("split or trimmed", why(plain, span=(0.2, 0.5)))
+        self.assertIn("Turn off Logo.", why(plain, settings=video.Settings()))
+        self.assertIn("different sizes: large.mp4 is 640 × 360, and the first clip 320 × 180", why(make("large.mp4", size="640x360")))
+        self.assertIn("different frame rates: fast.mp4 has 30", why(make("fast.mp4", rate=30)))
+        self.assertIn("not an H.264", why(make("other.mp4", "-c:v", "mpeg4")))
+        self.assertIn("same video settings", why(make("settings.mp4", "-crf", "30", "-profile:v", "baseline")))
+        self.assertIn("uneven", why(make("uneven.mp4", "-vf", "select='not(eq(n,7))'", "-fps_mode", "vfr")))
+        broken = self.dir / "broken.mp4"
+        broken.write_bytes(b"no video")
+        self.assertIn("broken.mp4 could not be read", why(str(broken)))
+        # asked to anyway: said, and nothing is saved
+        out = self.dir / "out.mp4"
+        with self.assertRaisesRegex(RuntimeError, "without quality loss. Set every transition to Cut."):
+            merging.Merger().merge([plain, str(self.dir / "same.mp4")], out, s, merging.MergeOptions(lossless=True))
+        self.assertFalse(out.exists())
 
     def test_maximum_quality(self):
         ui = self.ui
