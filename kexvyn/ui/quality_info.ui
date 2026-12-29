@@ -43,7 +43,7 @@
 A video is always compressed again when it is saved, so a little is lost each time. Quality decides how little. The picture keeps its size and its frame rate, whichever you choose.
 
 - **Maximum** stays closest to the original. Files are up to twice as large as with High. Choose it for a video you will edit or save again.
-- **High** looks the same as the original, with files of about the same size. It is the best choice for most videos.
+- **High (Recommended for most users)** looks the same as the original, with files of about the same size.
 - **Balanced** is hard to tell from High when it plays. Files are a little over half the size of High's.
 - **Small file** is slightly softer in fine detail, such as hair, grass and grain. Files are about a third of the size of High's.
 

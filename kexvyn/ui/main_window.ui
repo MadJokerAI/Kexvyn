@@ -4276,7 +4276,7 @@ QDialog { background: #13151a; }</string>
                        <item>
                         <widget class="QLabel" name="qualityHint">
                          <property name="text">
-                          <string>&lt;b&gt;Maximum:&lt;/b&gt; loses the least, with files up to twice as large as High. Good for editing further.&lt;br&gt;&lt;b&gt;High:&lt;/b&gt; looks the same as the original. Good for keeping and sharing.&lt;br&gt;&lt;b&gt;Balanced:&lt;/b&gt; looks almost the same, with files a little over half the size.&lt;br&gt;&lt;b&gt;Small file:&lt;/b&gt; a third of the size, with slightly softer fine detail. Good for uploads with a size limit.&lt;br&gt;All four take about the same time to save.</string>
+                          <string>&lt;b&gt;Maximum:&lt;/b&gt; loses the least, with files up to twice as large as High. Good for editing further.&lt;br&gt;&lt;b&gt;High (Recommended for most users):&lt;/b&gt; looks the same as the original.&lt;br&gt;&lt;b&gt;Balanced:&lt;/b&gt; looks almost the same, with files a little over half the size.&lt;br&gt;&lt;b&gt;Small file:&lt;/b&gt; a third of the size, with slightly softer fine detail. Good for uploads with a size limit.&lt;br&gt;All four take about the same time to save.</string>
                          </property>
                          <property name="wordWrap">
                           <bool>true</bool>

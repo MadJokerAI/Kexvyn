@@ -791,7 +791,8 @@ class AppTest(unittest.TestCase):
 
     def test_maximum_quality(self):
         ui = self.ui
-        self.assertTrue(ui.qualityHighButton.isChecked())  # High until another one is picked
+        self.assertTrue(ui.qualityHighButton.isChecked())  # High until another one is picked, and recommended
+        self.assertIn("High (Recommended for most users)", ui.qualityHint.text())
         ui.useLogoCheck.setChecked(False)
         for name in ("a.mp4", "b.mp4"):
             ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=3", "-f", "lavfi", "-i", "sine=d=3",
