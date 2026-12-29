@@ -271,7 +271,7 @@ class GenerateWindowTest(unittest.TestCase):
         with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(root)):
             page.choose_folder()
         window.go_to_page("gallery")
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             for path in (good, plain):
                 page.add([path])
                 idle()

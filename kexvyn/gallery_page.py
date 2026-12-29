@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDi
 
 from . import comfy, highlight, icons, menus, overlay, shapes, theme
 from .find import FindBar, TextFinder
-from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, export_file, export_name,
+from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, in_place, place_of, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
 from .viewer import Kept
@@ -25,6 +25,7 @@ from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, Pro
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
+ALL = "", "", ""  # in the tree: every category, see GalleryPage.view
 KINDS = ("items", "images", "videos")  # the All files dropdown, for the find bar's count
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
@@ -180,8 +181,9 @@ class Task(QThread):
 class AddDialog(QObject):
     """Asks for a category, and for one video also which three frames to show."""
 
-    def __init__(self, parent, paths, data, category, subcategory, at=None):
-        """at: the three moments picked before, for an item that is in the gallery already."""
+    def __init__(self, parent, paths, data, place, at=None):
+        """place: the (category, subcategory, sub-subcategory) chosen at first.
+        at: the three moments picked before, for an item that is in the gallery already."""
         super().__init__()
         self.ui = ui = load_ui("gallery_add.ui", parent)
         self.path, self.data = paths[0], data
@@ -191,11 +193,14 @@ class AddDialog(QObject):
         ui.fileLabel.setText(Path(paths[0]).name if len(paths) == 1 else f"{len(paths)} files")
         ui.categoryCombo.addItems(sorted(data["categories"], key=str.casefold))
         ui.categoryCombo.currentTextChanged.connect(self.show_subcategories)
-        ui.categoryCombo.setCurrentText(category or NO_CATEGORY)
+        ui.subcategoryCombo.currentTextChanged.connect(self.show_subsubcategories)
+        ui.categoryCombo.setCurrentText(place[0] or NO_CATEGORY)
         self.show_subcategories()
-        ui.subcategoryCombo.setCurrentText(subcategory)
-        ClickOpens(ui.categoryCombo)
-        ClickOpens(ui.subcategoryCombo)
+        ui.subcategoryCombo.setCurrentText(place[1])
+        self.show_subsubcategories()
+        ui.subsubcategoryCombo.setCurrentText(place[2])
+        for combo in (ui.categoryCombo, ui.subcategoryCombo, ui.subsubcategoryCombo):
+            ClickOpens(combo)
         ui.saveButton.clicked.connect(ui.accept)
         ui.cancelButton.clicked.connect(ui.reject)
 
@@ -221,11 +226,23 @@ class AddDialog(QObject):
         self.first_times = self.times()  # as the window opened, to tell whether a slider was moved
         ui.adjustSize()
 
+    @staticmethod
+    def inside(names, name, nothing):
+        """What this dictionary has under the name, whatever its capitals."""
+        return next((found for other, found in names.items() if same(other, name)), nothing)
+
     def show_subcategories(self, *_):
-        name = self.ui.categoryCombo.currentText().strip()
-        subs = next((subs for category, subs in self.data["subcategories"].items() if same(category, name)), [])
+        subs = self.inside(self.data["subcategories"], self.ui.categoryCombo.currentText().strip(), [])
         self.ui.subcategoryCombo.clear()
         self.ui.subcategoryCombo.addItems(["", *sorted(subs, key=str.casefold)])
+
+    def show_subsubcategories(self, *_):
+        """Those of the chosen subcategory. Without a subcategory there is nothing to choose."""
+        ui, sub = self.ui, self.ui.subcategoryCombo.currentText().strip()
+        names = self.inside(self.inside(self.data["subsubcategories"], ui.categoryCombo.currentText().strip(), {}), sub, [])
+        ui.subsubcategoryCombo.clear()
+        ui.subsubcategoryCombo.addItems(["", *sorted(names, key=str.casefold)])
+        ui.subsubcategoryCombo.setEnabled(bool(sub))
 
     def times(self):
         return [slider.value() / 10 for slider in self.sliders] if self.pick_frames else None
@@ -250,9 +267,11 @@ class AddDialog(QObject):
                                                            Qt.TransformationMode.SmoothTransformation))
 
     def ask(self):
-        """(category, subcategory, times), or None if cancelled."""
-        accepted = self.ui.exec()
-        answer = (self.ui.categoryCombo.currentText().strip(), self.ui.subcategoryCombo.currentText().strip(), self.times())
+        """((category, subcategory, sub-subcategory), times), or None if cancelled."""
+        ui = self.ui
+        accepted = ui.exec()
+        answer = (tuple(combo.currentText().strip() for combo in (ui.categoryCombo, ui.subcategoryCombo,
+                                                                  ui.subsubcategoryCombo)), self.times())
         self.open = False
         for timer in self.timers:
             timer.stop()
@@ -306,9 +325,9 @@ class GalleryPage(QObject):
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
-        self.data = {"categories": [], "subcategories": {}, "items": []}
+        self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
-        self.view = "", ""  # category, subcategory
+        self.view = ALL  # category, subcategory, sub-subcategory; "" from some level on: everything in the one above
         self.removed = []  # for undo: (gallery, what its remove() returned)
         self.undo_offered = False  # the Undo button is there for a while after something was removed
         self.undo_seconds = 10  # how long, and its message: chosen in Settings
@@ -354,8 +373,8 @@ class GalleryPage(QObject):
         ui.galleryInfoWarning.linkActivated.connect(lambda _link: self.rebuild_folder())
         ui.galleryInfoWarning.hide()
         ui.galleryTree.currentItemChanged.connect(self.pick_view)
-        ui.newCategoryButton.clicked.connect(lambda: self.new_category(""))
-        ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(self.view[0]))
+        ui.newCategoryButton.clicked.connect(lambda: self.new_category())
+        ui.newSubcategoryButton.clicked.connect(lambda: self.new_category(*self.view[:2]))
         ui.renameCategoryButton.clicked.connect(self.rename_category)
         ui.deleteCategoryButton.clicked.connect(self.delete_category)
         self.overlay = None  # the text on the thumbnails (overlay.py), set by app.py
@@ -795,7 +814,7 @@ class GalleryPage(QObject):
         self.save_text_now()
         if not (self.gallery and same_folder(self.gallery.root, folder)):
             self.gallery = Gallery(folder)
-            self.view, self.selected, self.removed = ("", ""), None, []
+            self.view, self.selected, self.removed = ALL, None, []
             self.say("")
         self.refresh()
         self.complete()
@@ -864,7 +883,7 @@ class GalleryPage(QObject):
             self.switch_to(self.folders[min(place, len(self.folders) - 1)])
         else:
             self.gallery = None
-            self.view, self.selected, self.removed = ("", ""), None, []
+            self.view, self.selected, self.removed = ALL, None, []
             self.say("")
             self.refresh()
             self.changed.emit()
@@ -967,7 +986,7 @@ class GalleryPage(QObject):
                        ui.renameCategoryButton, ui.deleteCategoryButton):
             widget.setVisible(not on)
         if on:
-            self.view = "", ""
+            self.view = ALL
             self.fill_models()
             ui.galleryModelsSearch.setFocus()
         else:
@@ -1102,7 +1121,7 @@ class GalleryPage(QObject):
         everywhere = bool(every) and ui.galleryFindFoldersButton.isChecked()
         if (every, kind, everywhere) != (self.filter, self.kind, self.everywhere):
             if every and not self.filter:  # a search starts: look in every category
-                self.view_before, self.view = self.view, ("", "")
+                self.view_before, self.view = self.view, ALL
             elif self.filter and not every:  # it ends: back to where it began
                 if self.view_before is not None:
                     self.view = self.view_before
@@ -1194,7 +1213,7 @@ class GalleryPage(QObject):
         ui = self.ui
         there = bool(self.gallery) and self.gallery.root.is_dir()
         self.show_folders()
-        self.data = {"categories": [], "subcategories": {}, "items": []}
+        self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
         problem = ""
         if there:
             try:
@@ -1340,8 +1359,9 @@ class GalleryPage(QObject):
         tree, items = self.ui.galleryTree, [item for item in self.data["items"] if self.wanted(item)]
         filtered = (self.ui.galleryImagesCheck.isChecked() != self.ui.galleryVideosCheck.isChecked() or bool(self.filter)
                     or self.ui.galleryEditedCheck.isChecked() or self.ui.galleryMergedCheck.isChecked())
-        closed = {tuple(tree.topLevelItem(i).data(0, ROLE)) for i in range(tree.topLevelItemCount())
-                  if not tree.topLevelItem(i).isExpanded()}
+        tops = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        lines = tops + [top.child(i) for top in tops for i in range(top.childCount())]
+        closed = {tuple(line.data(0, ROLE)) for line in lines if line.childCount() and not line.isExpanded()}
         self.filling = True
         tree.clear()
         nodes = {}
@@ -1352,18 +1372,24 @@ class GalleryPage(QObject):
             nodes[view] = QTreeWidgetItem(parent, [f"{name} ({count})"])
             nodes[view].setData(0, ROLE, view)
             return nodes[view]
-        node(tree, "All", ("", ""), len(items))
+        node(tree, "All", ALL, len(items))
         # numbers and signs first, then A to Z
         order = lambda name: (name[:1].isalpha(), name.casefold())  # noqa: E731
         for category in sorted(self.data["categories"], key=order):
             inside = [item for item in items if item["category"] == category]
-            parent = node(tree, category, (category, ""), len(inside))
+            parent = node(tree, category, (category, "", ""), len(inside))
+            thirds = self.data["subsubcategories"].get(category, {})
             for sub in sorted(self.data["subcategories"].get(category, []), key=order) if parent else ():
-                node(parent, sub, (category, sub), sum(item["subcategory"] == sub for item in inside))
+                deeper = [item for item in inside if item["subcategory"] == sub]
+                line = node(parent, sub, (category, sub, ""), len(deeper))
+                for third in sorted(thirds.get(sub, []), key=order) if line else ():
+                    node(line, third, (category, sub, third), sum(place_of(item)[2] == third for item in deeper))
+                if line:
+                    line.setExpanded((category, sub, "") not in closed)
             if parent:
-                parent.setExpanded((category, "") not in closed)
+                parent.setExpanded((category, "", "") not in closed)
         if self.view not in nodes:
-            self.view = "", ""
+            self.view = ALL
         tree.setCurrentItem(nodes[self.view])
         self.filling = False
 
@@ -1402,7 +1428,7 @@ class GalleryPage(QObject):
             view.scrollToTop()
 
     def fill_list(self):
-        view, (category, sub) = self.ui.galleryList, self.view
+        view = self.ui.galleryList
         scroll = view.verticalScrollBar().value()
         self.filling = True
         view.clear()
@@ -1410,8 +1436,7 @@ class GalleryPage(QObject):
         chosen = None
         blank = QPixmap(QSize(*(round(side * self.ui.gallerySizeSlider.value()) for side in (16 / 9, 1))))
         blank.fill(theme.color("#1d2027"))
-        shown = [item for item in self.data["items"] if self.wanted(item)
-                 and (not category or item["category"] == category) and (not sub or item["subcategory"] == sub)]
+        shown = [item for item in self.data["items"] if self.wanted(item) and in_place(item, self.view)]
         for item in self.in_order(shown):
             row = QListWidgetItem(QIcon(blank), self.row_text(item), view)
             row.setData(ROLE, item)
@@ -1578,8 +1603,8 @@ class GalleryPage(QObject):
 
     def show_details(self):
         ui, item = self.ui, self.current()
-        category, sub = self.view
-        ui.newSubcategoryButton.setEnabled(bool(category))
+        category, sub, third = self.view
+        ui.newSubcategoryButton.setEnabled(bool(category) and not third)  # three levels at most
         own = bool(sub) or bool(category) and not same(category, NO_CATEGORY)
         ui.renameCategoryButton.setEnabled(own)
         ui.deleteCategoryButton.setEnabled(own)
@@ -1608,7 +1633,7 @@ class GalleryPage(QObject):
         self.show_made_from_line(info)
         self.show_info_warning(item, info)
         ui.galleryMeta.setText("   ·   ".join(
-            str(part) for part in (item["category"], item["subcategory"], item.get("saved")) if part) if item else "")
+            str(part) for part in (*place_of(item), item.get("saved")) if part) if item else "")
         self.show_prompts()
 
     def show_prompts(self):
@@ -1697,7 +1722,7 @@ class GalleryPage(QObject):
         if self.find.term():
             self.find.close()
         self.model = self.lora = ""
-        self.view = item["category"], item["subcategory"]
+        self.view = place_of(item)
         self.selected = item_id
         self.refresh()
         row = self.ui.galleryList.currentItem()
@@ -1743,10 +1768,10 @@ class GalleryPage(QObject):
         if self.problem:
             self.complain(self.problem)
             return False
-        answer = AddDialog(over(self.ui), paths, self.data, *self.view).ask()
+        answer = AddDialog(over(self.ui), paths, self.data, self.view).ask()
         if answer is None:
             return False
-        category, sub, times = answer
+        place, times = answer
         gallery = self.gallery
         self.say("Saving…")
 
@@ -1756,7 +1781,7 @@ class GalleryPage(QObject):
                 if self.closing:
                     break
                 try:
-                    added.append(gallery.add(path, category, sub, times, made_from=made_from))
+                    added.append(gallery.add(path, *place, times=times, made_from=made_from))
                     sources.append(str(path))
                 except Exception as exc:  # noqa: BLE001  one bad file must not stop the rest
                     failed.append(f"{Path(path).name}: {exc}")
@@ -1777,8 +1802,8 @@ class GalleryPage(QObject):
             # show it, also when it went into another category
             items = {item["id"]: item for item in self.reload()}
             item = items.get(self.selected)
-            if item and (self.view[0] and item["category"] != self.view[0] or self.view[1] and item["subcategory"] != self.view[1]):
-                self.view = item["category"], item["subcategory"]
+            if item and not in_place(item, self.view):
+                self.view = place_of(item)
             self.show_kinds([items[name] for name in added if name in items])
         self.refresh()
         self.say(f"Saved {', '.join(added)}" if added else "")
@@ -1982,7 +2007,7 @@ class GalleryPage(QObject):
             self.say(f"Renamed the {kind} to {renamed[0]}")
 
     def edit_filing(self):
-        """The category and subcategory of the selected item, and for a clip which three frames it shows."""
+        """The category, subcategory and sub-subcategory of the selected item, and for a clip which three frames it shows."""
         item = self.current()
         if not item:
             return
@@ -1996,23 +2021,22 @@ class GalleryPage(QObject):
         except (OSError, ValueError) as exc:
             self.complain(exc)
             return
-        dialog = AddDialog(over(self.ui), [str(media)], data, item["category"], item["subcategory"],
+        dialog = AddDialog(over(self.ui), [str(media)], data, place_of(item),
                            (chosen or gallery.info(item["id"])).get("thumb_at"))
         clip = is_video(media)
         dialog.ui.setWindowTitle("Category and thumbnails" if clip else "Category")
         answer = dialog.ask()
         if answer is None:
             return
-        category, sub, times = answer
+        place, times = answer
         if times == dialog.first_times and all(path.is_file() for path in gallery.thumbs(item)):
             times = None  # not moved: the thumbnails stay as they are
         self.selected = self.key(item)
 
         def refile():
-            place = gallery.refile(item["id"], category, sub, times)
-            # follow it, when the category shown no longer has it
-            if self.view[0] and place[0] != self.view[0] or self.view[1] and place[1] != self.view[1]:
-                self.view = place
+            now = gallery.refile(item["id"], place, times)
+            if any(shown and shown != new for shown, new in zip(self.view, now)):
+                self.view = now  # follow it, when the category shown no longer has it
         if self.change(refile):
             self.say(f"Saved {item['id']}")
 
@@ -2406,27 +2430,37 @@ class GalleryPage(QObject):
         name, accepted = QInputDialog.getText(self.ui, title, "Name", text=text)
         return name.strip() if accepted else ""
 
-    def new_category(self, parent):
-        name = self.ask_name(f"New subcategory in {parent}" if parent else "New category")
+    def new_category(self, parent="", sub=""):
+        """A new category, or a new one inside this parent, or inside this subcategory of it."""
+        name = self.ask_name(f"New sub-subcategory in {sub}" if sub else f"New subcategory in {parent}" if parent
+                             else "New category")
         if name:
-            before, self.view = self.view, (parent, name) if parent else (name, "")
-            if not self.change(lambda: self.gallery.add_category(name, parent)):
+            place = (parent, sub, name) if sub else (parent, name, "") if parent else (name, "", "")
+            before, self.view = self.view, place
+            if not self.change(lambda: self.gallery.add_category(name, parent, sub)):
                 self.view = before
                 self.refresh()
 
     def rename_category(self):
-        category, sub = self.view
-        name = self.ask_name("Rename", sub or category)
-        if name and name != (sub or category):
-            before, self.view = self.view, (category, name) if sub else (name, "")
-            if not self.change(lambda: self.gallery.rename_category(category, sub, name)):
-                self.view = before
+        place = self.view
+        level = sum(map(bool, place)) - 1  # 0 for a category, 1 and 2 for those inside it
+        name = self.ask_name("Rename", place[level])
+        if name and name != place[level]:
+            self.view = (*place[:level], name, *place[level + 1:])
+            if not self.change(lambda: self.gallery.rename_category(place, name)):
+                self.view = place
                 self.refresh()
 
     def delete_category(self):
-        category, sub = self.view
-        answer = QMessageBox.question(self.ui, "Gallery", f"Delete “{sub or category}”?\n\n"
-                                      "The saved files stay in the gallery, without this category.")
+        place = self.view
+        level = sum(map(bool, place)) - 1
+        # those of a category go to Uncategorized, the others one level up
+        where = f" They move to “{place[level - 1]}”." if level else ""
+        inside = self.data["subcategories"].get(place[0]) if not level else \
+            self.data["subsubcategories"].get(place[0], {}).get(place[1]) if level == 1 else ()
+        also = f"\n\nWhat is inside it is deleted too: {', '.join(inside)}." if inside else ""
+        answer = QMessageBox.question(self.ui, "Gallery", f"Delete “{place[level]}”?\n\n"
+                                      f"The saved files stay in the gallery, without this category.{where}{also}")
         if answer == QMessageBox.StandardButton.Yes:
-            self.view = (category, "") if sub else ("", "")
-            self.change(lambda: self.gallery.delete_category(category, sub))
+            self.view = (*place[:level], "", "", "")[:3]
+            self.change(lambda: self.gallery.delete_category(place))

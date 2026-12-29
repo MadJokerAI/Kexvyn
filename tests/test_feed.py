@@ -286,7 +286,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedGalleryCombo.currentText(), "Pets")
         self.select("cat.png", "dog.png")
         self.assertEqual(self.f.feedAddButton.text(), "+ Gallery (2)")
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Animals", "", ""), None)):
             self.click(self.f.feedAddButton)
         self.gallery_idle()
         items = Gallery(root).load()["items"]
@@ -402,7 +402,7 @@ class FeedTest(unittest.TestCase):
         self.open_feed()
         self.watch(self.output)
         self.select("cat.png")
-        button, answer = self.f.feedAddButton, ("", "", None)
+        button, answer = self.f.feedAddButton, (("", "", ""), None)
 
         def is_green():
             wait_for(lambda: "#16a34a" in button.styleSheet(), 5)
@@ -411,7 +411,7 @@ class FeedTest(unittest.TestCase):
         self.click(button)
         self.gallery_idle()
         self.assertEqual(button.styleSheet(), "")
-        answer = "", "", None
+        answer = ("", "", ""), None
         with patch.object(Gallery, "add", side_effect=OSError("disk full")):
             self.click(button)
             self.gallery_idle()
@@ -459,7 +459,7 @@ class FeedTest(unittest.TestCase):
             self.f.feedGalleryCombo.setCurrentIndex(index)
             self.f.feedGalleryCombo.activated.emit(index)
             self.select(name)
-            with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+            with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
                 self.click(self.f.feedAddButton)
             self.gallery_idle()
         self.assertEqual(self.names(), ["✓ bird.png", "✓ dog.png", "✓ cat.png"])
@@ -831,7 +831,7 @@ class FeedTest(unittest.TestCase):
         positive, negative, _settings = comfy.read(path)
         self.assertTrue(positive)
         self.make_gallery()
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             page.add([str(path)])
             self.gallery_idle()
         self.click(ui.galleryPageButton)
@@ -855,7 +855,7 @@ class FeedTest(unittest.TestCase):
     def test_a_version_shows_its_own_prompt(self):
         ui, page = self.ui, self.window.gallery
         root = self.make_gallery()
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             page.add([str(self.picture("a.png", prompt=json.dumps(GRAPH)))])
             self.gallery_idle()
         other = json.dumps(GRAPH).replace("a red fox, {snow}", "a grey wolf")
@@ -897,7 +897,7 @@ class FeedTest(unittest.TestCase):
         root = self.make_gallery()
         clip = self.output / "b.mp4"
         ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=4", clip)
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", [0.5, 2.0, 3.8])):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Animals", "", ""), [0.5, 2.0, 3.8])):
             page.add([str(clip)])
             self.gallery_idle()
         folder = root / "0001"
@@ -916,10 +916,10 @@ class FeedTest(unittest.TestCase):
         with answer(lambda dialog: None):  # Cancel
             self.click(ui.galleryFilingButton)
         self.assertEqual(seen[-1], [5, 20, 38])  # starts at the moments picked before
-        with answer(lambda dialog: ("Animals", "", dialog.times())):  # Save with nothing changed
+        with answer(lambda dialog: (("Animals", "", ""), dialog.times())):  # Save with nothing changed
             self.click(ui.galleryFilingButton)
         self.assertEqual(files(), before)
-        with answer(lambda dialog: ("Cars", "Red", [1.0, 2.5, 3.0])):
+        with answer(lambda dialog: (("Cars", "Red", ""), [1.0, 2.5, 3.0])):
             self.click(ui.galleryFilingButton)
         after = files()
         changed = {name for name in after if after[name] != before.get(name)}
@@ -932,7 +932,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((item["category"], item["subcategory"]), ("Cars", "Red"))  # still selected
         self.assertIn("Red", page.data["subcategories"]["Cars"])
         # a frame that can't be taken: the old thumbnails stay
-        with patch.object(gallery, "grab_frame", lambda *a, **k: False), answer(lambda dialog: ("Cars", "", [0.1, 0.2, 0.3])):
+        with patch.object(gallery, "grab_frame", lambda *a, **k: False), answer(lambda dialog: (("Cars", "", ""), [0.1, 0.2, 0.3])):
             self.click(ui.galleryFilingButton)
         self.assertEqual(files(), after)
         self.assertIn("No picture could be taken", self.boxes.pop())
@@ -940,16 +940,16 @@ class FeedTest(unittest.TestCase):
     def test_a_picture_is_moved_to_another_category(self):
         ui, page = self.ui, self.window.gallery
         root = self.make_gallery()
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Animals", "", ""), None)):
             page.add([str(self.picture("a.png"))])
             self.gallery_idle()
         self.click(ui.galleryPageButton)
-        page.view = "Animals", ""
+        page.view = "Animals", "", ""
         page.refresh()
         thumb = (root / "0001" / "thumb.jpg").read_bytes()
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Cars", "", dialog.times())):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Cars", "", ""), dialog.times())):
             self.click(ui.galleryFilingButton)
-        self.assertEqual((page.view, page.current()["category"]), (("Cars", ""), "Cars"))  # the view follows it
+        self.assertEqual((page.view, page.current()["category"]), (("Cars", "", ""), "Cars"))  # the view follows it
         self.assertEqual((root / "0001" / "thumb.jpg").read_bytes(), thumb)
 
     def test_gallery_opens_files_in_the_viewer(self):
@@ -957,7 +957,7 @@ class FeedTest(unittest.TestCase):
         root = self.make_gallery()
         paths = [self.picture("a.png", prompt=json.dumps(GRAPH)), self.output / "b.mp4", self.picture("c.png", "#ff0000")]
         ffmpeg("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", paths[1])
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             for path in paths:
                 page.add([str(path)])
                 self.gallery_idle()
@@ -1217,7 +1217,7 @@ class FeedTest(unittest.TestCase):
     def test_edit_from_the_gallery_makes_a_version(self):
         ui, page = self.ui, self.window.gallery
         root = self.make_gallery()
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             page.add([str(self.picture("a.png", prompt=json.dumps(GRAPH)))])
             self.gallery_idle()
         self.click(ui.galleryPageButton)
@@ -1811,7 +1811,7 @@ class FeedTest(unittest.TestCase):
         v = self.feed.viewer
         self.assertTrue(v.tick.isHidden())
         self.assertFalse(v.remove_button.isEnabled())
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Animals", "", ""), None)):
             self.click(v.add_button)
         self.gallery_idle()
         self.assertEqual([item["file"] for item in Gallery(root).load()["items"]], ["cat.png"])
@@ -1941,7 +1941,7 @@ class FeedTest(unittest.TestCase):
         panel = v.panel
         self.assertFalse(panel.gallery_button.isEnabled())  # nothing changed yet
         self.click(panel.left_button)
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Animals", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Animals", "", ""), None)):
             self.click(panel.gallery_button)
         self.gallery_idle()
         self.assertTrue((self.output / "fox_edit.png").is_file())  # saved beside the original first
@@ -2932,7 +2932,7 @@ class FeedTest(unittest.TestCase):
         self.f.feedGalleryCombo.activated.emit(index)
         self.assertEqual(self.window.gallery.gallery.root, dogs)  # the Gallery page shows the same folder
         self.select("dog.png")
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             self.click(self.f.feedAddButton)
         self.gallery_idle()
         self.assertEqual(len(Gallery(dogs).load()["items"]), 1)
@@ -3219,7 +3219,7 @@ class FeedTest(unittest.TestCase):
             self.watch(self.output)
             icons = {self.icon(i).cacheKey() for i in range(3)}
             self.assertEqual(len(icons), 1)  # one placeholder, drawn once
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             self.window.gallery.add([str(self.output / "p1.png")])
         self.gallery_idle()
         self.window.save_state()

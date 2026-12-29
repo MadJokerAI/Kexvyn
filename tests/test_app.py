@@ -2034,7 +2034,7 @@ class AppTest(unittest.TestCase):
         def answer(dialog):
             asked.append(dialog.ui.fileLabel.text())
             dialog.ui.categoryCombo.setCurrentText("Cats")
-            return "Cats", "", None
+            return ("Cats", "", ""), None
 
         def pick(folder):
             with patch.object(gallery_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)), \
@@ -2291,8 +2291,8 @@ class AppTest(unittest.TestCase):
         QTest.qWait(50)
         wait_for(lambda: all(task.isFinished() for task in page.tasks) and not page.waiting)
 
-    def gallery_add(self, *paths, category="", sub="", times=None):
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (category, sub, times)):
+    def gallery_add(self, *paths, category="", sub="", third="", times=None):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ((category, sub, third), times)):
             self.window.gallery.add([str(path) for path in paths])
         self.gallery_idle()
 
@@ -2614,7 +2614,7 @@ class AppTest(unittest.TestCase):
         ui.galleryList.setCurrentRow(-1)
         self.assertTrue(drag(QEvent.Type.DragEnter, mime))
         self.assertTrue(page.drop_mark.isHidden())
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             drag(QEvent.Type.Drop, mime)
             QTest.qWait(50)
         self.gallery_idle()
@@ -2672,7 +2672,7 @@ class AppTest(unittest.TestCase):
         bar.setValue(bar.maximum())
         gap = next(QPoint(x, y) for y in range(area.height() - 1, 0, -3) for x in range(area.width() - 1, 0, -3)
                    if view.itemAt(QPoint(x, y)) is None)
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             drag(QEvent.Type.DragEnter, mime, gap)  # Qt only takes a drop after the drag came in
             self.assertTrue(page.item_mark.isHidden())
             self.assertTrue(drag(QEvent.Type.Drop, mime, gap))
@@ -2737,7 +2737,7 @@ class AppTest(unittest.TestCase):
         window.deleteLater()
         # the window for category and thumbnails is about the clip that is shown
         self.assertIn("thumbnails", ui.galleryFilingButton.toolTip())
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", [1.0, 2.0, 3.0]) if
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), [1.0, 2.0, 3.0]) if
                           Path(dialog.path).name == "blue.mp4" else None):
             self.click(ui.galleryFilingButton)
         self.assertEqual(page.current()["edits"][1]["thumb_at"], [1.0, 2.0, 3.0])
@@ -3120,7 +3120,7 @@ class AppTest(unittest.TestCase):
             return patch.object(QDialog, "exec", run)
 
         # a clip from the Gallery: "Add to the Gallery" is picked, and "Same folder as the first clip" isn't offered
-        with answer("mergeButton"), patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Merges", "", None)):
+        with answer("mergeButton"), patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Merges", "", ""), None)):
             self.export()
             self.gallery_idle()
         self.assertEqual(seen[-1], {"galleryButton": (True, True), "customButton": (True, False),
@@ -3157,7 +3157,7 @@ class AppTest(unittest.TestCase):
             return answer("customButton", "mergeButton").new(dialog)
         with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *_args: elsewhere.as_posix()), \
                 patch.object(QDialog, "exec", also), \
-                patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+                patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             self.export()
             self.gallery_idle()
         kept = elsewhere / Path(item["file"]).name
@@ -3472,6 +3472,69 @@ class AppTest(unittest.TestCase):
         self.assertEqual((entry["file"], entry["category"], entry["subcategory"]), ("b.png", "Cats", "Small"))
         self.assertIn("Put back 0002", self.ui.galleryStatus.text())
 
+    def test_gallery_has_three_levels_of_categories(self):
+        ui, page, _root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), category="Animals", sub="Birds", third="Parrots")
+        self.gallery_add(self.picture("b.png"), category="Animals", sub="Birds")
+        self.gallery_add(self.picture("c.png"), category="Animals")
+        lines = ["All (3)", "Animals (3)", "Birds (2)", "Parrots (1)", "Uncategorized (0)"]
+        self.assertEqual(self.tree(), lines)
+        for line, rows, can_add in (("Parrots", ["0001"], False), ("Birds", ["0001", "0002"], True),
+                                    ("Animals", ["0001", "0002", "0003"], True), ("All", ["0001", "0002", "0003"], False)):
+            self.choose_category(line)
+            self.assertEqual((sorted(self.rows()), ui.newSubcategoryButton.isEnabled()), (rows, can_add), line)
+
+        # a new one goes inside the selected line
+        def name(text):
+            return patch.object(page, "ask_name", lambda title, old="": titles.append(title) or text)
+        titles = []
+        self.choose_category("Birds")
+        with name("Owls"):
+            self.click(ui.newSubcategoryButton)
+        self.assertEqual((titles, page.view), (["New sub-subcategory in Birds"], ("Animals", "Birds", "Owls")))
+        with name("Night birds"):
+            self.click(ui.renameCategoryButton)
+        self.assertEqual(page.view, ("Animals", "Birds", "Night birds"))
+        self.choose_category("Birds")
+        with name("Flyers"):  # renaming the one above keeps what is inside it
+            self.click(ui.renameCategoryButton)
+        lines[2:4] = ["Flyers (2)", "Night birds (0)", "Parrots (1)"]
+        self.assertEqual(self.tree(), lines)
+
+        # one folded by hand stays folded
+        node, = ui.galleryTree.findItems("Flyers", Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)
+        node.setExpanded(False)
+        page.refresh()
+        node, = ui.galleryTree.findItems("Flyers", Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)
+        self.assertFalse(node.isExpanded())
+
+        # deleted: the files go one level up, and what is inside is named first
+        asked = []
+        with patch.object(gallery_page.QMessageBox, "question",
+                          lambda *a: asked.append(a[2]) or gallery_page.QMessageBox.StandardButton.Yes):
+            self.click(ui.deleteCategoryButton)
+        self.assertIn("They move to “Animals”", asked[0])
+        self.assertIn("deleted too: Parrots, Night birds", asked[0])
+        self.assertEqual(self.tree(), ["All (3)", "Animals (3)", "Uncategorized (0)"])
+        self.assertEqual((page.view, sorted(self.rows())), (("Animals", "", ""), ["0001", "0002", "0003"]))
+
+    def test_the_add_window_has_three_levels(self):
+        data = {"categories": ["Animals", "Cars"], "subcategories": {"Animals": ["Birds", "Cats"], "Cars": []},
+                "subsubcategories": {"Animals": {"Birds": ["Parrots", "Owls"]}}, "items": []}
+        dialog = gallery_page.AddDialog(self.ui, [str(self.picture("a.png"))], data, ("Animals", "Birds", "Parrots"))
+        ui, third = dialog.ui, dialog.ui.subsubcategoryCombo
+        self.assertEqual(third.currentText(), "Parrots")
+        self.assertEqual([third.itemText(i) for i in range(third.count())], ["", "Owls", "Parrots"])
+        ui.subcategoryCombo.setCurrentText("Cats")  # another subcategory has its own
+        self.assertEqual((third.currentText(), third.count(), third.isEnabled()), ("", 1, True))
+        third.setCurrentText("Lions")
+        ui.categoryCombo.setCurrentText("Cars")
+        self.assertEqual((ui.subcategoryCombo.currentText(), third.currentText(), third.isEnabled()), ("", "", False))
+        ui.subcategoryCombo.setCurrentText("Red")
+        third.setCurrentText("Fast")
+        QTimer.singleShot(0, ui.saveButton.click)
+        self.assertEqual(dialog.ask(), (("Cars", "Red", "Fast"), None))
+
     def test_gallery_rebuild_from_the_folder_list(self):
         ui, root = self.ui, self.open_gallery("Pets")
         self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cats")
@@ -3565,7 +3628,7 @@ class AppTest(unittest.TestCase):
         ui.galleryImagesCheck.setChecked(True)
         self.gallery_add(self.clip(), category="Clips")  # a video while only images are shown
         self.assertEqual((ui.galleryImagesCheck.isChecked(), ui.galleryVideosCheck.isChecked()), (False, True))
-        self.assertEqual(self.window.gallery.view, ("Clips", ""))
+        self.assertEqual(self.window.gallery.view, ("Clips", "", ""))
         self.assertEqual(self.rows(), ["0002 - 2s"])
         self.assertEqual(ui.galleryList.currentItem().text(), "0002 - 2s")
         self.gallery_add(self.picture("b.png"), category="Clips")  # and back
@@ -3648,7 +3711,7 @@ class AppTest(unittest.TestCase):
         self.open_gallery()
         self.assertFalse(self.ui.saveToGalleryButton.isEnabled())
         self.read_prompts(self.picture("fox.png", prompt=json.dumps(self.GRAPH)))
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             self.click(self.ui.saveToGalleryButton)
         self.gallery_idle()
         self.assertIs(self.ui.pages.currentWidget(), self.ui.galleryPage)
@@ -5565,7 +5628,7 @@ class AppTest(unittest.TestCase):
         self.click(ui.clearButton)
         window.clip_facts.clear()
         self.click(ui.projectsPageButton)
-        with answer("mergeButton"), patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("Trips", "", None)):
+        with answer("mergeButton"), patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("Trips", "", ""), None)):
             self.click(page.ui.projectGalleryButton)
             self.assertIs(ui.pages.currentWidget(), ui.videoPage)  # where the progress is
             self.assertIsNotNone(window.worker)

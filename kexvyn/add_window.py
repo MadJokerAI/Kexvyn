@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdi
                                QPushButton, QSizePolicy, QVBoxLayout)
 
 from . import notes, theme
-from .gallery import NO_CATEGORY, Gallery
+from .gallery import NO_CATEGORY, Gallery, place_of
 from .gallery_page import Task
 from .prompts import NO_SUBCATEGORY, known
 from .widgets import ClickOpens
@@ -220,7 +220,7 @@ class ItemWindow(AddWindow):
         blank.fill(Qt.GlobalColor.transparent)
         for item in reversed(items):  # the last saved first
             title = " ".join(str(item.get("title") or "").split())
-            place = " / ".join(filter(None, (item.get("category"), item.get("subcategory"))))
+            place = " / ".join(filter(None, place_of(item)))
             row = QListWidgetItem(QIcon(blank), f"{item['id']}{f'  {title}' if title else ''}\n{item.get('file') or ''}\n{place}",
                                   self.list)
             row.setData(Qt.ItemDataRole.UserRole, item)

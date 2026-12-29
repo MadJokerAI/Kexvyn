@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QImage
 
-from kexvyn.gallery import BACKUP, BEFORE_REBUILD, DAMAGED_INFO, LIST, NO_CATEGORY, VERSIONS, Gallery
+from kexvyn.gallery import BACKUP, BEFORE_REBUILD, DAMAGED_INFO, LIST, NO_CATEGORY, VERSIONS, Gallery, place_of
 
 # a small ComfyUI prompt, as ComfyUI keeps it inside the pictures it saves
 GRAPH = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "dream.safetensors"}},
@@ -71,6 +71,61 @@ class RebuildTest(unittest.TestCase):
         self.assertEqual(after["categories"], before["categories"])  # their order and the empty one too
         self.assertEqual(after["subcategories"], before["subcategories"])
         self.assertEqual(after["items"], before["items"])  # with the edited version
+
+    def test_the_third_level_survives_a_lost_list(self):
+        parrot = self.gallery.add(self.picture("parrot.png"), "Animals", "Birds", "Parrots")
+        plain = self.gallery.add(self.picture("cat.png"), "Animals", "Cats")
+        self.gallery.add_category("Owls", "Animals", "Birds")  # an empty one
+        before = self.gallery.load()
+        self.assertEqual(before["subsubcategories"], {"Animals": {"Birds": ["Parrots", "Owls"]}})
+        self.assertNotIn("subsubcategory", self.items()[plain])  # only written where it is used
+        self.assertNotIn("subsubcategory", self.gallery.info(plain))
+        (self.root / LIST).unlink()
+        self.gallery.adopt()  # from the backup
+        self.assertEqual(self.gallery.load(), before)
+        (self.root / LIST).unlink()
+        (self.root / BACKUP).unlink()
+        self.gallery.rebuild()  # from the item folders
+        self.assertEqual(place_of(self.items()[parrot]), ("Animals", "Birds", "Parrots"))
+
+    def test_changing_the_third_level(self):
+        parrot = self.gallery.add(self.picture("parrot.png"), "Animals", "Birds", "Parrots")
+
+        def places():
+            """In the list and in the item's own info.json."""
+            found = place_of(self.items()[parrot])
+            self.assertEqual(place_of(self.gallery.info(parrot)), found)
+            return found
+        self.assertEqual(self.gallery.refile(parrot, ("animals", "birds", "OWLS")), ("Animals", "Birds", "OWLS"))
+        self.gallery.rename_category(("Animals", "Birds", "OWLS"), "Owls")
+        self.gallery.rename_category(("Animals", "Birds", ""), "Flyers")
+        self.gallery.rename_category(("Animals", "", ""), "Nature")
+        self.assertEqual(places(), ("Nature", "Flyers", "Owls"))
+        self.assertEqual(self.gallery.load()["subsubcategories"], {"Nature": {"Flyers": ["Parrots", "Owls"]}})
+        with self.assertRaises(ValueError):
+            self.gallery.add_category("owls", "Nature", "Flyers")
+        self.gallery.delete_category(("Nature", "Flyers", "Owls"))
+        self.assertEqual(places(), ("Nature", "Flyers", ""))
+        self.gallery.refile(parrot, ("Nature", "Flyers", "Parrots"))
+        self.gallery.delete_category(("Nature", "Flyers", ""))
+        self.assertEqual(places(), ("Nature", "", ""))
+        self.assertEqual(self.gallery.load()["subsubcategories"], {})
+        self.gallery.refile(parrot, ("Nature", "", "Lost"))  # not without a subcategory
+        self.assertEqual(places(), ("Nature", "", ""))
+
+    def test_a_list_changed_by_an_older_version(self):
+        """0.13.0 and older rename and move without knowing the third level. Nothing may be lost or fail."""
+        parrot = self.gallery.add(self.picture("parrot.png"), "Animals", "Birds", "Parrots")
+        data = json.loads((self.root / LIST).read_text(encoding="utf-8"))
+        data["subcategories"]["Animals"] = ["Flyers"]  # the subcategory renamed
+        data["items"][0]["subcategory"] = "Flyers"
+        (self.root / LIST).write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(place_of(self.items()[parrot]), ("Animals", "Flyers", "Parrots"))
+        self.assertEqual(self.gallery.load()["subsubcategories"], {"Animals": {"Flyers": ["Parrots"]}})
+        for strange in ("text", ["a"], {"Animals": "x"}, {"Animals": {"Flyers": 5}}, None):
+            data["subsubcategories"] = strange
+            (self.root / LIST).write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(self.gallery.load()["subsubcategories"], {"Animals": {"Flyers": ["Parrots"]}}, strange)
 
     def test_a_deleted_list_and_backup_still_come_back_from_the_item_folders(self):
         cat, fox = self.make_gallery()

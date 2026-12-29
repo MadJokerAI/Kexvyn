@@ -127,7 +127,7 @@ class OutsideTest(unittest.TestCase):
                                           "gallery_folders": [str(self.dir / "gallery")]}), encoding="utf-8")
         window = self.window()
         window.open_outside(str(self.pictures / "p1.png"))
-        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: ("", "", None)):
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
             window.feed.viewer.add_button.click()
             window.feed.viewer.close()  # at once: the copying still finishes
             for _ in range(100):

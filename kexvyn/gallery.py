@@ -223,6 +223,20 @@ def same(a, b):
     return a.casefold() == b.casefold()
 
 
+# Where an item is filed, level by level. The third is only written for an item that has one.
+LEVELS = "category", "subcategory", "subsubcategory"
+
+
+def place_of(item):
+    """An item's (category, subcategory, sub-subcategory), with "" for a level it has none in."""
+    return tuple(str(item.get(level) or "") for level in LEVELS)
+
+
+def in_place(item, place):
+    """True when the item is in this place or somewhere inside it. "" in the place means any."""
+    return all(not wanted or own == wanted for own, wanted in zip(place_of(item), place))
+
+
 class Gallery:
     """Every change reads the list from disk first, so nothing done by another window is lost."""
 
@@ -259,6 +273,16 @@ class Gallery:
         subs = subs if isinstance(subs, dict) else {}
         data["subcategories"] = {c: [s for s in subs.get(c) or [] if isinstance(s, str) and s.strip()]
                                  for c in data["categories"]}
+        thirds = data.get("subsubcategories")  # {category: {subcategory: [names]}}, only those that have any
+        thirds = thirds if isinstance(thirds, dict) else {}
+        data["subsubcategories"] = {}
+        for category, subs in data["subcategories"].items():
+            inside = thirds.get(category)
+            for sub in subs if isinstance(inside, dict) else ():
+                names = inside.get(sub)
+                names = [n for n in names if isinstance(n, str) and n.strip()] if isinstance(names, list) else []
+                if names:
+                    Gallery._names(data, category, sub).extend(names)
         # an id is also a folder name, and folders get moved: accept nothing that points elsewhere
         data["items"] = [item for item in data.get("items") or [] if isinstance(item, dict)
                          and re.fullmatch(r"\w[\w -]*", str(item.get("id") or "")) and not same(str(item["id"]), TRASH)]
@@ -266,6 +290,11 @@ class Gallery:
             item["id"] = str(item["id"])
             item["category"] = str(item.get("category") or NO_CATEGORY)
             item["subcategory"] = str(item.get("subcategory") or "")
+            category, sub, third = place_of(item)
+            if third and sub:  # listed too, also after an older Kexvyn renamed the category or moved the item
+                item["subsubcategory"] = Gallery._ensure(Gallery._names(data, category, sub), third)
+            else:
+                item.pop("subsubcategory", None)
         return data
 
     def _save(self, data):
@@ -652,7 +681,7 @@ class Gallery:
         return folder
 
     # ----- items
-    def add(self, source, category="", subcategory="", times=None, made_from=None):
+    def add(self, source, category="", subcategory="", subsubcategory="", times=None, made_from=None):
         """Copy a file in, with its prompts. Returns its id. The original is not touched.
         made_from: for a merged clip, the clips it was made of, in order: [{"file": name, "path": ...,
         and when it came from a gallery "gallery": folder, "id": item}, ...]."""
@@ -665,7 +694,7 @@ class Gallery:
             media = folder / source.name
             shutil.copy2(source, media)
             make_thumbs(media, folder, times)
-            entry = {"id": folder.name, "file": source.name, "category": category, "subcategory": subcategory,
+            entry = {"id": folder.name, "file": source.name, "category": "", "subcategory": "",
                      "saved": time.strftime("%Y-%m-%d %H:%M")}
             if seconds is not None:
                 entry["seconds"] = seconds
@@ -674,9 +703,7 @@ class Gallery:
                 entry["made_from"] = made_from  # and here too, so Rebuild can bring it back if info.json is lost
             with self._lock:
                 data = self.load()
-                entry["category"] = self._ensure(data["categories"], category or NO_CATEGORY)
-                subs = data["subcategories"].setdefault(entry["category"], [])
-                entry["subcategory"] = self._ensure(subs, subcategory) if subcategory else ""
+                self._put(entry, self._file_in(data, (category, subcategory, subsubcategory)))
                 info = entry | {"source": str(source), "positive": positive, "negative": negative,
                                 "settings": [list(row) for row in rows]}
                 if times:
@@ -698,6 +725,31 @@ class Gallery:
                 return existing
         names.append(name)
         return name
+
+    @staticmethod
+    def _names(data, category="", sub=""):
+        """The list of names in this place, to read or change: the categories, those in a category, or in a subcategory."""
+        if not category:
+            return data["categories"]
+        if not sub:
+            return data["subcategories"].setdefault(category, [])
+        return data["subsubcategories"].setdefault(category, {}).setdefault(sub, [])
+
+    def _file_in(self, data, place):
+        """The place as it is spelled in the list. Names that aren't there yet are added."""
+        category, sub, third = place
+        category = self._ensure(self._names(data), category or NO_CATEGORY)
+        sub = self._ensure(self._names(data, category), sub) if sub else ""
+        third = self._ensure(self._names(data, category, sub), third) if sub and third else ""
+        return category, sub, third
+
+    @staticmethod
+    def _put(item, place):
+        item["category"], item["subcategory"], third = place
+        if third:
+            item["subsubcategory"] = third
+        else:
+            item.pop("subsubcategory", None)
 
     def complete(self, item):
         """Make what older versions left out. True if something changed."""
@@ -725,10 +777,10 @@ class Gallery:
                             changed = True
         return changed
 
-    def refile(self, item_id, category, subcategory="", times=None):
-        """Move an item to another category, and with times make a clip's thumbnails again from those moments
+    def refile(self, item_id, place, times=None):
+        """Move an item to another (category, subcategory, sub-subcategory), and with times make a clip's thumbnails again from those moments
         (of the version or added clip that is chosen as its thumbnail, if there is one).
-        The file itself is not touched. Returns (category, subcategory) as they are spelled in the list."""
+        The file itself is not touched. Returns the place as it is spelled in the list."""
         folder = self.root / item_id
         if times:
             item = next((item for item in self.load()["items"] if item["id"] == item_id), None)
@@ -741,13 +793,11 @@ class Gallery:
             item = next((item for item in data["items"] if item["id"] == item_id), None)
             if item is None:
                 raise ValueError("That item is no longer in the gallery.")
-            category = self._ensure(data["categories"], category or NO_CATEGORY)
-            subs = data["subcategories"].setdefault(category, [])
-            subcategory = self._ensure(subs, subcategory) if subcategory else ""
+            place, before = self._file_in(data, place), place_of(item)
             changes = {}
-            if (category, subcategory) != (item["category"], item["subcategory"]):
-                changes = {"category": category, "subcategory": subcategory}
-                item.update(changes)
+            if place != before:
+                changes = dict(zip(LEVELS if place[2] or before[2] else LEVELS[:2], place))
+                self._put(item, place)
                 self._save(data)
             if times and cover:
                 edit = self.chosen(item)
@@ -758,7 +808,7 @@ class Gallery:
                 changes["thumb_at"] = times
             if changes:
                 self._update_info(item_id, **changes)
-        return category, subcategory
+        return place
 
     @staticmethod
     def _new_thumbs(media, folder, times):
@@ -821,10 +871,7 @@ class Gallery:
                     source.rename(target)
                 entry["id"] = target.name
                 self._update_info(target.name, id=target.name)
-            entry["category"] = self._ensure(data["categories"], entry["category"])
-            if entry["subcategory"]:
-                subs = data["subcategories"].setdefault(entry["category"], [])
-                entry["subcategory"] = self._ensure(subs, entry["subcategory"])
+            self._put(entry, self._file_in(data, place_of(entry)))
             data["items"].insert(index, entry)
             self._save(data)
             return entry["id"]
@@ -890,20 +937,20 @@ class Gallery:
         if not backup:
             return []
         if not data["items"]:  # the list is gone: the backup's order of the categories is the user's
-            data["categories"], data["subcategories"] = backup["categories"], backup["subcategories"]
+            for names in ("categories", "subcategories", "subsubcategories"):
+                data[names] = backup[names]
         else:
             for category in backup["categories"]:
-                name = self._ensure(data["categories"], category)
-                for sub in backup["subcategories"].get(category, []):
-                    self._ensure(data["subcategories"].setdefault(name, []), sub)
+                self._file_in(data, (category, "", ""))
+                for sub in self._names(backup, category):
+                    self._file_in(data, (category, sub, ""))
+                    for third in self._names(backup, category, sub):
+                        self._file_in(data, (category, sub, third))
         listed = {item["id"] for item in data["items"]}
         found = []
         for item in backup["items"]:
             if item["id"] not in listed and (self.root / item["id"]).is_dir():
-                item["category"] = self._ensure(data["categories"], item["category"])
-                if item["subcategory"]:
-                    subs = data["subcategories"].setdefault(item["category"], [])
-                    item["subcategory"] = self._ensure(subs, item["subcategory"])
+                self._put(item, self._file_in(data, place_of(item)))
                 data["items"].append(item)
                 found.append(item["id"])
         return found
@@ -919,9 +966,7 @@ class Gallery:
             entry = self._entry_from_info(folder) or (self._entry_from_file(folder) if without_info else None)
             if not entry:
                 continue  # not one of ours, or still being added
-            entry["category"] = self._ensure(data["categories"], entry["category"] or NO_CATEGORY)
-            sub = entry["subcategory"]
-            entry["subcategory"] = self._ensure(data["subcategories"].setdefault(entry["category"], []), sub) if sub else ""
+            self._put(entry, self._file_in(data, place_of(entry)))
             self._find_versions(entry)
             data["items"].append(entry)
             found.append(folder.name)
@@ -935,6 +980,8 @@ class Gallery:
             return None
         entry = {"id": folder.name, "file": name, "category": str(info.get("category") or ""),
                  "subcategory": str(info.get("subcategory") or ""), "saved": str(info.get("saved") or "")}
+        if info.get("subsubcategory"):
+            entry["subsubcategory"] = str(info["subsubcategory"])
         if isinstance(info.get("seconds"), (int, float)):
             entry["seconds"] = info["seconds"]
         if info.get("made_from"):
@@ -983,46 +1030,56 @@ class Gallery:
     def _sort(data):
         data["items"].sort(key=lambda item: (not item["id"].isdigit(), int(item["id"]) if item["id"].isdigit() else 0))
 
-    # ----- categories. An empty subcategory means the category itself.
-    def add_category(self, name, parent=""):
+    # ----- categories. A place is (category, subcategory, sub-subcategory); "" from some level on means the one above it.
+    def add_category(self, name, parent="", sub=""):
+        """A new category, or a new one inside this parent, or inside this subcategory of it."""
         with self._lock:
             data = self.load()
-            names = data["subcategories"].setdefault(parent, []) if parent else data["categories"]
+            names = self._names(data, parent, sub)
             if any(same(existing, name) for existing in names):
                 raise ValueError(f"“{name}” already exists.")
             names.append(name)
             self._save(data)
 
-    def rename_category(self, category, subcategory, name):
+    def rename_category(self, place, name):
         with self._lock:
             data = self.load()
-            old = subcategory or category
-            names = data["subcategories"][category] if subcategory else data["categories"]
+            category, sub, third = place
+            old = third or sub or category
+            names = self._names(data, category if sub else "", sub if third else "")
             if any(same(existing, name) and existing != old for existing in names):
                 raise ValueError(f"“{name}” already exists.")
             names[names.index(old)] = name
-            if not subcategory:
+            thirds = data["subsubcategories"]
+            if not sub:  # what is inside it goes along
                 data["subcategories"][name] = data["subcategories"].pop(category)
-            self._change_items(data, category, subcategory, {"subcategory" if subcategory else "category": name})
+                if category in thirds:
+                    thirds[name] = thirds.pop(category)
+            elif not third and sub in thirds.get(category, {}):
+                thirds[category][name] = thirds[category].pop(sub)
+            self._change_items(data, place, {LEVELS[2 if third else 1 if sub else 0]: name})
 
-    def delete_category(self, category, subcategory=""):
-        """The items stay, without the category."""
+    def delete_category(self, place):
+        """The items stay, one level up: those of a category without any."""
         with self._lock:
             data = self.load()
-            if subcategory:
-                data["subcategories"][category].remove(subcategory)
-                changes = {"subcategory": ""}
+            category, sub, third = place
+            self._names(data, category if sub else "", sub if third else "").remove(third or sub or category)
+            if third:
+                changes = {"subsubcategory": ""}
+            elif sub:
+                data["subsubcategories"].get(category, {}).pop(sub, None)
+                changes = {"subcategory": "", "subsubcategory": ""}
             else:
-                data["categories"].remove(category)
                 data["subcategories"].pop(category)
-                changes = {"category": NO_CATEGORY, "subcategory": ""}
-            self._change_items(data, category, subcategory, changes)
+                data["subsubcategories"].pop(category, None)
+                changes = {"category": NO_CATEGORY, "subcategory": "", "subsubcategory": ""}
+            self._change_items(data, place, changes)
 
-    def _change_items(self, data, category, subcategory, changes):
-        changed = [item for item in data["items"]
-                   if item["category"] == category and (not subcategory or item["subcategory"] == subcategory)]
+    def _change_items(self, data, place, changes):
+        changed = [item for item in data["items"] if in_place(item, place)]
         for item in changed:
-            item.update(changes)
+            self._put(item, place_of(item | changes))
         self._save(data)
         for item in changed:
             self._update_info(item["id"], **changes)
