@@ -28,7 +28,7 @@ class PromptsTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
         self.messages, self.questions, self.copied = [], [], []
-        self.category = "", ""  # what + Prompt's window is answered with
+        self.category = "", "", ""  # what + Prompt's window is answered with
         self.asked, self.over = [], "cancel"  # text is there already: the times asked, and the answer
         self.answer, self.where, self.places = QMessageBox.StandardButton.Yes, "choose", []
         self.root = self.dir / "Prompts å"
@@ -619,22 +619,23 @@ class PromptsTest(unittest.TestCase):
         self.category = None  # Cancel
         self.page.new_from_files([first])
         self.assertEqual(prompts.load_all(self.root), [])
-        self.category = "Places", "Sea"
+        self.category = "Places", "Sea", ""
         self.page.new_from_files([first, self.with_prompts("b.png", "a hill", "")])
         self.assertEqual({(p.category, p.subcategory) for p in prompts.load_all(self.root)}, {("Places", "Sea")})
         self.assertEqual(self.categories(), ["All (2)", "Uncategorized (0)", "Places (2)", "- Sea (2)"])
         saved = self.page.save()
-        self.page.last_place = "", ""
+        self.page.last_place = "", "", ""
         self.page.restore(saved)
-        self.assertEqual(self.page.last_place, ("Places", "Sea"))
+        self.assertEqual(self.page.last_place, ("Places", "Sea", ""))
         self.page.restore({"prompt_category": "Places"})  # settings from before there were subcategories
-        self.assertEqual(self.page.last_place, ("Places", ""))
-        self.assertEqual(self.page.there_now(("places", "gone")), ("Places", ""))
+        self.assertEqual(self.page.last_place, ("Places", "", ""))
+        self.assertEqual(self.page.there_now(("places", "gone", "x")), ("Places", "", ""))
         # the window itself
         seen = []
 
-        def ask(act, suggested=("Places", "Sea")):
-            window = add_window.CategoryWindow([first], self.parent, {"Pets": [], "Places": ["Harbour", "Sea"]}, suggested)
+        def ask(act, suggested=("Places", "Sea", "")):
+            window = add_window.CategoryWindow([first], self.parent, 
+                                               {"Pets": {}, "Places": {"Harbour": {"Boats": {}}, "Sea": {}}}, suggested)
             seen[:] = [window.choice.currentText(), window.choice.count(), window.sub_choice.currentText(),
                        window.sub_choice.count(), window.sub_choice.isEnabled()]
 
@@ -651,22 +652,24 @@ class PromptsTest(unittest.TestCase):
                 QTest.keyClicks(window.choice.lineEdit(), text)
                 QTest.keyClick(window.choice.lineEdit(), Qt.Key.Key_Return)
             return act
-        self.assertEqual((ask(lambda window: window.save_button.click()), seen), (("Places", "Sea"), ["Places", 3, "Sea", 3, True]))
-        self.assertEqual((ask(lambda window: window.save_button.click(), ("", "")), seen),
-                         (("", ""), ["Uncategorized", 3, "No subcategory", 1, False]))
+        self.assertEqual((ask(lambda window: window.save_button.click()), seen), (("Places", "Sea", ""), ["Places", 3, "Sea", 3, True]))
+        self.assertEqual((ask(lambda window: window.save_button.click(), ("", "", "")), seen),
+                         (("", "", ""), ["Uncategorized", 3, "No subcategory", 1, False]))
         self.assertIsNone(ask(lambda window: window.cancel_button.click()))
-        self.assertEqual(ask(type_name("Night sky")), ("Night sky", ""))  # a new one
-        self.assertEqual(ask(type_name("pets")), ("Pets", ""))  # one there is, in its own spelling
+        self.assertEqual(ask(type_name("Night sky")), ("Night sky", "", ""))  # a new one
+        self.assertEqual(ask(type_name("pets")), ("Pets", "", ""))  # one there is, in its own spelling
 
-        def both(category, sub):
+        def both(category, sub, third=""):
             def act(window):
                 window.choice.setCurrentText(category)
                 window.sub_choice.setCurrentText(sub)
+                self.assertEqual(window.third_choice.isEnabled(), sub != "no subcategory")
+                window.third_choice.setCurrentText(third)
                 window.save_button.click()
             return act
-        self.assertEqual(ask(both("places", "harbour")), ("Places", "Harbour"))
-        self.assertEqual(ask(both("Pets", "Dogs")), ("Pets", "Dogs"))  # a new one in a category there is
-        self.assertEqual(ask(both("Pets", "no subcategory")), ("Pets", ""))
+        self.assertEqual(ask(both("places", "harbour", "boats")), ("Places", "Harbour", "Boats"))
+        self.assertEqual(ask(both("Pets", "Dogs", "Small")), ("Pets", "Dogs", "Small"))  # a new one in a category there is
+        self.assertEqual(ask(both("Pets", "no subcategory", "lost")), ("Pets", "", ""))
 
     # ----- categories and search
     def categories(self):
@@ -730,7 +733,7 @@ class PromptsTest(unittest.TestCase):
         self.assertIn("already exists", self.messages.pop())
         with self.name("places"):  # only the case
             self.click(self.ui.renamePromptCategoryButton)
-        self.assertEqual((self.categories()[2], self.page.view, self.page.prompt.title), ("places (2)", ("places", ""), "Wall 2"))
+        self.assertEqual((self.categories()[2], self.page.view, self.page.prompt.title), ("places (2)", ("places", "", ""), "Wall 2"))
         self.assertEqual(prompts.load(self.root / "0001").changed, 1000.0)
         # deleted: asks, and the prompts stay
         self.answer = QMessageBox.StandardButton.No
@@ -771,12 +774,12 @@ class PromptsTest(unittest.TestCase):
         self.pick(2)
         with self.name("Pets"):
             choose("New category…")
-        self.assertEqual((self.page.prompt.title, self.page.view, self.cards()), ("Cat", ("Pets", ""), ["Cat"]))  # goes along
+        self.assertEqual((self.page.prompt.title, self.page.view, self.cards()), ("Cat", ("Pets", "", ""), ["Cat"]))  # goes along
         with self.name(""):
             choose("New category…")  # cancelled
         self.assertEqual((combo.currentText(), self.page.prompt.category), ("Pets", "Pets"))
         choose("Uncategorized")
-        self.assertEqual((self.page.prompt.category, self.page.view), ("", ("", "")))
+        self.assertEqual((self.page.prompt.category, self.page.view), ("", ("", "", "")))
 
     def drag(self, row, kind=QEvent.Type.Drop):
         """The selected card is let go on that line of the categories. True when the line takes it."""
@@ -833,7 +836,7 @@ class PromptsTest(unittest.TestCase):
                          ["All (3)", "Uncategorized (1)", "Places (2)", "- Sea (1)", "- Town (0)"])
         self.assertEqual(self.cards(), ["Wall", "Harbour"])  # a category shows those in its subcategories too
         self.pick(3)
-        self.assertEqual((self.cards(), self.page.view), (["Harbour"], ("Places", "Sea")))
+        self.assertEqual((self.cards(), self.page.view), (["Harbour"], ("Places", "Sea", "")))
         self.click(self.ui.newPromptButton)  # made here, so it goes here
         self.assertEqual((self.page.prompt.category, self.page.prompt.subcategory), ("Places", "Sea"))
         for taken in ("town", "no subcategory"):
@@ -842,7 +845,7 @@ class PromptsTest(unittest.TestCase):
             self.assertIn("already exists", self.messages.pop())
         with self.name("Coast"):
             self.click(self.ui.renamePromptCategoryButton)
-        self.assertEqual((self.placed()["Harbour"], self.page.view), (("Places", "Coast"), ("Places", "Coast")))
+        self.assertEqual((self.placed()["Harbour"], self.page.view), (("Places", "Coast"), ("Places", "Coast", "")))
         # the same name in another category is another subcategory
         with self.name("Pets"):
             self.click(self.ui.newPromptCategoryButton)
@@ -863,10 +866,10 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual(self.placed()["Harbour"], ("Spots", "Coast"))
         # a deleted subcategory's prompts stay in the category, a deleted category's without any
         self.pick(5)
-        self.assertEqual(self.page.view, ("Spots", "Coast"))
+        self.assertEqual(self.page.view, ("Spots", "Coast", ""))
         self.click(self.ui.deletePromptCategoryButton)
         self.assertIn("kept, in “Spots”", self.questions[-1])
-        self.assertEqual((self.placed()["Harbour"], self.page.view), (("Spots", ""), ("Spots", "")))
+        self.assertEqual((self.placed()["Harbour"], self.page.view), (("Spots", ""), ("Spots", "", "")))
         self.click(self.ui.deletePromptCategoryButton)
         self.assertIn("without a category. Its subcategories are deleted too (1)", self.questions[-1])
         self.assertEqual(set(self.placed().values()), {("", "")})
@@ -891,11 +894,11 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual(self.placed()["Cat"], ("Places", "Sea"))
         choose(sub_combo, "Town")
         self.assertEqual((self.placed()["Cat"], self.page.view, self.page.prompt.title),
-                         (("Places", "Town"), ("Places", "Town"), "Cat"))  # goes along
+                         (("Places", "Town"), ("Places", "Town", ""), "Cat"))  # goes along
         self.pick(2)
         with self.name("Hills"):
             choose(sub_combo, "New subcategory…")
-        self.assertEqual((self.placed()["Cat"], self.page.view), (("Places", "Hills"), ("Places", "")))
+        self.assertEqual((self.placed()["Cat"], self.page.view), (("Places", "Hills"), ("Places", "", "")))
         self.assertTrue(self.drag(2))  # onto the category itself: out of the subcategory
         self.assertEqual(self.placed()["Cat"], ("Places", ""))
         choose(sub_combo, "Sea")
@@ -906,6 +909,94 @@ class PromptsTest(unittest.TestCase):
         choose(combo, "Uncategorized")
         self.assertEqual((self.placed()["Cat"], sub_combo.isEnabled()), (("", ""), False))
         self.assertEqual(self.messages, [])
+
+    def test_three_levels(self):
+        self.with_subs()
+        ui, tree = self.ui, self.ui.promptCategoriesTree
+        self.pick(3)  # Sea
+        with self.name("Waves"):
+            self.click(ui.newPromptSubcategoryButton)
+        self.assertEqual([line.text(0) for line in self.lines()[2:]], ["Places (2)", "Sea (1)", "Waves (0)", "Town (0)"])
+        self.assertEqual(self.lines()[4].parent().text(0), "Sea (1)")
+        self.pick(4)
+        self.assertEqual((self.page.view, ui.newPromptSubcategoryButton.isEnabled()), (("Places", "Sea", "Waves"), False))
+        self.click(ui.newPromptButton)  # made here, so it goes here
+        self.assertEqual(prompts.load(self.page.prompt.folder).place, ("Places", "Sea", "Waves"))
+        self.assertEqual(ui.promptSubsubcategoryCombo.currentText(), "Waves")
+        self.assertEqual(json.loads((self.root / "categories.json").read_text("utf-8"))["subsubcategories"],
+                         {"Places": {"Sea": ["Waves"]}})
+        self.pick(3)
+        self.assertEqual(len(self.cards()), 2)  # a subcategory shows those inside it too
+        # the third box
+        ui.promptsList.setCurrentRow(self.cards().index("Harbour"))
+        box = ui.promptSubsubcategoryCombo
+        self.assertEqual([box.itemText(i) for i in range(box.count())],
+                         ["No sub-subcategory", "Waves", "New sub-subcategory…"])
+
+        def choose(combo, text):
+            combo.setCurrentIndex(combo.findText(text))
+            combo.activated.emit(combo.currentIndex())
+        choose(box, "Waves")
+        self.assertEqual(prompts.load(self.root / "0001").place, ("Places", "Sea", "Waves"))
+        with self.name("Beach"):
+            choose(box, "New sub-subcategory…")
+        self.assertEqual(prompts.load(self.root / "0001").place, ("Places", "Sea", "Beach"))
+        # renaming the one above keeps it, and a fold is kept
+        self.pick(3)
+        with self.name("Ocean"):
+            self.click(ui.renamePromptCategoryButton)
+        self.assertEqual((prompts.load(self.root / "0001").place, self.page.view), (("Places", "Ocean", "Beach"), ("Places", "Ocean", "")))
+        self.lines()[3].setExpanded(False)
+        self.page.reload()
+        self.assertFalse(self.lines()[3].isExpanded())
+        # a card held over the folded one opens it, and it can be let go on a line inside
+        self.pick(0)
+        tree.setMinimumHeight(300)  # as in the real window; in a very low one it would scroll instead
+        QTest.qWait(20)
+        ui.promptsList.setCurrentRow(self.cards().index("Cat"))
+        self.assertTrue(self.drag(3, QEvent.Type.DragMove))
+        end = time.time() + 5
+        while not self.lines()[3].isExpanded() and time.time() < end:
+            QTest.qWait(20)
+        self.assertTrue(self.lines()[3].isExpanded())
+        self.assertEqual(self.lines()[4].text(0), "Beach (1)")
+        self.assertTrue(self.drag(4))
+        self.assertFalse(self.page.tree_hold.timer.isActive())
+        self.assertEqual(self.page.prompt.place, ("Places", "Ocean", "Beach"))
+        self.assertFalse(self.drag(4))  # it is there already
+        self.assertTrue(self.drag(3))  # one level up
+        self.assertEqual(self.page.prompt.place, ("Places", "Ocean", ""))
+        # deleted: one level up
+        self.pick(4)
+        self.click(ui.deletePromptCategoryButton)
+        self.assertIn("Delete the sub-subcategory “Beach”", self.questions[-1])
+        self.assertIn("kept, in “Ocean”", self.questions[-1])
+        self.assertEqual((prompts.load(self.root / "0001").place, self.page.view), (("Places", "Ocean", ""), ("Places", "Ocean", "")))
+        self.click(ui.deletePromptCategoryButton)
+        self.assertIn("Its sub-subcategories are deleted too (1)", self.questions[-1])
+        self.assertNotIn("subsubcategories", json.loads((self.root / "categories.json").read_text("utf-8")))
+        self.assertEqual({prompt.place for prompt in prompts.load_all(self.root)}, {("Places", "", "")})
+        self.assertEqual(self.messages, [])
+        # + Prompt makes the names that are new
+        self.category = "Pets", "Dogs", "Small"
+        self.page.new_from_files([self.with_prompts("a.png", "a dog", "")])
+        self.assertEqual(self.page.prompt.place, self.category)
+        saved = self.page.save()
+        self.page.last_place = "", "", ""
+        self.page.restore(saved)
+        self.assertEqual(self.page.last_place, self.category)
+        # an older Kexvyn renamed the subcategory: the old name doesn't come back
+        listed = self.root / "categories.json"
+        data = json.loads(listed.read_text("utf-8")) | {"subcategories": {"Pets": ["Hounds"]}}
+        listed.write_text(json.dumps(data), encoding="utf-8")
+        self.page.prompt.place = "Pets", "Hounds", ""
+        self.page.prompt.save()
+        self.page.reload()
+        self.assertEqual(self.page.categories["Pets"], {"Hounds": {}})
+        for strange in ("x", ["x"], {"Pets": 5}, {"Pets": {"Hounds": 5}}, {"Pets": {"Hounds": [7]}}):
+            listed.write_text(json.dumps(data | {"subsubcategories": strange}), encoding="utf-8")
+            self.page.reload()
+            self.assertEqual(self.page.categories["Pets"], {"Hounds": {}})
 
     def test_prompts_from_before_there_were_subcategories(self):
         """They are shown as they were, and only looking writes nothing."""
@@ -997,7 +1088,7 @@ class PromptsTest(unittest.TestCase):
         self.pick(2)
         search.setText("places wall")
         search.clear()
-        self.assertEqual((self.page.prompt.title, self.page.view), ("Wall", ("Places", "")))  # back where it was
+        self.assertEqual((self.page.prompt.title, self.page.view), ("Wall", ("Places", "", "")))  # back where it was
         search.setText("nothing like it")
         self.assertEqual((self.cards(), self.ui.promptsEmptyLabel.text()), ([], "No prompts found"))
         search.setText("wall")

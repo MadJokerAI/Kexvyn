@@ -1,6 +1,9 @@
-"""Categories with subcategories, for a page of cards (Prompts and Projects).
+"""Three levels of categories, for a page of cards (Prompts, Projects and Audio).
 
-The top part keeps them on the disk: each item knows its own category and subcategory, and categories.json in the
+A place is (category, subcategory, sub-subcategory), with "" from some level on for "not in one". The names are kept as
+dictionaries inside each other: {category: {subcategory: {sub-subcategory: {}}}}.
+
+The top part keeps them on the disk: each item knows its own place, and categories.json in the
 items' folder keeps the names, so a category without items is remembered too.
 
 CategoryList is the page's side: the tree on the left with its counts, the buttons under it, the search looking in
@@ -13,7 +16,7 @@ calling set_up_categories() when it is made, and having
     category_root()      the items' folder
     ask_where()          True when there is a folder, asking for one first
     save_now()           save what was typed
-    listed()             every item; each has category, subcategory, folder, name(), matches(words) and save()
+    listed()             every item; each has place, folder, name(), matches(words) and save()
     shown_item()         the one shown, or None
     reread_items()       read the items and the categories from the disk again
     fill()               show the cards again, and the tree with fill_categories()
@@ -28,11 +31,14 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox, QTreeWidgetItem
 
 from . import notes
 from .gallery import NO_CATEGORY, free_path, same
-from .widgets import over
+from .widgets import TreeHold, over
 
 CATEGORIES_FILE = "categories.json"
 NO_SUBCATEGORY = "No subcategory"
-PLACE_ROLE = Qt.ItemDataRole.UserRole  # in the tree: (category, subcategory), see CategoryList.view
+NO_SUBSUBCATEGORY = "No sub-subcategory"
+NONE = NO_CATEGORY, NO_SUBCATEGORY, NO_SUBSUBCATEGORY  # what "" is called on each level
+KINDS = "category", "subcategory", "sub-subcategory"
+PLACE_ROLE = Qt.ItemDataRole.UserRole  # in the tree: the place, see CategoryList.view
 CARD_DRAG = "application/x-qabstractitemmodeldatalist"  # what Qt calls a dragged list item
 
 
@@ -42,27 +48,60 @@ def known(names, name):
     return next((other for other in names if same(other, name)), "")
 
 
+def inside(names, *above):
+    """The names inside this category, or inside this subcategory of it. Without any, the categories themselves."""
+    for name in above:
+        names = names.get(known(names, name), {})
+    return names
+
+
+def full(*names):
+    """These names as a place, with "" for the levels below."""
+    return (*names, "", "", "")[:3]
+
+
+def in_place(item, place):
+    """True when the item is in this category, or anywhere inside it."""
+    depth = sum(map(bool, place))
+    return all(same(own, wanted) for own, wanted in zip(item.place[:depth], place))
+
+
 def categories(root, found):
-    """{category: [its subcategories]}, all A to Z: those in categories.json and those the items (found) have.
-    Never writes."""
+    """The names, all A to Z: those in categories.json and those the items (found) have. Never writes."""
     data = notes.read(Path(root) / CATEGORIES_FILE) or {}
-    listed, inside = data.get("categories"), data.get("subcategories")
     names = {}
 
-    def add(category, sub=""):
-        category, sub = (text.strip() if isinstance(text, str) else "" for text in (category, sub))
-        if category:
-            subs = names.setdefault(known(names, category) or category, [])
-            if sub and not known(subs, sub):
-                subs.append(sub)
-    for name in listed if isinstance(listed, list) else ():
+    def add(*place):
+        level = names
+        for name in place:
+            name = name.strip() if isinstance(name, str) else ""
+            if not name:
+                return
+            level = level.setdefault(known(level, name) or name, {})
+
+    def pairs(value):
+        """(name, what it has) of a dictionary in the file. Nothing when it is something else."""
+        return value.items() if isinstance(value, dict) else ()
+
+    def listed(value):
+        return value if isinstance(value, list) else ()
+    for name in listed(data.get("categories")):
         add(name)
-    for name, subs in inside.items() if isinstance(inside, dict) else ():
-        for sub in subs if isinstance(subs, list) else ():
+    for name, subs in pairs(data.get("subcategories")):
+        for sub in listed(subs):
             add(name, sub)
     for item in found:
-        add(item.category, item.subcategory)
-    return {name: sorted(names[name], key=str.casefold) for name in sorted(names, key=str.casefold)}
+        add(*item.place)
+    for name, subs in pairs(data.get("subsubcategories")):
+        for sub, thirds in pairs(subs):
+            # only in a subcategory that is there: an older Kexvyn may have renamed or deleted it
+            for third in listed(thirds) if known(inside(names, name), sub) else ():
+                add(name, sub, third)
+    return in_order(names)
+
+
+def in_order(names):
+    return {name: in_order(names[name]) for name in sorted(names, key=str.casefold)}
 
 
 def save_categories(root, names):
@@ -70,8 +109,12 @@ def save_categories(root, names):
     target = Path(root) / CATEGORIES_FILE
     data = notes.read(target)
     temporary = target.with_name(CATEGORIES_FILE + ".new")
-    new = {"categories": list(names), "subcategories": {name: subs for name, subs in names.items() if subs}}
-    temporary.write_text(json.dumps((data or {}) | new, ensure_ascii=False, indent=1), encoding="utf-8")
+    new = {name: value for name, value in (data or {}).items() if name != "subsubcategories"}
+    new |= {"categories": list(names), "subcategories": {name: list(subs) for name, subs in names.items() if subs}}
+    thirds = {name: {sub: list(deeper) for sub, deeper in subs.items() if deeper} for name, subs in names.items()}
+    if any(thirds.values()):  # only written when there are some
+        new["subsubcategories"] = {name: subs for name, subs in thirds.items() if subs}
+    temporary.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
     if data is None and target.exists():
         target.replace(free_path(root, "categories-damaged.json"))
     temporary.replace(target)
@@ -82,36 +125,28 @@ def check_free(name, taken):
         raise ValueError(f"“{name}” already exists.")
 
 
-def add_category(root, found, name, parent=""):
-    """A new category, or with a parent a new subcategory in it."""
+def add_category(root, found, name, *above):
+    """A new category, or a new one inside this category, or inside this subcategory of it."""
     names = categories(root, found)
-    check_free(name, [NO_SUBCATEGORY, *names[parent]] if parent else [NO_CATEGORY, *names])
-    if parent:
-        names[parent].append(name)
-    else:
-        names[name] = []
+    level = inside(names, *above)
+    check_free(name, [NONE[len(above)], *level])
+    level[name] = {}
     save_categories(root, names)
 
 
-def rename_category(root, found, category, sub, new):
-    """Rename a category, or with sub that subcategory of it, in the list and in its items. With new as "", it is
-    deleted and its items stay: those of a subcategory in the category, those of a category without any."""
+def rename_category(root, found, place, new):
+    """Rename the category, subcategory or sub-subcategory at this place, in the list and in its items; what is inside it
+    goes along. With new as "", it is deleted and its items stay, one level up: those of a category without any."""
     names = categories(root, found)
-    if sub:
-        names[category] = [name for name in names[category] if not same(name, sub)]
-        check_free(new, [NO_SUBCATEGORY, *names[category]])
-        names[category] += [new] if new else []
-    else:
-        subs = names.pop(category)
-        check_free(new, [NO_CATEGORY, *names])
-        if new:
-            names[new] = subs
+    *above, old = filter(None, place)
+    depth, level = len(above), inside(names, *above)
+    content = level.pop(known(level, old))
+    check_free(new, [NONE[depth], *level])
+    if new:
+        level[new] = content
     for item in found:  # first, so the old name is still listed if the disk stops us halfway
-        if same(item.category, category) and (not sub or same(item.subcategory, sub)):
-            if sub:
-                item.subcategory = new
-            else:
-                item.category, item.subcategory = new, item.subcategory if new else ""
+        if in_place(item, place):
+            item.place = (*item.place[:depth], new, *item.place[depth + 1:]) if new else full(*item.place[:depth])
             item.save()
     save_categories(root, names)
 
@@ -119,18 +154,19 @@ def rename_category(root, found, category, sub, new):
 # ----- on the page
 class CategoryList:
     def set_up_categories(self, tree, new_button, sub_button, rename_button, delete_button):
-        self.categories = {}  # {category: [its subcategories]}, A to Z
-        # What is shown: None for All, or (category, subcategory). ("", "") is Uncategorized; (category, "") is all in it
+        self.categories = {}  # the names, see categories() above
+        # What is shown: None for All, or a place, with all that is inside it. ("", "", "") is Uncategorized
         self.view = None
         self.words = ""  # what is searched for
         self.view_before = None  # the one to go back to when the search ends
         self.tree = tree
         self.category_buttons = new_button, sub_button, rename_button, delete_button
+        self.tree_hold = TreeHold(tree, lambda row: self.mark_category(row if self.takes_card(row) else None))
         tree.viewport().setAcceptDrops(True)
         tree.viewport().installEventFilter(self)  # the page's eventFilter() hands it on to card_over_tree()
         tree.currentItemChanged.connect(lambda *_: self.pick_category())
         new_button.clicked.connect(lambda: self.new_category())
-        sub_button.clicked.connect(lambda: self.view and self.view[0] and self.new_category(self.view[0]))
+        sub_button.clicked.connect(lambda: self.view and self.view[0] and self.new_category(*filter(None, self.view[:2])))
         rename_button.clicked.connect(self.rename_category)
         delete_button.clicked.connect(self.delete_category)
 
@@ -143,15 +179,15 @@ class CategoryList:
         return True
 
     def in_view(self, item):
-        if self.view is None:
-            return True
-        category, sub = self.view
-        return same(item.category, category) and (not sub or same(item.subcategory, sub))
+        return self.view is None or in_place(item, self.view) and bool(self.view[0]) == bool(item.place[0])
 
     def there_now(self, place):
-        """This (category, subcategory) as it is spelled now. One that is gone by now becomes ""."""
-        category = known(self.categories, place[0])
-        return category, known(self.categories.get(category, []), place[1])
+        """This place as it is spelled now. From the first name on that is gone by now, it becomes ""."""
+        found, level = [], self.categories
+        for name in place:
+            found.append(known(level, name) if name else "")
+            level = level.get(found[-1], {})
+        return tuple(found)
 
     def fill_categories(self):
         """The tree, with how many items each line has."""
@@ -162,7 +198,8 @@ class CategoryList:
             if not self.view[0]:
                 self.view = None
         tops = [tree.topLevelItem(row) for row in range(tree.topLevelItemCount())]
-        folded = [self.place_of(top)[0] for top in tops if top.childCount() and not top.isExpanded()]
+        lines = tops + [top.child(row) for top in tops for row in range(top.childCount())]
+        folded = [self.place_of(line) for line in lines if line.childCount() and not line.isExpanded()]
         tree.blockSignals(True)
         tree.clear()
 
@@ -173,13 +210,19 @@ class CategoryList:
             if place == self.view:
                 tree.setCurrentItem(row)
             return row
+
+        def add_lines(parent, names, above, items):
+            """A line for each of the names, with the lines inside it below it."""
+            for name, deeper in names.items():
+                place, depth = full(*above, name), len(above)
+                own = [item for item in items if same(item.place[depth], name)]
+                row = line(parent, name, place, len(own))
+                add_lines(row, deeper, (*above, name), own)
+                shown_inside = self.view and self.view != place and self.view[:depth + 1] == (*above, name)
+                row.setExpanded(place not in folded or bool(shown_inside))
         line(tree, "All", None, len(found))
-        for category in ("", *self.categories):
-            inside = [item for item in found if same(item.category, category)]
-            top = line(tree, category or NO_CATEGORY, (category, ""), len(inside))
-            for sub in self.categories.get(category, []):
-                line(top, sub, (category, sub), sum(same(item.subcategory, sub) for item in inside))
-            top.setExpanded(category not in folded or bool(self.view and self.view[1] and self.view[0] == category))
+        line(tree, NO_CATEGORY, full(), sum(not item.place[0] for item in found))
+        add_lines(tree, self.categories, (), found)
         tree.blockSignals(False)
         self.enable_category_buttons()
 
@@ -189,10 +232,12 @@ class CategoryList:
         new_button.setEnabled(free)
         for button in others:
             button.setEnabled(free and bool(self.view and self.view[0]))
+        if self.view and self.view[2]:
+            others[0].setEnabled(False)  # three levels at most
 
     @staticmethod
     def place_of(row):
-        """The (category, subcategory) of a line in the tree, None for All."""
+        """The place of a line in the tree, None for All."""
         place = row.data(0, PLACE_ROLE)
         return place and tuple(place)
 
@@ -232,48 +277,54 @@ class CategoryList:
         finally:
             self.reread_items()  # also after a failure: show what is on the disk
 
-    def new_category(self, parent=""):
-        """A new category, or with a parent a new subcategory in it. Returns its name, or "" when none was made."""
-        name = self.ask_name(f"New subcategory in {parent}" if parent else "New category") if self.ask_where() else ""
-        if not name or not self.change_categories(add_category, name, parent):
+    def new_category(self, *above):
+        """A new category, or a new one inside this category, or inside this subcategory of it. Returns its name, or ""
+        when none was made."""
+        title = f"New {KINDS[len(above)]}" + (f" in {above[-1]}" if above else "")
+        name = self.ask_name(title) if self.ask_where() else ""
+        if not name or not self.change_categories(add_category, name, *above):
             name = ""
         self.fill()
         return name
 
     def rename_category(self):
-        category, sub = self.view or ("", "")
-        old = sub or category
-        name = self.ask_name("Rename subcategory" if sub else "Rename category", old) if old else ""
+        place = self.view or full()
+        if not place[0]:
+            return
+        *above, old = filter(None, place)
+        name = self.ask_name(f"Rename {KINDS[len(above)]}", old)
         if name and name != old:
-            if self.change_categories(rename_category, category, sub, name):
-                self.view = self.view_before = (category, name) if sub else (name, "")
+            if self.change_categories(rename_category, place, name):
+                self.view = self.view_before = full(*above, name)
             self.fill()
 
     def delete_category(self):
-        category, sub = self.view or ("", "")
-        if not category:
+        place = self.view or full()
+        if not place[0]:
             return
-        kind, rest = ("subcategory", f"in “{category}”") if sub else ("category", "without a category")
-        if not sub and self.categories[category]:
-            rest += f". Its subcategories are deleted too ({len(self.categories[category])})"
-        if QMessageBox.question(self.ui, f"Delete {kind}", f"Delete the {kind} “{sub or category}”?\n\n"
+        *above, old = filter(None, place)
+        kind, content = KINDS[len(above)], inside(self.categories, *above, old)
+        rest = f"in “{above[-1]}”" if above else "without a category"
+        if content:
+            deeper = "subcategories" if not above else "sub-subcategories"
+            rest += f". Its {deeper} are deleted too ({len(content)})"
+        if QMessageBox.question(self.ui, f"Delete {kind}", f"Delete the {kind} “{old}”?\n\n"
                                 f"Its {self.NOUN}s are kept, {rest}.") == QMessageBox.StandardButton.Yes:
-            if self.change_categories(rename_category, category, sub, ""):
-                self.view = self.view_before = (category, "") if sub else None
+            if self.change_categories(rename_category, place, ""):
+                self.view = self.view_before = full(*above) if above else None
             self.fill()
 
     def move_item(self, place, follow=False):
-        """Put the shown item in this (category, subcategory). follow: show that one when it leaves the one shown, so
+        """Put the shown item in this place. follow: show that one when it leaves the one shown, so
         the item stays open."""
         item, cards = self.shown_item(), getattr(self.ui, self.CARDS)
         row = cards.currentRow()
         self.save_now()
-        before = item.category, item.subcategory
-        item.category, item.subcategory = place
+        before, item.place = item.place, place
         try:
             item.save()
         except OSError as exc:
-            item.category, item.subcategory = before
+            item.place = before
             QMessageBox.warning(self.ui, self.TITLE, f"The {self.NOUN} could not be saved:\n{item.folder}\n\n{exc}")
         else:
             where = " › ".join(name[:30] for name in place if name) or NO_CATEGORY
@@ -284,24 +335,33 @@ class CategoryList:
         if self.shown_item() is not item:  # it left this category: the next one is selected, to go on with
             cards.setCurrentRow(min(row, cards.count() - 1))
 
+    def takes_card(self, row):
+        """Whether the shown item can move to this line of the tree: not to All, or where it is already."""
+        item, place = self.shown_item(), self.place_of(row) if row else None
+        return (item is not None and place is not None and not self.categories_locked()
+                and not all(same(own, other) for own, other in zip(item.place, place)))
+
     def card_over_tree(self, event):
         """A card dragged over the categories: the one under the mouse is marked, and takes it when it is let go."""
         kind = event.type()
         if kind == QEvent.Type.DragLeave:
+            self.tree_hold.end()
             self.mark_category(None)
             return False
         # the type first: other events still come while the window is being closed, when there are no cards left
         if (kind not in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop)
                 or not event.mimeData().hasFormat(CARD_DRAG)):
             return False
-        item = self.shown_item()
-        if item is None:
+        if self.shown_item() is None:
             return False
-        row = self.tree.itemAt(event.position().toPoint())
-        place = self.place_of(row) if row else None  # All isn't a category
-        useful = (place is not None and not self.categories_locked()
-                  and not (same(place[0], item.category) and same(place[1], item.subcategory)))
-        self.mark_category(row if useful and kind != QEvent.Type.Drop else None)
+        point = event.position().toPoint()
+        row = self.tree.itemAt(point)
+        useful, place = self.takes_card(row), self.place_of(row) if row else None
+        if kind == QEvent.Type.Drop:
+            self.tree_hold.end()
+            self.mark_category(None)
+        else:
+            self.tree_hold.hold(point)  # marks it too
         event.setDropAction(Qt.DropAction.CopyAction)  # or the list of cards would remove the card itself
         event.setAccepted(useful or kind == QEvent.Type.DragEnter)  # refused on entering, the rest wouldn't come
         if useful and kind == QEvent.Type.Drop:

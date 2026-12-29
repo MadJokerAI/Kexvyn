@@ -70,6 +70,41 @@ class Spinner(QWidget):
         painter.drawArc(QRectF(self.rect()).adjusted(2, 2, -2, -2), -self.angle * 16, 270 * 16)
 
 
+class TreeHold(QObject):
+    """While something is dragged over a tree of categories: held near the top or bottom the tree scrolls, and a folded
+    category opens after a moment. mark(row) is called with the line under the mouse, to colour it."""
+    TICK, OPENS, EDGE = 120, 6, 28  # ms between two steps, steps until a folded line opens, pixels from the top or bottom
+
+    def __init__(self, tree, mark):
+        super().__init__(tree)
+        self.tree, self.mark = tree, mark
+        self.point, self.row, self.ticks = None, None, 0  # where the mouse is, over which line, for how many steps
+        self.timer = QTimer(self, interval=self.TICK)
+        self.timer.timeout.connect(self.step)
+
+    def hold(self, point):
+        self.point = point
+        row = self.tree.itemAt(point)
+        if row is not self.row:
+            self.row, self.ticks = row, 0
+        self.mark(row)
+        if not self.timer.isActive():  # or it would never fire while the mouse moves
+            self.timer.start()
+
+    def step(self):
+        height, bar = self.tree.viewport().height(), self.tree.verticalScrollBar()
+        way = -1 if self.point.y() < self.EDGE else 1 if self.point.y() > height - self.EDGE else 0
+        bar.setValue(bar.value() + way * bar.singleStep())
+        self.hold(self.point)  # another line may be under the mouse now
+        self.ticks += 1
+        if self.row and self.ticks == self.OPENS and not self.row.isExpanded():
+            self.row.setExpanded(True)
+
+    def end(self):
+        self.timer.stop()
+        self.row = None
+
+
 class ShortLabel(QLabel):
     """A label that ends in … when there is no room for its text, instead of making the window wider. The whole text is then
     its tooltip."""

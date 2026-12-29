@@ -211,7 +211,7 @@ class ProjectsTest(unittest.TestCase):
         self.assertEqual(category_list.categories(self.root, [project]), {})
         self.assertEqual((folder / "project.json").read_bytes(), old)  # loading writes nothing
         category_list.add_category(self.root, [project], "Travel")
-        project.category, project.subcategory = "Travel", "Summer"
+        project.place = "Travel", "Summer", "Beach"
         project.save()
         after = projects.load(folder)
         self.assertEqual((after.category, after.subcategory, after.content, after.changed),
@@ -220,11 +220,15 @@ class ProjectsTest(unittest.TestCase):
         projects.write_notes(after, "note")
         projects.rename(after, "Journey")
         again = projects.load(projects.duplicate(after, self.root, "x"))
-        self.assertEqual((again.category, again.subcategory), ("Travel", "Summer"))
-        self.assertEqual((projects.load(folder).category, projects.load(folder).subcategory), ("Travel", "Summer"))
-        self.assertTrue(after.matches("trav summer clip"))
+        self.assertEqual((again.place, projects.load(folder).place), (("Travel", "Summer", "Beach"),) * 2)
+        self.assertTrue(after.matches("trav summer beach clip"))
+        after.place = "Travel", "", ""
+        after.save()
+        self.assertNotIn(b"subcategory", (folder / "project.json").read_bytes())  # only what it has is written
+        after.place = "Travel", "Summer", "Beach"
+        after.save()
         self.assertFalse(after.matches("winter"))
-        category_list.rename_category(self.root, projects.load_all(self.root), "Travel", "", "")
+        category_list.rename_category(self.root, projects.load_all(self.root), ("Travel", "", ""), "")
         self.assertEqual([p.category for p in projects.load_all(self.root)], ["", ""])
 
     def test_delete_for_good_is_all_or_nothing(self):

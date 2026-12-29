@@ -534,12 +534,12 @@ class AudioPage(CategoryList, QObject):
             how = self.ask_how(usable)
             if how is None:
                 return
-            place = self.view or ("", "")  # added while looking at a category: it goes there
+            place = self.view or ("", "", "")  # added while looking at a category: it goes there
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # copying a long file takes a moment
             try:
                 for path in usable:
                     try:
-                        added.append(audio_library.add(self.chosen, path, how == "link", *place))
+                        added.append(audio_library.add(self.chosen, path, how == "link", place))
                     except (OSError, ValueError) as exc:
                         failed.append(f"{Path(path).name}: {exc}")
             finally:

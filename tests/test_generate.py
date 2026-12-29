@@ -334,7 +334,7 @@ class GenerateWindowTest(unittest.TestCase):
         page, button = self.window.prompts, self.window.prompts.ui.promptSendButton
         page.set_root(self.temp / "Prompts")
         self.window.go_to_page("prompts")
-        self.enterContext(patch.object(page, "ask_category", lambda _paths: ("", "")))
+        self.enterContext(patch.object(page, "ask_category", lambda _paths: ("", "", "")))
         page.new()
         self.assertFalse(button.isEnabled())  # no workflow
         page.new_from_files([self.picture("a.png", prompt=RAN, workflow=DRAWN)])
@@ -377,7 +377,7 @@ class GenerateWindowTest(unittest.TestCase):
         graph["11"] = {"class_type": "Other", "inputs": {"a": ["10", 0]}}
         page = self.window.prompts
         page.set_root(self.temp / "Prompts")
-        self.enterContext(patch.object(page, "ask_category", lambda _paths: ("", "")))
+        self.enterContext(patch.object(page, "ask_category", lambda _paths: ("", "", "")))
         page.new_from_files([self.picture("a.png", prompt=graph)])
         self.window.send_prompt(page.prompt)
         ui = self.window.generator.windows[-1].ui

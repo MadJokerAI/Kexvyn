@@ -3576,7 +3576,7 @@ class AppTest(unittest.TestCase):
             over(data, "Animals", QEvent.Type.DragEnter)
             wait_for(lambda: line("Animals").isExpanded(), 5)
             QApplication.sendEvent(tree.viewport(), QDragLeaveEvent())
-            self.assertFalse(page.tree_timer.isActive())
+            self.assertFalse(page.tree_hold.timer.isActive())
             self.assertEqual([found.text(0) for found in tree.selectedItems()], ["Cars (1)"])
         drag(0, hold)
         self.assertEqual((root / "gallery.json").read_bytes(), before)
@@ -4423,7 +4423,7 @@ class AppTest(unittest.TestCase):
         with patch.object(page, "ask_name", lambda *a: "Calm"):
             page.new_category()
         page.ui.audioList.setCurrentRow(0)
-        page.move_item(("Calm", ""))
+        page.move_item(("Calm", "", ""))
         page.rename()  # F2: the name in the details
         page.ui.audioNameEdit.setText("Sea song")
         QTest.keyClick(page.ui.audioNameEdit, Qt.Key.Key_Return)

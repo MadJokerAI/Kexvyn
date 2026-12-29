@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHe
 from . import comfy, comfy_server, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .card_row import CardRow
-from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList  # noqa: F401
+from .category_list import CARD_DRAG, KINDS, NONE, PLACE_ROLE, CategoryList, full, inside  # noqa: F401
 from .find import FindBar, TextFinder
 from .gallery import NO_CATEGORY, TRASH_NAME, is_image, is_video, same, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
@@ -44,7 +44,7 @@ class PromptsPage(CategoryList, QObject):
         self.chosen = ""  # the prompts folder; "" until the user has chosen one
         self.prompts = []  # every prompt in it, the most recently changed first
         self.prompt = None  # the one shown
-        self.last_place = "", ""  # the category and subcategory + Prompt saved in last, suggested the next time
+        self.last_place = "", "", ""  # the category, subcategory and sub-subcategory + Prompt saved in last, suggested the next time
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.window = None  # the one that Show its prompts opens, made the first time
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
@@ -98,6 +98,7 @@ class PromptsPage(CategoryList, QObject):
             check.clicked.connect(lambda _on, check=check: self.kind_clicked(check))
         ui.promptCategoryCombo.activated.connect(self.category_picked)
         ui.promptSubcategoryCombo.activated.connect(self.subcategory_picked)
+        ui.promptSubsubcategoryCombo.activated.connect(self.subsubcategory_picked)
         self.search_bar.changed.connect(self.find_changed)
         self.search_bar.stepped.connect(self.step_search)
         ui.promptsFindAllButton.toggled.connect(lambda _on: self.find_changed())
@@ -192,7 +193,8 @@ class PromptsPage(CategoryList, QObject):
         if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"prompts_folder": self.chosen, "prompts_split": self.widths, "prompt_category": self.last_place[0],
-                "prompt_subcategory": self.last_place[1], "prompts_prompt_split": self.divider.share,
+                "prompt_subcategory": self.last_place[1], "prompt_subsubcategory": self.last_place[2],
+                "prompts_prompt_split": self.divider.share,
                 "prompts_settings_open": self.settings_open,
                 "prompts_images": self.ui.promptImagesCheck.isChecked(), "prompts_videos": self.ui.promptVideosCheck.isChecked(),
                 "comfy_on": self.comfy_on, "comfy_servers": self.comfy.servers, "comfy_server": self.comfy.chosen} | self.row.save()
@@ -210,7 +212,7 @@ class PromptsPage(CategoryList, QObject):
             self.ui.promptsSplitter.restoreState(QByteArray.fromBase64(split.encode()))
         if isinstance(data.get("prompts_folder"), str):
             self.chosen = data["prompts_folder"]
-        last = data.get("prompt_category"), data.get("prompt_subcategory", "")
+        last = data.get("prompt_category"), data.get("prompt_subcategory", ""), data.get("prompt_subsubcategory", "")
         if all(isinstance(name, str) for name in last):
             self.last_place = last
 
@@ -349,7 +351,7 @@ class PromptsPage(CategoryList, QObject):
         try:
             prompt = prompts.new_prompt(self.chosen)
             if self.view and self.view[0]:  # made while looking at a category: it goes there
-                prompt.category, prompt.subcategory = self.view
+                prompt.place = self.view
                 prompt.save()
         except OSError as exc:
             QMessageBox.warning(self.ui, "New prompt", f"The prompt could not be made in\n{self.chosen}\n\n{exc}")
@@ -359,7 +361,7 @@ class PromptsPage(CategoryList, QObject):
         return self.prompt
 
     def ask_category(self, paths):
-        """Where + Prompt saves: (category, subcategory), each "" for none, or None when Cancel was picked."""
+        """Where + Prompt saves: (category, subcategory, sub-subcategory), each "" for none, or None when Cancel was picked."""
         return CategoryWindow(paths, self.window_used(), self.categories, self.there_now(self.last_place)).ask()
 
     def new_from_files(self, paths, button=None):
@@ -373,11 +375,11 @@ class PromptsPage(CategoryList, QObject):
         place = self.ask_category(paths)
         if place is None:
             return
-        category, sub = place
-        if category and category not in self.categories and not self.change_categories(prompts.add_category, category):
-            return
-        if sub and sub not in self.categories[category] and not self.change_categories(prompts.add_category, sub, category):
-            return
+        names = [name for name in place if name]
+        for level, name in enumerate(names):
+            above = names[:level]
+            if name not in inside(self.categories, *above) and not self.change_categories(prompts.add_category, name, *above):
+                return
         self.last_place = place
         self.changed.emit()
         made, failed, texts = {}, [], False  # made: (positive, negative), or the file when it has none -> its prompt
@@ -391,7 +393,7 @@ class PromptsPage(CategoryList, QObject):
                     if found not in made:
                         prompt = prompts.new_prompt(self.chosen)
                         prompt.text, prompt.negative = positive, negative
-                        prompt.category, prompt.subcategory = place
+                        prompt.place = place
                         prompt.settings = prompts.rows_from(rows)
                         prompt.save()
                         made[found] = prompt
@@ -495,22 +497,27 @@ class PromptsPage(CategoryList, QObject):
 
     def category_picked(self, index):
         """A category was picked for the shown prompt, in the box under its title."""
-        self.picked(index, self.ui.promptCategoryCombo, list(self.categories))
+        self.picked(index, self.ui.promptCategoryCombo)
 
     def subcategory_picked(self, index):
         """The same for the box beside it, with the subcategories of the prompt's category."""
-        category = self.there_now((self.prompt.category, ""))[0] if self.prompt else ""
-        self.picked(index, self.ui.promptSubcategoryCombo, self.categories.get(category, []), category)
+        if self.prompt:
+            self.picked(index, self.ui.promptSubcategoryCombo, *self.there_now(self.prompt.place)[:1])
 
-    def picked(self, index, combo, names, parent=""):
-        """names: the lines of the box between the first one (none) and the last one (New…)."""
+    def subsubcategory_picked(self, index):
+        """And for the last box, with those inside the prompt's subcategory."""
+        if self.prompt:
+            self.picked(index, self.ui.promptSubsubcategoryCombo, *self.there_now(self.prompt.place)[:2])
+
+    def picked(self, index, combo, *above):
+        """The box has a line for none, one for each name inside the ones above, and New… as the last."""
         last = index == combo.count() - 1
-        name = self.new_category(parent) if last else names[index - 1] if index else ""
+        name = self.new_category(*above) if last else [*inside(self.categories, *above)][index - 1] if index else ""
         prompt = self.prompt
-        if prompt is None or last and not name or same(name, prompt.subcategory if parent else prompt.category):
+        if prompt is None or last and not name or same(name, prompt.place[len(above)]):
             self.show_prompt()  # nothing new: the box shows what it was again
             return
-        self.move_item((parent, name) if parent else (name, ""), follow=True)
+        self.move_item(full(*above, name), follow=True)
 
     def eventFilter(self, _watched, event):
         return self.card_over_tree(event)
@@ -533,13 +540,14 @@ class PromptsPage(CategoryList, QObject):
         for box in self.boxes:
             box.blockSignals(False)
         ui.promptCategoryCombo.setEnabled(prompt is not None)
-        category, sub = self.there_now((prompt.category, prompt.subcategory)) if prompt else ("", "")
-        ui.promptCategoryCombo.setCurrentIndex([*self.categories].index(category) + 1 if category else 0)
-        subs = self.categories.get(category, [])
-        ui.promptSubcategoryCombo.clear()
-        ui.promptSubcategoryCombo.addItems([prompts.NO_SUBCATEGORY, *subs, "New subcategory…"])
-        ui.promptSubcategoryCombo.setCurrentIndex(subs.index(sub) + 1 if sub else 0)
-        ui.promptSubcategoryCombo.setEnabled(bool(category))
+        place = self.there_now(prompt.place) if prompt else full()
+        ui.promptCategoryCombo.setCurrentIndex([*self.categories].index(place[0]) + 1 if place[0] else 0)
+        for level, combo in ((1, ui.promptSubcategoryCombo), (2, ui.promptSubsubcategoryCombo)):
+            names = [*inside(self.categories, *place[:level])] if place[level - 1] else []
+            combo.clear()
+            combo.addItems([NONE[level], *names, f"New {KINDS[level]}…"])
+            combo.setCurrentIndex(names.index(place[level]) + 1 if place[level] else 0)
+            combo.setEnabled(bool(place[level - 1]))
         self.fill_settings()
         self.fill_files()
         self.mark_search()

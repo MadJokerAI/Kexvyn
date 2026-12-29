@@ -237,6 +237,25 @@ def in_place(item, place):
     return all(not wanted or own == wanted for own, wanted in zip(place_of(item), place))
 
 
+class Filed:
+    """For a prompt, project or sound: its category, subcategory and subsubcategory as one place."""
+
+    @property
+    def place(self):
+        return self.category, self.subcategory, self.subsubcategory
+
+    @place.setter
+    def place(self, place):
+        self.category, self.subcategory, self.subsubcategory = place
+
+
+def read_place(data):
+    """The place written in an item's file. Without a category it has no subcategory either, and so on."""
+    place = [str(data.get(level) or "").strip() for level in LEVELS]
+    filled = place.index("") if "" in place else len(place)
+    return tuple(place[:filled] + [""] * (len(place) - filled))
+
+
 class Gallery:
     """Every change reads the list from disk first, so nothing done by another window is lost."""
 

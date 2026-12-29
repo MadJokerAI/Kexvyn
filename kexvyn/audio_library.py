@@ -6,7 +6,7 @@ the sound, or only where the user's own file is ("linked"). The user's files are
     Kexvyn Audio/
         categories.json      the names of the categories and subcategories, so an empty one is remembered too
         0001/
-            audio.json       name, notes, category, subcategory, length in seconds, when it was added and changed, and
+            audio.json       name, notes, category, subcategory, subsubcategory, length in seconds, its dates, and
                              its copy's name in "files", or the user's own file in "linked"
             audio.json.bak   a copy of it, so a deleted or damaged audio.json loses nothing
             song.mp3         the copy (not there for a linked sound)
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import audio_track, notes, video
-from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, free_path
+from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, Filed, free_path, read_place
 
 AUDIO_FOLDER = "Audio"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Audio"  # the one suggested the first time, in Documents
@@ -28,12 +28,13 @@ BARS = 90  # how many bars the shape on a card has
 
 
 @dataclass
-class Sound(notes.Note):
+class Sound(notes.Note, Filed):
     """A note whose title is the sound's name and whose text is the notes about it."""
     linked: str = ""  # the user's own file, when the sound isn't a copy
     seconds: float = 0.0
     category: str = ""
     subcategory: str = ""
+    subsubcategory: str = ""
 
     FILE: ClassVar = AUDIO_FILE
     DAMAGED: ClassVar = "audio-damaged.json"
@@ -41,15 +42,15 @@ class Sound(notes.Note):
     TEXT: ClassVar = "notes"
 
     def data(self):
-        return super().data() | {"linked": self.linked, "seconds": self.seconds, "category": self.category,
+        data = super().data() | {"linked": self.linked, "seconds": self.seconds, "category": self.category,
                                  "subcategory": self.subcategory}
+        return data | {"subsubcategory": self.subsubcategory} if self.subsubcategory else data
 
     def take(self, data):
         self.linked = str(data.get("linked") or "")
         seconds = data.get("seconds")
         self.seconds = float(seconds) if type(seconds) in (int, float) and seconds > 0 else 0.0
-        self.category = str(data.get("category") or "").strip()
-        self.subcategory = str(data.get("subcategory") or "").strip() if self.category else ""
+        self.place = read_place(data)
 
     def sound(self):
         """The sound file itself: the copy, or the user's own."""
@@ -59,8 +60,8 @@ class Sound(notes.Note):
         return self.title.strip() or self.sound().stem
 
     def matches(self, words):
-        """True when every word is in its name, notes, category, subcategory or file name (case doesn't matter)."""
-        found = " ".join([self.name(), self.text, self.category, self.subcategory, self.sound().name]).lower()
+        """True when every word is in its name, notes, categories or file name (case doesn't matter)."""
+        found = " ".join([self.name(), self.text, *self.place, self.sound().name]).lower()
         return all(word in found for word in words.lower().split())
 
 
@@ -80,15 +81,16 @@ def load_all(root):
     return notes.load_all(root, Sound)
 
 
-def add(root, source, linked, category="", subcategory=""):
-    """A new entry for this sound file, as a copy or linked. Raises ValueError when it has no sound that can be read."""
+def add(root, source, linked, place=("", "", "")):
+    """A new entry for this sound file, as a copy or linked, in this place. Raises ValueError when it
+    has no sound that can be read."""
     source = Path(source).resolve()
     try:
         seconds = video.audio_length(source)
     except Exception:  # noqa: BLE001  FFprobe can't read it
         raise ValueError("No sound could be read from it.") from None
     entry = notes.new_note(root, Sound)
-    entry.seconds, entry.category, entry.subcategory = seconds, category, subcategory
+    entry.seconds, entry.place = seconds, place
     try:
         if linked:
             entry.linked = str(source)

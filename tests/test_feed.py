@@ -826,7 +826,7 @@ class FeedTest(unittest.TestCase):
         """+ Prompt on the Feed, in the viewer and in the Gallery makes a prompt on the Prompts page."""
         ui, page, saved = self.ui, self.window.gallery, self.window.prompts
         saved.set_root(self.dir / "prompts")
-        self.enterContext(patch.object(saved, "ask_category", lambda _paths: ("Mine", "Own")))
+        self.enterContext(patch.object(saved, "ask_category", lambda _paths: ("Mine", "Own", "")))
         path = self.picture("a.png", prompt=json.dumps(GRAPH))
         positive, negative, _settings = comfy.read(path)
         self.assertTrue(positive)

@@ -37,7 +37,7 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QEventLoop
 
 from .audio_track import tidy as tidy_audio
-from .gallery import PROJECT_FILE, free_path
+from .gallery import LEVELS, PROJECT_FILE, Filed, free_path, read_place
 from .notes import make_thumb, read
 from .sound_line import tidy as tidy_sound
 
@@ -56,7 +56,7 @@ class Stopped(Exception):
 
 
 @dataclass
-class Project:
+class Project(Filed):
     folder: Path
     name: str
     made: float  # seconds since 1970, as time.time() gives them
@@ -67,26 +67,24 @@ class Project:
     notes: str = ""  # the user's own, written on the Projects page
     category: str = ""  # chosen on the Projects page too
     subcategory: str = ""  # inside its category; without one it has no subcategory either
+    subsubcategory: str = ""  # inside its subcategory
 
     def matches(self, words):
-        """True when every word is in its name, notes, category, subcategory or the name of a clip (case doesn't
+        """True when every word is in its name, notes, categories or the name of a clip (case doesn't
         matter)."""
-        found = " ".join([self.name, self.notes, self.category, self.subcategory,
+        found = " ".join([self.name, self.notes, *self.place,
                           *(Path(row["file"]).name for row in self.content["rows"])]).lower()
         return all(word in found for word in words.lower().split())
 
     def save(self):
         """Write its category in project.json. Nothing else in it changes."""
-        data = read_data(self)
-        data.pop("category", None)
-        data.pop("subcategory", None)
-        write(self.folder, data | category_data(self.category, self.subcategory))
+        data = {name: value for name, value in read_data(self).items() if name not in LEVELS}
+        write(self.folder, data | category_data(self.place))
 
 
-def category_data(category, subcategory):
-    """How they are written in project.json: only when there are some."""
-    data = {"category": category} if category else {}
-    return data | {"subcategory": subcategory} if category and subcategory else data
+def category_data(place):
+    """How its categories are written in project.json: only when there are some."""
+    return {level: name for level, name in zip(LEVELS, read_place(dict(zip(LEVELS, place)))) if name}
 
 
 def map_files(content, change):
@@ -156,13 +154,11 @@ def load(folder):
     def seconds(name):
         return float(data[name]) if type(data.get(name)) in (int, float) else 0.0
     copied = data.get("copied") if isinstance(data.get("copied"), dict) else {}
-    def text(name):
-        return str(data.get(name) or "").strip()
     return Project(folder, str(data.get("name") or "Untitled"), seconds("made"), seconds("changed"),
                    data.get("copies") is True, map_files(tidy(data), lambda path: full_path(folder, path)),
                    {own: copy for own, copy in copied.items() if isinstance(copy, str)},
                    data["notes"] if isinstance(data.get("notes"), str) else "",
-                   text("category"), text("subcategory") if text("category") else "")
+                   *read_place(data))
 
 
 def load_all(root):
@@ -334,7 +330,7 @@ def save(where, name, content, copies, old=None, on_progress=lambda fraction: No
         was = load(folder) if old else None  # what the Projects page gave it stays
         data = {"version": VERSION, "name": name, "made": old.made if old else now, "changed": now, "copies": copies,
                 "copied": copied, "notes": was.notes if was else ""} | map_files(content, lambda path: names.get(path, path))
-        write(folder, data | (category_data(was.category, was.subcategory) if was else {}))
+        write(folder, data | (category_data(was.place) if was else {}))
     except BaseException:
         if old:
             for copy in made:

@@ -1,7 +1,7 @@
 """The small windows of + Note and + Prompt (viewer, Feed and Gallery), and + To item (Feed): where should the file go?
 
 They show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
-CategoryWindow: the category and subcategory of the new prompt. ItemWindow: an item of the gallery. They only ask; the rest is
+CategoryWindow: the category of the new prompt, on three levels. ItemWindow: an item of the gallery. They only ask; the rest is
 done by notes_page.py, prompts_page.py and feed_page.py, and only when Save is chosen.
 """
 import tempfile
@@ -13,9 +13,9 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdi
                                QPushButton, QSizePolicy, QVBoxLayout)
 
 from . import notes, theme
-from .gallery import NO_CATEGORY, Gallery, place_of
+from .gallery import Gallery, place_of
 from .gallery_page import Task
-from .prompts import NO_SUBCATEGORY, known
+from .category_list import NONE, inside, known
 from .widgets import ClickOpens
 
 PICTURE = QSize(150, 150)
@@ -155,25 +155,24 @@ class NoteWindow(AddWindow):
 
 
 class CategoryWindow(AddWindow):
-    """names: {category: [its subcategories]}; suggested: the (category, subcategory) chosen at first. The answer: such a
-    pair. Both can be new names, or "" for none."""
+    """names: the categories, as category_list.categories() gives them; suggested: the place chosen at first. The answer: a
+    place (category, subcategory, sub-subcategory). They can be new names, or "" for none."""
 
-    def __init__(self, paths, parent, names, suggested=("", "")):
+    def __init__(self, paths, parent, names, suggested=("", "", "")):
         super().__init__(paths, parent, "Save as a prompt")
-        self.resize(480, 300)
+        self.resize(480, 350)
         self.names = names
-        self.choice = self.add_dropdown("Category")
-        self.choice.addItems([NO_CATEGORY, *names])
-        self.sub_choice = self.add_dropdown("Subcategory")
-        for combo in (self.choice, self.sub_choice):
+        self.choice, self.sub_choice, self.third_choice = self.choices = [
+            self.add_dropdown(text) for text in ("Category", "Subcategory", "Sub-subcategory")]
+        for level, combo in enumerate(self.choices):
             combo.setEditable(True)
             combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             combo.lineEdit().returnPressed.connect(self.accept)
             ClickOpens(combo)
-        self.choice.currentTextChanged.connect(self.show_subcategories)
-        self.choice.setCurrentText(suggested[0] or NO_CATEGORY)
-        self.show_subcategories()
-        self.sub_choice.setCurrentText(suggested[1] or NO_SUBCATEGORY)
+            self.show_names(level)
+            combo.setCurrentText(suggested[level] or NONE[level])
+            if level < 2:
+                combo.currentTextChanged.connect(lambda _text, below=level + 1: self.show_names(below))
         hint = QLabel("Pick one, or type the name of a new one.", self)
         hint.setProperty("muted", True)
         hint.setWordWrap(True)
@@ -182,22 +181,26 @@ class CategoryWindow(AddWindow):
         self.choice.setFocus()
         self.choice.lineEdit().selectAll()  # so typing replaces it
 
-    def category(self):
-        name = self.choice.currentText().strip()
-        return "" if known([NO_CATEGORY], name) else known(self.names, name) or name  # in the spelling it has already
+    def show_names(self, level):
+        """Fill the dropdown of this level with what is inside the ones above it. Without those there is nothing."""
+        combo, above = self.choices[level], self.picked(level)
+        combo.clear()
+        combo.addItems([NONE[level], *(inside(self.names, *above) if len(above) == level else ())])
+        combo.setEnabled(len(above) == level)
 
-    def show_subcategories(self, *_):
-        """Those of the category above; without a category there are none."""
-        category = self.category()
-        self.sub_choice.clear()
-        self.sub_choice.addItems([NO_SUBCATEGORY, *self.names.get(category, [])])
-        self.sub_choice.setEnabled(bool(category))
+    def picked(self, levels):
+        """The names chosen on the first so many levels, in the spelling they have already. It stops at the first that
+        is none."""
+        found = []
+        for combo, none in zip(self.choices[:levels], NONE):
+            name = combo.currentText().strip()
+            if not name or known([none], name):
+                break
+            found.append(known(inside(self.names, *found), name) or name)
+        return found
 
     def answer(self):
-        category, sub = self.category(), self.sub_choice.currentText().strip()
-        if not category or known([NO_SUBCATEGORY], sub):
-            sub = ""
-        return category, known(self.names.get(category, []), sub) or sub
+        return tuple(self.picked(3) + ["", "", ""])[:3]
 
 
 class ItemWindow(AddWindow):

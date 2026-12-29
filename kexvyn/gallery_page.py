@@ -21,7 +21,7 @@ from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gal
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
-from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, PromptDivider, RowWheel, copy_setting, copy_text, fit_row, load_ui, over, settings_text, show_settings, shown_settings,
+from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, PromptDivider, RowWheel, TreeHold, copy_setting, copy_text, fit_row, load_ui, over, settings_text, show_settings, shown_settings,
                       wrap_buttons)
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -137,7 +137,6 @@ def draw_badge(painter, right, top, count, ratio, kind, look, size=None):
 VERSION_WIDTH = 150  # the room for one version in the strip: its picture, then its name and date below
 GALLERY_DRAG = "application/x-kexvyn-gallery"  # marks a drag that started in the Gallery, so it isn't added again
 HOLD_EDGE, HOLD_STEP = 28, 12  # pixels: files held this close to the top or bottom of the list scroll it, this much at a time
-TREE_TICK, TREE_OPENS = 120, 6  # an item held over the categories: ms between two steps, and steps until a folded one opens
 REMOVE_FOLDER = "\0remove"  # the folder dropdown's last entry; no folder is called this
 REBUILD_FOLDER = "\0rebuild"  # the entry above it
 ADD_FOLDER = "\0add"  # the entry under the folders
@@ -623,9 +622,7 @@ class GalleryPage(QObject):
         self.tree_area.setAcceptDrops(True)
         self.tree_area.installEventFilter(self)
         self.dragged = None  # the item being dragged out of the list
-        self.tree_at, self.tree_row, self.tree_ticks = None, None, 0  # where it is held, over which line, for how long
-        self.tree_timer = QTimer(self, interval=TREE_TICK)
-        self.tree_timer.timeout.connect(self.held_over_tree)
+        self.tree_hold = TreeHold(self.ui.galleryTree, self.mark_held)
 
     def place_for_dragged(self, row):
         """The place of this line in the tree, if the dragged item can move there. Otherwise None."""
@@ -647,9 +644,7 @@ class GalleryPage(QObject):
         event.setDropAction(Qt.DropAction.CopyAction)
         event.setAccepted(place is not None or kind == QEvent.Type.DragEnter)  # refused on entering, the rest wouldn't come
         if kind != QEvent.Type.Drop:
-            self.tree_at = point
-            self.mark_held()
-            self.tree_timer.start()
+            self.tree_hold.hold(point)
             return True
         self.end_tree_hold()
         if place:
@@ -657,31 +652,15 @@ class GalleryPage(QObject):
             QTimer.singleShot(0, self, lambda: self.move_to(item, place))  # when the dragging is over
         return True
 
-    def mark_held(self):
+    def mark_held(self, row):
         """Colour the category under the mouse. The list doesn't change: it follows the tree's current line."""
         tree = self.ui.galleryTree
-        row = tree.itemAt(self.tree_at) if self.tree_at else None
-        if row is not self.tree_row:
-            self.tree_row, self.tree_ticks = row, 0
         shown = row if self.place_for_dragged(row) else tree.currentItem()
         tree.selectionModel().select(tree.indexFromItem(shown), QItemSelectionModel.SelectionFlag.ClearAndSelect)
 
-    def held_over_tree(self):
-        """Again and again while an item is held over the tree: near the top or bottom it scrolls, and a folded
-        category opens after a moment."""
-        tree, y = self.ui.galleryTree, self.tree_at.y()
-        step = -1 if y < HOLD_EDGE else 1 if y > tree.viewport().height() - HOLD_EDGE else 0
-        bar = tree.verticalScrollBar()
-        bar.setValue(bar.value() + step * bar.singleStep())
-        self.mark_held()
-        self.tree_ticks += 1
-        if self.tree_row and self.tree_ticks == TREE_OPENS and not self.tree_row.isExpanded():
-            self.tree_row.setExpanded(True)
-
     def end_tree_hold(self):
-        self.tree_timer.stop()
-        self.tree_at = None
-        self.mark_held()  # back to the category that is shown
+        self.tree_hold.end()
+        self.mark_held(None)  # back to the category that is shown
 
     def move_to(self, item, place):
         """Put an item in this place. The category shown stays, so several can be moved one after the other."""
