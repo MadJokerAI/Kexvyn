@@ -1169,6 +1169,27 @@ class AppTest(unittest.TestCase):
             color = image.pixelColor(round(x + w / 2), round(y + h / 2))
             self.assertTrue(60 < color.red() < 200 and 60 < color.blue() < 200, color.name())
 
+    def test_no_movement_makes_the_saved_video_longer(self):
+        src, out = self.clip(size="320x180", seconds=2), self.dir / "out.mp4"
+        frames = len(self.all_times(src))
+        for move in video.MOVES:
+            motion = video.Motion(move=move)
+            for name, settings in (
+                    ("logo", video.Settings(logo=str(self.logo), logo_dims=(200, 100), motion=motion)),
+                    ("text", video.Settings(use_logo=False, use_text=True, text=TextStyle(caption="HELLO"), text_motion=motion)),
+                    ("both", video.Settings(logo=str(self.logo), logo_dims=(200, 100), motion=motion, use_text=True,
+                                            text=TextStyle(caption="HELLO"), text_motion=motion))):
+                with self.subTest(move=move, layer=name):
+                    video.Exporter().export(src, out, settings)
+                    self.assertEqual(len(self.all_times(out)), frames)
+                    self.assertAlmostEqual(video.probe(out)["duration"], video.probe(src)["duration"], delta=0.05)
+
+    def all_times(self, path):
+        """When each picture of the video is shown, in seconds."""
+        found = subprocess.run([video.FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                                "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout
+        return sorted(float(line.strip(",")) for line in found.split())
+
     def moving_logo(self, name, encoder=()):
         """Red, green and blue, each for 0.2 seconds."""
         for number, color in enumerate(("#ff0000", "#00ff00", "#0000ff")):

@@ -546,7 +546,8 @@ def stamp(current, index, name, layer, opacity, duration, moving=False):
     if opacity < 99.5:
         chain += f",colorchannelmixer=aa={opacity / 100:.3f}"
     tracks = layer.tracks(duration)
-    if not moving and any(track.fade_in or track.fade_out for track in tracks):  # a fade needs a running stream, not a single picture
+    fades = any(track.fade_in or track.fade_out for track in tracks)
+    if fades and not moving:  # a fade needs a running stream, not a single picture
         chain += f",fps=25,tpad=stop_mode=clone:stop_duration={duration + 1:.3f}"
     copies = [f"{name}{i}" for i in range(len(tracks))]
     steps = [f"{chain},split={len(tracks)}" + "".join(f"[{copy}]" for copy in copies)]
@@ -555,7 +556,7 @@ def stamp(current, index, name, layer, opacity, duration, moving=False):
             if fade:
                 steps.append(f"[{copy}]fade=t={kind}:st={fade[0]:.3f}:d={fade[1]:.3f}:alpha=1[{copy}f]")
                 copy += "f"
-        end = ":shortest=1" if moving else ""  # a film would go on after the video
+        end = ":shortest=1" if moving or fades else ""  # a running stream would go on after the video
         steps.append(f"[{current}][{copy}]overlay=x='{track.x}':y='{track.y}':format=auto{end}[{copy}v]")
         current = f"{copy}v"
     return steps, current
