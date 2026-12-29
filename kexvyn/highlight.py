@@ -7,6 +7,7 @@ from PySide6.QtGui import QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QTextEdit
 
 from . import theme
+from .civitai import names
 
 COLOUR = "#854d0e"  # the same as the find bar's matches
 
@@ -52,5 +53,5 @@ def cells(words, table):
             item = table.item(row, column)
             if item:
                 item.setData(Qt.ItemDataRole.BackgroundRole,
-                             theme.color(COLOUR) if has(words, item.text()) else None)
+                             theme.color(COLOUR) if has(words, names.named(item.text())) else None)
     table.blockSignals(False)

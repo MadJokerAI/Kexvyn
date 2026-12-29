@@ -29,7 +29,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QIcon, QImage, QImag
 from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
-from . import comfy, icons, overlay, shapes, theme, video, win_thumbs
+from . import civitai, comfy, icons, overlay, shapes, theme, video, win_thumbs
 from .add_window import ItemWindow
 from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
@@ -122,7 +122,8 @@ def searchable(path):
 
 
 def has_words(text, term):
-    """True when every word of what was typed is in the text."""
+    """True when every word of what was typed is in the text, or in the names of the Civitai numbers in it."""
+    text = civitai.names.with_names(text)
     return all(word in text for word in term.casefold().split())
 
 

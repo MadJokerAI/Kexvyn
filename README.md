@@ -80,6 +80,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Each thumbnail shows its resolution, and the lines under Versions show resolution and length
 - Reads the prompts, negative prompts and settings that ComfyUI, Automatic1111, Forge and Civitai's generator store in
   their files, and searches them
+- Files from Civitai can have only a number for a model or LoRA. Kexvyn can look up the names, if you turn that on in
+  Settings. A click on the name then opens the model's page in your browser, on civitai.com or civitai.red
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
 - Open a file in the viewer, where pictures can be edited too
@@ -218,9 +220,16 @@ Kexvyn is made by MadJokerAI.
 
 Kexvyn works on your own computer: no account, no tracking, no usage statistics. Your files, prompts and
 settings are never sent anywhere, unless you turn on **Connect to ComfyUI** (off at first): then Kexvyn talks to the
-ComfyUI whose address you chose, and sends it a workflow with its prompts when you click Generate. The only other
-network use is the update check, which asks GitHub for the newest version, and only when you click Check for updates
-(or at start, if you turn that on in Settings). More in the [Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
+ComfyUI whose address you chose, and sends it a workflow with its prompts when you click Generate.
+
+There are two other uses of the network:
+- The update check asks GitHub for the newest version, and only when you click Check for updates (or at start, if you
+  turn that on in Settings).
+- **Look up model names on Civitai** (off at first): some files have only a number for a model or LoRA. With this on,
+  Kexvyn asks civitai.com for its name and remembers it. Only the number is sent. Like any website, Civitai sees your IP
+  address, and here also which models you look up.
+
+More in the [Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
 
 ## License
 
@@ -249,7 +258,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/widgets.py`: custom widgets, such as the preview
 - `kexvyn/color.py`: brightness, contrast, saturation and warmth
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos. `kexvyn/parameters.py` reads those of
-  Automatic1111, Forge and Civitai (tests in `tests/test_parameters.py`)
+  Automatic1111, Forge and Civitai (tests in `tests/test_parameters.py`), and `kexvyn/civitai.py` looks up the names of
+  Civitai's models (tests in `tests/test_civitai.py`)
 - `kexvyn/gallery.py`: the gallery folder on disk
 - `kexvyn/gallery_page.py`: the Gallery page (its dialogs are `kexvyn/ui/gallery_add.ui` and `kexvyn/ui/gallery_export.ui`)
 - `kexvyn/feed_page.py`: the Feed page, with its own layout `kexvyn/ui/feed_page.ui` and tests `tests/test_feed.py`

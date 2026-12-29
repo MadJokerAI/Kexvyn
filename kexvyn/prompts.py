@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
-from . import notes
+from . import civitai, notes
 from .category_list import (CATEGORIES_FILE, NO_SUBCATEGORY, add_category, categories, check_free, known,  # noqa: F401
                             rename_category, save_categories)
 from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, Filed, free_path, read_place
@@ -92,7 +92,7 @@ class Prompt(notes.Note, Filed):
     def matches(self, words):
         """True when every word is in its title, prompts, categories, settings or a file name (case doesn't matter)."""
         found = " ".join([self.title, self.text, self.negative, *self.place, *self.files,
-                          *(text for row in self.settings for text in row)]).lower()
+                          *(civitai.names.named(text) for row in self.settings for text in row)]).lower()
         return all(word in found for word in words.lower().split())
 
     def name(self):

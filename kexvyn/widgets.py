@@ -5,12 +5,13 @@ from pathlib import Path
 import shiboken6
 from PySide6.QtCore import (QEvent, QFile, QIODevice, QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QLayout, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionComboBox,
                                QStyleOptionViewItem, QStylePainter, QToolTip, QVBoxLayout, QWidget)
 
 from . import icons, theme
+from .civitai import names
 from .color import LUMA, apply
 from .dividers import is_divider
 from .text import render
@@ -556,7 +557,8 @@ _shown = {}  # id(view) -> (view, rows), so the icons can be redrawn for light o
 
 
 def show_settings(view, rows):
-    """ComfyUI settings as headings with a value below; LoRA, Model and Seed can be copied one by one."""
+    """A file's settings as headings with a value below; LoRA, Model and Seed can be copied one by one. A number from
+    Civitai is shown as its name when that is known (civitai.py), and else with a hint when the mouse is over it."""
     rows = [(str(name), str(value)) for name, value in rows]
     for key, (other, _rows) in list(_shown.items()):  # forget views that are gone
         if not shiboken6.isValid(other):
@@ -570,18 +572,35 @@ def show_settings(view, rows):
             link = (f"&nbsp;&nbsp;<a href='copy:{i}'><img src='{copy}' width='14' height='14'"
                     f" title='Copy this {html.escape(name)}'></a>")
         parts.append(f"<p><b style='color: {ACCENT.name()}'>{html.escape(name)}</b>{link}<br>"
-                     f"{html.escape(value).replace(chr(10), '<br>')}</p>")
+                     f"{'<br>'.join(setting_line(line) for line in value.split(chr(10)))}</p>")
     view.setHtml("".join(parts))
 
 
+def setting_line(line):
+    """One line of a setting's value, as HTML."""
+    text = names.named(line, ask=True)
+    hint = names.hint(text)
+    page = names.page(line)
+    if page:  # the name, or the number while there is no name, opens the model's page
+        hint = "\n".join(filter(None, (hint, names.page_hint())))
+    elif not hint:
+        return html.escape(text)
+    hint = html.escape(hint, quote=False)  # in double quotes: Qt doesn't know the code for a ' in a tip
+    if names.on and not page:
+        return f'<span title="{hint}">' f"{html.escape(text)}</span>"
+    return (f"<a href='{f'civitai:{page}' if page else 'names:'}' title=\"{hint}\" style='color: {theme.color('#93b4f5').name()};"
+            f" text-decoration: underline'>{html.escape(text)}</a>")
+
+
 def shown_settings(view):
+    """The rows in a settings view, as they are read there: with the names from Civitai that are known."""
     shown = _shown.get(id(view))
-    return shown[1] if shown and shown[0] is view else []
+    return [(name, names.named(value)) for name, value in shown[1]] if shown and shown[0] is view else []
 
 
 def settings_text(rows):
     """All settings as plain lines, for copying."""
-    return "\n".join(f"{name}: {value.replace(chr(10), ', ')}" for name, value in rows)
+    return "\n".join(f"{name}: {names.named(value).replace(chr(10), ', ')}" for name, value in rows)
 
 
 def redraw_settings():
@@ -791,7 +810,13 @@ def flash_saved(button):
 
 
 def copy_setting(view, url):
-    """A click on a copy icon inside the settings."""
+    """A click inside the settings: on a copy icon, on a model from Civitai, or on its number when names aren't looked up."""
+    if url.scheme() == "civitai" and url.path().isdigit():
+        QDesktopServices.openUrl(QUrl(names.address(url.path())))
+        return
+    if url.scheme() == "names" and not names.on:
+        names.settingsWanted.emit()
+        return
     rows = shown_settings(view)
     if url.scheme() == "copy" and url.path().isdigit() and int(url.path()) < len(rows):
         copy_text(rows[int(url.path())][1])
@@ -829,6 +854,40 @@ class TabGlow(QWidget):
         # the open tab is blue itself: a white frame shows on it
         here = self.tabs.currentWidget() is self.page
         draw_glow(painter, QRectF(self.rect()).adjusted(2, 2, -2, -2), self.strength, QColor("#ffffff") if here else ACCENT)
+
+
+class SettingGlow(QWidget):
+    """The same blue frame around a setting for a few seconds, when Settings was opened to show it. It lies on top of the
+    setting's widgets, which share a parent, and lets the mouse through."""
+    def __init__(self, *widgets):
+        super().__init__(widgets[0].parentWidget())
+        self.widgets, self.strength = widgets, 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+        self.fade = QVariantAnimation(self, duration=4000)
+        for at, strength in ((0, 0.0), (0.1, 1.0), (0.7, 1.0), (1, 0.0)):
+            self.fade.setKeyValueAt(at, strength)
+        self.fade.valueChanged.connect(self.show_strength)
+        self.fade.finished.connect(self.hide)
+
+    def start(self):
+        self.fade.stop()  # from the beginning, when it was still showing
+        self.fade.start()
+
+    def show_strength(self, strength):
+        self.strength = strength
+        around = QRect()
+        for widget in self.widgets:
+            around |= widget.geometry()
+        self.setGeometry(around.adjusted(-10, -8, 10, 8) & self.parentWidget().rect())
+        self.setVisible(strength > 0)
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_glow(painter, QRectF(self.rect()).adjusted(2, 2, -2, -2), self.strength)
 
 
 class PreviewWidget(QFrame):

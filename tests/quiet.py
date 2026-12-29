@@ -5,7 +5,7 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtMultimedia import QAudioOutput, QSoundEffect
 from PySide6.QtTest import QTest
 
-from kexvyn import app, audio_page, comfy_server, merge_preview, viewer
+from kexvyn import app, audio_page, civitai, comfy_server, merge_preview, viewer
 
 
 class Silent(QAudioOutput):
@@ -27,4 +27,5 @@ for module in (app, audio_page, merge_preview, viewer):
     module.QAudioOutput = Silent
 # nothing answers at this address, so a ComfyUI that is running here is left alone by the tests
 comfy_server.DEFAULT[0]["address"] = "http://127.0.0.1:9/"
+civitai.ADDRESS = "http://127.0.0.1:9/"  # and the real Civitai is never asked
 QSoundEffect.play = lambda _sound: None  # a test that counts the sounds puts its own here for a while

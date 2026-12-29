@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
+from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -47,7 +47,7 @@ from .text import SHAPES, TextStyle
 from .text_controls import show_color, show_values
 from .timeline import DEFAULT_SECONDS, MUSIC_TYPES, Audio, Clip, Gap, Timeline
 from .sounds import OFF
-from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
+from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, SettingGlow, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
                       draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
 
 HERE = Path(__file__).resolve().parent
@@ -552,6 +552,8 @@ class MainWindow(QObject):
         self.updater = Updater(ui, lambda: self.worker is not None, self)
         self.updater.status.connect(self.update_status)
         self.check_updates_at_start = False  # off unless chosen in Settings
+        civitai.names.found.connect(self.names_found)
+        civitai.names.settingsWanted.connect(self.show_names_setting)
         ui.appSettingsButton.clicked.connect(self.show_app_settings)
         ui.aboutButton.clicked.connect(self.show_about)
         QGuiApplication.styleHints().colorSchemeChanged.connect(self.system_theme_changed)
@@ -786,7 +788,8 @@ class MainWindow(QObject):
         data |= {name: check.isChecked() for name, check in checks.items()}
         data |= self.parts()
         data |= {"meta_text_size": self.meta_points, "logo_slots": self.logo_slots, "theme": self.theme_mode,
-                 "check_updates_at_start": self.check_updates_at_start,
+                 "check_updates_at_start": self.check_updates_at_start, "civitai_names": civitai.names.on,
+                 "civitai_site": civitai.names.site,
                  "page_order": self.page_order, "start_page": self.start_page,
                  # a window that was never shown keeps the page that was open before
                  "last_page": self.last_page if self.viewer_only else self.page_name(),
@@ -905,6 +908,8 @@ class MainWindow(QObject):
         elif isinstance(data.get("logo"), str):  # saved before there were slots
             self.logo_slots[0] = data["logo"]
         self.show_logo()
+        civitai.names.set_site(data.get("civitai_site"))
+        civitai.names.start(data.get("civitai_names") is True, Path(self.state_file).with_suffix(".civitai.json"))
         self.gallery.restore(data)
         self.feed.shapes.load(Path(self.state_file).with_suffix(".shapes.json"))
         self.feed.texts.file = Path(self.state_file).with_suffix(".searchtexts.json")
@@ -1402,6 +1407,9 @@ class MainWindow(QObject):
                 lambda: self.change_dividers(**dividers.DEFAULT | {"on": self.dividers.look["on"]}))
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.rememberSearchCheck.toggled.connect(self.pick_remember_search)
+            dialog.civitaiNamesCheck.toggled.connect(self.pick_names)
+            dialog.civitaiSiteCombo.activated.connect(
+                lambda _row: self.pick_names_site(dialog.civitaiSiteCombo.currentData()))
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
             dialog.order_list.changed.connect(self.set_page_order)
             dialog.site_list = websites.SiteList(dialog)
@@ -1431,6 +1439,9 @@ class MainWindow(QObject):
         self.show_dividers()
         dialog.backToGalleryCheck.setChecked(self.back_to_gallery)
         dialog.rememberSearchCheck.setChecked(self.feed.texts.remember)
+        dialog.civitaiNamesCheck.setChecked(civitai.names.on)
+        settings_choices.show(dialog.civitaiSiteCombo, civitai.names.site)
+        dialog.civitaiSite.setEnabled(civitai.names.on)  # without the names there are no links
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
@@ -1515,6 +1526,36 @@ class MainWindow(QObject):
         if on != self.feed.texts.remember:
             self.feed.texts.set_remember(on)
             self.save_state()
+
+    # ----- the names of Civitai's models (civitai.py)
+    def pick_names(self, on):
+        if on != civitai.names.on:
+            civitai.names.set_on(on)
+            self.settings_dialog.civitaiSite.setEnabled(on)
+            self.save_state()
+
+    def pick_names_site(self, site):
+        """Which of Civitai's websites a click on a model opens."""
+        civitai.names.set_site(site)
+        self.save_state()
+
+    def names_found(self):
+        """Names came in, or are no longer shown: draw what shows them again."""
+        redraw_settings()
+        self.find_prompts()
+        self.gallery.names_found()
+        self.feed.mark_search()
+        self.prompts.names_found()
+
+    def show_names_setting(self):
+        """Settings, opened on its General section, with the choice highlighted for a moment."""
+        self.show_app_settings()
+        dialog = self.settings_dialog
+        dialog.settingsSections.setCurrentRow(0)
+        dialog.civitaiNamesCheck.setFocus()
+        if not hasattr(dialog, "names_glow"):
+            dialog.names_glow = SettingGlow(dialog.civitaiNamesCheck, dialog.civitaiNamesHint)
+        dialog.names_glow.start()
 
     def pick_overlay_colour(self):
         colour = QColorDialog.getColor(QColor(self.overlay.look["colour"]), self.settings_dialog, "Text color")
@@ -4847,6 +4888,9 @@ class MainWindow(QObject):
         self.prompts.shut_down()
         self.audio_page.shut_down()
         self.updater.shut_down()
+        civitai.names.shut_down()
+        civitai.names.found.disconnect(self.names_found)
+        civitai.names.settingsWanted.disconnect(self.show_names_setting)
         if self.gpu_task is not None:
             self.gpu_task.wait()
         self.transitions.shut_down()

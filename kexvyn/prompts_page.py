@@ -11,9 +11,9 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QObject, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHeaderView, QListView,
-                               QListWidgetItem, QMenu, QMessageBox, QTableWidgetItem, QToolTip)
+                               QListWidgetItem, QMenu, QMessageBox, QStyledItemDelegate, QTableWidgetItem, QToolTip)
 
-from . import comfy, comfy_server, dividers, gallery, highlight, menus, notes, prompts, theme
+from . import civitai, comfy, comfy_server, dividers, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .card_row import CardRow
 from .category_list import CARD_DRAG, KINDS, NONE, PLACE_ROLE, CategoryList, full, inside  # noqa: F401
@@ -25,6 +25,15 @@ from .projects_page import card_picture
 from .prompt_window import PromptWindow
 from .viewer import Kept
 from .widgets import FloatingMessage, PromptDivider, copy_text, flash_saved, load_ui, over, settings_text
+
+
+
+class NameCells(QStyledItemDelegate):
+    """The settings table's cells: a number from Civitai is drawn as its name when that is known. The number is what is
+    kept, and what is there when the cell is edited."""
+    def displayText(self, value, _locale):
+        return civitai.names.named(str(value))
+
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the prompt's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in the prompt's pictures and clips: the file's name
@@ -121,6 +130,7 @@ class PromptsPage(CategoryList, QObject):
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         table.verticalHeader().setMinimumSectionSize(24)
         table.verticalHeader().setDefaultSectionSize(24)  # low rows, to see more at once
+        table.setItemDelegate(NameCells(table))
         table.setAcceptDrops(False)
         table.viewport().setAcceptDrops(False)
         table.itemChanged.connect(lambda _item: self.settings_typed())
@@ -593,7 +603,7 @@ class PromptsPage(CategoryList, QObject):
         highlight.cells(words, ui.promptSettingsTable)
         # the settings may be folded away: their button says a match is in there
         highlight.widget(ui.promptSettingsButton,
-                         any(highlight.has(words, text) for row in self.table_rows() for text in row))
+                         any(highlight.has(words, civitai.names.named(text)) for row in self.table_rows() for text in row))
 
     def typed(self):
         if self.prompt is None:
@@ -642,7 +652,24 @@ class PromptsPage(CategoryList, QObject):
         table.insertRow(row)
         for column, text in enumerate((name, value)):
             table.setItem(row, column, QTableWidgetItem(text))
-            table.item(row, column).setToolTip(text)
+        self.name_tips()
+
+    def name_tips(self):
+        """The tips on the cells, which also ask for the names of Civitai's numbers. The numbers are drawn as names."""
+        table, names = self.ui.promptSettingsTable, civitai.names
+        blocked = table.blockSignals(True)  # a new tip isn't typing
+        for row in range(table.rowCount()):
+            for column in (0, 1):
+                if item := table.item(row, column):
+                    text = names.named(item.text(), ask=True)
+                    item.setToolTip("\n".join(filter(None, (text, names.hint(text)))))
+        table.blockSignals(blocked)
+
+    def names_found(self):
+        """Names came in from Civitai, or are no longer shown."""
+        self.name_tips()
+        self.ui.promptSettingsTable.viewport().update()
+        self.mark_search()
 
     def count_settings(self):
         count = len(self.prompt.settings) if self.prompt else 0

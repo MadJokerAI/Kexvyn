@@ -27,6 +27,9 @@ CHOICES = {
         ("last", "Same as last time", "As you left it when Kexvyn was closed"),
         ("Keep", "Always Keep", "Starts on Keep: the original metadata stays in the saved files"),
         ("Remove", "Always Remove all", "Starts on Remove all: no prompts, location or other metadata in the saved files")),
+    "civitaiSiteCombo": (
+        ("civitai.com", "civitai.com", "Civitai's normal website"),
+        ("civitai.red", "civitai.red (adult)", "Civitai's website that also shows adult content (NSFW)")),
     "openWithCombo": (
         (VIEWER, "Kexvyn's viewer", "Large, inside Kexvyn: the mouse wheel and arrow keys go through the Feed's files"),
         (WINDOWS, "The Windows program", "The program Windows uses for this kind of file")),

@@ -14,7 +14,7 @@ from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImag
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QWidget)
 
-from . import comfy, dividers, highlight, icons, menus, overlay, shapes, theme
+from . import civitai, comfy, dividers, highlight, icons, menus, overlay, shapes, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, in_place, place_of, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
@@ -1097,12 +1097,13 @@ class GalleryPage(QObject):
             if picked:
                 counts.setdefault(picked, 0)  # stays on the list while picked, so it can be clicked off
             view.clear()
-            for name in sorted(counts, key=str.casefold):
-                if term and term not in name.casefold() and name != picked:
+            shown = {name: civitai.names.named(name, ask=True) for name in counts}  # a number from Civitai: its name
+            for name in sorted(counts, key=lambda name: shown[name].casefold()):
+                if term and term not in shown[name].casefold() and name != picked:
                     continue
-                row = QListWidgetItem(f"{name}  ({counts[name]})", view)
+                row = QListWidgetItem(f"{shown[name]}  ({counts[name]})", view)
                 row.setData(ROLE, name)
-                row.setToolTip(name)
+                row.setToolTip("\n".join(filter(None, (shown[name], civitai.names.hint(shown[name])))))
                 if name == picked:
                     row.setSelected(True)
                     view.setCurrentItem(row)
@@ -1127,11 +1128,17 @@ class GalleryPage(QObject):
             rows = info.get("settings") if isinstance(info.get("settings"), list) else []
             parts = [item["id"], str(item.get("file") or ""), str(info.get("positive") or ""),
                      str(info.get("negative") or ""), str(item.get("title") or ""), str(item.get("comments") or "")]
-            settings = [f"{row[0]}\n{row[1]}" for row in rows if isinstance(row, list) and len(row) == 2]
+            settings = [f"{row[0]}\n{civitai.names.named(str(row[1]))}" for row in rows if isinstance(row, list) and len(row) == 2]
             self.search_texts[key] = "\n".join(parts + settings).casefold()
             self.shown_texts[key] = (parts[2].casefold(), parts[3].casefold(), "\n".join(settings).casefold(),
                                      parts[5].casefold())
         return self.search_texts[key]
+
+    def names_found(self):
+        """Names came in from Civitai, or are no longer shown."""
+        self.search_texts, self.shown_texts = {}, {}
+        self.fill_models()
+        self.search_selected()
 
     def matches_in(self, item, term):
         """How many matches the item's boxes would mark, the way the finder counts them."""
