@@ -31,7 +31,7 @@ your ComfyUI output folders. It works on any video or picture, but that's who it
 - **Color**: brightness, contrast, saturation and warmth
 - **Metadata**: keep it, remove all of it, or replace it with your own title, author, comment, copyright,
   description and creation date. Remove the location (GPS), and add extra tags of your own
-- **Quality & Motion**: High, Balanced or Small file. Smooth motion (2×, 4× or 60 fps) makes in-between frames
+- **Quality & Motion**: Maximum, High, Balanced or Small file. Smooth motion (2×, 4× or 60 fps) makes in-between frames
   with RIFE on the graphics card, or FFmpeg on the processor. "Try 3 seconds" shows the result before you save
 - **Save**: choose the name ending and the folder; many videos are saved in one go. A saved clip keeps the original's
   thumbnail
@@ -287,6 +287,7 @@ Kexvyn is written in Python with PySide6 (Qt).
   and Save project in Merge / Edit
 - `kexvyn/notes_page.py`: the Notes & Ideas page, with its own layout `kexvyn/ui/notes_page.ui` and tests `tests/test_notes.py`; `kexvyn/notes.py` reads and writes the notes (each note is a folder with note.json and copies of its clips and pictures)
 - `kexvyn/win_thumbs.py`: on Windows, takes the Feed's thumbnails from Windows' own thumbnail cache when it has them
+- `kexvyn/ui/quality_info.ui`: the text behind the information icon on the Quality & Motion tab
 - `kexvyn/ui/app_settings.ui` and `kexvyn/ui/about.ui`: the Settings and About windows; `kexvyn/settings_choices.py` has the choices
   of the dropdowns in Settings, and `kexvyn/page_order.py` the order of the pages
 - `kexvyn/first_start.py`: the window that asks for the folders the first time (`kexvyn/ui/first_start.ui`)

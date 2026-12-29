@@ -20,7 +20,18 @@ from .text import TextStyle, render
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", ".mpeg", ".flv", ".ts")
 MOVES = ("Still", "Slide", "Slide2", "Drift", "Bounce")
-QUALITY = {"High": 18, "Balanced": 22, "Small file": 26}  # x264 CRF: lower is better and larger
+QUALITY = {"Maximum": 12, "High": 18, "Balanced": 22, "Small file": 26}  # x264 CRF: lower is better and larger
+
+
+def nearly_lossless(crf):
+    """FFmpeg's settings for a temporary file on the way to a video of this quality. For Maximum it is better still,
+    or what is lost here would take away much of what Maximum gains."""
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "4" if crf < QUALITY["High"] else "8"]
+
+
+def sound_rate(crf):
+    """For sound that has to be saved anew."""
+    return "320k" if crf < QUALITY["High"] else "192k"
 SMOOTH = ("Off", "2x", "4x", "60 fps")  # smooth motion: frames added in between
 ENGINES = ("Auto", "RIFE", "FFmpeg")  # what makes them: Auto is RIFE, and FFmpeg where RIFE can't run
 RIFE_MODELS = {"v4.6": "rife-v4.6", "v4.26": "rife-v4.26"}  # the models' folders, beside the program; first is the default
@@ -637,11 +648,11 @@ def build_command(src, dst, s, info, text_file="", frames=None, film=None):
     elif info.get("key_times"):  # the original's, a millisecond early so rounding can't push one a frame later
         cmd += ["-force_key_frames", ",".join(f"{max(0.0, t - 0.001):.3f}" for t in info["key_times"])]
     if change_volume:
-        cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", sound_rate(s.crf)]
     elif keep_audio and info["audio_codec"] in ("aac", "mp3"):
         cmd += ["-map", "0:a:0", "-c:a", "copy"]
     elif keep_audio:
-        cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", sound_rate(s.crf)]
     args, movflags = arguments(s.metadata, info["tags"], keep_from)
     return cmd + args + ["-movflags", "+faststart" + movflags, str(dst)]
 
@@ -707,7 +718,7 @@ class Exporter:
             cut = Path(temp_part.name) / "part.mkv"
             self._run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
                        "-ss", f"{start or 0:.3f}", "-i", str(src), "-t", f"{length:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
-                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-c:a", "flac", str(cut)],
+                       *nearly_lossless(s.crf), "-c:a", "flac", str(cut)],
                       length, lambda f: on_progress(f * 0.1))
             try:
                 outer = on_progress

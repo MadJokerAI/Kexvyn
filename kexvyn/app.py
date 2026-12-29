@@ -360,7 +360,8 @@ class MainWindow(QObject):
         self.transitions = Preview(ui, self.temp.name)  # Preview with transitions (merge_preview.py)
         self.smooth_buttons = {"Off": ui.smoothOffButton, "2x": ui.smooth2xButton, "4x": ui.smooth4xButton,
                                "60 fps": ui.smooth60Button}
-        self.quality_buttons = {"High": ui.qualityHighButton, "Balanced": ui.qualityBalancedButton,
+        self.quality_buttons = {"Maximum": ui.qualityMaximumButton, "High": ui.qualityHighButton,
+                                "Balanced": ui.qualityBalancedButton,
                                 "Small file": ui.qualitySmallButton}
         for buttons in (self.quality_buttons, self.smooth_buttons):
             group = QButtonGroup(self)  # one choice per row; both rows are on one tab
@@ -545,7 +546,7 @@ class MainWindow(QObject):
         self.when_done = "nothing"  # or "sound" or "folder": what happens when a job is done
         self.sound = None  # made the first time it is played
         self.last_saved = ""  # the newest file of the job running
-        self.settings_dialog = self.about_dialog = None
+        self.settings_dialog = self.about_dialog = self.quality_dialog = None
         self.updater = Updater(ui, lambda: self.worker is not None, self)
         self.updater.status.connect(self.update_status)
         self.check_updates_at_start = False  # off unless chosen in Settings
@@ -615,6 +616,7 @@ class MainWindow(QObject):
 
         ui.addVideoButton.clicked.connect(self.add_videos)
         ui.metaExtraHelpButton.setToolTip(EXTRA_TAGS_HELP)
+        ui.qualityInfoButton.clicked.connect(self.show_quality_info)
         ui.metaExtraHelpButton.clicked.connect(self.explain_extra_tags)
         ui.clearButton.clicked.connect(self.clear_clicked)
         self.remove_buttons = RemoveButtonDelegate(ui.fileList, VIDEO_HINT)
@@ -1029,7 +1031,7 @@ class MainWindow(QObject):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
                        self.audio_page.ui,
                        *self.generator.dialogs(),
-                       *filter(None, (self.settings_dialog, self.about_dialog)))
+                       *filter(None, (self.settings_dialog, self.about_dialog, self.quality_dialog)))
         for viewer in self.feed.viewers:
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
         self.prompts.comfy.show_state()
@@ -1570,6 +1572,23 @@ class MainWindow(QObject):
         """Where the installed program keeps the licence texts."""
         return Path(sys.executable).resolve().parent / "licenses"
 
+    @staticmethod
+    def make_room(dialog, text):
+        """The fonts differ between computers: a window whose text would scroll gets taller, as far as the screen allows."""
+        missing = math.ceil(text.document().size().height()) - text.viewport().height()
+        if missing > 0:
+            room = dialog.screen().availableGeometry().height() - 60  # its title bar and a little air
+            dialog.resize(dialog.width(), min(dialog.height() + missing, room))
+
+    def show_quality_info(self):
+        """The information icon on the Quality & Motion tab. The text is in quality_info.ui."""
+        if self.quality_dialog is None:
+            self.quality_dialog = load_ui("quality_info.ui", self.ui)
+            self.quality_dialog.closeButton.clicked.connect(self.quality_dialog.accept)
+        self.quality_dialog.show()
+        self.make_room(self.quality_dialog, self.quality_dialog.qualityInfoText)
+        self.quality_dialog.raise_()
+
     def show_about(self):
         if self.about_dialog is None:
             self.about_dialog = dialog = load_ui("about.ui", self.ui)
@@ -1582,12 +1601,7 @@ class MainWindow(QObject):
                 button.clicked.connect(lambda _=False, b=button: QDesktopServices.openUrl(QUrl(b.property("url"))))
             dialog.closeButton.clicked.connect(dialog.accept)
         self.about_dialog.show()
-        # the fonts differ between computers: a window whose text would scroll gets taller, as far as the screen allows
-        text = self.about_dialog.aboutText
-        missing = math.ceil(text.document().size().height()) - text.viewport().height()
-        if missing > 0:
-            room = self.about_dialog.screen().availableGeometry().height() - 60  # its title bar and a little air
-            self.about_dialog.resize(self.about_dialog.width(), min(self.about_dialog.height() + missing, room))
+        self.make_room(self.about_dialog, self.about_dialog.aboutText)
         self.about_dialog.raise_()
         self.about_dialog.activateWindow()
 
@@ -1763,8 +1777,7 @@ class MainWindow(QObject):
             # all the way to the right means "to the end of the clip", for clips of any length
             music_length=0.0 if ui.musicLengthSlider.value() >= ui.musicLengthSlider.maximum()
             else ui.musicLengthSlider.value() / 10,
-            crf=video.QUALITY["Small file" if ui.qualitySmallButton.isChecked() else
-                              "Balanced" if ui.qualityBalancedButton.isChecked() else "High"],
+            crf=video.QUALITY[next((key for key, button in self.quality_buttons.items() if button.isChecked()), "High")],
             smooth=next((key for key, button in self.smooth_buttons.items() if button.isChecked()), "Off"),
             smooth_engine=video.ENGINES[ui.smoothEngineCombo.currentIndex()],
             smooth_model=ui.smoothModelCombo.currentData() or "", gpu=ui.smoothGpuCombo.currentData(),

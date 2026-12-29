@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>QualityInfoDialog</class>
+ <widget class="QDialog" name="QualityInfoDialog">
+  <property name="windowTitle">
+   <string>About quality and motion</string>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>640</width>
+    <height>640</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>460</width>
+    <height>360</height>
+   </size>
+  </property>
+  <layout class="QVBoxLayout" name="qualityInfoLayout">
+   <property name="spacing">
+    <number>10</number>
+   </property>
+   <property name="leftMargin">
+    <number>18</number>
+   </property>
+   <property name="topMargin">
+    <number>18</number>
+   </property>
+   <property name="rightMargin">
+    <number>18</number>
+   </property>
+   <property name="bottomMargin">
+    <number>18</number>
+   </property>
+   <item>
+    <widget class="QTextBrowser" name="qualityInfoText">
+     <property name="markdown">
+      <string>### Quality
+
+A video is always compressed again when it is saved, so a little is lost each time. Quality decides how little. The picture keeps its size and its frame rate, whichever you choose.
+
+- **Maximum** stays closest to the original. Files are up to twice as large as with High. Choose it for a video you will edit or save again.
+- **High** looks the same as the original, with files of about the same size. It is the best choice for most videos.
+- **Balanced** is hard to tell from High when it plays. Files are a little over half the size of High's.
+- **Small file** is slightly softer in fine detail, such as hair, grass and grain. Files are about a third of the size of High's.
+
+The sizes are what AI clips usually give. A clip with much movement or grain gets a larger file, and a calm one a smaller file.
+
+### Good to know
+
+- **Quality can't add detail.** Maximum keeps more of what is there, but it doesn't make a soft clip sharper.
+- **Save from the original.** Every save loses a little, so go back to the original instead of saving a saved video again.
+- **Websites compress again.** Most sites make their own copy of what you upload. High is a good start for them, and Maximum rarely shows.
+- **Merging** uses the same choice, also for the temporary files on the way.
+- **Sound** is copied unchanged when nothing about it is changed. When it has to be saved again, as in a merge or with another volume, it is AAC at 320 kbit/s with Maximum and 192 kbit/s with the others.
+
+### Smooth motion
+
+New frames are made between the ones in the clip, so movement looks smoother. The length and the speed stay the same.
+
+- **2×** and **4×** double or quadruple the frames: 16 a second become 32 or 64.
+- **60 fps** gives exactly 60 a second, for a clip that has fewer.
+- Very fast movement can look smeared in the new frames. **Try 3 seconds** shows how it turns out before you save it all.
+
+**Engine:** RIFE uses the graphics card and gives the cleanest result. FFmpeg uses the processor, is slower, and copes less well with fast movement. Auto takes RIFE, and FFmpeg only where RIFE can't run.
+
+**Model:** two versions of RIFE. If one leaves marks in a clip, try the other.
+
+**Graphics card:** which one RIFE uses. Auto is right for most computers.
+
+### For those who want the numbers
+
+Videos are saved as H.264 in an MP4 file, with a constant quality (CRF), where a lower number is better: Maximum is 12, High 18, Balanced 22 and Small file 26.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="qualityInfoButtons">
+     <item>
+      <spacer name="qualityInfoSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="closeButton">
+       <property name="text">
+        <string>Close</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>90</width>
+         <height>32</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

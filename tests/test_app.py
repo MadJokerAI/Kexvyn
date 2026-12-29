@@ -759,14 +759,70 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.ui.suffixEdit.text(), "_abc")
         self.assertIn("filename_abc.mp4", self.ui.suffixExample.text())
         sizes = []
-        for button in (self.ui.qualityHighButton, self.ui.qualityBalancedButton, self.ui.qualitySmallButton):
+        for button in self.window.quality_buttons.values():  # Maximum first
             self.click(button)
             button.click()
             self.export()
             self.assertEqual(self.saved(), [target / "clip_abc.mp4"])
             sizes.append(self.saved()[0].stat().st_size)
         self.assertEqual(sizes, sorted(sizes, reverse=True))
-        self.assertEqual(len(set(sizes)), 3)
+        self.assertEqual(len(set(sizes)), 4)
+
+    def test_quality_information(self):
+        ui = self.ui
+        ui.settingsTabs.setCurrentWidget(ui.motionTab)
+        self.assertFalse(ui.qualityInfoButton.icon().isNull())
+        self.click(ui.qualityInfoButton)
+        info = self.window.quality_dialog
+        self.assertTrue(info.isVisible() and not info.isModal())  # it can stay open beside the settings
+        text = info.qualityInfoText.toPlainText()
+        for button in (*self.window.quality_buttons.values(), ui.smooth2xButton, ui.smooth4xButton, ui.smooth60Button):
+            self.assertIn(button.text(), text)
+        for name, crf in video.QUALITY.items():  # the numbers are the ones used
+            self.assertRegex(text, rf"{name} (is )?{crf}\b")
+        for crf, rate in ((12, "320k"), (18, "192k")):
+            self.assertEqual(video.sound_rate(crf), rate)
+            self.assertIn(rate.replace("k", " kbit/s"), text)
+        self.click(info.closeButton)
+        self.assertFalse(info.isVisible())
+        self.click(ui.qualityInfoButton)
+        self.assertIs(self.window.quality_dialog, info)
+        info.close()
+
+    def test_maximum_quality(self):
+        ui = self.ui
+        self.assertTrue(ui.qualityHighButton.isChecked())  # High until another one is picked
+        ui.useLogoCheck.setChecked(False)
+        for name in ("a.mp4", "b.mp4"):
+            ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=3", "-f", "lavfi", "-i", "sine=d=3",
+                   "-pix_fmt", "yuv420p", "-crf", "1", "-c:a", "aac", str(self.dir / name))
+        self.enterContext(patch.object(kexvyn_app.MainWindow, "ask_where_to_merge", lambda _window, _chosen, _s: ""))
+        self.click(ui.mergeIntoOneButton)
+        self.add(self.dir / "a.mp4", self.dir / "b.mp4")
+        wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 2)
+        ran, run = [], video.Exporter._run
+        self.enterContext(patch.object(video.Exporter, "_run",
+                                       lambda exporter, cmd, *rest: ran.append(cmd) or run(exporter, cmd, *rest)))
+        # how close the brightness is to the original, in the first second: before the clips fade into each other.
+        # (Not the color: a transition softens the very sharp color edges of this test picture, at any quality.)
+        psnr = {}
+        for name, between, sound in (("High", "8", "192k"), ("Maximum", "4", "320k")):
+            ran.clear()
+            self.window.quality_buttons[name].click()
+            self.export()
+            self.assertEqual((self.boxes, ui.statusLabel.text()), ([], "Completed"))
+            values = [cmd[cmd.index("-crf") + 1] for cmd in ran if "-crf" in cmd]
+            self.assertEqual((set(values[:-1]), values[-1]), ({between}, str(video.QUALITY[name])))
+            self.assertIn(sound, ran[-1])
+            found = subprocess.run([video.FFMPEG, "-hide_banner", "-i", str(self.saved()[0]), "-i", str(self.dir / "a.mp4"),
+                                    "-lavfi", "[0:v]trim=end_frame=25[a];[1:v]trim=end_frame=25[b];[a][b]psnr",
+                                    "-f", "null", "-"], capture_output=True, text=True)
+            psnr[name] = float(re.search(r"PSNR y:([\d.]+)", found.stderr).group(1))
+        self.assertGreater(psnr["Maximum"], psnr["High"] + 3)  # decibels
+        self.window.save_state()
+        self.restart()
+        self.assertTrue(self.ui.qualityMaximumButton.isChecked())
+        self.assertEqual(self.window.settings().crf, 12)
 
     def test_unusable_folder_is_explained(self):
         self.ui.useLogoCheck.setChecked(False)
@@ -6855,7 +6911,7 @@ class AppTest(unittest.TestCase):
             button.click()  # once took Quality's choice away, and High was used
             self.assertTrue(ui.qualityBalancedButton.isChecked())
         ui.qualityBalancedButton.click()  # the chosen one stays chosen
-        self.assertEqual([b.isChecked() for b in self.window.quality_buttons.values()], [False, True, False])
+        self.assertEqual([b.isChecked() for b in self.window.quality_buttons.values()], [False, False, True, False])
         self.assertEqual([b.isChecked() for b in self.window.smooth_buttons.values()], [False, False, False, True])
         s = self.window.settings()
         self.assertEqual((s.crf, s.smooth), (video.QUALITY["Balanced"], "60 fps"))

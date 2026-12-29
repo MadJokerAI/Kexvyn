@@ -40,7 +40,6 @@ HINTS = {
 # whole with black around it, or enlarged until it fills the picture (its edges are cut off)
 NOT_IN_NAMES = '\\/:*?"<>|'  # what a file's name can't hold
 FILLS = ("Blurred", "Black", "Fill")
-NEARLY_LOSSLESS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-pix_fmt", "yuv420p"]
 
 
 @dataclass(frozen=True)
@@ -161,12 +160,18 @@ class Merger(video.Exporter):
     def __init__(self):
         super().__init__()
         self.model, self.gpu = "v4.6", None  # for Seamless cut: as chosen under Smooth motion
+        self.use_quality(video.QUALITY["High"])
         self.longest_side = None  # pixels: a smaller video, for a quick preview; None: the first clip's size
+
+    def use_quality(self, crf):
+        """For the temporary files, given the finished video's quality."""
+        self.nearly = [*video.nearly_lossless(crf), "-pix_fmt", "yuv420p"]
 
     def merge(self, clips, dst, s, options, on_progress=lambda fraction: None, pieces=None):
         """clips: the pieces in order, by name. pieces: name -> (file, start, end) for a piece that is part of
         a file; any other name is a whole file."""
         self.model, self.gpu = s.smooth_model, s.gpu
+        self.use_quality(s.crf)
         parts = [part_of(clip, pieces) for clip in clips]
         with tempfile.TemporaryDirectory(prefix="kexvyn-merge-", ignore_cleanup_errors=True) as temp:
             master = self.master(parts, options, Path(temp), lambda f: on_progress(f * 0.5), names=clips)
@@ -175,6 +180,7 @@ class Merger(video.Exporter):
     def sample(self, first, second, dst, s, options, around=2.0, on_progress=lambda fraction: None, pieces=None):
         """The cut between two clips, with a little of each: to try a transition before saving it all."""
         self.model, self.gpu = s.smooth_model, s.gpu
+        self.use_quality(s.crf)
         s = replace(s, blocks=())  # the audio on the timeline has its place in the whole video, not in this sample
         (file_a, start_a, length_a), (file_b, start_b, length_b) = part_of(first, pieces), part_of(second, pieces)
         a = length_a or video.probe(file_a)["duration"] - (start_a or 0)
@@ -265,7 +271,7 @@ class Merger(video.Exporter):
             else:
                 graph += f";anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.6f}[a]"
             maps += ["-map", "[a]", "-c:a", "flac"]
-        self._run(cmd + ["-filter_complex", graph, *maps, *NEARLY_LOSSLESS, "-map_metadata", "-1", str(out)],
+        self._run(cmd + ["-filter_complex", graph, *maps, *self.nearly, "-map_metadata", "-1", str(out)],
                   seconds, on_progress)
 
     def _transitions(self, alike, frames, fps, cuts, options, sound, out, on_progress):
@@ -318,7 +324,7 @@ class Merger(video.Exporter):
                              f"asetpts=PTS-STARTPTS[s{k}]")
             steps.append("".join(f"[s{k}]" for k in range(len(runs))) + f"concat=n={len(runs)}:v=0:a=1[a]")
         maps = ["-map", "[v]"] + (["-map", "[a]", "-c:a", "flac"] if sound else [])
-        self._run(cmd + ["-filter_complex", ";".join(steps), *maps, *NEARLY_LOSSLESS, str(out)], joined, on_progress)
+        self._run(cmd + ["-filter_complex", ";".join(steps), *maps, *self.nearly, str(out)], joined, on_progress)
 
     def _seamless(self, alike, frames, fps, mades, sound, temp, out, on_progress):
         """Replace made frames around each cut: made // 2 before it and the rest after it.
@@ -360,7 +366,7 @@ class Merger(video.Exporter):
                 steps.append(f"[{i}:a]{','.join(fades) or 'anull'}[s{i}]")
             steps.append("".join(f"[s{i}]" for i in range(count)) + f"concat=n={count}:v=0:a=1[a]")
             maps += ["-map", "[a]", "-c:a", "flac"]
-        self._run(cmd + ["-filter_complex", ";".join(steps), *maps, *NEARLY_LOSSLESS, str(out)],
+        self._run(cmd + ["-filter_complex", ";".join(steps), *maps, *self.nearly, str(out)],
                   sum(frames) / fps, lambda f: on_progress(0.6 + f * 0.4))
 
     def _between(self, first, first_frame, second, second_frame, made, folder, on_progress):
