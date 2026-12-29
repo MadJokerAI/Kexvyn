@@ -12,9 +12,10 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import shiboken6
 from PySide6.QtCore import QPoint, QUrl
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTextBrowser
 
 import test_parameters
 import quiet  # noqa: F401  no sound, and no questions to the real Civitai
@@ -25,6 +26,8 @@ APP = QApplication.instance() or QApplication([])
 names = civitai.names
 ANSWERS = {"128713": (200, {"id": 128713, "name": "8", "model": {"name": "DreamShaper", "type": "Checkpoint"}}),
            "555": (200, {"id": 555, "name": "v1.0", "model": {"name": "Winter's <style>", "type": "LORA"}}),
+           "by-hash/879db523c3": (200, {"id": 128713, "name": "8", "model": {"name": "DreamShaper"}}),
+           "by-hash/7c6bad76eb54": (404, {"error": "No model"}),
            "404": (404, {"error": "No model"}), "500": (500, {}), "200": (200, ["strange"])}
 TEXT = """a red fox
 Steps: 25, Seed: 42, Civitai resources: [{"type":"checkpoint","modelVersionId":128713},\
@@ -142,6 +145,30 @@ class CivitaiTest(unittest.TestCase):
         names.named("Civitai ID 555", ask=True)
         wait_for(lambda: names.known)
         self.assertFalse((self.dir / "names.json").with_suffix(".json.part").exists())
+
+    def test_fingerprints(self):
+        rows = [("LoRA", "mine"), ("LoRA strength", "1"), ("LoRA hash", "7C6BAD76EB54"), ("LoRA", "old"), ("LoRA hash", "7460a6fa"),
+                ("LoRA", "none"), ("Model", "dream_v8"), ("Model hash", "879db523c3"), ("Seed", "5")]
+        self.assertEqual(civitai.hashes(rows), ["7C6BAD76EB54", "", "", "7460a6fa", "", "", "879db523c3", "", ""])
+        view = QTextBrowser()
+        self.addCleanup(shiboken6.delete, view)  # or it would be drawn again in the other tests
+        names.start(False, self.dir / "names.json")
+        widgets.show_settings(view, rows)
+        QTest.qWait(100)
+        self.assertEqual(self.asked, [])  # off
+        names.start(True, self.dir / "names.json")
+        names.found.connect(widgets.redraw_settings)
+        self.addCleanup(names.found.disconnect, widgets.redraw_settings)
+        widgets.show_settings(view, rows)
+        wait_for(lambda: names.gone and "civitai:128713" in view.toHtml())
+        self.assertEqual(self.paths(), ["/by-hash/7c6bad76eb54", "/by-hash/879db523c3"])  # not the old kind, of 8
+        self.assertEqual(self.tip(view, "dream_v8"), "DreamShaper 8\nOpen the model's page on civitai.com in your browser")
+        self.assertEqual((self.tip(view, "mine"), view.toHtml().count("civitai:")), ("", 1))
+        self.assertEqual(shown_settings(view), rows)  # the file's own names stay
+        names.start(True, self.dir / "names.json")  # another day: known
+        self.assertEqual(names.of_hash("879DB523C3", ask=True), ("128713", "DreamShaper 8"))
+        QTest.qWait(100)
+        self.assertEqual(len(self.asked), 2)
 
     def test_damaged_file_and_no_internet(self):
         file = self.dir / "names.json"

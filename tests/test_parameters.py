@@ -28,9 +28,10 @@ Created Date: 2026-05-01T12:34:56.789Z, Civitai resources: [{"type":"checkpoint"
 Civitai metadata: {"a": [1, 2]}"""
 FORGE_FOUND = ("a red fox, (snow:1.2), {winter|summer} <lora:winter_v2:0.8>\na second line: with, commas",
                "blurry,\nbad hands",
-               [("LoRA", "winter_v2"), ("LoRA strength", "0.8"), ("Model", "dreamshaper_8"), ("Seed", "1234567890123"),
+               [("LoRA", "winter_v2"), ("LoRA strength", "0.8"), ("LoRA hash", "aa11"), ("LoRA", "other"), ("LoRA hash", "bb22"),
+                ("Model", "dreamshaper_8"), ("Model hash", "abc123"), ("Seed", "1234567890123"),
                 ("Sampler", "Euler a"), ("Scheduler", "Karras"), ("Steps", "20"), ("CFG", "7.5"), ("Size", "512 × 768"),
-                ("Model hash", "abc123"), ("Denoising strength", "0.4"), ("Hires upscale", "1.5"),
+                ("Denoising strength", "0.4"), ("Hires upscale", "1.5"),
                 ("Note", "with, a comma"), ("Version", "neo")])
 CIVITAI_FOUND = ("en räv i snön 狐", "ugly",
                  [("Model", "DreamShaper 8"), ("LoRA", "Civitai ID 555"), ("LoRA strength", "0.6"), ("Seed", "42"),
@@ -150,6 +151,15 @@ class ParametersTest(unittest.TestCase):
                      'Note: "never closed, Seed: 5', "Size: big", ", , : ,"):
             self.assertIsNotNone(parameters.find([f"a fox\nSteps: 4, {text}"]), text)
 
+    def test_hashes(self):
+        """The other way to write them, and what isn't one is left alone."""
+        line = 'Steps: 4, Model: big, Hashes: {"model": "879db523c3", "LORA:Snow": "7c6bad76eb54", "vae": "1", "lora:x": 5}'
+        self.assertEqual(parameters.find([f"a fox <lora:snow:1>\n{line}"])[2],
+                         [("LoRA", "snow"), ("LoRA strength", "1"), ("LoRA hash", "7c6bad76eb54"), ("Model", "big"),
+                          ("Model hash", "879db523c3"), ("Steps", "4")])
+        for strange in ("Hashes: [1]", 'Hashes: "x"', "Lora hashes: {}", 'Lora hashes: "no colon, : 5"', "Lora hashes: 5"):
+            self.assertEqual(parameters.find([f"a fox\nSteps: 4, {strange}"])[2], [("Steps", "4")], strange)
+
     def test_damaged_exif(self):
         data = exif(b"UNICODE\0" + CIVITAI.encode("utf-16-le"))
         for damaged in (data[:30], data[:9], b"II", b"", b"MM" + data[2:], data[:18] + b"\xff\xff\xff\xff" + data[22:]):
@@ -182,7 +192,7 @@ class ParametersTest(unittest.TestCase):
         items = {item["id"]: item for item in gallery.load()["items"]}
         found = gallery.details(items[new])
         self.assertEqual((found["positive"], found["negative"], found["title"]), (*FORGE_FOUND[:2], "Mine"))
-        self.assertEqual(comfy.names_used(found["settings"]), (["dreamshaper_8"], ["winter_v2"]))
+        self.assertEqual(comfy.names_used(found["settings"]), (["dreamshaper_8"], ["winter_v2", "other"]))
         self.assertNotIn("from_file", found)  # its info file needs no repair
         self.assertFalse(gallery.details(items[plain])["positive"])
         self.assertEqual(info.read_bytes(), before)

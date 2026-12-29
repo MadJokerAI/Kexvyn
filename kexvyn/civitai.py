@@ -4,6 +4,9 @@ With "Look up model names on Civitai" in the main Settings (off at first), Kexvy
 number it shows. Only the number is sent. The names are kept in a file beside Kexvyn's own settings, so each is asked for
 once. That file is only a copy: turning the choice off deletes it.
 
+Files from Automatic1111 and Forge have the model's name, and often its fingerprint (hash): a short number calculated from
+the model's file, so the same file always has the same one. Civitai knows those of its models, and tells which it is.
+
 The files, the Gallery and saved prompts keep the number. The name takes its place only where it is shown, copied or
 searched, so nothing of the user's is changed. Everything uses the one Names object at the end, called names.
 """
@@ -20,6 +23,9 @@ ADDRESS = "https://civitai.com/api/v1/model-versions/"  # and then the number
 SITES = ("civitai.com", "civitai.red")  # its two websites, for the links. The names always come from the first one
 # as parameters.py writes it, and the longer address that is in files from Civitai's ComfyUI
 NUMBER = re.compile(r"\bCivitai ID (\d{1,12})\b|\burn:air:[\w.:-]*?civitai:\d+@(\d{1,12})\b", re.IGNORECASE)
+# a fingerprint in one of the lengths that belong to one file only. The oldest kind, of 8, is shared by several models
+HASH = re.compile(r"[0-9a-f]{10}|[0-9a-f]{12}|[0-9a-f]{64}")
+BY_HASH = "by-hash/"  # goes before a fingerprint, in the question to Civitai and in what is kept
 AT_A_TIME = 3  # questions on their way
 PATIENCE = 15  # seconds to wait for an answer
 REST = 300  # seconds before Civitai is asked again after it didn't answer
@@ -39,7 +45,8 @@ class Names(QObject):
         self.on = False
         self.site = SITES[0]  # which website the links open
         self.file = None  # where the names are kept
-        self.known = {}  # number -> name
+        self.known = {}  # number -> name, and "by-hash/" and a fingerprint -> number
+        # below, a number can also be "by-hash/" and a fingerprint
         self.gone = set()  # numbers that Civitai doesn't have. Not written down: asked again next time Kexvyn runs
         self.waiting, self.asking = [], {}  # numbers to ask for, and number -> the question that is on its way
         self.later = {}  # number -> when it may be asked for again: Civitai had trouble with just this one
@@ -55,7 +62,8 @@ class Names(QObject):
         if on:
             try:
                 data = json.loads(self.file.read_text(encoding="utf-8"))
-                self.known = {number: name for number, name in data.items() if number.isdigit() and isinstance(name, str) and name}
+                self.known = {number: name for number, name in data.items()
+                              if isinstance(name, str) and name and (number.isdigit() or number.startswith(BY_HASH) and name.isdigit())}
             except (OSError, ValueError, AttributeError):
                 pass  # not there yet, or damaged: asked for again
 
@@ -108,6 +116,16 @@ class Names(QObject):
         number = (match[1] or match[2]) if match else ""
         return "" if number in self.gone else number
 
+    def of_hash(self, fingerprint, ask=False):
+        """(number, name) of the model with this fingerprint, or ("", "") while it isn't known. ask: as in named()."""
+        key = BY_HASH + fingerprint.strip().lower()
+        if not self.on or not HASH.fullmatch(key.removeprefix(BY_HASH)):
+            return "", ""
+        number = self.known.get(key, "")
+        if ask and not number:
+            self.ask(key)
+        return number, self.known.get(number, "")
+
     def page_hint(self):
         return f"Open the model's page on {self.site} in your browser"
 
@@ -146,12 +164,14 @@ class Names(QObject):
         if self.asking.get(number) is not reply:
             return  # stopped meanwhile
         del self.asking[number]
-        name = ""
+        name, its_number = "", ""
         if reply.error() == QNetworkReply.NetworkError.NoError:
-            name = name_in(bytes(reply.readAll().data()))
+            name, its_number = name_in(bytes(reply.readAll().data()))
         status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-        if name:
+        if name and not number.startswith(BY_HASH):
             self.known[number] = name
+        elif name and its_number:
+            self.known[number], self.known[its_number] = its_number, name
         elif status in (200, 400, 401, 403, 404, 410):
             self.gone.add(number)
         else:
@@ -186,14 +206,32 @@ class Names(QObject):
             reply.abort()
 
 
+def hashes(rows):
+    """For each settings row, the fingerprint of its model or LoRA, or "". It is in a row such as "Model hash", somewhere
+    among the rows right after it that are about the same one."""
+    found = []
+    for at, (label, _value) in enumerate(rows):
+        fingerprint = ""
+        for other, value in rows[at + 1:] if label in ("Model", "LoRA") else ():
+            if not other.startswith(label + " "):
+                break
+            if other == label + " hash":
+                fingerprint = value
+        found.append(fingerprint)
+    return found
+
+
 def name_in(answer):
-    """The model's name and its version, such as "DreamShaper 8", from Civitai's answer. "" when it isn't there."""
+    """The model's name and its version, such as "DreamShaper 8", and its number, from Civitai's answer. ("", "") when
+    they aren't there."""
     try:
         data = json.loads(answer)
         names = [data["model"]["name"], data.get("name")]
     except (ValueError, KeyError, TypeError, AttributeError):
-        return ""
-    return " ".join(" ".join(name.split()) for name in names if isinstance(name, str) and name.strip())
+        return "", ""
+    number = data.get("id")
+    return (" ".join(" ".join(name.split()) for name in names if isinstance(name, str) and name.strip()),
+            str(number) if type(number) is int else "")
 
 
 names = Names()

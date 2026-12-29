@@ -450,7 +450,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="civitaiNamesHint">
-               <property name="text"><string>Files from Civitai can have only a number for their models and LoRAs. With this on, Kexvyn asks civitai.com for the names. Only the number is sent, never your files or prompts. Like any website, Civitai sees your IP address, and here also which models you look up.</string></property>
+               <property name="text"><string>Shows the names of models and LoRAs that a file has only a number for, and links models to their pages. For this, Kexvyn sends the number or fingerprint (hash) in the file to civitai.com, never your files or prompts. Like any website, Civitai sees your IP address, and here also which models you look up.</string></property>
                <property name="wordWrap"><bool>true</bool></property>
                <property name="muted" stdset="0"><bool>true</bool></property>
               </widget>

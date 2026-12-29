@@ -81,7 +81,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Reads the prompts, negative prompts and settings that ComfyUI, Automatic1111, Forge and Civitai's generator store in
   their files, and searches them
 - Files from Civitai can have only a number for a model or LoRA. Kexvyn can look up the names, if you turn that on in
-  Settings. A click on the name then opens the model's page in your browser, on civitai.com or civitai.red
+  Settings. A click on the name then opens the model's page in your browser, on civitai.com or
+  civitai.red. Models in Automatic1111 and Forge files get such a link too, when Civitai knows them
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
 - Open a file in the viewer, where pictures can be edited too
@@ -226,7 +227,8 @@ There are two other uses of the network:
 - The update check asks GitHub for the newest version, and only when you click Check for updates (or at start, if you
   turn that on in Settings).
 - **Look up model names on Civitai** (off at first): some files have only a number for a model or LoRA. With this on,
-  Kexvyn asks civitai.com for its name and remembers it. Only the number is sent. Like any website, Civitai sees your IP
+  Kexvyn asks civitai.com for its name and remembers it. Files from Automatic1111 and Forge often have a fingerprint
+  (hash) of the model, which Kexvyn asks about too, to link to it. Only the number or fingerprint is sent. Like any website, Civitai sees your IP
   address, and here also which models you look up.
 
 More in the [Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QLayout, QScrollAre
                                QStyleOptionViewItem, QStylePainter, QToolTip, QVBoxLayout, QWidget)
 
 from . import icons, theme
-from .civitai import names
+from .civitai import hashes, names
 from .color import LUMA, apply
 from .dividers import is_divider
 from .text import render
@@ -566,21 +566,23 @@ def show_settings(view, rows):
     _shown[id(view)] = (view, rows)
     copy = QUrl.fromLocalFile(icons.file("copy", theme.color("#8b93a3").name())).toString()
     parts = []
-    for i, (name, value) in enumerate(rows):
+    for i, ((name, value), fingerprint) in enumerate(zip(rows, hashes(rows))):
         link = ""
         if name in COPY_ONE and value and value != "none active":
             link = (f"&nbsp;&nbsp;<a href='copy:{i}'><img src='{copy}' width='14' height='14'"
                     f" title='Copy this {html.escape(name)}'></a>")
         parts.append(f"<p><b style='color: {ACCENT.name()}'>{html.escape(name)}</b>{link}<br>"
-                     f"{'<br>'.join(setting_line(line) for line in value.split(chr(10)))}</p>")
+                     f"{'<br>'.join(setting_line(line, fingerprint) for line in value.split(chr(10)))}</p>")
     view.setHtml("".join(parts))
 
 
-def setting_line(line):
-    """One line of a setting's value, as HTML."""
+def setting_line(line, fingerprint=""):
+    """One line of a setting's value, as HTML. fingerprint: of the model or LoRA it names, when the file has it."""
     text = names.named(line, ask=True)
     hint = names.hint(text)
     page = names.page(line)
+    if not page and not hint and fingerprint:  # the file has a name of its own: that stays, and Civitai's is in the tip
+        page, hint = names.of_hash(fingerprint, ask=True)
     if page:  # the name, or the number while there is no name, opens the model's page
         hint = "\n".join(filter(None, (hint, names.page_hint())))
     elif not hint:

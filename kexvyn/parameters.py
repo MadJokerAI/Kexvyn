@@ -20,7 +20,7 @@ LORA = re.compile(r"<(?:lora|lyco):([^:<>]+)(?::([^:<>]*))?[^<>]*>", re.IGNORECA
 
 # the names that are written in another way for ComfyUI's files, so a setting is called the same everywhere
 LABELS = {"CFG scale": "CFG", "Schedule type": "Scheduler"}
-FIRST = ("Model", "Seed", "Sampler", "Scheduler", "Steps", "CFG", "Size")  # shown first, in this order
+FIRST = ("Model", "Model hash", "Seed", "Sampler", "Scheduler", "Steps", "CFG", "Size")  # shown first, in this order
 # only of use to the program that wrote them, or shown in another way
 LEFT_OUT = {"Hashes", "Lora hashes", "TI hashes", "Civitai resources", "Civitai metadata"}
 CIVITAI_KINDS = {"checkpoint": "Model", "lora": "LoRA", "locon": "LoRA", "lycoris": "LoRA", "dora": "LoRA",
@@ -65,14 +65,22 @@ def _split(line):
 def _rows(settings, positive):
     """The settings as rows to show, named and ordered as those from ComfyUI's files."""
     rows = []
-    for name, strength in LORA.findall(positive):
-        rows.append(("LoRA", name.strip()))
-        if strength.strip():
-            rows.append(("LoRA strength", strength.strip()))
+    model_hash, lora_hashes = _hashes(settings)
+    used = [(name.strip(), strength.strip()) for name, strength in LORA.findall(positive)]
+    mentioned = {name.casefold() for name, _strength in used}
+    for name, strength in used + [(name, "") for name in lora_hashes if name.casefold() not in mentioned]:
+        rows.append(("LoRA", name))
+        if strength:
+            rows.append(("LoRA strength", strength))
+        found = next((value for other, value in lora_hashes.items() if other.casefold() == name.casefold()), "")
+        if found:  # right after its LoRA: civitai.hashes() finds them by that
+            rows.append(("LoRA hash", found))
     resources = settings.get("Civitai resources")
     for resource in resources if isinstance(resources, list) else ():
         rows += _resource(resource)
     named = {LABELS.get(name, name): value for name, value in settings.items() if name not in LEFT_OUT}
+    if model_hash and "Model" in named:
+        named.setdefault("Model hash", model_hash)
     if size := re.fullmatch(r"(\d+) *x *(\d+)", str(named.get("Size", ""))):
         named["Size"] = f"{size[1]} × {size[2]}"
     for name in [*(name for name in FIRST if name in named), *(name for name in named if name not in FIRST)]:
@@ -81,6 +89,24 @@ def _rows(settings, positive):
         if value.strip():
             rows.append((name, value.strip()))
     return rows
+
+
+def _hashes(settings):
+    """The fingerprints of the model and the LoRAs: (the model's, {LoRA: its}). There are two ways to write them:
+    Lora hashes: "winter: 7c6bad76eb54, snow: ..."  and  Hashes: {"model": "879db523c3", "lora:winter": "..."}"""
+    model, loras = "", {}
+    both = settings.get("Hashes")
+    for name, value in both.items() if isinstance(both, dict) else ():
+        if isinstance(value, str) and name.lower() == "model":
+            model = value
+        elif isinstance(value, str) and name.lower().startswith("lora:"):
+            loras[name[5:].strip()] = value
+    listed = settings.get("Lora hashes")
+    for part in listed.split(",") if isinstance(listed, str) else ():
+        name, colon, value = part.rpartition(":")
+        if colon and name.strip():
+            loras[name.strip()] = value.strip()
+    return model, loras
 
 
 def _resource(resource):
