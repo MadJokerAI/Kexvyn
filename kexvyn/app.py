@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
+from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -255,7 +255,9 @@ class MainWindow(QObject):
         self.music_file = ""  # the added audio (Audio tab), "" for none
         self.music_seconds = 0.0  # its length, 0 when unknown
         self.logo_file = ""  # the PNG copy of it that FFmpeg reads
-        self.logo_cache = {}  # (path, time changed) -> (picture, PNG copy)
+        self.logo_cache = {}  # (path, time changed) -> (picture, PNG copy, copy of the file when it moves)
+        self.logo_film = ""  # that copy, for the logo in the chosen slot
+        self.film_shown, self.film_tasks = "", []  # the one the preview has or is getting, and what reads it
         self.logo_slots = [""] * 5  # the files that were chosen
         self.logo_slot = 0
         self.logo_undo = []  # earlier (slots, chosen slot)
@@ -1690,7 +1692,7 @@ class MainWindow(QObject):
     def settings(self):
         ui = self.ui
         return video.Settings(
-            use_logo=ui.useLogoCheck.isChecked(), logo=self.logo_file,
+            use_logo=ui.useLogoCheck.isChecked(), logo=self.logo_file, logo_film=self.logo_film,
             logo_dims=(self.logo.width(), self.logo.height()),
             motion=self.motions["logo"].motion(),
             size_pct=ui.sizeSlider.value(),
@@ -1758,6 +1760,7 @@ class MainWindow(QObject):
         self.show_controls(s)
         self.show_merge(s)
         self.ui.preview.set_settings(s, self.logo)
+        self.load_logo_film(s.logo_film if s.use_logo and self.mode != "image" else "")
         self.ui.volumeValue.setText("Removed" if s.mute else volume_text(s.volume))
         self.ui.smoothSampleButton.setEnabled(s.smooth != "Off" and bool(self.current) and self.sample is None
                                               and self.worker is None)
@@ -3160,7 +3163,8 @@ class MainWindow(QObject):
 
     # ----- logo
     def read_logo(self, path):
-        """The picture and the PNG copy of it for FFmpeg, or None if it can't be opened."""
+        """The picture, the PNG copy of it for FFmpeg, and for an animated one a copy of its file (else ""). None if it
+        can't be opened."""
         try:
             key = (path, Path(path).stat().st_mtime_ns)
         except OSError:
@@ -3174,8 +3178,32 @@ class MainWindow(QObject):
             copy = Path(self.temp.name) / f"logo_{len(self.logo_cache)}.png"
             if image.isNull() or not image.save(str(copy)):
                 return None
-            self.logo_cache[key] = image, str(copy)
+            film = ""
+            if moving_logo.moves(path):
+                film = str(copy.with_suffix(Path(path).suffix))
+                try:
+                    shutil.copyfile(path, film)
+                except OSError:
+                    return None
+            self.logo_cache[key] = image, str(copy), film
         return self.logo_cache[key]
+
+    def load_logo_film(self, path):
+        """Give the preview the pictures of an animated logo. They are read in the background; "" for none."""
+        if path == self.film_shown:
+            return
+        self.film_shown = path
+        self.ui.preview.set_logo_film(None)
+        if path:
+            task = Task(lambda: moving_logo.Film(path, lambda: self.film_shown != path), self)
+            task.done.connect(lambda done: self.logo_film_read(done, path))
+            self.film_tasks.append(task)
+            task.start()
+
+    def logo_film_read(self, task, path):
+        self.film_tasks.remove(task)
+        if path == self.film_shown and task.result and task.result.images:
+            self.ui.preview.set_logo_film(task.result)
 
     def load_logo(self):
         path, _ = QFileDialog.getOpenFileName(self.ui, "Choose a logo", "", IMAGE_FILTER)
@@ -3227,7 +3255,7 @@ class MainWindow(QObject):
             button.setChecked(index == self.logo_slot)
         path = self.logo_slots[self.logo_slot]
         # a missing logo keeps its slot: it may be on a drive that is not connected right now
-        self.logo, self.logo_file = (self.read_logo(path) if path else None) or (QImage(), "")
+        self.logo, self.logo_file, self.logo_film = (self.read_logo(path) if path else None) or (QImage(), "", "")
         name = Path(path).name
         self.ui.logoLabel.setText("No logo in this slot" if not path else name if self.logo_file else f"Logo not found: {name}")
         self.refresh()
@@ -4747,7 +4775,8 @@ class MainWindow(QObject):
         for task in (self.facts_task, self.frames_task):
             if task is not None:
                 task.wait()
-        for thread in self.prompt_threads + self.keep_tasks:
+        self.film_shown = ""  # the ones being read stop
+        for thread in self.prompt_threads + self.keep_tasks + self.film_tasks:
             thread.wait()
         if self.metadata_window is not None:
             self.metadata_window.shut_down()

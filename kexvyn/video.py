@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import sound_line
+from . import moving_logo, sound_line
 from .color import Grade, filters, luma_weights
 from .metadata import Metadata, arguments, visible
 from .text import TextStyle, render
@@ -56,6 +56,7 @@ class Motion:
 class Settings:
     use_logo: bool = True
     logo: str = ""
+    logo_film: str = ""  # the animated file when the logo moves; logo is its first picture
     logo_dims: tuple = (0, 0)
     size_pct: float = 18.0  # logo width, % of video width
     margin_pct: float = 3.0  # distance from the edge, % of video width
@@ -532,8 +533,9 @@ def output_path(src, s, taken=()):
         number += 1
 
 
-def stamp(current, index, name, layer, opacity, duration):
-    """Filters that put picture number index on top of [current]. Returns them and the new label."""
+def stamp(current, index, name, layer, opacity, duration, moving=False):
+    """Filters that put picture number index on top of [current]. Returns them and the new label.
+    moving: it is a film, not a single picture."""
     # premultiplied while resizing and turning, or see-through edges pick up dark fringes
     chain = f"[{index}:v]format=gbrap,premultiply=inplace=1,scale={layer.w}:{layer.h}"
     angle = layer.motion.angle
@@ -544,7 +546,7 @@ def stamp(current, index, name, layer, opacity, duration):
     if opacity < 99.5:
         chain += f",colorchannelmixer=aa={opacity / 100:.3f}"
     tracks = layer.tracks(duration)
-    if any(track.fade_in or track.fade_out for track in tracks):  # a fade needs a running stream, not a single picture
+    if not moving and any(track.fade_in or track.fade_out for track in tracks):  # a fade needs a running stream, not a single picture
         chain += f",fps=25,tpad=stop_mode=clone:stop_duration={duration + 1:.3f}"
     copies = [f"{name}{i}" for i in range(len(tracks))]
     steps = [f"{chain},split={len(tracks)}" + "".join(f"[{copy}]" for copy in copies)]
@@ -553,7 +555,8 @@ def stamp(current, index, name, layer, opacity, duration):
             if fade:
                 steps.append(f"[{copy}]fade=t={kind}:st={fade[0]:.3f}:d={fade[1]:.3f}:alpha=1[{copy}f]")
                 copy += "f"
-        steps.append(f"[{current}][{copy}]overlay=x='{track.x}':y='{track.y}':format=auto[{copy}v]")
+        end = ":shortest=1" if moving else ""  # a film would go on after the video
+        steps.append(f"[{current}][{copy}]overlay=x='{track.x}':y='{track.y}':format=auto{end}[{copy}v]")
         current = f"{copy}v"
     return steps, current
 
@@ -571,8 +574,9 @@ def smooth_filter(rate):
     return f"minterpolate=fps={rate:.6g}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
 
 
-def build_command(src, dst, s, info, text_file="", frames=None):
+def build_command(src, dst, s, info, text_file="", frames=None, film=None):
     """frames: (file pattern, rate) of pictures already smoothed by RIFE, used in place of the video's own.
+    film: the same for a logo that moves, one round of it.
     The video is still the first input, for its sound and its metadata."""
     vw, vh = info["width"], info["height"]
     cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", str(src)]
@@ -591,8 +595,12 @@ def build_command(src, dst, s, info, text_file="", frames=None):
     if text_file:
         pictures.append((text_file, "text", text_layer(s, vw, vh), 100))
     for index, (file, name, layer, opacity) in enumerate(pictures, start=2 if frames else 1):
-        cmd += ["-i", str(file)]
-        added, current = stamp(current, index, name, layer, opacity, info["duration"])
+        moving = name == "logo" and film is not None
+        if moving:  # over and over, a little longer than the video
+            cmd += ["-stream_loop", "-1", "-t", f"{info['duration'] + 1:.3f}", "-i", str(film)]
+        else:
+            cmd += ["-i", str(file)]
+        added, current = stamp(current, index, name, layer, opacity, info["duration"], moving)
         steps += added
     graph = ";".join([*steps, f"[{current}]format=yuv420p[v]"])
     gain = s.volume / 100
@@ -731,10 +739,34 @@ class Exporter:
                         raise RuntimeError(f"RIFE could not smooth this video. {self.rife_problem}\n\n"
                                            "Choose Auto or FFmpeg under Smooth motion to save it without RIFE.")
                 self.engine = "RIFE" if frames else "FFmpeg" if rate else ""
-                self._run(build_command(src, part, s, info, text_file, frames), info["duration"], encode)
+                film = self._logo_film(s, info["duration"], temp) if s.use_logo and s.logo_film else None
+                self._run(build_command(src, part, s, info, text_file, frames, film), info["duration"], encode)
             os.replace(part, dst)
         finally:
             part.unlink(missing_ok=True)
+
+    def _logo_film(self, s, duration, temp):
+        """One round of an animated logo as a film file without any loss, which keeps what is see-through."""
+        film, rate = Path(temp) / "logo.mov", moving_logo.rate_of(s.logo_film)
+        width, height = s.logo_dims
+        cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra",
+               "-s", f"{width}x{height}", "-framerate", f"{rate:.6f}", "-i", "pipe:0", "-c:v", "qtrle", "-pix_fmt", "argb", str(film)]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=NO_WINDOW) as proc:
+            try:
+                for data in moving_logo.frames(s.logo_film, rate, duration + 1):
+                    if self._cancel.is_set():
+                        proc.terminate()
+                        break
+                    proc.stdin.write(data)
+                proc.stdin.close()
+            except OSError:  # FFmpeg stopped: said below
+                pass
+        if self._cancel.is_set():
+            raise Cancelled
+        if proc.returncode != 0:
+            raise RuntimeError("The animated logo could not be prepared for the video.")
+        return film
 
     def _rife(self, src, info, rate, temp, on_progress, s):
         """Make the in-between frames with RIFE. (pattern, rate), or None to let FFmpeg smooth instead

@@ -52,7 +52,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import shapes, sound_line
+from kexvyn import moving_logo, shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
@@ -1168,6 +1168,118 @@ class AppTest(unittest.TestCase):
             self.assertAlmostEqual(visible, 0.5, delta=0.1)
             color = image.pixelColor(round(x + w / 2), round(y + h / 2))
             self.assertTrue(60 < color.red() < 200 and 60 < color.blue() < 200, color.name())
+
+    def moving_logo(self, name, encoder=()):
+        """Red, green and blue, each for 0.2 seconds."""
+        for number, color in enumerate(("#ff0000", "#00ff00", "#0000ff")):
+            image = QImage(200, 100, QImage.Format.Format_ARGB32)
+            image.fill(QColor(color))
+            image.save(str(self.dir / f"part{number}.png"))
+        ffmpeg("-framerate", "5", "-i", str(self.dir / "part%d.png"), *encoder, str(self.dir / name))
+        return self.dir / name
+
+    def colour_of(self, color):
+        return max(("red", color.red()), ("green", color.green()), ("blue", color.blue()), key=lambda found: found[1])[0]
+
+    def test_an_animated_logo_moves_in_the_preview_and_the_saved_video(self):
+        ui, window, preview = self.ui, self.window, self.ui.preview
+        grey = self.dir / "grey.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=#404040:s=320x180:r=25:d=2", "-pix_fmt", "yuv420p", str(grey))
+        self.add(grey)
+        for name, encoder in (("moving å.webp", ("-c:v", "libwebp_anim", "-lossless", "1", "-loop", "0")), ("moving.gif", ())):
+            self.logo = self.moving_logo(name, encoder)
+            self.add_logo()
+            self.click(ui.pos_c)
+            wait_for(lambda: preview.logo_film is not None)
+            self.assertEqual((len(preview.logo_film.images), preview.logo_film.ends), (3, [200, 400, 600]))
+            for angle, move in ((0, "Still"), (90, "Still"), (0, "Slide2")):
+                with self.subTest(name=name, angle=angle, move=move):
+                    ui.angleSlider.setValue(angle)
+                    window.motions["logo"].set_move(move)
+                    self.export()
+                    self.assertEqual((self.boxes, ui.statusLabel.text()), ([], "Completed"))
+                    out = self.saved()[0]
+                    self.assertAlmostEqual(video.probe(out)["duration"], 2, delta=0.05)
+                    if move != "Still":  # it only has to work together with fading
+                        continue
+                    numbers = [2, 7, 12, 17, 27, 47]  # it plays more than three times in the 2 seconds
+                    colors = ["red", "green", "blue", "red", "blue", "blue"]
+                    colors[4:] = [("red", "green", "blue")[int(n / 25 / 0.2) % 3] for n in numbers[4:]]
+                    images = self.frames(out, numbers)
+                    self.assertEqual([self.colour_of(image.pixelColor(160, 90)) for image in images], colors)
+                    self.assertEqual([self.colour_of(preview.logo_film.at(n / 25).pixelColor(9, 9)) for n in numbers], colors)
+                    self.assertEqual(self.colour_of(self.preview_image(7 / 25).pixelColor(160, 90)), "green")
+                    # stopped: the first picture
+                    self.assertEqual(self.colour_of(self.preview_image(None).pixelColor(160, 90)), "red")
+            ui.angleSlider.setValue(0)
+            window.motions["logo"].set_move("Still")
+        # one that doesn't move is used as before, also a GIF with one picture
+        self.logo = self.dir / "one.gif"
+        ffmpeg("-i", str(self.dir / "part1.png"), str(self.logo))
+        self.add_logo()
+        self.assertEqual((window.settings().logo_film, preview.logo_film), ("", None))
+        self.assertIsNone(preview.logo_film)
+        self.click(ui.undoLogoButton)
+        wait_for(lambda: preview.logo_film is not None)
+        ui.useLogoCheck.setChecked(False)  # not wanted: its pictures don't take memory
+        self.assertIsNone(preview.logo_film)
+
+    def test_an_animated_logo_goes_on_through_a_merged_video(self):
+        for name in ("one.mp4", "two.mp4"):
+            ffmpeg("-f", "lavfi", "-i", "color=#404040:s=320x180:r=25:d=2", "-pix_fmt", "yuv420p", str(self.dir / name))
+        self.enterContext(patch.object(kexvyn_app.MainWindow, "ask_where_to_merge", lambda _window, _chosen, _s: ""))
+        self.click(self.ui.mergeIntoOneButton)
+        self.add(self.dir / "one.mp4", self.dir / "two.mp4")
+        wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 2)
+        self.window.pick_transition("Cut")
+        self.logo = self.moving_logo("moving.webp", ("-c:v", "libwebp_anim", "-lossless", "1"))
+        self.add_logo()
+        self.click(self.ui.pos_c)
+        self.export()
+        self.assertEqual((self.boxes, self.ui.statusLabel.text()), ([], "Completed"))
+        out = self.saved()[0]
+        self.assertAlmostEqual(video.probe(out)["duration"], 4, delta=0.1)
+        numbers = [2, 47, 62, 92]
+        self.assertEqual([self.colour_of(image.pixelColor(160, 90)) for image in self.frames(out, numbers)],
+                         [("red", "green", "blue")[int(n / 25 / 0.2) % 3] for n in numbers])
+
+    def test_an_animated_logo_on_a_picture_is_its_first_picture(self):
+        self.logo = self.moving_logo("moving.webp", ("-c:v", "libwebp_anim", "-lossless", "1"))
+        self.add_logo()
+        picture = self.dir / "sky.png"
+        image = QImage(320, 180, QImage.Format.Format_RGB32)
+        image.fill(QColor("#404040"))
+        image.save(str(picture))
+        self.click(self.ui.imagesPageButton)
+        self.ui.useLogoCheck.setChecked(True)
+        self.click(self.ui.pos_c)
+        self.assertIsNone(self.ui.preview.logo_film)
+        self.add(picture)
+        self.export()
+        self.assertEqual((self.boxes, self.ui.statusLabel.text()), ([], "Completed"))
+        self.assertEqual(self.colour_of(QImage(str(self.saved()[0])).pixelColor(160, 90)), "red")
+
+    def test_animated_logos_with_odd_times_and_sizes(self):
+        first, long = QImage(5, 3, QImage.Format.Format_ARGB32), QImage(5, 3, QImage.Format.Format_ARGB32)
+        first.fill(QColor(255, 0, 0, 100))
+        long.fill(QColor("#00ff00"))
+        with patch.object(moving_logo, "pictures", lambda _path: iter([(first, 40), (long, 200)])):
+            self.assertEqual(moving_logo.rate_of("x"), 25)
+            given = list(moving_logo.frames("x", 25, 9))
+            self.assertEqual((len(given), given[0][:4], given[1][:4], given[5]), (6, bytes([0, 0, 255, 100]), bytes([0, 255, 0, 255]), given[1]))
+            self.assertEqual(len(given[0]), 5 * 3 * 4)
+            self.assertEqual(len(list(moving_logo.frames("x", 25, 0.1))), 2)  # a short video needs only the start
+            film = moving_logo.Film("x")
+            self.assertEqual([film.at(t).pixelColor(0, 0).alpha() for t in (0, 0.03, 0.05, 0.23, 0.25)], [100, 100, 255, 255, 100])
+            with patch.object(moving_logo, "ROOM", 1):  # a very large one: smaller pictures, never none
+                self.assertGreaterEqual(moving_logo.Film("x").images[0].width(), 1)
+            self.assertEqual(moving_logo.Film("x", lambda: True).images, [])
+        # cancelled while it is prepared
+        exporter = video.Exporter()
+        exporter.cancel()
+        moving = self.moving_logo("moving.gif")
+        with self.assertRaises(video.Cancelled):
+            exporter._logo_film(video.Settings(logo_film=str(moving), logo_dims=(200, 100)), 2, self.dir)
 
     def test_rotation_turns_clockwise_and_keeps_the_size(self):
         half = QImage(str(self.logo))

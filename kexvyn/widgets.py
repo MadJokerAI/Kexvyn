@@ -842,6 +842,7 @@ class PreviewWidget(QFrame):
         super().__init__(parent)
         self.frame = QImage()
         self.logo = QImage()
+        self.logo_film = None  # a moving_logo.Film when the logo moves, once it is read
         self.settings = Settings()
         self.active = "logo"
         self.video_size = (1920, 1080)
@@ -873,6 +874,10 @@ class PreviewWidget(QFrame):
 
     def set_settings(self, settings, logo):
         self.settings, self.logo = settings, logo
+        self.update()
+
+    def set_logo_film(self, film):
+        self.logo_film = film
         self.update()
 
     def set_active(self, layer):
@@ -1028,8 +1033,11 @@ class PreviewWidget(QFrame):
 
     def draw_layer(self, painter, name, layer, x, y, visible=1.0):
         """x, y is the top left of the turned picture, in video pixels."""
-        image, opacity = (self.logo, self.settings.opacity) if name == "logo" else (
-            render(self.settings.text, *self.video_size), 100)
+        if name == "text":
+            image, opacity = render(self.settings.text, *self.video_size), 100
+        else:  # one that moves shows its first picture while the video is stopped
+            playing = self.logo_film is not None and self.time is not None
+            image, opacity = self.logo_film.at(self.time) if playing else self.logo, self.settings.opacity
         _x, _y, bw, bh = layer.box()
         w, h = layer.w * self.scale(), layer.h * self.scale()
         painter.save()
