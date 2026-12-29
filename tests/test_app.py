@@ -1,4 +1,5 @@
 """Runs real exports and drives the real window:  py -m unittest discover tests"""
+import base64
 import json
 import zipfile
 import os
@@ -60,6 +61,13 @@ from kexvyn.text import TextStyle, render, wrap
 
 # How small it must be possible to make the window. Letters are wider on Linux and Mac, so it may be a little larger there
 SMALLEST = (1100, 700) if sys.platform == "win32" else (1200, 710)
+
+
+# moving_logo()'s animation as a WebP file: not every FFmpeg can make one (the one on GitHub's Mac can't)
+MOVING_WEBP = base64.b64decode(
+    "UklGRsYAAABXRUJQVlA4WAoAAAACAAAAxwAAYwAAQU5JTQYAAAD/////AABBTk1GLgAAAAAAAAAAAMcAAGMAAMgAAAJWUDhMFQAA"
+    "AC/HwBgABxDtj/4HABTp/3+J6H8qHABBTk1GLgAAAAAAAAAAAMcAAGMAAMgAAABWUDhMFQAAAC/HwBgAB1D/iP4HABTp/3+J6H8q"
+    "HABBTk1GLgAAAAAAAAAAAMcAAGMAAMgAAABWUDhMFQAAAC/HwBgABxBR//4HABTp/3+J6H8qHAA=")
 
 
 def ffmpeg(*args):
@@ -1190,13 +1198,16 @@ class AppTest(unittest.TestCase):
                                 "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout
         return sorted(float(line.strip(",")) for line in found.split())
 
-    def moving_logo(self, name, encoder=()):
-        """Red, green and blue, each for 0.2 seconds."""
+    def moving_logo(self, name):
+        """Red, green and blue, each for 0.2 seconds. A WebP or a GIF file."""
+        if name.endswith(".webp"):
+            (self.dir / name).write_bytes(MOVING_WEBP)
+            return self.dir / name
         for number, color in enumerate(("#ff0000", "#00ff00", "#0000ff")):
             image = QImage(200, 100, QImage.Format.Format_ARGB32)
             image.fill(QColor(color))
             image.save(str(self.dir / f"part{number}.png"))
-        ffmpeg("-framerate", "5", "-i", str(self.dir / "part%d.png"), *encoder, str(self.dir / name))
+        ffmpeg("-framerate", "5", "-i", str(self.dir / "part%d.png"), str(self.dir / name))
         return self.dir / name
 
     def colour_of(self, color):
@@ -1207,8 +1218,8 @@ class AppTest(unittest.TestCase):
         grey = self.dir / "grey.mp4"
         ffmpeg("-f", "lavfi", "-i", "color=#404040:s=320x180:r=25:d=2", "-pix_fmt", "yuv420p", str(grey))
         self.add(grey)
-        for name, encoder in (("moving å.webp", ("-c:v", "libwebp_anim", "-lossless", "1", "-loop", "0")), ("moving.gif", ())):
-            self.logo = self.moving_logo(name, encoder)
+        for name in ("moving å.webp", "moving.gif"):
+            self.logo = self.moving_logo(name)
             self.add_logo()
             self.click(ui.pos_c)
             wait_for(lambda: preview.logo_film is not None)
@@ -1253,7 +1264,7 @@ class AppTest(unittest.TestCase):
         self.add(self.dir / "one.mp4", self.dir / "two.mp4")
         wait_for(lambda: self.window.facts_task is None and len(self.window.clip_facts) == 2)
         self.window.pick_transition("Cut")
-        self.logo = self.moving_logo("moving.webp", ("-c:v", "libwebp_anim", "-lossless", "1"))
+        self.logo = self.moving_logo("moving.webp")
         self.add_logo()
         self.click(self.ui.pos_c)
         self.export()
@@ -1265,7 +1276,7 @@ class AppTest(unittest.TestCase):
                          [("red", "green", "blue")[int(n / 25 / 0.2) % 3] for n in numbers])
 
     def test_an_animated_logo_on_a_picture_is_its_first_picture(self):
-        self.logo = self.moving_logo("moving.webp", ("-c:v", "libwebp_anim", "-lossless", "1"))
+        self.logo = self.moving_logo("moving.webp")
         self.add_logo()
         picture = self.dir / "sky.png"
         image = QImage(320, 180, QImage.Format.Format_RGB32)
