@@ -11,7 +11,7 @@ from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QListView, QListWidgetItem, QMessageBox
 
-from . import category_list, gallery, highlight, projects, theme
+from . import category_list, dividers, gallery, highlight, projects, theme
 from .card_row import CardRow
 from .category_list import CategoryList
 from .find import FindBar, TextFinder
@@ -166,15 +166,17 @@ class ProjectsPage(CategoryList, QObject):
         self.row.started()
         cards.blockSignals(True)
         cards.clear()
-        for project in shown:
-            item = QListWidgetItem()
-            self.draw_card(item, project)
-            item.setData(FOLDER_ROLE, str(project.folder))
-            cards.addItem(item)
-            if str(project.folder) == keep:
-                cards.setCurrentItem(item)
-        if cards.currentItem() is None and cards.count():
-            cards.setCurrentRow(0)
+        for name, group in self.divided(shown):
+            dividers.add(cards, name)
+            for project in group:
+                item = QListWidgetItem()
+                self.draw_card(item, project)
+                item.setData(FOLDER_ROLE, str(project.folder))
+                cards.addItem(item)
+                if str(project.folder) == keep:
+                    cards.setCurrentItem(item)
+        if cards.currentItem() is None:
+            dividers.select(cards, 0)
         cards.blockSignals(False)
         cards.setVisible(bool(shown))
         empty = self.ui.projectsEmptyLabel
@@ -263,8 +265,8 @@ class ProjectsPage(CategoryList, QObject):
         """The next or previous match. In All categories, on from one project to the next."""
         cards = self.ui.projectsList
         inside = 0 <= self.finder.index + direction < len(self.finder.matches)
-        if self.find.term() and self.ui.projectFindAllButton.isChecked() and not inside and cards.count() > 1:
-            cards.setCurrentRow((cards.currentRow() + direction) % cards.count())  # its matches are marked
+        if self.find.term() and self.ui.projectFindAllButton.isChecked() and not inside and len(dividers.cards(cards)) > 1:
+            dividers.step(cards, direction)  # its matches are marked
             if direction < 0:
                 self.finder.go_to(-1)
         else:

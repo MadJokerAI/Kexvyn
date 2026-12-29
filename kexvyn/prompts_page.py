@@ -13,7 +13,7 @@ from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixma
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHeaderView, QListView,
                                QListWidgetItem, QMenu, QMessageBox, QTableWidgetItem, QToolTip)
 
-from . import comfy, comfy_server, gallery, highlight, menus, notes, prompts, theme
+from . import comfy, comfy_server, dividers, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .card_row import CardRow
 from .category_list import CARD_DRAG, KINDS, NONE, PLACE_ROLE, CategoryList, full, inside  # noqa: F401
@@ -298,15 +298,17 @@ class PromptsPage(CategoryList, QObject):
         self.row.started()
         cards.blockSignals(True)  # the shown prompt changes once, below, not for every card
         cards.clear()
-        for prompt in shown:
-            item = QListWidgetItem()
-            item.setData(FOLDER_ROLE, str(prompt.folder))
-            self.draw_card(item, prompt)
-            cards.addItem(item)
-            if str(prompt.folder) == keep:
-                cards.setCurrentItem(item)
-        if cards.currentItem() is None and cards.count():
-            cards.setCurrentRow(0)
+        for name, group in self.divided(shown):
+            dividers.add(cards, name)
+            for prompt in group:
+                item = QListWidgetItem()
+                item.setData(FOLDER_ROLE, str(prompt.folder))
+                self.draw_card(item, prompt)
+                cards.addItem(item)
+                if str(prompt.folder) == keep:
+                    cards.setCurrentItem(item)
+        if cards.currentItem() is None:
+            dividers.select(cards, 0)
         cards.blockSignals(False)
         cards.setVisible(bool(shown))
         ui.promptsEmptyLabel.setVisible(not shown)
@@ -570,8 +572,8 @@ class PromptsPage(CategoryList, QObject):
         """The next or previous match. In All categories, on from one prompt to the next."""
         cards = self.ui.promptsList
         inside = 0 <= self.finder.index + direction < len(self.finder.matches)
-        if self.search_bar.term() and self.ui.promptsFindAllButton.isChecked() and not inside and cards.count() > 1:
-            cards.setCurrentRow((cards.currentRow() + direction) % cards.count())  # its matches are marked
+        if self.search_bar.term() and self.ui.promptsFindAllButton.isChecked() and not inside and len(dividers.cards(cards)) > 1:
+            dividers.step(cards, direction)  # its matches are marked
             if direction < 0:
                 self.finder.go_to(-1)
         else:

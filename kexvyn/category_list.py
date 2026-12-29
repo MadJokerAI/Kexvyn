@@ -29,7 +29,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QItemSelectionModel, Qt, QTimer
 from PySide6.QtWidgets import QInputDialog, QMessageBox, QTreeWidgetItem
 
-from . import notes
+from . import dividers, notes
 from .gallery import NO_CATEGORY, free_path, same
 from .widgets import TreeHold, over
 
@@ -160,6 +160,7 @@ class CategoryList:
         self.words = ""  # what is searched for
         self.view_before = None  # the one to go back to when the search ends
         self.tree = tree
+        self.set_up_dividers()
         self.category_buttons = new_button, sub_button, rename_button, delete_button
         self.tree_hold = TreeHold(tree, lambda row: self.mark_category(row if self.takes_card(row) else None))
         tree.viewport().setAcceptDrops(True)
@@ -169,6 +170,16 @@ class CategoryList:
         sub_button.clicked.connect(lambda: self.view and self.view[0] and self.new_category(*filter(None, self.view[:2])))
         rename_button.clicked.connect(self.rename_category)
         delete_button.clicked.connect(self.delete_category)
+
+    def set_up_dividers(self):
+        """The named dividers between subcategories, among the cards."""
+        self.dividers = dividers.Dividers(self)  # app.py puts the one of all pages here
+        cards = getattr(self.ui, self.CARDS)
+        cards.setItemDelegate(dividers.DividerDelegate(cards, lambda: self.dividers.look))
+
+    def divided(self, items):
+        """The items to show in groups, see Dividers.groups()."""
+        return self.dividers.groups(items, self.view, lambda item: item.place)
 
     def categories_locked(self):
         """True while nothing may be changed in the items' folder."""
@@ -285,6 +296,8 @@ class CategoryList:
         if not name or not self.change_categories(add_category, name, *above):
             name = ""
         self.fill()
+        if name and above and (hint := self.dividers.hint()):
+            self.message.show(hint, dividers.HINT_SECONDS)
         return name
 
     def rename_category(self):
@@ -318,7 +331,7 @@ class CategoryList:
         """Put the shown item in this place. follow: show that one when it leaves the one shown, so
         the item stays open."""
         item, cards = self.shown_item(), getattr(self.ui, self.CARDS)
-        row = cards.currentRow()
+        number = dividers.number_of_current(cards)
         self.save_now()
         before, item.place = item.place, place
         try:
@@ -333,7 +346,7 @@ class CategoryList:
                 self.view = place
         self.fill()
         if self.shown_item() is not item:  # it left this category: the next one is selected, to go on with
-            cards.setCurrentRow(min(row, cards.count() - 1))
+            dividers.select(cards, number)
 
     def takes_card(self, row):
         """Whether the shown item can move to this line of the tree: not to All, or where it is already."""

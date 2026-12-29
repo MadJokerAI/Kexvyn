@@ -14,7 +14,7 @@ from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImag
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QWidget)
 
-from . import comfy, highlight, icons, menus, overlay, shapes, theme
+from . import comfy, dividers, highlight, icons, menus, overlay, shapes, theme
 from .find import FindBar, TextFinder
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, in_place, place_of, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
@@ -285,11 +285,11 @@ class AddDialog(QObject):
 SIZES = {"gallerySmallButton": 70, "galleryMediumButton": 100, "galleryLargeButton": 170}  # thumbnail heights
 
 
-class FactsDelegate(QStyledItemDelegate):
-    """Draws an item of the Gallery's list as usual, with its resolution along the bottom of its pictures."""
+class FactsDelegate(dividers.DividerDelegate):
+    """Draws an item of the Gallery's list as usual, with its resolution along the bottom of its pictures, and the dividers."""
 
     def __init__(self, page):
-        super().__init__(page.ui.galleryList)
+        super().__init__(page.ui.galleryList, lambda: page.dividers.look)
         self.page = page
 
     def paint(self, painter, option, index):
@@ -342,6 +342,7 @@ class GalleryPage(QObject):
         self.waiting = []  # list rows whose pictures are still to be loaded
         self.badges = {kind: dict(BADGE_DEFAULT) for kind in BADGE_ICONS}  # their colours and sizes, set in Settings
         self.frame = dict(FRAME_DEFAULT)  # the thumbnails' frame, set in Settings
+        self.dividers = dividers.Dividers(self)  # app.py puts the one of all pages here
         self.picture_timer = QTimer(self, interval=0)
         self.picture_timer.timeout.connect(self.load_some_pictures)
 
@@ -586,7 +587,7 @@ class GalleryPage(QObject):
             self.hold_over(point)
             return True
         self.end_hold()
-        row = self.ui.galleryList.itemAt(point)
+        row = dividers.card_at(self.ui.galleryList, point)
         item = row.data(ROLE) if row else None
         if row:
             self.ui.galleryList.setCurrentItem(row)  # so the added files are seen under Versions
@@ -597,7 +598,7 @@ class GalleryPage(QObject):
     def hold_over(self, point):
         """Mark the item under the files, and scroll when they are held near the top or bottom."""
         view, self.held_at = self.ui.galleryList, point
-        row = view.itemAt(point)
+        row = dividers.card_at(view, point)
         if row:
             self.item_mark.setText(f"Add to {row.data(ROLE)['id']}")
             self.item_mark.setGeometry(view.visualItemRect(row))
@@ -665,11 +666,11 @@ class GalleryPage(QObject):
     def move_to(self, item, place):
         """Put an item in this place. The category shown stays, so several can be moved one after the other."""
         rows = self.ui.galleryList
-        row = rows.currentRow()
+        number = dividers.number_of_current(rows)
         if self.change(lambda: self.gallery.refile(item["id"], place)):
             self.say(f"Moved {item['id']} to {' › '.join(name[:30] for name in place if name)}")
         if self.current() is None and rows.count():  # it left this category: the next one is selected, to go on with
-            rows.setCurrentRow(max(0, min(row, rows.count() - 1)))
+            dividers.select(rows, number)
 
     # ----- remembered between runs
     def save(self):
@@ -768,7 +769,7 @@ class GalleryPage(QObject):
         elif (kind == QEvent.Type.MouseMove and self.drag_from is not None
               and event.buttons() & Qt.MouseButton.LeftButton
               and (event.position().toPoint() - self.drag_from).manhattanLength() >= QApplication.startDragDistance()):
-            row = self.ui.galleryList.itemAt(self.drag_from)
+            row = dividers.card_at(self.ui.galleryList, self.drag_from)
             self.drag_from = None
             if row is not None:
                 self.drag_out(row)
@@ -1157,8 +1158,7 @@ class GalleryPage(QObject):
             self.sheet.place(self.ui.galleryNegativeLabel.y() - 4, self.ui.galleryPositiveLabel.y() - 4)
 
     def list_items(self):
-        view = self.ui.galleryList
-        return [view.item(row).data(ROLE) for row in range(view.count())]
+        return [row.data(ROLE) for row in dividers.cards(self.ui.galleryList)]
 
     def pick_scope(self, *_):
         """This file, or the All files dropdown; the one in use is blue."""
@@ -1199,8 +1199,8 @@ class GalleryPage(QObject):
             else:
                 self.fill_tree()
                 self.fill_list()  # also searches the selected item, through show_details
-            if self.filter and self.ui.galleryList.currentRow() < 0 and self.ui.galleryList.count():
-                self.ui.galleryList.setCurrentRow(0)  # so its matches show
+            if self.filter and self.ui.galleryList.currentRow() < 0:
+                dividers.select(self.ui.galleryList, 0)  # so its matches show
         else:
             self.search_selected()
 
@@ -1225,7 +1225,7 @@ class GalleryPage(QObject):
         elif self.filter:
             items, view = self.list_items(), self.ui.galleryList
             counts = [self.matches_in(item, self.filter) for item in items]
-            row = view.currentRow()
+            row = dividers.number_of_current(view)
             if row >= 0:
                 counts[row] = len(self.finder.matches)  # what is marked, should the two ever differ
             total = sum(counts)
@@ -1251,7 +1251,7 @@ class GalleryPage(QObject):
         view = self.ui.galleryList
         if not view.count():
             return
-        row = view.currentRow()
+        row = dividers.number_of_current(view)
         inside = finder.matches and 0 <= finder.index + direction < len(finder.matches)
         if row >= 0 and inside:
             finder.step(direction)
@@ -1267,7 +1267,7 @@ class GalleryPage(QObject):
                     self.show_search_count()
                 else:
                     self.land_on_last = direction < 0
-                    view.setCurrentRow(other)
+                    dividers.select(view, other)
                     self.land_on_last = False
                 return
 
@@ -1382,7 +1382,7 @@ class GalleryPage(QObject):
             return
         texts = {"title": title if title.strip() else "", "comments": comments if comments.strip() else ""}
         view = self.ui.galleryList
-        for row in (view.item(number) for number in range(view.count())):
+        for row in dividers.cards(view):
             item = row.data(ROLE)
             if item["id"] == item_id and self.gallery_of(item).root == gallery.root:
                 item.update(texts)
@@ -1501,13 +1501,15 @@ class GalleryPage(QObject):
         blank = QPixmap(QSize(*(round(side * self.ui.gallerySizeSlider.value()) for side in (16 / 9, 1))))
         blank.fill(theme.color("#1d2027"))
         shown = [item for item in self.data["items"] if self.wanted(item) and in_place(item, self.view)]
-        for item in self.in_order(shown):
-            row = QListWidgetItem(QIcon(blank), self.row_text(item), view)
-            row.setData(ROLE, item)
-            row.setToolTip(self.row_tip(item))
-            self.waiting.append(row)
-            if self.key(item) == self.selected:
-                chosen = row
+        for name, group in self.dividers.groups(self.in_order(shown), self.view, place_of):
+            dividers.add(view, name)
+            for item in group:
+                row = QListWidgetItem(QIcon(blank), self.row_text(item), view)
+                row.setData(ROLE, item)
+                row.setToolTip(self.row_tip(item))
+                self.waiting.append(row)
+                if self.key(item) == self.selected:
+                    chosen = row
         self.count_text = f"{len(shown)} file{'s' if len(shown) != 1 else ''}" if self.gallery and not self.problem else ""
         self.fit_row()
         self.ui.galleryEmptyLabel.setText(self.problem or ("" if self.waiting else
@@ -1978,11 +1980,10 @@ class GalleryPage(QObject):
             key = self.key(items[path][1])
             current = self.current()
             if not current or self.key(current) != key:
-                row = next((number for number in range(view.count())
-                            if self.key(view.item(number).data(ROLE)) == key), None)
+                row = next((row for row in dividers.cards(view) if self.key(row.data(ROLE)) == key), None)
                 if row is None:
                     return
-                view.setCurrentRow(row)
+                view.setCurrentItem(row)
             strip = self.ui.galleryVersionsList
             for number in range(strip.count()):
                 if strip.item(number).data(ROLE) == path:
@@ -2504,6 +2505,8 @@ class GalleryPage(QObject):
             if not self.change(lambda: self.gallery.add_category(name, parent, sub)):
                 self.view = before
                 self.refresh()
+            elif parent and (hint := self.dividers.hint()):
+                self.message.show(hint, dividers.HINT_SECONDS)
 
     def rename_category(self):
         place = self.view

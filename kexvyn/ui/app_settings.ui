@@ -1133,6 +1133,98 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
+           <item row="7" column="0">
+            <widget class="QLabel" name="dividersLabel">
+             <property name="text">
+              <string>Subcategory dividers</string>
+             </property>
+             <property name="toolTip">
+              <string>Browsing a category that has subcategories: a line with the name of each subcategory above its items, in the Gallery and on the Prompts, Projects and Audio pages</string>
+             </property>
+            </widget>
+           </item>
+           <item row="7" column="1">
+            <layout class="QHBoxLayout" name="dividersLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <item>
+              <widget class="QCheckBox" name="dividersCheck">
+               <property name="text">
+                <string>Show</string>
+               </property>
+               <property name="toolTip">
+                <string>Browsing a category that has subcategories: a line with the name of each subcategory above its items, in the Gallery and on the Prompts, Projects and Audio pages</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="dividersPreview">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="dividersColourButton">
+               <property name="text">
+                <string>Color…</string>
+               </property>
+               <property name="toolTip">
+                <string>The dividers' color</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="dividersTextCombo">
+               <property name="toolTip">
+                <string>Where the name is on the line</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="dividersDefaultButton">
+               <property name="text">
+                <string>Default</string>
+               </property>
+               <property name="toolTip">
+                <string>Back to blue, with the name on the left</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapDividers">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
           </layout>
          </item>
          <item>

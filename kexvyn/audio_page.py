@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap,
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle
 
-from . import audio_library, category_list, gallery, highlight, theme
+from . import audio_library, category_list, dividers, gallery, highlight, theme
 from .card_row import in_order
 from .category_list import CategoryList
 from .gallery import TRASH_NAME, trash_file, untrash_file
@@ -255,16 +255,18 @@ class AudioPage(CategoryList, QObject):
         ui.audioCountLabel.setText(f"{len(shown)} sound{'' if len(shown) == 1 else 's'}")
         cards.blockSignals(True)
         cards.clear()
-        for sound in shown:
-            shape = self.shape_of(sound)
-            item = QListWidgetItem(card_picture(sound, shape, self.button_on(str(sound.folder))), "")
-            item.setData(FOLDER_ROLE, str(sound.folder))
-            self.name_card(item, sound)
-            cards.addItem(item)
-            if str(sound.folder) == keep:
-                cards.setCurrentItem(item)
-        if cards.currentItem() is None and cards.count():
-            cards.setCurrentRow(0)
+        for name, group in self.divided(shown):
+            dividers.add(cards, name)
+            for sound in group:
+                shape = self.shape_of(sound)
+                item = QListWidgetItem(card_picture(sound, shape, self.button_on(str(sound.folder))), "")
+                item.setData(FOLDER_ROLE, str(sound.folder))
+                self.name_card(item, sound)
+                cards.addItem(item)
+                if str(sound.folder) == keep:
+                    cards.setCurrentItem(item)
+        if cards.currentItem() is None:
+            dividers.select(cards, 0)
         cards.blockSignals(False)
         cards.setVisible(bool(shown))
         ui.audioPlayer.setVisible(bool(shown))

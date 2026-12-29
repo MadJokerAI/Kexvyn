@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QLayout, QScrollAre
 
 from . import icons, theme
 from .color import LUMA, apply
+from .dividers import is_divider
 from .text import render
 from .video import Settings, clamp_area, has_text, logo_layer, text_layer
 
@@ -245,8 +246,11 @@ class RowWheel(QObject):
         view, bar = self.view, self.view.verticalScrollBar()
         now, page = bar.value(), view.viewport().height()
         # where the scroll bar stands when each row is at the top, with the space above the row in sight
-        rects = (view.visualItemRect(view.item(i)) for i in range(view.count()) if not view.item(i).isHidden())
-        rows = sorted({max(0, rect.top() + now - view.spacing()) for rect in rects})
+        shown = [view.item(i) for i in range(view.count()) if not view.item(i).isHidden()]
+        # the items right below a divider are no stop: it stops at the divider, with them in sight
+        below = {view.visualItemRect(row).top() for above, row in zip(shown, shown[1:]) if is_divider(above)}
+        tops = {view.visualItemRect(row).top() for row in shown} - below
+        rows = sorted({max(0, top + now - view.spacing()) for top in tops})
         # a row taller than the window is gone through a window's height at a time, so all of it can be seen
         if down:
             row = next((top for top in rows if top > now), bar.maximum())

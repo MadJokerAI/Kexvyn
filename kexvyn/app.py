@@ -18,7 +18,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, comfy, comfy_server, exiftool, generate, images, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
+from . import __version__, audio_track, comfy, comfy_server, dividers, exiftool, generate, images, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -344,6 +344,10 @@ class MainWindow(QObject):
         self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
         self.feed.promptWanted.connect(self.prompts.new_from_files)
         self.audio_page = AudioPage(ui)  # saved sounds (audio_page.py and .ui)
+        self.dividers = dividers.Dividers(self)  # between subcategories, the same on these four pages
+        for page in (self.gallery, self.prompts, self.projects_page, self.audio_page):
+            page.dividers = self.dividers
+        self.dividers.changed.connect(self.save_timer.start)
         ui.pages.addWidget(self.audio_page.ui)
         self.audio_page.undo_seconds = lambda: self.gallery.undo_seconds
         self.audio_page.changed.connect(self.save_timer.start)
@@ -791,7 +795,7 @@ class MainWindow(QObject):
                  "share_last_folder": self.share.folder, "websites": self.share.websites,
                  "share_thumbnail": self.share.thumbnail, "share_thumbnail_kind": self.share.thumbnail_kind,
                  **{f"share_thumbnail_{part}": kept for part, kept in self.share.thumbnail_settings.items()},
-                 "video_merge": self.video_kind == "merge", "overlay": self.overlay.look,
+                 "video_merge": self.video_kind == "merge", "overlay": self.overlay.look, "dividers": self.dividers.save(),
                  "presets": self.presets, "preset": self.preset_name,
                  "image_presets": self.image_presets, "image_preset": self.image_preset_name,
                  "window": self.kept_window if self.viewer_only
@@ -883,6 +887,7 @@ class MainWindow(QObject):
                 check.setChecked(data[name])
         self.restore_parts(data)
         self.overlay.restore(data.get("overlay"))
+        self.dividers.restore(data.get("dividers"))
         if isinstance(data.get("merge_page"), dict):  # saved when Merge Clips was a page of its own
             data |= {key: value for key, value in data["merge_page"].items() if key in OLD_MERGE_KEYS}
         self.apply_page_state(data)
@@ -1377,6 +1382,14 @@ class MainWindow(QObject):
             dialog.overlaySizeCombo.activated.connect(
                 lambda _row: self.change_overlay(size=dialog.overlaySizeCombo.currentData()))
             dialog.overlayDefaultButton.clicked.connect(lambda: self.change_overlay(**overlay.DEFAULT))
+            dialog.dividersCheck.toggled.connect(lambda on: self.change_dividers(on=on))
+            dialog.dividersColourButton.clicked.connect(self.pick_dividers_colour)
+            for place, name in dividers.TEXT_PLACES:
+                dialog.dividersTextCombo.addItem(name, place)
+            dialog.dividersTextCombo.activated.connect(
+                lambda _row: self.change_dividers(text=dialog.dividersTextCombo.currentData()))
+            dialog.dividersDefaultButton.clicked.connect(
+                lambda: self.change_dividers(**dividers.DEFAULT | {"on": self.dividers.look["on"]}))
             dialog.backToGalleryCheck.toggled.connect(self.pick_back_to_gallery)
             dialog.rememberSearchCheck.toggled.connect(self.pick_remember_search)
             dialog.order_list = page_order.OrderList(dialog, list(PAGE_BUTTONS), self.page_texts())
@@ -1405,6 +1418,7 @@ class MainWindow(QObject):
         self.show_badges()
         self.show_thumb_frame()
         self.show_overlay()
+        self.show_dividers()
         dialog.backToGalleryCheck.setChecked(self.back_to_gallery)
         dialog.rememberSearchCheck.setChecked(self.feed.texts.remember)
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
@@ -1512,6 +1526,29 @@ class MainWindow(QObject):
         for part in (dialog.overlayColourButton, dialog.overlaySizeCombo):
             part.setEnabled(look["on"])
         dialog.overlayDefaultButton.setEnabled(look != overlay.DEFAULT)
+
+    def pick_dividers_colour(self):
+        colour = QColorDialog.getColor(QColor(self.dividers.look["colour"]), self.settings_dialog, "Divider color")
+        if colour.isValid():
+            self.change_dividers(colour=colour.name())
+
+    def change_dividers(self, **look):
+        self.dividers.set_look(**look)
+        self.show_dividers()
+        self.gallery.fill_list()
+        for page in (self.prompts, self.projects_page, self.audio_page):
+            page.fill()
+
+    def show_dividers(self):
+        dialog, look = self.settings_dialog, self.dividers.look
+        dialog.dividersCheck.blockSignals(True)
+        dialog.dividersCheck.setChecked(look["on"])
+        dialog.dividersCheck.blockSignals(False)
+        dialog.dividersPreview.setPixmap(dividers.preview(look, dialog.font()))
+        dialog.dividersTextCombo.setCurrentIndex(dialog.dividersTextCombo.findData(look["text"]))
+        dialog.dividersColourButton.setEnabled(look["on"])
+        dialog.dividersTextCombo.setEnabled(look["on"])
+        dialog.dividersDefaultButton.setEnabled(look["on"] and look != dividers.DEFAULT | {"on": True})
 
     def pick_update_check(self, on):
         if on != self.check_updates_at_start:

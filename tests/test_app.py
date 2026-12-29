@@ -44,7 +44,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
+from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
                                QWidget)
 
 from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
@@ -52,7 +52,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import moving_logo, shapes, sound_line
+from kexvyn import dividers, moving_logo, shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
@@ -6947,6 +6947,247 @@ class AppTest(unittest.TestCase):
         self.restart()
         self.assertEqual(self.window.gallery.badges["merge"], gallery_page.BADGE_DEFAULT)  # remembered
         self.assertEqual(self.window.gallery.badges["edit"], gallery_page.BADGE_DEFAULT | {"ring": "#ff0000", "size": 22})
+
+    def outline(self, view):
+        """The rows of a list: a divider as "- its name", an item as its text's first line."""
+        rows = [view.item(number) for number in range(view.count())]
+        return [f"- {row.data(dividers.DIVIDER_ROLE)}" if dividers.is_divider(row) else row.text().split("\n")[0] for row in rows]
+
+    def gallery_in_groups(self):
+        """Animals: 0003 directly in it, 0002 and 0006 in birds, 0004 in birds > Parrots, 0001 and 0005 in Cats."""
+        root = self.open_gallery()
+        for name, sub, third in (("a", "Cats", ""), ("b", "birds", ""), ("c", "", ""), ("d", "birds", "Parrots"),
+                                 ("e", "Cats", ""), ("f", "birds", "")):
+            self.gallery_add(self.picture(f"{name}.png"), category="Animals", sub=sub, third=third)
+        self.gallery_add(self.picture("g.png"), category="Cars")
+        return root
+
+    def test_dividers_in_the_gallery(self):
+        ui, window, page, view = self.ui, self.window, self.window.gallery, self.ui.galleryList
+        self.gallery_in_groups()
+        self.choose_category("Animals")
+        plain = ["0001", "0002", "0003", "0004", "0005", "0006"]
+        self.assertEqual(self.outline(view), plain)  # off until it is turned on
+        window.show_app_settings()
+        dialog = window.settings_dialog
+        self.assertFalse(dialog.dividersColourButton.isEnabled())
+        dialog.dividersCheck.setChecked(True)
+        divided = ["0003", "- birds", "0002", "0006", "- birds › Parrots", "0004", "- Cats", "0001", "0005"]
+        self.assertEqual(self.outline(view), divided)
+        self.assertEqual(ui.galleryCountLabel.text(), "6 files")  # a divider is no file
+        self.sort_gallery("Name Z–A")  # within each group
+        self.assertEqual(self.outline(view), ["0003", "- birds", "0006", "0002", "- birds › Parrots", "0004", "- Cats", "0005", "0001"])
+        self.sort_gallery("Oldest")
+        for line, rows in (("All", [*plain, "0007"]), ("Cars", ["0007"]), ("Cats", ["0001", "0005"]), ("Parrots", ["0004"]),
+                           ("birds", ["0002", "0006", "- Parrots", "0004"]), ("Animals", divided)):
+            self.choose_category(line)
+            self.assertEqual(self.outline(view), rows, line)
+
+        # each on a row of its own, as wide as the list, also after the window gets another size
+        for width in (1500, 1150):
+            ui.resize(width, 900)
+            QTest.qWait(150)
+            for number, name in enumerate(self.outline(view)):
+                if name.startswith("- "):
+                    place = view.visualItemRect(view.item(number))
+                    self.assertGreater(place.width(), view.viewport().width() - 60)
+                    above, below = (view.visualItemRect(view.item(other)) for other in (number - 1, number + 1))
+                    self.assertTrue(above.bottom() < place.top() and place.bottom() < below.top(), name)
+            self.assertEqual(view.horizontalScrollBar().maximum(), 0)
+
+        # the mouse and the keys: only items are selected
+        dividing = view.item(1)
+        view.setCurrentRow(0)
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.visualItemRect(dividing).center())
+        QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.visualItemRect(dividing).center())
+        self.assertEqual(page.current()["id"], "0003")
+        for key, name in ((Qt.Key.Key_Down, "0002"), (Qt.Key.Key_Down, "0004"), (Qt.Key.Key_Left, "0006"), (Qt.Key.Key_Right, "0004"), (Qt.Key.Key_Down, "0001"),
+                          (Qt.Key.Key_Right, "0005"), (Qt.Key.Key_Up, "0006"), (Qt.Key.Key_Home, "0003"), (Qt.Key.Key_End, "0005")):
+            QTest.keyClick(view, key)
+            self.assertEqual(page.current()["id"], name, key)
+
+        # the colour, seen in the list, and remembered
+        with patch.object(kexvyn_app.QColorDialog, "getColor", lambda *_args: QColor("#ff0000")):
+            self.click(dialog.dividersColourButton)
+        place = view.visualItemRect(view.item(1))
+        shot = view.viewport().grab().toImage()
+        ratio = shot.devicePixelRatio()
+        self.assertEqual(shot.pixelColor(round((place.right() - 30) * ratio), round((place.center().y() + 1) * ratio)).name(), "#ff0000")
+        # the name on the left, in the middle or on the right: the line is drawn where the name is not
+        def line_at():
+            place, shot = view.visualItemRect(view.item(1)), view.viewport().grab().toImage()
+            y = round((place.center().y() + 1) * ratio)
+            red = lambda x: all(shot.pixelColor(round((x + step) * ratio), y).name() == "#ff0000" for step in range(20))  # noqa: E731
+            return red(place.left() + 6), red(place.center().x() - 10), red(place.right() - 30)
+        combo = dialog.dividersTextCombo
+        self.assertEqual([combo.itemText(row) for row in range(combo.count())], ["Left", "Centered", "Right"])
+        for row, lines in ((0, (False, True, True)), (1, (True, False, True)), (2, (True, True, False))):
+            combo.setCurrentIndex(row)
+            combo.activated.emit(row)
+            self.assertEqual(line_at(), lines, combo.currentText())
+        self.click(dialog.dividersDefaultButton)
+        self.assertEqual((window.dividers.look, combo.currentText()), (dividers.DEFAULT | {"on": True}, "Left"))
+        self.assertFalse(dialog.dividersDefaultButton.isEnabled())
+        chosen = {"on": True, "colour": "#ff0000", "text": "right"}
+        window.change_dividers(**chosen)
+        window.save_state()
+        self.restart()
+        self.assertEqual(self.window.dividers.look, chosen)
+        for bad in ({"on": 1, "colour": "no colour", "text": "up"}, {"text": ["left"]}, "broken"):
+            self.window.dividers.restore(bad)
+        self.assertEqual(self.window.dividers.look, chosen)  # a bad one is left out
+
+    def test_dividers_leave_search_viewer_and_moving_alone(self):
+        ui, page, view = self.ui, self.window.gallery, self.ui.galleryList
+        root = self.gallery_in_groups()
+        self.window.dividers.set_look(on=True)
+        self.choose_category("Animals")
+        self.assertEqual([item["id"] for item in page.list_items()], ["0003", "0002", "0006", "0004", "0001", "0005"])
+        # the viewer goes through the items in the order they are shown, and the list follows it
+        opened = []
+        with patch.object(page, "open_in_viewer", lambda *found, **_named: opened.append(found) or True):
+            view.setCurrentRow(0)
+            page.show_in_viewer(page.gallery.media(page.current()))
+        paths, _start, kept = opened[0][:3]
+        self.assertEqual([Path(path).name for path in paths], ["c.png", "b.png", "f.png", "d.png", "a.png", "e.png"])
+        kept.follow(paths[4])
+        self.assertEqual(page.current()["id"], "0001")
+        # a dragged item leaves for another category: the next item is selected, never a divider
+        for item_id, after in (("0004", "0001"), ("0006", "0001"), ("0005", "0001")):
+            row = next(row for row in dividers.cards(view) if row.data(gallery_page.ROLE)["id"] == item_id)
+            view.setCurrentItem(row)
+            page.move_to(row.data(gallery_page.ROLE), ("Cars", "", ""))
+            self.assertEqual(page.current()["id"], after)
+        self.assertEqual(self.outline(view), ["0003", "- birds", "0002", "- Cats", "0001"])
+        # files dropped on a divider are new items, not added to one
+        data, taken = QMimeData(), []
+        data.setUrls([QUrl.fromLocalFile(str(self.picture("new.png")))])
+        with patch.object(page, "add", taken.append), patch.object(page, "add_to", lambda *a: self.fail("added to an item")):
+            spot = QPointF(view.visualItemRect(view.item(1)).center())
+            page.hold_over(spot.toPoint())
+            self.assertFalse(page.item_mark.isVisible())
+            page.drag_on_list(QDropEvent(spot, Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+            wait_for(lambda: taken)
+        # a title is written into the right row
+        QTest.keyClicks(ui.galleryNameEdit, "Tabby")  # for the selected item, 0001
+        page.save_text_now()
+        self.assertEqual(self.outline(view)[-1], "Tabby · 0001")
+        self.assertTrue(all((root / number).is_dir() for number in ("0001", "0002", "0003", "0004", "0005", "0006")))
+
+    def test_the_wheel_stops_at_dividers(self):
+        view = QListWidget()
+        self.addCleanup(view.deleteLater)
+        view.setViewMode(QListWidget.ViewMode.IconMode)
+        view.setResizeMode(QListWidget.ResizeMode.Adjust)
+        view.setItemDelegate(dividers.DividerDelegate(view, lambda: dividers.DEFAULT))
+        view.setSpacing(8)
+        for name in ("", "Birds", "Cats"):
+            dividers.add(view, name)
+            for number in range(6):
+                row = QListWidgetItem(f"{name}{number}", view)
+                row.setSizeHint(QSize(100, 120))
+        view.resize(400, 300)
+        view.show()
+        QTest.qWait(50)
+        wheel = widgets.RowWheel(view)
+        bar, seen = view.verticalScrollBar(), []
+        while bar.value() < bar.maximum() and len(seen) < 20:
+            wheel.step(down=True)
+            top = min(view.visualItemRect(view.item(i)).top() for i in range(view.count()) if view.visualItemRect(view.item(i)).top() >= 0)
+            seen.append(next(view.item(i).data(dividers.DIVIDER_ROLE) or view.item(i).text() for i in range(view.count())
+                             if view.visualItemRect(view.item(i)).top() == top))
+        self.assertEqual(seen[:4], ["3", "Birds", "Birds3", "Cats"])
+        self.assertLess(len(seen), 20)
+        for _notch in range(len(seen)):
+            wheel.step(down=False)
+        self.assertEqual(bar.value(), 0)
+
+    def test_dividers_on_prompts_projects_and_audio(self):
+        ui, window = self.ui, self.window
+        places = {"one": ("Animals", "Cats", ""), "two": ("Animals", "", ""), "three": ("Animals", "birds", "Parrots"), "four": ("Cars", "", "")}
+        self.merge_clips()
+        window.projects.set_root(self.dir / "Projects")
+        for name in places:
+            self.save_project(name)
+            window.projects.forget()
+        window.prompts.set_root(self.dir / "Prompts")
+        self.click(ui.promptsPageButton)
+        for name in places:
+            prompt = window.prompts.new()
+            prompt.title = name
+            prompt.save()
+        self.click(ui.projectsPageButton)
+        self.click(ui.audioPageButton)
+        window.audio_page.set_root(self.dir / "audio")
+        with patch.object(window.audio_page, "ask_how", lambda paths: "copy"):
+            window.audio_page.add_files([str(self.music(f"{name}.wav")) for name in places])
+        window.dividers.set_look(on=True)
+        for page, button, sort in ((window.prompts, ui.promptsPageButton, "promptsSortCombo"),
+                                   (window.projects_page, ui.projectsPageButton, "projectsSortCombo"),
+                                   (window.audio_page, ui.audioPageButton, "audioSortCombo")):
+            with self.subTest(page.NOUN):
+                self.click(button)
+                view, combo = getattr(page.ui, page.CARDS), getattr(page.ui, sort)
+                combo.setCurrentIndex(combo.findData("name"))
+                for item in page.listed():
+                    name = page.name_of(item)
+                    item.place = places[name]
+                    item.save()
+                page.reread_items()
+                page.fill()
+                self.assertEqual(self.outline(view), ["four", "one", "three", "two"])  # All
+                page.view = page.view_before = "Animals", "", ""
+                page.fill()
+                self.assertEqual(self.outline(view), ["two", "- birds › Parrots", "three", "- Cats", "one"])
+                self.assertFalse(dividers.is_divider(view.currentItem()))
+                dividers.select(view, 0)
+                names = []
+                for direction in (1, 1, 1, -1, -1):  # round the list, forwards and back
+                    dividers.step(view, direction)
+                    names.append(page.name_of(page.shown_item()))
+                self.assertEqual(names, ["three", "one", "two", "one", "three"])
+                self.assertEqual(page.name_of(page.shown_item()), "three")
+                page.move_item(("Cars", "", ""))
+                self.assertEqual(self.outline(view), ["two", "- Cats", "one"])
+                self.assertEqual(page.name_of(page.shown_item()), "one")
+                window.dividers.set_look(on=False)
+                page.fill()
+                self.assertEqual(self.outline(view), ["one", "two"])
+                window.dividers.set_look(on=True)
+
+    def test_the_hint_about_dividers_comes_once(self):
+        ui, window, page = self.ui, self.window, self.window.gallery
+        self.open_gallery()
+        shown = []
+        for owner in (page, window.prompts, window.projects_page, window.audio_page):
+            self.enterContext(patch.object(owner.message, "show", lambda text, seconds=5: shown.append((text, seconds))))
+        hints = lambda: [found for found in shown if found[0] == dividers.HINT]  # noqa: E731
+        names = iter(("Animals", "Cats", "Birds"))
+        with patch.object(page, "ask_name", lambda *_a: next(names)):
+            page.new_category()
+            self.assertEqual(hints(), [])  # a category is no subcategory
+            page.new_category("Animals")
+            self.assertEqual(hints(), [(dividers.HINT, 15)])
+            page.new_category("Animals")
+        self.assertEqual(len(hints()), 1)
+        # once in all, not once on each page
+        window.audio_page.set_root(self.dir / "audio")
+        names = iter(("Nature", "Rain", "Wind"))
+        with patch.object(window.audio_page, "ask_name", lambda *_a: next(names)):
+            window.audio_page.new_category()
+            window.audio_page.new_category("Nature")
+            self.assertEqual(len(hints()), 1)
+            window.dividers.hinted, window.dividers.look["on"] = False, True
+            window.audio_page.new_category("Nature")
+            self.assertEqual(len(hints()), 1)  # they are on already
+            window.dividers.look["on"] = False
+        names = iter(("Snow",))
+        with patch.object(window.audio_page, "ask_name", lambda *_a: next(names)):
+            window.audio_page.new_category("Nature")
+        self.assertEqual(len(hints()), 2)
+        window.save_state()
+        self.restart()
+        self.assertTrue(self.window.dividers.hinted)  # remembered
 
     def test_thumbnail_frame(self):
         window = self.window
