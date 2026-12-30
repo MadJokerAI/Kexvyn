@@ -140,6 +140,21 @@ class Storyboard(notes.Note, Filed):
         scene.pictures.append(Picture(copy.name if self.copies else str(source), small.name))
         self.changed = time.time()
 
+    def missing(self):
+        """The linked files that are no longer where they were, each once."""
+        if self.copies:
+            return []
+        files = dict.fromkeys(picture.file for scene in self.scenes for picture in scene.pictures)
+        return [file for file in files if not Path(file).is_file()]
+
+    def relink(self, found):
+        """Point to where linked files are now. found: {where it was: where it is}, from projects.find_moved."""
+        for scene in self.scenes:
+            for picture in scene.pictures:
+                if picture.file in found:
+                    picture.file = str(Path(found[picture.file]))
+        self.changed = time.time()
+
     def move_scene(self, start, end):
         """Take the scene at one place in the order and put it at another."""
         self.scenes.insert(end, self.scenes.pop(start))
@@ -183,6 +198,27 @@ def find_lost(board):
     if lost:
         board.scenes.append(Scene("Recovered images", pictures=[
             Picture(name, f"{name}.jpg" if board.thumb(name).is_file() else "") for name in lost]))
+
+
+def duplicate(board, root, name):
+    """Another storyboard like this one, with copies of its own copies. Linked images stay linked to the same files."""
+    new = new_storyboard(root, name, board.copies, board.place)
+    try:
+        new.text = board.text
+        new.scenes = [read_scene(scene.data()) for scene in board.scenes]  # its own, so a change in one isn't in both
+        for file in board.files:
+            if board.path(file).is_file():
+                shutil.copy2(board.path(file), new.path(file))
+                new.files.append(file)
+        (new.folder / notes.THUMBS).mkdir(exist_ok=True)
+        for small in {picture.thumb for scene in board.scenes for picture in scene.pictures if picture.thumb}:
+            if (board.folder / notes.THUMBS / small).is_file():
+                shutil.copy2(board.folder / notes.THUMBS / small, new.folder / notes.THUMBS / small)
+        new.save()
+    except BaseException:
+        shutil.rmtree(new.folder, ignore_errors=True)  # made a moment ago, with only our own copies in it
+        raise
+    return new
 
 
 def new_storyboard(root, name, copies, place=("", "", "")):

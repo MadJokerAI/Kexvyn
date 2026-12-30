@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QListView, QLis
 from . import images, theme
 from .audio_page import length_text
 from .gallery import IMAGE_EXTS, TRASH_NAME, is_image, system_trash_usable, trash_file, untrash_file
+from .projects import find_moved
 from .projects_page import SAVE_PAUSE, card_picture
 from .storyboards import Scene
 from .widgets import copy_text, flash_saved, load_ui
@@ -144,6 +145,7 @@ class BoardWindow(QObject):
         ui.sceneImagesList.currentRowChanged.connect(self.choose)
         ui.addSceneButton.clicked.connect(self.add_scene)
         ui.addImagesButton.clicked.connect(self.pick_images)
+        ui.findImagesButton.clicked.connect(self.find_images)
         ui.deleteSceneButton.clicked.connect(self.delete_scene)
         ui.undoSceneButton.clicked.connect(self.undo)
         ui.playScenesButton.clicked.connect(self.play_or_pause)
@@ -430,10 +432,15 @@ class BoardWindow(QObject):
         if chosen:
             whole = images.read(self.board.file(chosen))
             self.picture = QPixmap.fromImage(whole) if not whole.isNull() else QPixmap(str(self.board.small(chosen)))
-        gone = chosen is not None and not self.board.file(chosen).is_file()
-        self.ui.imageGoneLabel.setVisible(gone)
-        self.ui.imageGoneLabel.setText(f"{self.board.file(chosen).name} was moved or deleted. This is its small picture."
-                                       if gone else "")
+        gone = [picture for picture in scene.pictures if not self.board.file(picture).is_file()] if scene else []
+        text = ""
+        if any(picture is chosen for picture in gone):
+            text = f"{self.board.file(chosen).name} was moved or deleted. This is its small picture."
+        elif gone:
+            text = f"{len(gone)} of this scene's images {'was' if len(gone) == 1 else 'were'} moved or deleted."
+        self.ui.imageGoneLabel.setText(text)
+        self.ui.imageGoneLabel.setVisible(bool(gone))
+        self.ui.findImagesButton.setVisible(bool(gone) and not self.board.copies)
         self.draw_view()
         self.show_buttons()
 
@@ -493,6 +500,33 @@ class BoardWindow(QObject):
             lines = ([f"{skipped} file{'s' if skipped != 1 else ''} skipped: only images can be added here."]
                      if skipped else []) + failed
             QMessageBox.information(self.ui, "Storyboard", "\n".join(lines))
+
+    def find_images(self):
+        """Linked images were moved: look for all that this storyboard misses in the folder the user chooses."""
+        self.pause()
+        missing = self.board.missing()
+        if not missing:  # they are back where they were
+            self.fill_images()
+            return
+        old = Path(missing[0]).parent
+        near = next((folder for folder in (old, *old.parents) if folder.is_dir()), "")
+        folder = QFileDialog.getExistingDirectory(self.ui, "Where are the images now?", str(near))
+        if not folder:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # a large folder takes up to some seconds
+        try:
+            found = find_moved(missing, folder)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if found:
+            self.board.relink(found)
+            self.save()
+            self.fill_images()
+        if len(found) < len(missing):
+            names = [Path(path).name for path in missing if path not in found]
+            more = f"\nand {len(names) - 10} more" if len(names) > 10 else ""
+            QMessageBox.information(self.ui, "Find moved images", f"Found {len(found)} of {len(missing)} in\n{folder}\n\nNot found, "
+                                    "or more than one with the same name:\n" + "\n".join(names[:10]) + more)
 
     # ----- the buttons on the right
     def show_buttons(self):

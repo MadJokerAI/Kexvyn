@@ -5321,6 +5321,93 @@ class AppTest(unittest.TestCase):
             self.click(own.deleteSceneButton)
         self.assertEqual((state(), own.playScenesButton.isEnabled()), ((-1, "Play", "", False, False), False))
 
+    def test_storyboard_duplicate_and_moved_images(self):
+        page = self.window.storyboards
+        root = self.dir / "boards å"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        self.assertFalse(page.ui.storyboardDuplicateButton.isEnabled())
+        first = self.dir / "first å"
+        first.mkdir()
+        files = [Path(shutil.move(self.picture(name), first / name)) for name in ("a.png", "b.png", "c.png")]
+        made = {}
+        for name, copies in (("Own", True), ("Linked", False)):
+            board = made[name] = storyboards.new_storyboard(root, name, copies, ("Trips", "Summer", ""))
+            board.text = "Notes"
+            board.scenes = [storyboards.Scene("Waves", "sea", "slow", 7.5), storyboards.Scene("End")]
+            for path in files[:2]:
+                board.add_picture(board.scenes[0], path)
+            board.add_picture(board.scenes[1], files[2])
+            board.add_picture(board.scenes[1], files[0])  # the same image in both scenes
+            board.scenes[0].chosen = 1
+            board.save()
+        page.reload(made["Own"].folder)
+
+        # Duplicate, also with what was typed a moment ago in the open window
+        page.open()
+        own_window = page.windows[str(made["Own"].folder)]
+        QTest.keyClicks(own_window.ui.sceneNotesEdit, "Very ")
+        self.click(page.ui.storyboardDuplicateButton)
+        new, old = page.current(), own_window.board
+        self.assertEqual((new.name(), new.place, new.text, new.copies), ("Own copy", ("Trips", "Summer", ""), "Notes", True))
+        self.assertEqual([scene.data() for scene in new.scenes], [scene.data() for scene in old.scenes])
+        self.assertIn("Very ", new.scenes[0].notes)
+        self.assertNotEqual(new.folder, old.folder)
+        self.assertEqual(sorted(new.files), sorted(old.files))
+        for scene in new.scenes:
+            for picture in scene.pictures:
+                self.assertTrue(new.file(picture).is_file() and new.small(picture).parent.name == ".thumbs")
+        new.remove_scene(0)
+        self.assertEqual(len(old.scenes), 2)  # its own scenes
+        page.reload(old.folder)
+        self.click(page.ui.storyboardDuplicateButton)
+        self.assertEqual(page.current().name(), "Own copy 2")
+        number = len(list(root.iterdir()))
+        with patch.object(storyboards.shutil, "copy2", side_effect=OSError("disk full")):
+            self.click(page.ui.storyboardDuplicateButton)
+        self.assertIn("disk full", self.boxes.pop())
+        self.assertEqual(len(list(root.iterdir())), number)  # nothing half made is left
+
+        page.reload(made["Linked"].folder)
+        self.click(page.ui.storyboardDuplicateButton)
+        self.assertEqual((page.current().files, page.current().missing()), ([], []))
+
+        # linked images that were moved to another folder
+        page.reload(made["Linked"].folder)
+        page.open()
+        linked = page.windows[str(made["Linked"].folder)]
+        own, board = linked.ui, linked.board
+        self.assertTrue(own.findImagesButton.isHidden())
+        there = self.dir / "second" / "deeper"
+        there.parent.mkdir()
+        first.rename(there)
+        (there / "c.png").unlink()  # and this one is really gone
+        linked.show_scene()
+        self.assertFalse(own.findImagesButton.isHidden())
+        self.assertIn("b.png was moved or deleted", own.imageGoneLabel.text())
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: ""):  # Cancel
+            self.click(own.findImagesButton)
+        self.assertEqual((len(board.missing()), self.boxes), (3, []))
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(there.parent)):
+            self.click(own.findImagesButton)
+        said = self.boxes.pop()
+        self.assertIn("Found 2 of 3", said)
+        self.assertIn("c.png", said)
+        self.assertTrue(own.findImagesButton.isHidden() and own.imageGoneLabel.isHidden())
+        again = next(b for b in storyboards.load_all(root) if b.folder == board.folder)
+        self.assertEqual([again.file(picture) for picture in again.scenes[0].pictures], [there / "a.png", there / "b.png"])
+        self.assertEqual(again.file(again.scenes[1].pictures[1]), there / "a.png")  # everywhere it is used
+        self.click(own.nextSceneButton)
+        self.assertIn("c.png was moved or deleted", own.imageGoneLabel.text())
+        own.sceneImagesList.setCurrentRow(1)
+        self.assertEqual(own.imageGoneLabel.text(), "1 of this scene's images was moved or deleted.")
+
+        # its own copy gone: there is nothing to look for elsewhere
+        old.path(old.files[0]).unlink()
+        own_window.show_scene()
+        self.assertFalse(own_window.ui.imageGoneLabel.isHidden())
+        self.assertTrue(own_window.ui.findImagesButton.isHidden())
+
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does
         page = self.window.storyboards

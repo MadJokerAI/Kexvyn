@@ -447,12 +447,24 @@ QListWidget#storyboardsList::item:selected { background: #2563eb; color: #ffffff
        </widget>
       </item>
       <item>
+             <layout class="QHBoxLayout" name="storyboardOpenRow" stretch="1,1">
+              <property name="spacing"><number>8</number></property>
+              <item>
              <widget class="QPushButton" name="storyboardOpenButton">
               <property name="text"><string>Open</string></property>
               <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
               <property name="toolTip"><string>Plan its scenes in a window of its own (or double-click it)</string></property>
               <property name="primary" stdset="0"><bool>true</bool></property>
              </widget>
+            </item>
+              <item>
+               <widget class="QPushButton" name="storyboardDuplicateButton">
+                <property name="text"><string>Duplicate</string></property>
+                <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+                <property name="toolTip"><string>Make another storyboard like it, to try something without changing this one</string></property>
+               </widget>
+              </item>
+             </layout>
             </item>
             <item>
              <widget class="QLabel" name="storyboardKindLabel">

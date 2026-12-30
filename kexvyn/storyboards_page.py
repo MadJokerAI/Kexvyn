@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QObject, QSize, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox
 
 from . import category_list, dividers, gallery, highlight, storyboards
 from .add_window import StoryboardWindow
@@ -19,6 +19,7 @@ from .category_list import CategoryList
 from .find import FindBar
 from .gallery import NO_CATEGORY, TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
+from .projects import copy_name
 from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
 from .storyboard_window import BoardWindow
 from .widgets import FloatingMessage, load_ui, over
@@ -89,6 +90,7 @@ class StoryboardsPage(CategoryList, QObject):
         cards.currentItemChanged.connect(lambda *_: self.show_details())
         cards.itemDoubleClicked.connect(lambda _card: self.open())
         ui.storyboardOpenButton.clicked.connect(self.open)
+        ui.storyboardDuplicateButton.clicked.connect(self.duplicate)
         ui.storyboardScenesList.setIconSize(SCENE_PICTURE)
         ui.newStoryboardButton.clicked.connect(self.new_storyboard)
         ui.storyboardNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
@@ -263,7 +265,8 @@ class StoryboardsPage(CategoryList, QObject):
             box.blockSignals(True)  # filling it in isn't typing
             box.setPlainText(text)
             box.blockSignals(False)
-        for part in (ui.storyboardNameEdit, box, ui.storyboardOpenButton, ui.storyboardFolderButton, ui.storyboardDeleteButton):
+        for part in (ui.storyboardNameEdit, box, ui.storyboardOpenButton, ui.storyboardDuplicateButton,
+                     ui.storyboardFolderButton, ui.storyboardDeleteButton):
             part.setEnabled(board is not None)
         highlight.boxes(self.words.split(), box)  # what is searched for
 
@@ -371,6 +374,28 @@ class StoryboardsPage(CategoryList, QObject):
             self.view = self.view_before = board.place
         self.reload(board.folder)
         self.say(f"Made “{board.name()[:40]}”")
+
+    def duplicate(self):
+        """Another one like it, in the same category, to try something without changing this one."""
+        self.save_notes()
+        board = self.current()
+        if board is None:
+            return
+        if str(board.folder) in self.windows:
+            self.windows[str(board.folder)].save_now()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # many large images take a moment
+        try:
+            new = storyboards.duplicate(board, self.chosen, copy_name(board.name(), [b.name() for b in self.boards]))
+        except OSError as exc:
+            new, why = None, exc
+        finally:
+            QApplication.restoreOverrideCursor()
+        if new is None:
+            QMessageBox.warning(over(self.ui), "Storyboard", f"“{board.name()}” was not duplicated.\n\n{why}")
+            return
+        self.find.close()  # or the new one could be hidden by the search
+        self.reload(new.folder)
+        self.say(f"Made “{new.name()[:40]}”")
 
     def ask_new(self):
         """The window that asks: (name, place, copies), or None when it is cancelled. Tests answer it in its place."""

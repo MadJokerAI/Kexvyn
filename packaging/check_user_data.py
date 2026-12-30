@@ -1,4 +1,4 @@
-"""Check that this version can't harm the Gallery, Notes, Prompts and Projects folders people already have:
+"""Check that this version can't harm the Gallery, Notes, Prompts, Projects and Storyboards folders people already have:
     py packaging/check_user_data.py
 
 1. The last release (the newest git tag) makes these folders, as a user's would be.
@@ -85,7 +85,7 @@ def check(tag, work):
     old = unpack(tag, work / "old")
     data = work / "user"
     gallery, notes = data / "Gallery", data / "Notes"
-    prompts, projects = data / "Prompts", data / "Projects"
+    prompts, projects, boards = data / "Prompts", data / "Projects", data / "Storyboards"
     gallery.mkdir(parents=True)
     pictures = work / "pictures"
     pictures.mkdir()
@@ -133,6 +133,19 @@ row = {{"file": r"{pictures / 'cat.png'}", "piece": 0, "start": None, "end": Non
 content = {{"rows": [row], "cuts": [], "fills": [], "logo": "", "music": "", "settings": {{}}}}
 projects.save(r"{projects}", "My film", content, False)
 """)
+    # a storyboard with own copies and one with linked images: made by this version when the last release has none
+    old_has_boards = (old / "kexvyn" / "storyboards.py").is_file()
+    run(old if old_has_boards else ROOT, f"""
+from kexvyn import storyboards
+for name, copies in (("Beach", True), ("Linked", False)):
+    board = storyboards.new_storyboard(r"{boards}", name, copies, ("Trips", "", ""))
+    board.text = "Keep me"
+    board.scenes = [storyboards.Scene("Waves", "a calm sea", "slow", 7.5), storyboards.Scene("The end")]
+    for file in (r"{pictures / 'cat.png'}", r"{pictures / 'fox.png'}"):
+        board.add_picture(board.scenes[0], file)
+    board.scenes[0].chosen = 1
+    board.save()
+""")
     others = (["A fox"] if old_has_prompts else []), (["My film"] if old_has_projects else [])
     before_list = json.loads((gallery / "gallery.json").read_text(encoding="utf-8"))
     before = snapshot(data)
@@ -141,7 +154,7 @@ projects.save(r"{projects}", "My film", content, False)
     state = work / "state.json"
     state.write_text(json.dumps({"gallery": str(gallery), "gallery_folders": [str(gallery)],
                                  "notes_folder": str(notes), "prompts_folder": str(prompts),
-                                 "projects_folder": str(projects)}), encoding="utf-8")
+                                 "projects_folder": str(projects), "storyboards_folder": str(boards)}), encoding="utf-8")
     shown = run(ROOT, f"""
 from pathlib import Path
 from PySide6.QtCore import QTimer
@@ -153,13 +166,22 @@ window.ui.galleryPageButton.click()
 window.ui.notesPageButton.click()
 window.ui.promptsPageButton.click()
 window.ui.projectsPageButton.click()
+window.ui.storyboardsPageButton.click()
+page = window.storyboards
+for row in range(page.ui.storyboardsList.count()):  # each in its own window too
+    page.ui.storyboardsList.setCurrentRow(row)
+    page.open()
+opened = len(page.windows)
 QTimer.singleShot(4000, window.shut_down)
 QTimer.singleShot(5000, app.quit)
 app.exec()
 print(len(window.gallery.data["items"]), [note.title for note in window.notes.notes],
-      [prompt.title for prompt in window.prompts.prompts], [project.name for project in window.projects_page.projects])
+      [prompt.title for prompt in window.prompts.prompts], [project.name for project in window.projects_page.projects],
+      sorted(board.name() for board in page.boards), opened,
+      [(s.description, s.prompt, s.notes, s.seconds, len(s.pictures), s.chosen) for s in page.boards[0].scenes])
 """)
-    if not shown.endswith(f"2 ['Idea'] {others[0]} {others[1]}"):
+    if not shown.endswith(f"2 ['Idea'] {others[0]} {others[1]} ['Beach', 'Linked'] 2 "
+                          "[('Waves', 'a calm sea', 'slow', 7.5, 2, 1), ('The end', '', '', 5.0, 0, 0)]"):
         sys.exit(f"This version did not show the last release's folders as they are: {shown}")
     compare(before, snapshot(data), "Opening them with this version")
 
@@ -218,9 +240,17 @@ print([p.name for p in projects.load_all(r"{projects}")])
 """)
         if not found.endswith(str(others[1])):
             sys.exit(f"{tag} could not read the Projects back: {found}")
+    if old_has_boards:
+        found = run(old, f"""
+from kexvyn import storyboards
+print(sorted((b.name(), len(b.scenes), len(b.scenes[0].pictures)) for b in storyboards.load_all(r"{boards}")))
+""")
+        if found != "[('Beach', 2, 2), ('Linked', 2, 2)]":
+            sys.exit(f"{tag} could not read the Storyboards back: {found}")
     if not back.startswith("3"):
         sys.exit(f"{tag} could not read the Gallery back after this version used it: {back}")
-    print(f"Old folders check passed (Gallery, Notes, Prompts, Projects): folders made by {tag} open with this version, unchanged.")
+    print(f"Old folders check passed (Gallery, Notes, Prompts, Projects, Storyboards): folders made by {tag} open with this version, "
+          "unchanged." + ("" if old_has_boards else f" {tag} has no storyboards, so those were made by this version."))
 
 
 if __name__ == "__main__":
