@@ -24,12 +24,12 @@ from pathlib import Path
 from time import localtime, strftime
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
+from PySide6.QtGui import (QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut)
-from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
-from . import civitai, comfy, icons, overlay, shapes, theme, video, win_thumbs
+from . import civitai, comfy, icons, menus, overlay, shapes, theme, video, win_thumbs
 from .add_window import ItemWindow
 from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
@@ -310,6 +310,8 @@ class FeedPage(QObject):
         super().__init__(parent_ui)
         self.gallery = gallery_page  # the Gallery page: where files are added, and its list of gallery folders
         self.overlay = None  # the text on the thumbnails (overlay.py), set by app.py
+        self.fill_share_menu = lambda *_: None  # put the rows of the Share and Quick-Clip menus in a menu: set by app.py
+        self.fill_quick_clip_menu = lambda *_: None
         self.ui = ui = load_ui("feed_page.ui", parent_ui)
         self.folders = []  # the watched folders, as text
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
@@ -395,6 +397,8 @@ class FeedPage(QObject):
         view.currentItemChanged.connect(lambda *_: self.show_details())
         view.itemSelectionChanged.connect(self.show_buttons)
         view.itemDoubleClicked.connect(lambda _row: self.double_clicked())
+        view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        view.customContextMenuRequested.connect(self.file_menu)
         ui.feedFolderList.currentRowChanged.connect(lambda _row: self.fill_list())
         ui.feedAddFolderButton.clicked.connect(self.add_folder)
         ui.feedRemoveFolderButton.clicked.connect(self.remove_folder)
@@ -501,6 +505,51 @@ class FeedPage(QObject):
         if watched in self.sheet_over and event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
             self.place_sheet()
         return False
+
+    # ----- the right-click menu
+    def file_menu(self, place):
+        """The menu of the file under the mouse, or of all the selected files when it is one of them. Most rows click the
+        button that does the same, so the two can't come to differ. What the files can't be used for is left out."""
+        ui, row = self.ui, self.ui.feedList.itemAt(place)
+        if row is None:
+            return
+        flags = QItemSelectionModel.SelectionFlag
+        ui.feedList.setCurrentItem(row, flags.NoUpdate if row.isSelected() else flags.ClearAndSelect)
+        paths = [str(path) for path in self.chosen()]
+        one, clips, added = len(paths) == 1, sum(map(is_video, paths)), len(self.in_gallery())
+        menu = QMenu(ui)
+        if one:
+            menu.addAction("View", self.double_clicked)
+            menu.addAction("Show in folder", self.show_file)
+            menu.addSeparator()
+        menu.addAction("Add to gallery" if one else f"Add {len(paths)} files to gallery", ui.feedAddButton.click)
+        if added:
+            menu.addAction("Remove from gallery" if one else
+                           f"Remove {added} file{'s' if added > 1 else ''} from gallery", ui.feedRemoveButton.click)
+        menu.addAction("Add to item…", ui.feedToItemButton.click)
+        menu.addAction("Add to note…", ui.feedNoteButton.click)
+        menu.addAction("Save as prompt", ui.feedPromptButton.click)
+        menu.addSeparator()
+        if one and ui.feedPositiveView.toPlainText():
+            menu.addAction("Copy positive prompt", ui.feedPositiveCopy.click)
+        if one and ui.feedNegativeView.toPlainText():
+            menu.addAction("Copy negative prompt", ui.feedNegativeCopy.click)
+        if self.comfy_on and self.can_generate():
+            menu.addAction("Generate again…", ui.feedGenerateButton.click)
+        if clips:
+            self.fill_quick_clip_menu(
+                menu.addMenu("Quick-Clip" if one else f"Quick-Clip ({clips} clip{'s' if clips > 1 else ''})"), paths, ui.window())
+        self.fill_share_menu(menu.addMenu("Share"), ui.window(),
+                             lambda: [path for path in paths if Path(path).is_file()], self.share_said)
+        menu.addSeparator()
+        delete = menu.addAction("Delete" if one else f"Delete {len(paths)} files", lambda: self.delete_files())
+        delete.setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
 
     # ----- dragging files out of the list
     def mouse_on_list(self, event):

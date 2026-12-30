@@ -2906,6 +2906,78 @@ class FeedTest(unittest.TestCase):
             self.click(f.feedQuickClipButton)
         self.assertEqual(self.boxes[-1], ["Make a preset on the Video page first", "Go to the Video page"])
 
+    def right_click(self, name, choose=None):
+        """Right-click this file. Gives the rows of the menu ("-" is a line); choose: a row to click, or (menu, its row)."""
+        view, rows = self.f.feedList, []
+        item = next(view.item(i) for i in range(view.count()) if view.item(i).text().removeprefix("✓ ") == name)
+
+        def answer(_page, menu):
+            rows.extend("-" if action.isSeparator() else action.text() for action in menu.actions())
+            for text in ([choose] if isinstance(choose, str) else choose or []):
+                action = next(action for action in menu.actions() if action.text() == text)
+                menu = action.menu() or action.trigger()
+        with patch.object(feed_page.FeedPage, "show_menu", answer):
+            view.customContextMenuRequested.emit(view.visualItemRect(item).center())
+        QApplication.processEvents()
+        return rows
+
+    def test_right_click_menu(self):
+        self.make_gallery("Cats")
+        fox = self.picture("fox.png", prompt=json.dumps(GRAPH))
+        self.picture("owl.png", age=10)
+        clip = self.output / "bee.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", clip)
+        os.utime(clip, (time.time() - 20,) * 2)
+        self.window.presets = [{"name": "Quick", "settings": self.window.preset_settings(), "gallery": False}]
+        self.open_feed()
+        self.watch(self.output)
+        # a file that isn't selected is selected first; with a prompt in it, that can be copied
+        self.select("owl.png")
+        rows = self.right_click("fox.png", "Copy positive prompt")
+        self.assertEqual(self.feed.chosen(), [str(fox)])
+        self.assertEqual(rows, ["View", "Show in folder", "-", "Add to gallery", "Add to item…", "Add to note…",
+                                "Save as prompt", "-", "Copy positive prompt", "Copy negative prompt", "Share", "-", "Delete"])
+        self.assertEqual(QApplication.clipboard().text(), self.f.feedPositiveView.toPlainText())
+        # what doesn't fit the file is left out
+        rows = self.right_click("owl.png")
+        self.assertNotIn("Copy positive prompt", rows)
+        self.assertNotIn("Quick-Clip", rows)
+        # Generate again: only with Connect to ComfyUI on, and a workflow in the file
+        self.feed.comfy_on = True
+        self.assertNotIn("Generate again…", self.right_click("owl.png"))
+        self.right_click("fox.png")
+        with patch.object(feed_page.FeedPage, "can_generate", lambda page: True):
+            self.assertIn("Generate again…", self.right_click("fox.png"))
+        # the menus inside it: Quick-Clip's presets, and Share
+        asked = []
+        with patch.object(self.window, "quick_clip", lambda paths, preset, _window: asked.append((paths, preset["name"]))):
+            self.right_click("bee.mp4", ["Quick-Clip", "Quick"])
+        self.assertEqual(asked, [([str(clip)], "Quick")])
+        with patch.object(self.window.share, "copy", lambda paths, *a: asked.append(paths)):
+            self.right_click("fox.png", ["Share", "Copy"])
+        self.assertEqual(asked[-1], [str(fox)])
+        # View opens it as a double-click does
+        with patch.object(feed_page.FeedPage, "open_viewer", lambda page: asked.append(page.current())):
+            self.right_click("fox.png", "View")
+        self.assertEqual(asked[-1], str(fox))
+        # Remove from gallery is there once the file is in one
+        with patch.object(gallery_page.AddDialog, "ask", lambda dialog: (("", "", ""), None)):
+            self.right_click("fox.png", "Add to gallery")
+            self.gallery_idle()
+        self.assertIn("Remove from gallery", self.right_click("fox.png"))
+        # on one of several selected files, all stay selected, and the rows say how many
+        self.select("fox.png", "owl.png", "bee.mp4")
+        with patch.object(feed_page.FeedPage, "sure", lambda page, text: asked.append(text)):
+            rows = self.right_click("owl.png", "Delete 3 files")
+        self.assertEqual(rows, ["Add 3 files to gallery", "Remove 1 file from gallery", "Add to item…", "Add to note…",
+                                "Save as prompt", "-", "Quick-Clip (1 clip)", "Share", "-", "Delete 3 files"])
+        self.assertEqual(len(self.feed.chosen()), 3)
+        self.assertIn("Delete 3 files?", asked[-1])  # it asks; the answer was no
+        self.assertTrue(fox.is_file())
+        # between the files there is no menu
+        with patch.object(feed_page.FeedPage, "show_menu", lambda *a: self.fail("a menu without a file")):
+            self.f.feedList.customContextMenuRequested.emit(self.f.feedList.viewport().rect().bottomRight())
+
     def test_badges_show_image_or_clip(self):
         self.picture("white.png", color="#ffffff")
         self.open_feed()

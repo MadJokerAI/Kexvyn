@@ -154,6 +154,12 @@ class ShareCopy(QObject):
         "copied" or "failed". thumbnails: whether the menu offers a thumbnail with the copy."""
         self.menu = menu = QMenu(button)
         menu.aboutToHide.connect(menu.deleteLater)
+        self.fill_menu(menu, button.window(), find_files, report, thumbnails)
+        menus.dress(menu)
+        menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
+
+    def fill_menu(self, menu, window, find_files, report, thumbnails=False):
+        """Put the rows of the Share menu in this menu: the button's own, or the one inside a right-click menu."""
         menu.setToolTipsVisible(True)
         save = menu.addAction("Save a copy…", lambda: self.save(find_files(), report, thumbnails and self.thumbnail))
         save.setToolTip("Choose where to save it")
@@ -172,7 +178,7 @@ class ShareCopy(QObject):
             every = [site["address"] for site in self.websites]
             menu.addAction("Open all", lambda: self.send(find_files, report, every, thumbnails and self.thumbnail)).setToolTip(send)
         if not self.websites:
-            add = menu.addAction("Add a website…", lambda: self.add_website(button.window()))
+            add = menu.addAction("Add a website…", lambda: self.add_website(window))
             add.setToolTip("A site you share on, to open from this menu")
         menu.addSeparator()
         self.add_tick(menu, "Keep the prompt and workflow", self.keep, self.set_keep,
@@ -182,8 +188,6 @@ class ShareCopy(QObject):
             self.add_tick(menu, "With a thumbnail", self.thumbnail, self.set_thumbnail,
                           "On: first choose a thumbnail picture, which is saved or copied together with the file.\n"
                           "Off: only the file.")
-        menus.dress(menu)
-        menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
 
     @staticmethod
     def add_tick(menu, text, on, changed, hint):

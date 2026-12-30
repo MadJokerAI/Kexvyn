@@ -325,6 +325,8 @@ class MainWindow(QObject):
         self.share.logo_slots, self.share.set_logo_slots = lambda: self.logo_slots, self.set_logo_slots  # for its thumbnails
         self.gallery.shareWanted.connect(lambda *wanted: self.share.show_menu(*wanted, thumbnails=True))
         self.feed.shareWanted.connect(self.share.show_menu)
+        self.feed.fill_share_menu = self.share.fill_menu  # the same two menus, inside the Feed's right-click menu
+        self.feed.fill_quick_clip_menu = self.fill_quick_clip_menu
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
         ui.pages.addWidget(self.projects_page.ui)
@@ -2292,12 +2294,16 @@ class MainWindow(QObject):
     # ----- Quick-Clip: the Feed's selected clips saved with a preset, without changing the Video page
     def quick_clip_menu(self, paths, button):
         menu = QMenu(button)
+        self.fill_quick_clip_menu(menu, paths, button.window())
+        self.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
+
+    def fill_quick_clip_menu(self, menu, paths, window):
+        """Put the presets in this menu: the button's own, or the one inside a right-click menu."""
         for preset in self.presets:
-            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset, button.window()))
+            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset, window))
         if not self.presets:
             menu.addAction("Make a preset on the Video page first").setEnabled(False)
             menu.addAction("Go to the Video page", self.go_to_video_page)
-        self.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
 
     def go_to_video_page(self):
         self.show_main()  # it may not be shown: only the viewer was opened
