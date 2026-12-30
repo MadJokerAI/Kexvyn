@@ -21,7 +21,7 @@ from .gallery import NO_CATEGORY, TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .projects import copy_name
 from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
-from .storyboard_window import BoardWindow
+from .storyboard_window import BoardWindow, scene_name
 from .widgets import FloatingMessage, load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the storyboard's folder, as text
@@ -367,6 +367,70 @@ class StoryboardsPage(CategoryList, QObject):
         if window is not None:
             window.fill_scenes(window.ui.scenesList.currentRow())
         self.refresh(board)
+
+    # ----- Add to storyboard, in the Gallery's and the Feed's menus
+    def fill_add_menu(self, menu, paths, say):
+        """A menu for each storyboard, with New scene and its scenes, and New storyboard…. paths: the images. say: shows a
+        short message on the page the menu is on."""
+        if self.chosen and not self.boards:  # the page wasn't opened yet since Kexvyn started
+            self.reread_items()
+        several = len(paths) > 1
+        ways = ((f"New scene with all {len(paths)}", False), (f"{len(paths)} new scenes", True)) if several else (("New scene", False),)
+        for board in sorted(self.boards, key=lambda board: board.name().lower()):
+            inside = menu.addMenu(board.name()[:60].replace("&", "&&"))
+            inside.menuAction().setProperty("plain", True)  # a storyboard named View doesn't get that icon
+            for text, each in ways:
+                inside.addAction(text, lambda board=board, each=each: self.add_files(board, paths, say, each=each))
+            inside.addSeparator()
+            for number, scene in enumerate(board.scenes, 1):
+                inside.addAction(scene_name(number, scene), lambda board=board, scene=scene: self.add_files(board, paths, say, scene)
+                                 ).setProperty("plain", True)
+        menu.addSeparator()
+        if several:
+            inside = menu.addMenu("New storyboard")
+            for text, each in ways:
+                inside.addAction(text + "…", lambda each=each: self.add_to_new(paths, say, each))
+        else:
+            menu.addAction("New storyboard…", lambda: self.add_to_new(paths, say, False))
+
+    def add_to_new(self, paths, say, each):
+        board = self.new_storyboard()
+        if board:
+            self.add_files(board, paths, say, each=each)
+
+    def add_files(self, board, paths, say, scene=None, each=False):
+        """Add these images to a scene, or to a new one at the end. each: a new scene for every image."""
+        before = [(own, list(own.pictures)) for own in board.scenes], list(board.files)
+        added, failed = 0, []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # large ones take a moment
+        try:
+            for path in paths:
+                target = storyboards.Scene() if scene is None else scene
+                try:
+                    if not Path(path).is_file():
+                        raise OSError("It is no longer there.")
+                    board.add_picture(target, path)
+                except OSError as exc:
+                    failed.append(f"{Path(path).name}: {exc}")
+                    continue
+                added += 1
+                if scene is None:
+                    board.scenes.append(target)
+                    scene = None if each else target  # the next image goes into the same one
+        finally:
+            QApplication.restoreOverrideCursor()
+        if added and not self.write(board):  # as if nothing was done
+            for name in set(board.files) - set(before[1]):
+                board.path(name).unlink(missing_ok=True)  # a copy made a moment ago
+            board.scenes, board.files = [own for own, _pictures in before[0]], before[1]
+            for own, pictures in before[0]:
+                own.pictures = pictures
+            return
+        if added:
+            self.received(board)
+            say(f"Added {'the image' if added == 1 else f'{added} images'} to “{board.name()[:40]}”")
+        if failed:
+            QMessageBox.warning(over(self.ui), "Storyboard", "These images could not be added:\n\n" + "\n".join(failed[:10]))
 
     def picture_saved(self, board, scene, edited):
         """An edited copy from the viewer was saved in the storyboard's folder: add it to its scene."""

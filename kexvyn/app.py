@@ -337,6 +337,7 @@ class MainWindow(QObject):
         self.storyboards = StoryboardsPage(ui)  # videos planned as scenes (storyboards_page.py and .ui)
         self.storyboards.undo_seconds = lambda: self.gallery.undo_seconds
         self.storyboards.changed.connect(self.save_timer.start)
+        self.feed.fill_storyboard_menu = self.gallery.fill_storyboard_menu = self.storyboards.fill_add_menu
         self.storyboards.open_in_viewer = self.feed.open_kept
         self.storyboards.close_viewer = self.feed.close_kept_viewer
         self.storyboards.gallery_place = self.gallery_place

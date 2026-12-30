@@ -39,6 +39,12 @@ def seconds_text(seconds):
     return QLocale().toString(float(seconds), "g", 6) + " s"
 
 
+def scene_name(number, scene):
+    """What a menu calls it: "2. The fox walks"."""
+    about = " ".join(scene.description.split())[:40] or "No description"
+    return f"{number}. {about}".replace("&", "&&")  # a single & would underline a letter
+
+
 class SceneDrag(QObject):
     """Drags the cards of a one-row list into another order. Qt's own dragging can't show where a card will land in a list
     with the picture above the text, so this does it: a blue line shows the place, near an edge the row scrolls, and Esc
@@ -166,7 +172,8 @@ class BoardWindow(QObject):
         for view, menu in ((ui.scenesList, self.scene_menu), (ui.sceneImagesList, self.image_menu)):
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             view.customContextMenuRequested.connect(menu)
-        ui.sceneImagesList.viewport().installEventFilter(self)  # a right-click there doesn't choose the image
+        self.images_area = ui.sceneImagesList.viewport()
+        self.images_area.installEventFilter(self)  # a right-click there doesn't choose the image
         self.message_timer = QTimer(self, singleShot=True, interval=5000)
         self.message_timer.timeout.connect(lambda: ui.boardMessageLabel.setText(""))
         self.drag = SceneDrag(ui.scenesList, self.move_scene)
@@ -480,8 +487,7 @@ class BoardWindow(QObject):
         """The storyboard's other scenes, and New scene: choose(None)."""
         for number, scene in enumerate(self.board.scenes, 1):
             if scene is not self.scene:
-                about = " ".join(scene.description.split())[:40] or "No description"
-                menu.addAction(f"{number}. {about}".replace("&", "&&"), lambda scene=scene: choose(scene)).setProperty("plain", True)
+                menu.addAction(scene_name(number, scene), lambda scene=scene: choose(scene)).setProperty("plain", True)
         menu.addSeparator()
         menu.addAction("New scene", lambda: choose(None))
 
@@ -840,7 +846,7 @@ class BoardWindow(QObject):
             if kind == QEvent.Type.Resize:
                 self.draw_view()
             return False
-        if watched is self.ui.sceneImagesList.viewport():
+        if watched is self.images_area:
             return kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton
         if kind == QEvent.Type.Close:
             self.pause()

@@ -2936,12 +2936,13 @@ class FeedTest(unittest.TestCase):
         rows = self.right_click("fox.png", "Copy positive prompt")
         self.assertEqual(self.feed.chosen(), [str(fox)])
         self.assertEqual(rows, ["View", "Show in folder", "-", "Add to gallery", "Add to item…", "Add to note…",
-                                "Save as prompt", "-", "Copy positive prompt", "Copy negative prompt", "Share", "-", "Delete"])
+                                "Add to storyboard", "Save as prompt", "-", "Copy positive prompt", "Copy negative prompt", "Share", "-", "Delete"])
         self.assertEqual(QApplication.clipboard().text(), self.f.feedPositiveView.toPlainText())
         # what doesn't fit the file is left out
         rows = self.right_click("owl.png")
         self.assertNotIn("Copy positive prompt", rows)
         self.assertNotIn("Quick-Clip", rows)
+        self.assertNotIn("Add to storyboard", self.right_click("bee.mp4"))  # images only
         # Generate again: only with Connect to ComfyUI on, and a workflow in the file
         self.feed.comfy_on = True
         self.assertNotIn("Generate again…", self.right_click("owl.png"))
@@ -2970,7 +2971,7 @@ class FeedTest(unittest.TestCase):
         with patch.object(feed_page.FeedPage, "sure", lambda page, text: asked.append(text)):
             rows = self.right_click("owl.png", "Delete 3 files")
         self.assertEqual(rows, ["Add 3 files to gallery", "Remove 1 file from gallery", "Add to item…", "Add to note…",
-                                "Save as prompt", "-", "Quick-Clip (1 clip)", "Share", "-", "Delete 3 files"])
+                                "Add 2 images to storyboard", "Save as prompt", "-", "Quick-Clip (1 clip)", "Share", "-", "Delete 3 files"])
         self.assertEqual(len(self.feed.chosen()), 3)
         self.assertIn("Delete 3 files?", asked[-1])  # it asks; the answer was no
         self.assertTrue(fox.is_file())

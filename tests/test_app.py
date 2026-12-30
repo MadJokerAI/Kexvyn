@@ -3935,7 +3935,8 @@ class AppTest(unittest.TestCase):
         rows = self.gallery_menu(view, 1)
         self.assertNotEqual(page.current()["id"], first)
         self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Move to category", "Rename file…", "Add files to item…",
-                                "-", "Add to note…", "Save as prompt", "-", "Metadata…", "Export…", "Share", "-", "Delete item"])
+                                "-", "Add to note…", "Add to storyboard", "Save as prompt", "-", "Metadata…", "Export…", "Share", "-",
+                                "Delete item"])
         # Move to category lists every place, and the one it is in is grey
         self.assertEqual(page.places(), [("Animals", "", ""), ("Animals", "Birds", ""), ("Animals", "Birds", "Parrots"),
                                          ("Cars", "", ""), ("Uncategorized", "", "")])
@@ -3965,7 +3966,7 @@ class AppTest(unittest.TestCase):
         row = {Path(strip.item(i).data(gallery_page.ROLE)).name: i for i in range(strip.count())}
         rows = self.gallery_menu(strip, row["inside.png"])
         self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Use as thumbnail", "Rename file…", "-", "Add to note…",
-                                "Save as prompt", "-", "Metadata…", "Share", "-", "Delete this version"])
+                                "Add to storyboard", "Save as prompt", "-", "Metadata…", "Share", "-", "Delete this version"])
         self.assertEqual(page.version(), inside)
         self.assertEqual(self.gallery_menu(strip, row["outside.png"])[-1], "Remove this version")
         # on the original there is nothing to delete but the whole item: that is in the item's own menu
@@ -5574,6 +5575,93 @@ class AppTest(unittest.TestCase):
         self.assertTrue(self.ui.galleryPageButton.isChecked())
         menu_of(other, other.ui.sceneImagesList, last, "Remove from scene")
         self.assertTrue(media.is_file())
+
+    def test_add_to_storyboard(self):
+        window, page = self.window, self.window.storyboards
+        root = self.dir / "boards å"
+        for name, copies in (("Own", True), ("Links & more", False)):
+            board = storyboards.new_storyboard(root, name, copies)
+            board.scenes = [storyboards.Scene("Waves"), storyboards.Scene()]
+            board.save()
+        page.chosen = str(root)  # as after a start: the page wasn't opened yet
+        files = [str(self.picture(name + ".png")) for name in "abc"]
+        said = []
+
+        def rows(menu):
+            return ["-" if action.isSeparator() else action.text() for action in menu.actions()]
+
+        def choose(paths, *texts):
+            """Fill the menu for these images, and click a row in it. Gives the rows of the menu that has it."""
+            menu = kexvyn_app.QMenu(self.ui)
+            page.fill_add_menu(menu, paths, said.append)
+            for text in texts[:-1]:
+                menu = next(action for action in menu.actions() if action.text() == text).menu()
+            found = rows(menu)
+            next(action for action in menu.actions() if action.text() == texts[-1]).trigger()
+            return found
+        get = lambda name: next(board for board in storyboards.load_all(root) if board.name() == name)  # noqa: E731
+        numbers = lambda name: [len(scene.pictures) for scene in get(name).scenes]  # noqa: E731
+
+        self.assertEqual(choose(files[:1], "Own", "New scene"), ["New scene", "-", "1. Waves", "2. No description"])
+        self.assertEqual((numbers("Own"), get("Own").files, said.pop()), ([0, 0, 1], ["a.png"], "Added the image to “Own”"))
+        choose(files[:1], "Links && more", "1. Waves")
+        self.assertEqual((numbers("Links & more"), get("Links & more").files), ([1, 0], []))
+        self.assertEqual(choose(files, "Own", "New scene with all 3")[:3], ["New scene with all 3", "3 new scenes", "-"])
+        self.assertEqual((numbers("Own"), said.pop()), ([0, 0, 1, 3], "Added 3 images to “Own”"))
+        choose(files, "Own", "3 new scenes")
+        self.assertEqual(numbers("Own"), [0, 0, 1, 3, 1, 1, 1])
+        choose(files, "Own", "2. No description")
+        self.assertEqual(numbers("Own"), [0, 3, 1, 3, 1, 1, 1])
+        said.clear()
+
+        # an open window shows it at once, and keeps what was just typed
+        self.click(self.ui.storyboardsPageButton)
+        page.reload(get("Own").folder)
+        page.open()
+        (own,) = page.windows.values()
+        QTest.keyClicks(own.ui.sceneNotesEdit, "typed")
+        choose(files[:1], "Own", "1. Waves")
+        self.assertEqual((own.ui.sceneImagesList.count(), get("Own").scenes[0].notes), (1, "typed"))
+        own.ui.close()
+
+        # not saved: nothing is left of it. One that is gone: the others are added
+        said.clear()
+        before = sorted(path.name for path in own.board.folder.iterdir())
+        with patch.object(storyboards.Storyboard, "save", side_effect=OSError("disk full")):
+            choose(files, "Own", "1. Waves")
+        self.assertIn("disk full", self.boxes.pop())
+        self.assertEqual((sorted(path.name for path in own.board.folder.iterdir()), len(own.board.scenes[0].pictures), said), (before, 1, []))
+        choose([files[0], str(self.dir / "gone.png")], "Links && more", "2. No description")
+        self.assertIn("gone.png", self.boxes.pop())
+        self.assertEqual(numbers("Links & more"), [1, 1])
+
+        # a new one, and Cancel
+        with patch.object(page, "ask_new", lambda: None):
+            choose(files, "New storyboard", "3 new scenes…")
+        with patch.object(page, "ask_new", lambda: ("Fresh", ("", "", ""), True)):
+            choose(files, "New storyboard", "3 new scenes…")
+            choose(files[:1], "New storyboard…")
+        self.assertEqual(sorted(len(board.scenes) for board in storyboards.load_all(root) if board.name() == "Fresh"), [1, 3])
+
+    def test_enter_in_a_projects_name_box_does_not_open_it(self):
+        row = {"file": str(self.logo), "piece": 0, "start": None, "end": None, "ticked": True}
+        projects.save(str(self.dir / "projects"), "Film", {"rows": [row], "cuts": [], "fills": [], "logo": "", "music": "",
+                                                           "settings": {}}, False)
+        self.window.projects.set_root(self.dir / "projects")
+        self.click(self.ui.projectsPageButton)
+        page = self.window.projects_page
+        page.reload()
+        page.ui.projectsList.setCurrentRow(0)
+        with patch.object(self.window.projects, "open") as opened:
+            page.ui.projectNameEdit.setFocus()
+            QTest.qWait(20)
+            page.ui.projectNameEdit.setText("New name")
+            QTest.keyClick(page.ui.projectNameEdit, Qt.Key.Key_Return)
+            QTest.qWait(20)
+            self.assertEqual((projects.load_all(str(self.dir / "projects"))[0].name, opened.called), ("New name", False))
+            page.ui.projectsList.setFocus()
+            QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Return)  # on its card it does
+            self.assertTrue(opened.called)
 
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does

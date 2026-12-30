@@ -325,6 +325,7 @@ class GalleryPage(QObject):
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.fill_share_menu = lambda *_: None  # put the rows of the Share menu in a menu, set by app.py
+        self.fill_storyboard_menu = lambda *_: None  # put the storyboards in a menu: storyboards_page.py's, set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
         self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
@@ -827,6 +828,8 @@ class GalleryPage(QObject):
             add("Add files to item…", ui.galleryAddFileButton)
         menu.addSeparator()
         add("Add to note…", ui.galleryNoteButton)
+        if is_image(path) and path.is_file():
+            self.fill_storyboard_menu(menu.addMenu("Add to storyboard"), [str(path)], self.say)
         add("Save as prompt", ui.galleryPromptButton)
         add("Copy positive prompt", ui.galleryCopyPositiveButton)
         add("Copy negative prompt", ui.galleryCopyNegativeButton)

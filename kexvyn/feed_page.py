@@ -311,6 +311,7 @@ class FeedPage(QObject):
         self.gallery = gallery_page  # the Gallery page: where files are added, and its list of gallery folders
         self.overlay = None  # the text on the thumbnails (overlay.py), set by app.py
         self.fill_share_menu = lambda *_: None  # put the rows of the Share and Quick-Clip menus in a menu: set by app.py
+        self.fill_storyboard_menu = lambda *_: None  # put the storyboards in a menu: storyboards_page.py's, set by app.py
         self.fill_quick_clip_menu = lambda *_: None
         self.ui = ui = load_ui("feed_page.ui", parent_ui)
         self.folders = []  # the watched folders, as text
@@ -528,6 +529,11 @@ class FeedPage(QObject):
                            f"Remove {added} file{'s' if added > 1 else ''} from gallery", ui.feedRemoveButton.click)
         menu.addAction("Add to item…", ui.feedToItemButton.click)
         menu.addAction("Add to note…", ui.feedNoteButton.click)
+        pictures = [path for path in paths if is_image(path)]
+        if pictures:
+            number = len(pictures)
+            self.fill_storyboard_menu(menu.addMenu("Add to storyboard" if one else f"Add {number} image{'s' if number > 1 else ''} "
+                                                   "to storyboard"), pictures, self.say)
         menu.addAction("Save as prompt", ui.feedPromptButton.click)
         menu.addSeparator()
         if one and ui.feedPositiveView.toPlainText():
