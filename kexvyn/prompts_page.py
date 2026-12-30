@@ -118,6 +118,8 @@ class PromptsPage(CategoryList, QObject):
         ui.removePromptFileButton.clicked.connect(self.remove_file)
         files.itemDoubleClicked.connect(lambda _item: self.open_file())
         cards.itemDoubleClicked.connect(lambda _card: self.open_first())
+        cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        cards.customContextMenuRequested.connect(self.card_menu)
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
         files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         files.customContextMenuRequested.connect(self.file_menu)
@@ -792,6 +794,28 @@ class PromptsPage(CategoryList, QObject):
                 return
 
     # ----- right-click on a picture or clip
+    def card_menu(self, place):
+        """The menu of the prompt under the mouse. Its rows click the buttons that do the same; what the prompt doesn't
+        have is left out."""
+        ui, card = self.ui, dividers.card_at(self.ui.promptsList, place)
+        if card is None:
+            return
+        ui.promptsList.setCurrentItem(card)
+        prompt, menu = self.prompt, QMenu(ui)
+        for text, there, button in (("Copy positive prompt", prompt.text.strip(), ui.promptPositiveCopy),
+                                    ("Copy negative prompt", prompt.negative.strip(), ui.promptNegativeCopy),
+                                    ("Copy settings", prompt.settings, ui.promptSettingsCopy),
+                                    ("Send to ComfyUI", self.comfy_on, ui.promptSendButton)):
+            if there and button.isEnabled():
+                menu.addAction(text, button.click)
+        menu.addSeparator()
+        menu.addAction("Add files…", ui.addPromptFileButton.click)
+        self.move_menu(menu)
+        menu.addSeparator()
+        menu.addAction("Delete prompt\tDel", ui.promptDeleteButton.click).setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
     def file_menu(self, place):
         """The menu of the picture or clip under the mouse."""
         item = self.ui.promptFilesList.itemAt(place)

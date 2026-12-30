@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator, QWidget
 
 import quiet  # noqa: E402,F401  no sound, and the tests wait as the app does
-from kexvyn import add_window, gallery, notes, prompts, prompts_page, widgets
+from kexvyn import add_window, category_list, gallery, notes, prompts, prompts_page, widgets
 
 APP = QApplication.instance() or QApplication([])
 
@@ -174,6 +174,59 @@ class PromptsTest(unittest.TestCase):
             next(action for action in menu.actions() if action.text() == wanted).trigger()
         with patch.object(self.page, "show_menu", pick):
             self.click(self.ui.promptWorkflowButton)
+
+    def card_menu(self, title, *choose):
+        """Right-click the card with this title. Gives the menu's rows; choose: a row to click, or a menu and then its row."""
+        rows, view = [], self.ui.promptsList
+
+        def answer(menu):
+            rows.extend("-" if action.isSeparator() else action.text().split("\t")[0] for action in menu.actions())
+            for text in choose:
+                action = next(a for a in menu.actions() if a.text().split("\t")[0].strip() == text)
+                self.assertTrue(action.isEnabled(), text)
+                menu = action.menu() or action.trigger()
+        card = next(view.item(row) for row in range(view.count()) if view.item(row).text().startswith(title))
+        with patch.object(self.page, "show_menu", answer):
+            view.customContextMenuRequested.emit(view.visualItemRect(card).center())
+        return rows
+
+    def test_right_click_menu_on_a_prompt(self):
+        self.page.new_from_files([self.workflow_picture()])
+        self.fill("Fox", "a red fox", "blurry")
+        fox = self.page.prompt.folder
+        self.page.new()
+        self.fill("Empty")
+        # it is selected first, and what it doesn't have is left out
+        always = ["Add files…", "Move to category", "-", "Delete prompt"]
+        rows = self.card_menu("Fox", "Copy negative prompt")
+        self.assertEqual(self.page.prompt.folder, fox)
+        self.assertEqual(rows, ["Copy positive prompt", "Copy negative prompt", "Copy settings", "-", *always])
+        self.assertEqual(self.copied, ["blurry"])
+        self.assertEqual([row for row in self.card_menu("Empty") if row != "-"], [row for row in always if row != "-"])
+        self.card_menu("Fox", "Copy settings")  # also while the settings are folded away
+        self.assertIn("Seed: 7", self.copied[-1])
+        # Send to ComfyUI: only when that is on in Settings, and with a workflow
+        sent = []
+        self.page.sendWanted.connect(sent.append)
+        self.page.show_comfy(True)
+        self.addCleanup(self.page.show_comfy, False)
+        self.assertNotIn("Send to ComfyUI", self.card_menu("Empty"))
+        self.card_menu("Fox", "Send to ComfyUI")
+        self.assertEqual([prompt.folder for prompt in sent], [fox])
+        # Move to category: a new one, then back. What was typed is kept
+        with patch.object(category_list.QInputDialog, "getText", lambda *a, **k: ("Animals", True)):
+            self.card_menu("Fox", "Move to category", "New category…")
+        saved = prompts.load(fox)
+        self.assertEqual((saved.place, saved.text, list(self.page.categories)), (("Animals", "", ""), "a red fox", ["Animals"]))
+        self.card_menu("Fox", "Move to category", "Uncategorized")
+        self.assertEqual(prompts.load(fox).place, ("", "", ""))
+        self.card_menu("Empty", "Move to category", "Animals")
+        self.assertEqual(self.page.prompt.place, ("Animals", "", ""))
+        # Delete asks first
+        self.answer = QMessageBox.StandardButton.No
+        self.card_menu("Fox", "Delete prompt")
+        self.assertEqual(len(self.questions), 1)
+        self.assertTrue(fox.is_dir())
 
     def test_the_workflow_is_kept_with_the_prompt(self):
         self.page.new_from_files([self.workflow_picture()])
