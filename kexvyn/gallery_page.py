@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QItemSelectionModel, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
+from PySide6.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QWidget)
@@ -324,6 +324,7 @@ class GalleryPage(QObject):
         self.ui = ui
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.fill_share_menu = lambda *_: None  # put the rows of the Share menu in a menu, set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
         self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
@@ -383,6 +384,9 @@ class GalleryPage(QObject):
         ui.galleryList.setItemDelegate(FactsDelegate(self))
         ui.galleryList.currentItemChanged.connect(self.pick_item)
         ui.galleryList.itemActivated.connect(lambda _item: self.open_item())
+        for view, menu in ((ui.galleryList, self.item_menu), (ui.galleryVersionsList, self.version_menu)):
+            view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            view.customContextMenuRequested.connect(menu)
         wrap_buttons(ui.galleryItemButtons)
         ui.galleryOpenButton.clicked.connect(lambda: self.open_item(alone=True))
         ui.galleryEditButton.clicked.connect(self.edit_item)
@@ -776,6 +780,98 @@ class GalleryPage(QObject):
                 return True
         return False
 
+    # ----- the right-click menus
+    def item_menu(self, place):
+        """The menu of the item under the mouse. It is for the item itself, so a version picked in its strip is let go."""
+        row = dividers.card_at(self.ui.galleryList, place)
+        if row is None:
+            return
+        self.ui.galleryList.setCurrentItem(row)
+        if self.version():
+            self.ui.galleryVersionsList.setCurrentRow(0)
+        self.file_menu(whole=True)
+
+    def version_menu(self, place):
+        """The menu of the file under the mouse in the Versions strip, for that file only."""
+        row = self.ui.galleryVersionsList.itemAt(place)
+        if row is not None:
+            self.ui.galleryVersionsList.setCurrentItem(row)
+            self.file_menu(whole=False)
+
+    def file_menu(self, whole):
+        """The rows click the buttons that do the same, so the two can't come to differ. A row is left out when its
+        button is grey. whole: with what is for the whole item, and not for one of its files."""
+        ui, item, version = self.ui, self.current(), self.version()
+        gallery = self.gallery_of(item)
+        path = version or gallery.media(item)
+        menu = QMenu(ui)
+
+        def add(text, button):
+            if button.isEnabled():
+                menu.addAction(text, button.click)
+        if ui.galleryOpenButton.isEnabled():
+            menu.addAction("View", lambda: self.open_item(alone=not whole))  # as a double-click there
+        add("Edit", ui.galleryEditButton)
+        add("Show in folder", ui.gallerySourceButton)
+        menu.addSeparator()
+        if whole:
+            if not self.everywhere:  # an item found in another gallery folder isn't moved from here, as with dragging
+                menus.fill_places(menu.addMenu("Move to category"), self.places(), place_of(item),
+                                  lambda place: self.move_to(item, place), lambda: self.move_to_new(item))
+            if is_video(gallery.shown(item)):  # for a picture it would only be the category again
+                add("Category and thumbnails…", ui.galleryFilingButton)
+        elif not ui.galleryVersionsBox.isHidden():
+            add("Use as thumbnail", ui.galleryThumbnailButton)
+        add("Rename file…", ui.galleryRenameFileButton)
+        if whole:
+            add("Add files to item…", ui.galleryAddFileButton)
+        menu.addSeparator()
+        add("Add to note…", ui.galleryNoteButton)
+        add("Save as prompt", ui.galleryPromptButton)
+        add("Copy positive prompt", ui.galleryCopyPositiveButton)
+        add("Copy negative prompt", ui.galleryCopyNegativeButton)
+        add("Generate again…", ui.galleryGenerateButton)
+        menu.addSeparator()
+        add("Metadata…", ui.galleryMetadataButton)
+        if whole:
+            add("Export…", ui.galleryExportButton)
+        if path.is_file():
+            self.fill_share_menu(menu.addMenu("Share"), ui.window(), lambda: [str(path)],
+                                 lambda text, _state: self.say(text))
+        menu.addSeparator()
+        if whole:
+            add("Delete item", ui.galleryRemoveButton)
+        elif version:  # not on the original: without it there is no item
+            kind = "file" if gallery.is_added(item, version) else "version"
+            add(f"{'Delete' if self.is_inside(item, gallery, version) else 'Remove'} this {kind}", ui.galleryRemoveButton)
+        if whole or version:
+            menu.actions()[-1].setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
+
+    def places(self):
+        """Every category, each followed by what is inside it, in the order of the list on the left."""
+        order = lambda name: (name[:1].isalpha(), name.casefold())  # noqa: E731
+        found = []
+        for category in sorted(self.data["categories"], key=order):
+            found.append((category, "", ""))
+            for sub in sorted(self.data["subcategories"].get(category, []), key=order):
+                found.append((category, sub, ""))
+                thirds = self.data["subsubcategories"].get(category, {}).get(sub, [])
+                found += [(category, sub, third) for third in sorted(thirds, key=order)]
+        return found
+
+    def move_to_new(self, item):
+        """New category… in the menu: it is made when the item moves there."""
+        name = self.ask_name("New category")
+        if name:
+            self.move_to(item, (name, "", ""))
+
+    # ----- dragging an item out
     def drag_out(self, row):
         """Drag the file the thumbnail shows (the item's own, or the version chosen with Use as thumbnail) to another
         program, for example ComfyUI in the browser, which then opens the workflow saved in it. The file is copied
@@ -2438,11 +2534,15 @@ class GalleryPage(QObject):
                 self.say(f"Moved {item['id']} to the {TRASH_NAME}" if how == "system" else
                          f"Moved {item['id']} to the gallery's Trash folder")
 
+    def is_inside(self, item, gallery, path):
+        """True when this version is kept in the item's own folder, False when it is the user's file somewhere else."""
+        return any(not Path(edit["path"]).is_absolute() and same_folder(gallery.edit_path(item, edit), path)
+                   for edit in self.edits_of(item))
+
     def remove_version(self, item, gallery, path):
         """A version in the item's versions folder goes to the trash; one elsewhere is the user's own file,
         so it is only taken off the list and stays where it is. Undo puts either back."""
-        inside = any(not Path(edit["path"]).is_absolute() and same_folder(gallery.edit_path(item, edit), path)
-                     for edit in self.edits_of(item))
+        inside = self.is_inside(item, gallery, path)
         if inside:
             where = (f"It is moved to the {TRASH_NAME}." if gallery.uses_system_trash() else
                      f"This drive has no {TRASH_NAME}, so it is moved to the Trash folder inside the gallery folder.")

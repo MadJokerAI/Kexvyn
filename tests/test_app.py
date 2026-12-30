@@ -3905,6 +3905,85 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.tree(), ["All (3)", "Animals (3)", "Uncategorized (0)"])
         self.assertEqual((page.view, sorted(self.rows())), (("Animals", "", ""), ["0001", "0002", "0003"]))
 
+    def gallery_menu(self, view, row, *choose):
+        """Right-click this row. Gives the menu's rows ("-" is a line); choose: a row to click, or a menu and then its row."""
+        rows = []
+
+        def answer(_page, menu):
+            rows.extend("-" if action.isSeparator() else action.text() for action in menu.actions())
+            for text in choose:
+                action = next(action for action in menu.actions() if action.text().strip() == text)
+                self.assertTrue(action.isEnabled(), text)
+                menu = action.menu() or action.trigger()
+        with patch.object(gallery_page.GalleryPage, "show_menu", answer):
+            view.customContextMenuRequested.emit(view.visualItemRect(view.item(row)).center())
+        self.gallery_idle()
+        return rows
+
+    def test_gallery_right_click_menus(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")
+        self.gallery_add(self.picture("c.png"), category="Animals", sub="Birds", third="Parrots")
+        view, strip = ui.galleryList, ui.galleryVersionsList
+        self.choose_category("Cars")
+        view.setCurrentRow(0)
+        first = page.current()["id"]
+        other = page.gallery_of(page.current())
+        # an item: it is selected first
+        rows = self.gallery_menu(view, 1)
+        self.assertNotEqual(page.current()["id"], first)
+        self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Move to category", "Rename file…", "Add files to item…",
+                                "-", "Add to note…", "Save as prompt", "-", "Metadata…", "Export…", "Share", "-", "Delete item"])
+        # Move to category lists every place, and the one it is in is grey
+        self.assertEqual(page.places(), [("Animals", "", ""), ("Animals", "Birds", ""), ("Animals", "Birds", "Parrots"),
+                                         ("Cars", "", ""), ("Uncategorized", "", "")])
+        moved = page.current()["id"]
+        self.gallery_menu(view, 1, "Move to category", "Parrots")
+        self.assertEqual(place_of(Gallery(root).info(moved)), ("Animals", "Birds", "Parrots"))
+        self.assertEqual((page.view, page.current()["id"]), (("Cars", "", ""), first))  # the category shown stays
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: ("", False)):  # cancelled
+            self.gallery_menu(view, 0, "Move to category", "New category…")
+        self.assertEqual(place_of(Gallery(root).info(first))[0], "Cars")
+        with patch.object(gallery_page.QInputDialog, "getText", lambda *a, **k: ("Boats", True)):
+            self.gallery_menu(view, 0, "Move to category", "New category…")
+        self.assertEqual(place_of(Gallery(root).info(first))[0], "Boats")
+        self.assertIn("Boats", page.data["categories"])
+        # a version in the item's folder, one that is the user's own file elsewhere, and an added file
+        versions = root / first / "versions"
+        versions.mkdir()
+        inside, outside = versions / "inside.png", self.picture("outside.png")
+        shutil.copyfile(outside, inside)
+        other.add_edit(first, inside)
+        other.add_edit(first, outside)
+        page.selected = first
+        self.choose_category("Boats")
+        page.refresh()
+        self.gallery_idle()
+        view.setCurrentRow(0)
+        row = {Path(strip.item(i).data(gallery_page.ROLE)).name: i for i in range(strip.count())}
+        rows = self.gallery_menu(strip, row["inside.png"])
+        self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Use as thumbnail", "Rename file…", "-", "Add to note…",
+                                "Save as prompt", "-", "Metadata…", "Share", "-", "Delete this version"])
+        self.assertEqual(page.version(), inside)
+        self.assertEqual(self.gallery_menu(strip, row["outside.png"])[-1], "Remove this version")
+        # on the original there is nothing to delete but the whole item: that is in the item's own menu
+        self.assertFalse([text for text in self.gallery_menu(strip, 0) if "Delete" in text or "Remove" in text])
+        # with a version picked, the item's menu is still for the item
+        self.gallery_menu(strip, row["inside.png"])
+        asked = []
+        with patch.object(page, "confirm", lambda text, action: asked.append(text)):
+            self.gallery_menu(view, 0, "Delete item")
+            self.gallery_menu(strip, row["inside.png"], "Delete this version")
+        self.assertIn(f"Delete {first}", asked[0])
+        self.assertIn("Delete the version inside.png", asked[1])
+        shared = []
+        with patch.object(self.window.share, "copy", lambda paths, *a: shared.append(paths)):
+            self.gallery_menu(strip, row["inside.png"], "Share", "Copy")
+        self.assertEqual(shared, [[str(inside)]])
+        # an item found in another gallery folder isn't moved from here
+        page.everywhere = True
+        self.assertNotIn("Move to category", self.gallery_menu(view, 0))
+
     def test_an_item_is_dragged_onto_a_category(self):
         ui, page, root = self.ui, self.window.gallery, self.open_gallery()
         self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")

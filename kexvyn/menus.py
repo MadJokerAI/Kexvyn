@@ -41,6 +41,8 @@ def add_icons(menu):
         if action.isSeparator() or not action.text():
             continue
         name, colour = action.property("icon_name") or ICONS.get(action.text().split("\t")[0]), theme.TEXT
+        if action.property("plain"):
+            name = None
         if name is None:
             if not action.isEnabled():
                 continue  # nothing to click: no dot
@@ -50,6 +52,19 @@ def add_icons(menu):
         inside = action.menu()
         if isinstance(inside, QMenu):
             add_icons(inside)
+
+
+def fill_places(menu, places, here, choose, new):
+    """Move to category: a row for each place (category, subcategory, sub-subcategory), further in for each level. The one
+    the item is in now (here) is grey. choose(place) is called with the one clicked, and new() for New category…"""
+    for place in places:
+        names = [name for name in place if name]
+        row = menu.addAction("      " * (len(names) - 1) + names[-1].replace("&", "&&"),  # a single & would underline a letter
+                             lambda place=place: choose(place))
+        row.setEnabled(place != here)
+        row.setProperty("plain", True)  # a category named Copy or View doesn't get that icon
+    menu.addSeparator()
+    menu.addAction("New category…", new)
 
 
 def open_menu(menu, where):

@@ -327,6 +327,7 @@ class MainWindow(QObject):
         self.feed.shareWanted.connect(self.share.show_menu)
         self.feed.fill_share_menu = self.share.fill_menu  # the same two menus, inside the Feed's right-click menu
         self.feed.fill_quick_clip_menu = self.fill_quick_clip_menu
+        self.gallery.fill_share_menu = lambda *wanted: self.share.fill_menu(*wanted, thumbnails=True)
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
         ui.pages.addWidget(self.projects_page.ui)
