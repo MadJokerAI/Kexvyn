@@ -5152,6 +5152,111 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.window.storyboards.window_place, page.window_place)
         self.assertTrue(page.window_place)
 
+    def test_storyboard_scenes_are_dragged_and_deleted(self):
+        window, page = self.window, self.window.storyboards
+        root = self.dir / "boards å"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Beach", True)
+        for name in "ABCDEFGH":
+            board.scenes.append(storyboards.Scene(name))
+        pictures = [self.picture("a å.png"), self.picture("b.png")]
+        for path in pictures:
+            board.add_picture(board.scenes[1], path)
+        board.save()
+        page.reload(board.folder)
+        page.open()
+        (board_window,) = page.windows.values()
+        own, board = board_window.ui, board_window.board
+        view, spot = own.scenesList, own.scenesList.viewport()
+        order = lambda: "".join(scene.description for scene in board.scenes)  # noqa: E731
+        saved = lambda: "".join(scene.description for scene in storyboards.load_all(root)[0].scenes)  # noqa: E731
+        self.assertFalse(own.undoSceneButton.isEnabled())
+
+        def mouse(kind, point):
+            left = Qt.MouseButton.LeftButton
+            button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else left
+            held = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else left
+            QApplication.sendEvent(spot, QMouseEvent(kind, QPointF(point), QPointF(spot.mapToGlobal(point)), button, held,
+                                                     Qt.KeyboardModifier.NoModifier))
+
+        def drag(row, x, drop=True):
+            place = view.visualItemRect(view.item(row)).center()
+            mouse(QEvent.Type.MouseButtonPress, place)
+            mouse(QEvent.Type.MouseMove, QPoint(x, place.y()))
+            if drop:
+                mouse(QEvent.Type.MouseButtonRelease, QPoint(x, place.y()))
+                QTest.qWait(20)
+        side = lambda row: view.visualItemRect(view.item(row)).left() + 10  # noqa: E731  just inside the card
+
+        drag(0, side(3))  # to the right: between C and D
+        self.assertEqual((order(), saved(), view.currentRow()), ("BCADEFGH",) * 2 + (2,))
+        self.assertEqual(own.sceneDescriptionEdit.toPlainText(), "A")
+        self.assertTrue(view.item(2).text().startswith("Scene 3"))
+        drag(2, 2)  # to the front
+        self.assertEqual(order(), "ABCDEFGH")
+        drag(1, side(2))  # beside itself: nothing happens
+        self.assertEqual((order(), len(board_window.steps)), ("ABCDEFGH", 2))
+        drag(1, side(4), drop=False)
+        self.assertTrue(board_window.drag.line.isVisible())
+        QTest.keyClick(view, Qt.Key.Key_Escape)
+        mouse(QEvent.Type.MouseButtonRelease, QPoint(side(4), 40))
+        QTest.qWait(20)
+        self.assertEqual((order(), board_window.drag.line.isVisible()), ("ABCDEFGH", False))
+        drag(0, spot.width() - 5, drop=False)  # held at the edge: the row scrolls to the last scene
+        bar = view.horizontalScrollBar()
+        wait_for(lambda: bar.value() == bar.maximum() > 0)
+        mouse(QEvent.Type.MouseButtonRelease, QPoint(spot.width() - 1, 40))
+        QTest.qWait(20)
+        self.assertEqual((order(), view.currentRow()), ("BCDEFGHA", 7))
+        self.assertGreater(bar.value(), 0)  # still there
+        for _step in range(3):
+            self.click(own.undoSceneButton)
+        self.assertEqual((order(), saved(), own.undoSceneButton.isEnabled()), ("ABCDEFGH", "ABCDEFGH", False))
+
+        # deleted: its own copies go to the Recycle Bin, the user's files stay
+        view.setCurrentRow(1)
+        view.setFocus()
+        copies = [board.path(name) for name in board.files]
+        QTest.keyClick(view, Qt.Key.Key_Delete)
+        self.assertEqual((order(), saved(), board.files, view.currentRow()), ("ACDEFGH", "ACDEFGH", [], 1))
+        self.assertFalse(any(path.exists() for path in copies))
+        self.assertTrue(all(path.is_file() for path in pictures))
+        self.click(own.deleteSceneButton)  # C, without images
+        self.assertEqual(own.boardTotalLabel.text().split(" ·")[0], "6 scenes")
+        own.close()  # Undo is still there when it is opened again
+        page.reload()
+        page.open()
+        (board_window,) = page.windows.values()
+        own, board = board_window.ui, board_window.board
+        wait_for(lambda: QApplication.focusWidget() is own.scenesList)  # its keys work without a click first
+        self.click(own.undoSceneButton)
+        copies[0].write_bytes(b"another file")  # its name is taken by now
+        QTest.keyClick(own.scenesList, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        again = storyboards.load_all(root)[0]
+        self.assertEqual("".join(scene.description for scene in again.scenes), "ABCDEFGH")
+        self.assertEqual(own.sceneImagesList.count(), 2)
+        self.assertEqual(copies[0].read_bytes(), b"another file")
+        for picture, path in zip(again.scenes[1].pictures, pictures):
+            self.assertIn(picture.file, again.files)
+            self.assertEqual(again.file(picture).read_bytes(), path.read_bytes())
+
+        # when it can't be saved, nothing is deleted
+        own.scenesList.setCurrentRow(1)
+        with patch.object(storyboards.Storyboard, "save", side_effect=OSError("disk full")):
+            self.click(own.deleteSceneButton)
+        self.assertIn("disk full", self.boxes.pop())
+        self.assertEqual((len(board.scenes), len(board.files)), (8, 2))
+        self.assertTrue(all(board.path(name).is_file() for name in board.files))
+
+        # every scene gone, and one back
+        for _scene in range(8):
+            self.click(own.deleteSceneButton)
+        self.assertEqual(own.boardTotalLabel.text(), "0 scenes · 0:00")
+        self.assertFalse(own.deleteSceneButton.isEnabled() or own.sceneDescriptionEdit.isEnabled())
+        self.click(own.undoSceneButton)
+        self.assertEqual(len(board.scenes), 1)
+
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does
         page = self.window.storyboards

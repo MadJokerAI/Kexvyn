@@ -1,7 +1,8 @@
 """The storyboard window: one storyboard, opened from the Storyboard page (storyboards_page.py).
 
 Top left the selected scene's image, large, with all its images below it: a click chooses the one to use. On the right what
-happens in the scene, its prompt, length and notes. At the bottom the scenes in order. The layout is storyboard_window.ui.
+happens in the scene, its prompt, length and notes. At the bottom the scenes in order: drag a card to change it (SceneDrag).
+The layout is storyboard_window.ui.
 
 The page and this window share the same Storyboard, so what one of them saves never undoes what the other did. Typing is
 saved after a short pause, as on the page.
@@ -10,12 +11,12 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QLocale, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QPixmap
-from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QListView, QListWidgetItem, QMessageBox
 
 from . import images, theme
 from .audio_page import length_text
-from .gallery import IMAGE_EXTS, is_image
+from .gallery import IMAGE_EXTS, TRASH_NAME, is_image, system_trash_usable, trash_file, untrash_file
 from .projects_page import SAVE_PAUSE, card_picture
 from .storyboards import Scene
 from .widgets import copy_text, flash_saved, load_ui
@@ -30,6 +31,83 @@ NO_FRAME = {"colour": "#000000", "size": 0}
 def seconds_text(seconds):
     """5 s, or 5.5 s with the computer's own decimal sign, as the Length box writes it."""
     return QLocale().toString(float(seconds), "g", 6) + " s"
+
+
+class SceneDrag(QObject):
+    """Drags the cards of a one-row list into another order. Qt's own dragging can't show where a card will land in a list
+    with the picture above the text, so this does it: a blue line shows the place, near an edge the row scrolls, and Esc
+    stops it. moved: called with the card's row and the row it gets."""
+    EDGE = 40  # pixels from the left and right side where the row scrolls
+
+    def __init__(self, view, moved):
+        super().__init__(view)
+        self.view, self.moved = view, moved
+        self.row = None  # the card the mouse was pressed on
+        self.pressed = self.at = None  # where that was, and where the mouse is
+        self.dragging = False
+        self.line = QFrame(view.viewport())
+        self.line.setStyleSheet("background: #3b82f6;")
+        self.line.hide()
+        self.timer = QTimer(self, interval=20)  # scrolls while the mouse is held still near an edge
+        self.timer.timeout.connect(self.scroll)
+        view.installEventFilter(self)
+        view.viewport().installEventFilter(self)
+
+    def gap(self):
+        """Between which cards the mouse is: 0 is before the first."""
+        return sum(self.view.visualItemRect(self.view.item(row)).center().x() < self.at.x() for row in range(self.view.count()))
+
+    def show_line(self):
+        gap = self.gap()
+        self.line.setVisible(gap not in (self.row, self.row + 1))  # there it would stay where it is
+        card = self.view.visualItemRect(self.view.item(min(gap, self.view.count() - 1)))
+        x = card.left() if gap < self.view.count() else card.right()
+        self.line.setGeometry(min(max(x - 1, 0), self.view.viewport().width() - 3), card.top(), 3, card.height())
+        self.line.raise_()
+
+    def scroll(self):
+        bar, width = self.view.horizontalScrollBar(), self.view.viewport().width()
+        step = -12 if self.at.x() < self.EDGE else 12 if self.at.x() > width - self.EDGE else 0
+        if step:
+            bar.setValue(bar.value() + step)
+            self.show_line()
+
+    def stop(self):
+        self.row, self.dragging = None, False
+        self.timer.stop()
+        self.line.hide()
+        self.view.viewport().unsetCursor()
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self.view:
+            if self.dragging and kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                self.stop()
+                return True
+            return False
+        if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            self.pressed = event.position().toPoint()
+            row = self.view.indexAt(self.pressed).row()
+            self.row = row if row >= 0 else None
+        elif kind == QEvent.Type.MouseMove and self.row is not None:
+            self.at = event.position().toPoint()
+            if not self.dragging and (self.at - self.pressed).manhattanLength() >= QApplication.startDragDistance():
+                self.dragging = True
+                self.view.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.timer.start()
+            if self.dragging:
+                self.show_line()
+            return True  # else the list selects each card the mouse passes
+        elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            row, dragging = self.row, self.dragging
+            if dragging:
+                self.at = event.position().toPoint()
+                gap = self.gap()
+            self.stop()
+            if dragging and gap not in (row, row + 1):
+                end = gap - 1 if gap > row else gap  # the card itself leaves a gap
+                QTimer.singleShot(0, self, lambda: self.moved(row, end))  # when the list is done with the click
+        return False
 
 
 class BoardWindow(QObject):
@@ -62,6 +140,13 @@ class BoardWindow(QObject):
         ui.sceneImagesList.currentRowChanged.connect(self.choose)
         ui.addSceneButton.clicked.connect(self.add_scene)
         ui.addImagesButton.clicked.connect(self.pick_images)
+        ui.deleteSceneButton.clicked.connect(self.delete_scene)
+        ui.undoSceneButton.clicked.connect(self.undo)
+        QShortcut(QKeySequence(Qt.Key.Key_Delete), ui.scenesList, self.delete_scene, context=Qt.ShortcutContext.WidgetShortcut)
+        QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo,  # a text box keeps its own Undo
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.steps = page.steps.setdefault(str(board.folder), [])  # what Undo takes back, the last one first
+        self.drag = SceneDrag(ui.scenesList, self.move_scene)
         ui.copyScenePromptButton.clicked.connect(self.copy_prompt)
         ui.copySceneImageButton.clicked.connect(self.copy_image)
         ui.setAcceptDrops(True)
@@ -69,6 +154,7 @@ class BoardWindow(QObject):
         ui.sceneView.installEventFilter(self)  # drawn again in another size
         self.show_title()
         self.fill_scenes()
+        ui.scenesList.setFocus()  # so its keys work at once
         if place:
             ui.restoreGeometry(QByteArray.fromBase64(place.encode()))
 
@@ -86,6 +172,7 @@ class BoardWindow(QObject):
     def fill_scenes(self, row=0):
         """Show every scene, with this one selected."""
         view = self.ui.scenesList
+        scrolled = view.horizontalScrollBar().value()
         view.blockSignals(True)
         view.clear()
         for number in range(len(self.board.scenes)):
@@ -93,6 +180,12 @@ class BoardWindow(QObject):
             self.draw_scene(number)
         view.setCurrentRow(min(row, view.count() - 1))
         view.blockSignals(False)
+        view.doItemsLayout()  # now, so it can be scrolled to where it was
+        view.horizontalScrollBar().setValue(scrolled)
+        if view.currentItem():
+            view.scrollToItem(view.currentItem())
+        self.show_total()
+        self.show_undo()
         self.show_scene()
 
     def draw_scene(self, row):
@@ -130,6 +223,89 @@ class BoardWindow(QObject):
         self.ui.scenesList.scrollToItem(self.ui.scenesList.currentItem())
         self.ui.sceneDescriptionEdit.setFocus()
 
+    def move_scene(self, start, end):
+        """A card was dragged to another place."""
+        self.board.move_scene(start, end)
+        self.steps.append(("order", start, end))
+        self.fill_scenes(end)
+        self.save()
+
+    def delete_scene(self):
+        """Take the selected scene out. The storyboard's own copies of its images go to the Recycle Bin; the user's own files
+        are never touched."""
+        row, board = self.ui.scenesList.currentRow(), self.board
+        if row < 0:
+            return
+        bin_there = system_trash_usable(board.folder)
+        if board.copies and self.scene.pictures and not bin_there and QMessageBox.question(
+                self.ui, "Delete scene", f"This drive has no {TRASH_NAME}, so the storyboard's own copies of this scene's images "
+                "will be deleted for good. Delete the scene?\n\nYour own images are not touched.") != QMessageBox.StandardButton.Yes:
+            return
+        files = list(board.files)
+        scene, own = board.remove_scene(row)
+        self.save_timer.stop()
+        if not self.page.write(board, self.ui):  # not saved, so nothing is deleted
+            board.scenes.insert(row, scene)
+            board.files = files
+            return
+        places, failed = {}, []  # copy -> where it is in the Recycle Bin, or None when it is still in the folder
+        for name in own:
+            try:
+                if bin_there:
+                    places[name] = trash_file(board.path(name))
+                else:
+                    board.path(name).unlink()
+            except OSError as exc:
+                places[name] = None
+                failed.append(f"{name}: {exc}")
+        if bin_there or not own:
+            self.steps.append(("delete", row, scene, places))
+        self.fill_scenes(row)
+        self.page.refresh(board)
+        if failed:
+            QMessageBox.warning(self.ui, "Delete scene", "The scene is deleted, but these copies are still in the storyboard's "
+                                "folder:\n\n" + "\n".join(failed))
+
+    def undo(self):
+        """Take back the last move or deletion; again for the one before it."""
+        if not self.steps:
+            return
+        kind, row, *rest = self.steps.pop()
+        if kind == "order":
+            self.board.move_scene(rest[0], row)
+        else:
+            row, failed = self.put_back(row, *rest)
+            if failed:
+                QMessageBox.warning(self.ui, "Undo", "The scene is back, but not these images:\n\n" + "\n".join(failed))
+        self.fill_scenes(row)
+        self.save()
+
+    def put_back(self, row, scene, places):
+        """A deleted scene, with its copies out of the Recycle Bin. Gives back its place, and what could not be put back."""
+        board, failed = self.board, []
+        for name, where in places.items():
+            back = name
+            if where is not None:
+                try:
+                    back = Path(untrash_file(where, str(board.path(name)))).name  # another name when that one is taken now
+                except (OSError, ValueError) as exc:
+                    failed.append(f"{name}: {exc}")
+                    continue
+            board.files.append(back)
+            for picture in scene.pictures:
+                if picture.file == name:
+                    picture.file = back
+        row = min(row, len(board.scenes))
+        board.scenes.insert(row, scene)
+        return row, failed
+
+    def show_undo(self):
+        button = self.ui.undoSceneButton
+        button.setEnabled(bool(self.steps))
+        button.setToolTip("Nothing to undo" if not self.steps else
+                          "Put the scene back where it was (Ctrl+Z)" if self.steps[-1][0] == "order" else
+                          "Put the deleted scene back (Ctrl+Z)")
+
     # ----- the selected scene
     def show_scene(self):
         ui, row = self.ui, self.ui.scenesList.currentRow()
@@ -143,7 +319,7 @@ class BoardWindow(QObject):
         ui.sceneLengthSpin.setValue(scene.seconds if scene else 0)
         ui.sceneLengthSpin.blockSignals(False)
         ui.sceneTitleLabel.setText(f"Scene {row + 1}" if scene else "No scene selected")
-        for part in (*(box for box, _name in boxes), ui.sceneLengthSpin):
+        for part in (*(box for box, _name in boxes), ui.sceneLengthSpin, ui.deleteSceneButton):
             part.setEnabled(scene is not None)
         self.fill_images()
 

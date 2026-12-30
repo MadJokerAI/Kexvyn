@@ -57,6 +57,7 @@ class StoryboardsPage(CategoryList, QObject):
         self.typed = False  # something in the notes is not saved yet
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.windows = {}  # the open storyboard windows: folder as text -> its window (storyboard_window.py)
+        self.steps = {}  # folder as text -> what Undo can take back in its window. Kept while Kexvyn is open
         self.window_place = ""  # the size and place the last one had
         self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
         self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
@@ -430,6 +431,7 @@ class StoryboardsPage(CategoryList, QObject):
             QMessageBox.warning(self.ui, "Delete storyboard", f"{name}: {exc}")
         else:
             self.noted = None
+            self.steps.pop(str(board.folder), None)  # a new storyboard may get the same folder number
             self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”", undo=bin_there)
         self.reload()
 

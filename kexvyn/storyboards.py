@@ -140,6 +140,21 @@ class Storyboard(notes.Note, Filed):
         scene.pictures.append(Picture(copy.name if self.copies else str(source), small.name))
         self.changed = time.time()
 
+    def move_scene(self, start, end):
+        """Take the scene at one place in the order and put it at another."""
+        self.scenes.insert(end, self.scenes.pop(start))
+        self.changed = time.time()
+
+    def remove_scene(self, row):
+        """Take a scene out. Gives back the scene, and the names of the storyboard's own copies that only it used. They
+        are still in the folder: storyboard_window.py moves them to the Recycle Bin. Linked files are never among them."""
+        scene = self.scenes.pop(row)
+        used = {picture.file for other in self.scenes for picture in other.pictures}
+        own = [name for name in self.files if name in {picture.file for picture in scene.pictures} - used]
+        self.files = [name for name in self.files if name not in own]
+        self.changed = time.time()
+        return scene, own
+
 
 def place_for(chosen):
     """Where storyboards go when the user chooses this folder: the folder itself, or a Storyboards folder of their own
