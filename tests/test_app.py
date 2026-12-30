@@ -5111,6 +5111,43 @@ class AppTest(unittest.TestCase):
         self.restart()
         self.assertIn("8pt", self.ui.metadataView.styleSheet())
 
+    @unittest.skipUnless(exiftool.EXIFTOOL, "ExifTool is not installed")
+    def test_metadata_window_search(self):
+        first = self.clip("one.mp4", extra=("-metadata", "title=Foxglove", "-metadata", "comment=a foxglove and a FOXGLOVE"))
+        second = self.clip("two.mp4", extra=("-metadata", "title=foxglove"))
+        self.window.show_metadata(str(first))
+        window = self.window.metadata_window
+        ui, view = window.ui, window.ui.allMetadataView
+        wait_for(lambda: "Comment" in view.toPlainText())
+        self.assertTrue(ui.metadataFindBar.isHidden())
+        ui.activateWindow()
+        QTest.keyClick(view, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(ui.metadataFindBar.isVisible() and ui.metadataSearchButton.isChecked())
+        self.assertTrue(self.window.prompt_find.bar.isHidden())  # not the search of the page behind it
+        QTest.keyClicks(ui.metadataFindEdit, "foxglove")
+
+        def marked():
+            return [mark.cursor.selectedText().lower() for mark in view.extraSelections()]
+        self.assertEqual((marked(), ui.metadataFindCount.text()), (["foxglove"] * 3, "Match 1 of 3"))
+        QTest.keyClick(ui.metadataFindEdit, Qt.Key.Key_Return)  # the next one, and the window stays
+        self.assertEqual((ui.isVisible(), ui.metadataFindCount.text()), (True, "Match 2 of 3"))
+        QTest.keyClick(ui.metadataFindEdit, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.click(ui.metadataFindPreviousButton)
+        self.assertEqual(ui.metadataFindCount.text(), "Match 3 of 3")
+        self.window.show_metadata(str(second))  # the search goes on in another file
+        self.assertEqual(marked(), [])
+        wait_for(lambda: ui.metadataFindCount.text() == "Match 1 of 1")
+        ui.metadataFindEdit.setText("not there")
+        self.assertEqual((marked(), ui.metadataFindCount.text()), ([], "No matches"))
+        ui.metadataFindEdit.setText("foxglove")
+        QTest.keyClick(ui.metadataFindEdit, Qt.Key.Key_Escape)  # closes the search, not the window
+        self.assertTrue(ui.isVisible() and ui.metadataFindBar.isHidden() and not marked())
+        self.assertFalse(ui.metadataSearchButton.isChecked())
+        self.click(ui.metadataSearchButton)  # the words are still there
+        self.assertEqual(marked(), ["foxglove"])
+        self.click(ui.metadataSearchButton)
+        self.assertTrue(ui.metadataFindBar.isHidden())
+
     def test_metadata_window_without_exiftool(self):
         with patch.object(exiftool, "EXIFTOOL", None):
             self.window.show_metadata(str(self.clip(extra=("-metadata", "title=Hello"))))

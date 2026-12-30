@@ -95,7 +95,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QLabel[heading="true"] { font-weight: bold; }
 QPushButton#metaExtraHelpButton { min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px; padding: 0px; border-radius: 10px; font-weight: bold; }
 QLabel#aboutTitleLabel { font-size: 22px; font-weight: bold; }
-QFrame#promptFindBar, QFrame#galleryFindBar, QFrame#projectFindBar, QFrame#promptsFindBar, QFrame#feedFindBar { background: #1d2027; border-radius: 14px; }
+QFrame#promptFindBar, QFrame#galleryFindBar, QFrame#projectFindBar, QFrame#promptsFindBar, QFrame#feedFindBar, QFrame#metadataFindBar { background: #1d2027; border-radius: 14px; }
 QPushButton[findButton="true"] { padding: 0px; border-radius: 8px; }
 /* A small arrow on every dropdown. A click anywhere on it opens it. */
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none; }

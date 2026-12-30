@@ -1,5 +1,5 @@
-"""The find bar (Ctrl+F) on the Metadata, Gallery, Feed, Projects and Prompts pages. Layout: the *FindBar frames in the .ui files.
-It is opened by the search button in the top row (app.py)."""
+"""The find bar (Ctrl+F) on the Metadata, Gallery, Feed, Projects and Prompts pages, and in the Metadata window. Layout: the *FindBar frames in the .ui files.
+On the pages it is opened by the search button in the top row (app.py)."""
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QTextEdit
@@ -19,7 +19,6 @@ class FindBar(QObject):
         self.bar, self.edit = getattr(ui, f"{prefix}FindBar"), getattr(ui, f"{prefix}FindEdit")
         self.count = getattr(ui, f"{prefix}FindCount")
         self.edit.textChanged.connect(lambda: self.changed.emit(self.term()))
-        self.edit.returnPressed.connect(lambda: self.stepped.emit(1))
         self.edit.installEventFilter(self)
         getattr(ui, f"{prefix}FindNextButton").clicked.connect(lambda: self.stepped.emit(1))
         getattr(ui, f"{prefix}FindPreviousButton").clicked.connect(lambda: self.stepped.emit(-1))
@@ -55,8 +54,8 @@ class FindBar(QObject):
             if event.key() == Qt.Key.Key_Escape:
                 self.close()
                 return True
-            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-                self.stepped.emit(-1)
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):  # not passed on: it would close the Metadata window
+                self.stepped.emit(-1 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
                 return True
         return False
 

@@ -67,7 +67,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - **Presets** of its own keep all the page's settings under a name, and Start shows what differs from the chosen one
 
 **Metadata**
-- See every metadata tag of a video or picture (with ExifTool)
+- See every metadata tag of a video or picture (with ExifTool), and search in them
 
 **Gallery**
 - Keep your videos and pictures in categories, up to three levels deep, and drag items from one to another. Thumbnails come in the size and with the space between them you like.
