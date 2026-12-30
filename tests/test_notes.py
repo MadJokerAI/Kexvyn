@@ -214,6 +214,77 @@ class NotesTest(unittest.TestCase):
         self.assertEqual(self.page.note.files, ["clip å.mp4", "idea å_2.png"])
         self.assertTrue((self.bin / "idea å.png").is_file())
 
+    def test_right_click_menus(self):
+        page, ui = self.page, self.ui
+        page.shown()
+        page.new_note()
+        self.type_note("Beach", "waves first\nthen the fox")
+        page.add_files([str(self.picture("waves.png")), str(self.picture("fox.png"))])
+        page.new_note()
+        self.type_note("Empty", "")
+        page.save_note()
+        self.parent.resize(1100, 700)
+        ui.resize(1100, 700)
+        self.parent.show()  # so the lists get their real size, with an empty place in them
+        self.addCleanup(self.parent.hide)
+        QTest.qWait(50)
+        self.assertGreater(ui.notesList.viewport().height(), 300)
+
+        def menu_of(view, row, choose=None):
+            """Right-click that row of the list. Gives the menu's rows, and clicks the one to choose."""
+            rows = []
+
+            def answer(_page, menu):
+                rows.extend("-" if action.isSeparator() else action.text() for action in menu.actions())
+                if choose:
+                    next(action for action in menu.actions() if action.text() == choose).trigger()
+            with patch.object(notes_page.NotesPage, "show_menu", answer):
+                view.customContextMenuRequested.emit(view.visualItemRect(view.item(row)).center())
+            return rows
+        row_of = lambda title: next(i for i in range(ui.notesList.count())
+                                    if ui.notesList.item(i).text().split("\n")[0] == title)
+        # a note: it is shown first. Copy text only when it has a text
+        self.assertEqual(page.note.title, "Empty")
+        self.assertEqual(menu_of(ui.notesList, row_of("Empty")), ["Rename", "-", "Add clip or picture…", "-", "Delete note"])
+        with patch.object(notes_page, "copy_text") as copied:
+            self.assertEqual(menu_of(ui.notesList, row_of("Beach"), "Copy text"),
+                             ["Rename", "Copy text", "-", "Add clip or picture…", "-", "Delete note"])
+        copied.assert_called_once_with("waves first\nthen the fox")
+        self.assertEqual(page.note.title, "Beach")
+        menu_of(ui.notesList, row_of("Beach"), "Rename")
+        self.assertEqual(ui.noteTitleEdit.selectedText(), "Beach")
+        more = self.picture("more.png")
+        with patch.object(notes_page.QFileDialog, "getOpenFileNames", lambda *a: ([str(more)], "")):
+            menu_of(ui.notesList, row_of("Beach"), "Add clip or picture…")
+        self.assertEqual(page.note.files, ["waves.png", "fox.png", "more.png"])
+
+        # a clip or picture in it
+        page.open_in_viewer = lambda paths, at, _kept: opened.append(Path(paths[at]).name) or True
+        opened = []
+        self.assertEqual(menu_of(ui.noteFilesList, 1, "View"), ["View", "Show in folder", "-", "Remove from note"])
+        self.assertEqual(opened, ["fox.png"])
+        with patch.object(notes_page, "show_in_folder") as shown:
+            menu_of(ui.noteFilesList, 0, "Show in folder")
+        shown.assert_called_once_with(page.note.path("waves.png"))
+        menu_of(ui.noteFilesList, 1, "Remove from note")
+        self.assertEqual(page.note.files, ["waves.png", "more.png"])
+        self.assertTrue((self.bin / "fox.png").is_file())
+        page.note.path("more.png").unlink()  # gone from the disk: it can only be removed
+        self.assertEqual(menu_of(ui.noteFilesList, 1), ["Remove from note"])
+
+        # nothing under the mouse: no menu
+        with patch.object(notes_page.NotesPage, "show_menu") as opened_menu:
+            ui.notesList.customContextMenuRequested.emit(ui.notesList.viewport().rect().bottomRight())
+            ui.noteFilesList.customContextMenuRequested.emit(ui.noteFilesList.viewport().rect().bottomRight())
+        opened_menu.assert_not_called()
+        # Delete note asks first
+        self.answer = QMessageBox.StandardButton.No
+        menu_of(ui.notesList, row_of("Beach"), "Delete note")
+        self.assertEqual(len(page.notes), 2)
+        self.answer = QMessageBox.StandardButton.Yes
+        menu_of(ui.notesList, row_of("Beach"), "Delete note")
+        self.assertEqual([note.title for note in notes.load_all(self.gallery / "Notes")], ["Empty"])
+
     def test_dropping_with_no_note_starts_one(self):
         self.page.shown()
         self.page.add_files([str(self.picture())])

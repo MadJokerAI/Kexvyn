@@ -8,15 +8,15 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QToolTip
+from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QToolTip
 
-from . import highlight, notes
+from . import highlight, menus, notes
 from .add_window import NoteWindow
 from .card_row import in_order
 from .gallery import TRASH_NAME, is_video, system_trash_usable, to_system_trash
 from .gallery_page import FILTER, SORTS, show_in_folder
 from .viewer import Kept
-from .widgets import flash_saved, load_ui, over
+from .widgets import copy_text, flash_saved, load_ui, over
 
 NOTE_ROLE = Qt.ItemDataRole.UserRole  # in the list of notes: the note's folder, as text
 FILE_ROLE = Qt.ItemDataRole.UserRole  # in a note's clips and pictures: the file's name
@@ -75,6 +75,9 @@ class NotesPage(QObject):
         ui.removeNoteFileButton.clicked.connect(self.remove_file)
         files.itemDoubleClicked.connect(lambda _item: self.open_file())
         files.currentItemChanged.connect(lambda *_: self.show_buttons())
+        for view, menu in ((ui.notesList, self.note_menu), (files, self.file_menu)):
+            view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            view.customContextMenuRequested.connect(menu)
         # files dropped anywhere on the page go into the note (app.py handles the drop), not as text into a box
         for box in (ui.noteTitleEdit, ui.noteTextEdit, ui.notesSearchEdit):
             box.setAcceptDrops(False)
@@ -288,6 +291,50 @@ class NotesPage(QObject):
             QMessageBox.warning(self.ui, "Delete", f"{path}\n\n{exc}")
             return False
         return True
+
+    # ----- the right-click menus
+    def note_menu(self, place):
+        """The menu of the note under the mouse, which is shown first."""
+        ui = self.ui
+        item = ui.notesList.itemAt(place)
+        if item is None:
+            return
+        ui.notesList.setCurrentItem(item)
+        menu = QMenu(ui)
+        menu.addAction("Rename", self.rename)
+        if self.note.text.strip():
+            menu.addAction("Copy text", lambda: copy_text(self.note.text))
+        menu.addSeparator()
+        menu.addAction("Add clip or picture…", ui.addNoteFileButton.click)
+        menu.addSeparator()
+        menu.addAction("Delete note", ui.deleteNoteButton.click).setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def file_menu(self, place):
+        """The menu of the note's clip or picture under the mouse."""
+        ui = self.ui
+        item = ui.noteFilesList.itemAt(place)
+        if item is None:
+            return
+        ui.noteFilesList.setCurrentItem(item)
+        menu = QMenu(ui)
+        if self.file_path().is_file():  # else there is nothing to look at
+            menu.addAction("View", ui.openNoteFileButton.click)
+            menu.addAction("Show in folder", ui.showNoteFileButton.click)
+            menu.addSeparator()
+        menu.addAction("Remove from note", ui.removeNoteFileButton.click).setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
+
+    def rename(self):
+        """Type another title for the shown note."""
+        self.ui.noteTitleEdit.setFocus()
+        self.ui.noteTitleEdit.selectAll()
 
     # ----- the note being shown
     def show_note(self):
