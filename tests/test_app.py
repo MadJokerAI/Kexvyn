@@ -4969,6 +4969,9 @@ class AppTest(unittest.TestCase):
         self.assertEqual((places(), list(page.categories)), ({"mine": "", "song": "Calm"}, ["Calm"]))
         menu_of("song", "Move to category", "Uncategorized")
         self.assertEqual(places()["song"], "")
+        self.click(ui.videoPageButton)
+        self.add(self.clip("only.mp4", seconds=4))
+        self.click(ui.audioPageButton)
         menu_of("song", "Use as music")
         self.assertEqual((ui.pages.currentWidget(), Path(window.music_file).name), (ui.videoPage, "song.wav"))
         # a file that is missing: it can't be played, but looked for
@@ -5100,14 +5103,31 @@ class AppTest(unittest.TestCase):
         with patch.object(page, "ask_how", lambda paths: "copy"):
             page.add_files([str(self.music("song.wav", seconds=8))])
         sound = str(page.current().sound())
+        def stays():
+            """Use as music without a clip: the Audio page stays, with a note on it, and nothing is changed."""
+            self.click(ui.audioPageButton)
+            page.say("")
+            self.click(page.ui.audioUseButton)
+            self.assertIs(ui.pages.currentWidget(), page.ui)
+            self.assertIn("Add a clip on the Video page first", page.ui.audioStatusLabel.text())
+            self.assertTrue(page.ui.audioMessage.isVisible())
+            self.assertEqual((window.music_file, window.audio_blocks), ("", ()))
+        stays()
+        self.click(ui.videoPageButton)
+        self.click(ui.mergeIntoOneButton)
+        stays()
+        self.click(ui.imagesPageButton)  # a picture on the Image page is not a clip
+        self.add(self.logo)
+        stays()
+        self.click(ui.videoPageButton)
+        self.click(ui.saveEachButton)
+        self.add(self.clip("only.mp4", seconds=4))
+        self.click(ui.imagesPageButton)  # with a clip it goes there, also when the Image page was used last
+        self.click(ui.audioPageButton)
         self.click(page.ui.audioUseButton)  # Single / Batch: the Audio tab
         self.assertEqual((ui.pages.currentWidget(), window.music_file, ui.settingsTabs.currentWidget()),
                          (ui.videoPage, sound, ui.audioTab))
-        self.click(ui.mergeIntoOneButton)  # Merge / Edit: the timeline, which needs a clip
-        self.click(ui.audioPageButton)
-        self.click(page.ui.audioUseButton)
-        self.assertIn("Add a video clip first", str(self.boxes.pop()))
-        self.add(self.clip("only.mp4", seconds=4))
+        self.click(ui.mergeIntoOneButton)  # Merge / Edit: the timeline
         wait_for(lambda: window.facts_task is None and len(window.clip_facts) == 1)
         self.click(ui.audioPageButton)
         self.click(page.ui.audioUseButton)

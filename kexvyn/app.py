@@ -3938,8 +3938,13 @@ class MainWindow(QObject):
         return strip.t_of(place[1]) if place else 0.0
 
     def use_as_music(self, path):
-        """Use as music on the Audio page: the sound goes into the video, where the Video page takes audio now."""
+        """Use as music on the Audio page: the sound goes into the video, where the Video page takes audio now. Without a
+        clip there, the Audio page stays and says so."""
         ui = self.ui
+        clips = self.page_files["video"][0] if self.mode == "image" else self.items()  # the Image page has its own list
+        if not clips:
+            self.audio_page.say("Add a clip on the Video page first, then click Use as music again")
+            return
         self.go_to_page("video")
         if self.worker is not None:
             QMessageBox.information(ui, "Audio", "Wait until the saving is done, then click Use as music again.")
@@ -3947,9 +3952,6 @@ class MainWindow(QObject):
             ui.settingsTabs.setCurrentWidget(ui.audioTab)
             self.set_music(path)
             ui.musicOnCheck.setChecked(True)
-        elif not self.items():
-            QMessageBox.information(ui, "Audio", "Add a video clip first: the audio goes on the timeline under it.\n\n"
-                                                 "Then click Use as music again.")
         else:
             self.add_audio([path])  # where the preview is
 
