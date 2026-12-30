@@ -109,7 +109,10 @@ class ProjectsPage(CategoryList, QObject):
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo_delete,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
-            QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
+            shortcut = QShortcut(QKeySequence(key), cards)
+            # only on the cards, or Enter in the name box opens the project. Not in the line above: PySide doesn't use it there
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(action)
         self.message = FloatingMessage(ui.projectsMessage, ui.projectsStatusLabel, ui.projectsCard)  # as on the Feed
         bar.changed.connect(self.reload)
         bar.said.connect(self.show_status)
