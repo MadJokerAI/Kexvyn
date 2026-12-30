@@ -47,6 +47,7 @@ from .text import SHAPES, TextStyle
 from .text_controls import show_color, show_values
 from .timeline import DEFAULT_SECONDS, MUSIC_TYPES, Audio, Clip, Gap, Timeline
 from .sounds import OFF
+from .error_log import log as error_log
 from .model_files import models
 from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, SettingGlow, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
                       draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
@@ -1382,6 +1383,8 @@ class MainWindow(QObject):
                                   (dialog.mergeWhereCombo, self.pick_merge_where)):
                 # activated: picked by the user, not when it is only shown
                 combo.activated.connect(lambda _row, c=combo, p=picked: p(c.currentData()))
+            dialog.errorLogButton.clicked.connect(
+                lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(error_log.file))))
             dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
             dialog.checkUpdatesAtStartCheck.toggled.connect(self.pick_update_check)
             for kind in self.gallery.badges:
@@ -1451,6 +1454,8 @@ class MainWindow(QObject):
         settings_choices.show(dialog.civitaiSiteCombo, civitai.names.site)
         for part in (dialog.civitaiSite, dialog.modelsFolder):
             part.setEnabled(civitai.names.on)  # without the names there are no links
+        dialog.errorLogButton.setEnabled(error_log.has_errors())
+        dialog.errorLogHint.setText(LOG_HINT if error_log.has_errors() else "No errors so far. " + LOG_HINT)
         dialog.checkUpdatesAtStartCheck.setChecked(self.check_updates_at_start)
         self.show_start_page()
         for combo, value in ((dialog.themeCombo, self.theme_mode),
@@ -4942,6 +4947,10 @@ class MainWindow(QObject):
 
 MAC_FILE_WAIT = 300  # ms: how long a Mac start without a file waits for Finder to send one
 
+LOG_HINT = ("If something in Kexvyn goes wrong unexpectedly, it is written to a text file on your computer. "
+            "It is never sent anywhere. You can add it when you report a problem.")
+
+
 def main():
     app = KexvynApp(sys.argv)
     app.setApplicationName("Kexvyn")
@@ -4957,6 +4966,7 @@ def main():
             QMessageBox.information(None, "Kexvyn", "Kexvyn is already open, but it doesn't answer.\n"
                                     "Close it, then start it again.")
         return 0
+    error_log.start(settings.with_suffix(".errors.txt"))
     try:
         first = not settings.exists()  # asked before the window is made, as that soon writes it
         window = MainWindow(settings)
@@ -4979,6 +4989,12 @@ def main():
         else:
             begin()
         only.listen(window.asked_again)
-        return app.exec()
+        ended = app.exec()
+        error_log.stop()
+        return ended
+    except Exception:
+        error_log.python_error(*sys.exc_info())  # an error at the start, which ends Kexvyn
+        error_log.stop()
+        raise
     finally:
         only.release()

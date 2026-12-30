@@ -534,6 +534,41 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
+           <item row="7" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+            <widget class="QLabel" name="errorLogLabel">
+             <property name="text"><string>Error log</string></property>
+             <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+            </widget>
+           </item>
+           <item row="7" column="1">
+            <layout class="QVBoxLayout" name="errorLogLayout">
+             <property name="spacing"><number>4</number></property>
+             <item>
+              <layout class="QHBoxLayout" name="errorLogLine">
+               <item>
+                <widget class="QPushButton" name="errorLogButton">
+                 <property name="text"><string>Show error log</string></property>
+                 <property name="toolTip"><string>Open the text file. It can contain names of your files, so read it before you share it</string></property>
+                 <property name="minimumSize"><size><width>150</width><height>32</height></size></property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="errorLogGap">
+                 <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                 <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+                </spacer>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QLabel" name="errorLogHint">
+               <property name="text"><string/></property>
+               <property name="wordWrap"><bool>true</bool></property>
+               <property name="muted" stdset="0"><bool>true</bool></property>
+              </widget>
+             </item>
+            </layout>
+           </item>
           </layout>
          </item>
          <item>

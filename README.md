@@ -233,6 +233,9 @@ There are two other uses of the network:
   model's own file there. Only the number or fingerprint is sent. Like any website, Civitai sees your IP
   address, and here also which models you look up.
 
+If something goes wrong unexpectedly, Kexvyn writes the error to a text file on your computer (Settings, General, **Show
+error log**). It is never sent; you decide whether to add it to a problem you report.
+
 More in the [Privacy page](https://github.com/MadJokerAI/Kexvyn/wiki/Privacy) of the guide.
 
 ## License
@@ -324,6 +327,8 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/moving_logo.py`: reads the pictures of an animated logo
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder
+- `kexvyn/error_log.py`: writes unexpected errors to `.kexvyn-qt.errors.txt` in your home folder (Settings, General, Show
+  error log). Tests in `tests/test_error_log.py`
 - `packaging/check_user_data.py`: makes Gallery, Notes, Prompts and Projects folders with the last release and checks that this
   version opens them without changing anything (`build.py` runs it first)
 
