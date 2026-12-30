@@ -8,6 +8,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMenu
 
 from . import icons, theme
+from .gallery import NO_CATEGORY
 
 # what a row says (without its key, as in "Delete  Del") -> its icon in icons.py
 ICONS = {
@@ -58,7 +59,7 @@ def fill_places(menu, places, here, choose, new):
     """Move to category: a row for each place (category, subcategory, sub-subcategory), further in for each level. The one
     the item is in now (here) is grey. choose(place) is called with the one clicked, and new() for New category…"""
     for place in places:
-        names = [name for name in place if name]
+        names = [name for name in place if name] or [NO_CATEGORY]
         row = menu.addAction("      " * (len(names) - 1) + names[-1].replace("&", "&&"),  # a single & would underline a letter
                              lambda place=place: choose(place))
         row.setEnabled(place != here)

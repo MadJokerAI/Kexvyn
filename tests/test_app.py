@@ -5961,6 +5961,71 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.names_in_list(), [])
         self.assertTrue(all(Path(clip).is_file() for clip in clips))
 
+    def test_project_right_click_menu(self):
+        ui, bar, page = self.ui, self.window.projects, self.window.projects_page
+        self.merge_clips()
+        bar.set_root(self.dir / "Projects")
+        self.save_project("One")
+        bar.forget()
+        self.save_project("Two", copies=True)
+        self.click(ui.projectsPageButton)
+        cards = page.ui.projectsList
+
+        def project(name):
+            return next(p for p in projects.load_all(bar.chosen) if p.name == name)
+
+        def menu_of(name, *choose):
+            """Right-click this project. Gives the menu's rows; choose: a row to click, or a menu and then its row."""
+            rows = []
+            card = next(cards.item(i) for i in range(cards.count()) if cards.item(i).text().split("\n")[0] == name)
+
+            def answer(_page, menu):
+                rows.extend("-" if action.isSeparator() else action.text().split("\t")[0] for action in menu.actions())
+                for text in choose:
+                    action = next(a for a in menu.actions() if a.text().split("\t")[0].strip() == text)
+                    self.assertTrue(action.isEnabled(), text)
+                    menu = action.menu() or action.trigger()
+            with patch.object(type(page), "show_menu", answer):
+                cards.customContextMenuRequested.emit(cards.visualItemRect(card).center())
+            QTest.qWait(30)
+            return rows
+
+        def named(name):
+            return patch.object(category_list.QInputDialog, "getText", lambda *a, **k: (name, True))
+        # it is selected first. Save to Gallery needs a gallery folder, and Copy files into it a project with linked files
+        self.assertEqual(menu_of("One"), ["Open", "-", "Rename", "Duplicate", "Move to category", "-",
+                                          "Copy files into it…", "Show in folder", "-", "Delete project"])
+        self.assertEqual(page.current().name, "One")
+        self.assertNotIn("Copy files into it…", menu_of("Two"))
+        self.open_gallery()
+        self.click(ui.projectsPageButton)
+        self.assertIn("Save to Gallery", menu_of("One"))
+        # Move to category: a new one, one inside it, and back
+        with named("Travel"):
+            menu_of("One", "Move to category", "New category…")
+        self.assertEqual((project("One").place, list(page.categories)), (("Travel", "", ""), ["Travel"]))
+        self.assertTrue(page.change_categories(category_list.add_category, "Summer", "Travel"))
+        page.fill()
+        menu_of("Two", "Move to category", "Summer")
+        self.assertEqual(project("Two").place, ("Travel", "Summer", ""))
+        with named("travel"):  # already there, in another spelling
+            menu_of("Two", "Move to category", "New category…")
+        self.assertEqual((project("Two").place, list(page.categories)), (("Travel", "", ""), ["Travel"]))
+        with named(""):
+            menu_of("Two", "Move to category", "New category…")
+        menu_of("Two", "Move to category", "Uncategorized")
+        self.assertEqual(project("Two").place, ("", "", ""))
+        # the rest do what the buttons do
+        menu_of("Two", "Rename")
+        self.assertEqual(page.ui.projectNameEdit.selectedText(), "Two")
+        with patch.object(kexvyn_app.QMessageBox, "question", lambda *a: self.boxes.append(a[2])):
+            menu_of("One", "Delete project")
+        self.assertIn("Move the project “One”", self.boxes.pop())
+        # while files are copied, only what changes nothing is left
+        with patch.object(bar, "busy", True):
+            page.show_buttons()
+            self.assertEqual([row for row in menu_of("One") if row != "-"], ["Show in folder"])
+
     def test_project_categories_and_search(self):
         ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page
         self.merge_clips()

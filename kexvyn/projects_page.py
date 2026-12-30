@@ -8,10 +8,10 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import QListView, QListWidgetItem, QMessageBox
+from PySide6.QtGui import QCursor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import QListView, QListWidgetItem, QMenu, QMessageBox
 
-from . import category_list, dividers, gallery, highlight, projects, theme
+from . import category_list, dividers, gallery, highlight, menus, projects, theme
 from .card_row import CardRow
 from .category_list import CategoryList
 from .find import FindBar, TextFinder
@@ -95,6 +95,8 @@ class ProjectsPage(CategoryList, QObject):
         self.widths = ""  # where the divider was left, as Qt writes it down
         cards.itemDoubleClicked.connect(lambda _item: self.open())
         cards.currentItemChanged.connect(lambda *_: self.show_buttons())
+        cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        cards.customContextMenuRequested.connect(self.card_menu)
         ui.projectOpenButton.clicked.connect(self.open)
         ui.projectGalleryButton.clicked.connect(self.save_to_gallery)
         ui.projectNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
@@ -356,6 +358,39 @@ class ProjectsPage(CategoryList, QObject):
         """The selected project when something can be done with it now, or None. The keys come here too."""
         self.save_notes()  # a name still being typed counts
         return None if self.bar.busy else self.current()
+
+    # ----- the right-click menu
+    def card_menu(self, place):
+        """The menu of the project under the mouse. Its rows click the buttons that do the same, and a row is left out when
+        its button is grey."""
+        ui, card = self.ui, dividers.card_at(self.ui.projectsList, place)
+        if card is None:
+            return
+        ui.projectsList.setCurrentItem(card)
+        menu = QMenu(ui)
+
+        def add(text, button):
+            if button.isEnabled():
+                menu.addAction(text, button.click)
+        add("Open", ui.projectOpenButton)
+        add("Save to Gallery", ui.projectGalleryButton)
+        menu.addSeparator()
+        if self.chosen():  # not while files are copied
+            menu.addAction("Rename\tF2", self.rename)
+            add("Duplicate", ui.projectDuplicateButton)
+            self.move_menu(menu)
+        menu.addSeparator()
+        add("Copy files into it…", ui.projectCopiesButton)
+        add("Show in folder", ui.projectFolderButton)
+        menu.addSeparator()
+        if ui.projectDeleteButton.isEnabled():
+            menu.addAction("Delete project\tDel", ui.projectDeleteButton.click).setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
 
     # ----- what the buttons do
     def open(self):

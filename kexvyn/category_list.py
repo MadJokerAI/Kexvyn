@@ -18,6 +18,7 @@ calling set_up_categories() when it is made, and having
     save_now()           save what was typed
     listed()             every item; each has place, folder, name(), matches(words) and save()
     shown_item()         the one shown, or None
+    show_menu(menu)      open a right-click menu, for a page with move_menu() in one
     reread_items()       read the items and the categories from the disk again
     fill()               show the cards again, and the tree with fill_categories()
     say(text)            the line that says what happened
@@ -29,7 +30,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QItemSelectionModel, Qt, QTimer
 from PySide6.QtWidgets import QInputDialog, QMessageBox, QTreeWidgetItem
 
-from . import dividers, notes
+from . import dividers, menus, notes
 from .gallery import NO_CATEGORY, free_path, same
 from .widgets import TreeHold, over
 
@@ -347,6 +348,24 @@ class CategoryList:
         self.fill()
         if self.shown_item() is not item:  # it left this category: the next one is selected, to go on with
             dividers.select(cards, number)
+
+    def move_menu(self, menu):
+        """Move to category, as a menu inside this right-click menu: every place, in the order of the tree."""
+        def lines(names, *above):
+            for name, deeper in names.items():
+                yield full(*above, name)
+                yield from lines(deeper, *above, name)
+        item = self.shown_item()
+        menus.fill_places(menu.addMenu("Move to category"), [full(), *lines(self.categories)], self.there_now(item.place),
+                          self.move_item, self.move_to_new)
+
+    def move_to_new(self):
+        """New category… in that menu. The name of one that is there already is fine too: the item moves to it."""
+        name = self.ask_name("New category")
+        there = known(self.categories, name)
+        if name and (there or self.change_categories(add_category, name)):
+            self.fill()  # with the new category
+            self.move_item(full(there or name))
 
     def takes_card(self, row):
         """Whether the shown item can move to this line of the tree: not to All, or where it is already."""
