@@ -1,6 +1,7 @@
 """The storyboard window: one storyboard, opened from the Storyboard page (storyboards_page.py).
 
-Top left the selected scene's image, large, with all its images below it: a click chooses the one to use. On the right what
+Top left the selected scene's image, large, with all its images below it: a click chooses the one to use. Play shows the scenes
+one after another, each for its planned length. On the right what
 happens in the scene, its prompt, length and notes. At the bottom the scenes in order: drag a card to change it (SceneDrag).
 The layout is storyboard_window.ui.
 
@@ -125,6 +126,9 @@ class BoardWindow(QObject):
         self.picture = QPixmap()  # its chosen image, as large as it is
         self.save_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.save_timer.timeout.connect(self.save)
+        self.play_timer = QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)  # one scene's time
+        self.play_timer.timeout.connect(self.scene_played)
+        self.left = None  # paused: how many milliseconds of the scene are left
         for view, size in ((ui.sceneImagesList, CHOICE), (ui.scenesList, CARD)):
             view.setViewMode(QListView.ViewMode.IconMode)
             view.setFlow(QListView.Flow.LeftToRight)
@@ -142,6 +146,10 @@ class BoardWindow(QObject):
         ui.addImagesButton.clicked.connect(self.pick_images)
         ui.deleteSceneButton.clicked.connect(self.delete_scene)
         ui.undoSceneButton.clicked.connect(self.undo)
+        ui.playScenesButton.clicked.connect(self.play_or_pause)
+        ui.previousSceneButton.clicked.connect(lambda: self.step(-1))
+        ui.nextSceneButton.clicked.connect(lambda: self.step(1))
+        QShortcut(QKeySequence(Qt.Key.Key_Space), ui.scenesList, self.play_or_pause, context=Qt.ShortcutContext.WidgetShortcut)
         QShortcut(QKeySequence(Qt.Key.Key_Delete), ui.scenesList, self.delete_scene, context=Qt.ShortcutContext.WidgetShortcut)
         QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo,  # a text box keeps its own Undo
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -171,6 +179,7 @@ class BoardWindow(QObject):
     # ----- the scenes, along the bottom
     def fill_scenes(self, row=0):
         """Show every scene, with this one selected."""
+        self.pause()
         view = self.ui.scenesList
         scrolled = view.horizontalScrollBar().value()
         view.blockSignals(True)
@@ -322,9 +331,61 @@ class BoardWindow(QObject):
         for part in (*(box for box, _name in boxes), ui.sceneLengthSpin, ui.deleteSceneButton):
             part.setEnabled(scene is not None)
         self.fill_images()
+        self.left = None  # another scene: its whole length
+        if self.play_timer.isActive():  # its row was changed while playing: go on from here
+            self.start()
+        self.show_play()
+
+    # ----- Play
+    def play_or_pause(self):
+        """Show the scenes in order from the selected one, or from the first when the last one is selected."""
+        if self.play_timer.isActive():
+            self.pause()
+        elif self.scene is not None:
+            if self.left is None and self.ui.scenesList.currentRow() == len(self.board.scenes) - 1:
+                self.ui.scenesList.setCurrentRow(0)
+            self.start()
+
+    def start(self):
+        """Show the selected scene for its length, or for what was left of it when it was paused."""
+        self.play_timer.start(round(self.scene.seconds * 1000) if self.left is None else self.left)
+        self.left = None
+        self.show_play()
+
+    def pause(self):
+        """Also when something is changed: else the scene would change under what the user is typing."""
+        if self.play_timer.isActive():
+            self.left = self.play_timer.remainingTime()
+            self.play_timer.stop()
+            self.show_play()
+
+    def scene_played(self):
+        """Its time is up: the next one, or the end."""
+        row = self.ui.scenesList.currentRow() + 1
+        if row < len(self.board.scenes):
+            self.ui.scenesList.setCurrentRow(row)
+            self.start()
+        else:
+            self.show_play()
+
+    def step(self, by):
+        """Previous and Next."""
+        row = self.ui.scenesList.currentRow() + by
+        if 0 <= row < len(self.board.scenes):
+            self.ui.scenesList.setCurrentRow(row)
+
+    def show_play(self):
+        ui, row, number = self.ui, self.ui.scenesList.currentRow(), len(self.board.scenes)
+        ui.playScenesButton.setText("Pause" if self.play_timer.isActive() else "Play")
+        ui.playScenesButton.setEnabled(number > 0)
+        ui.previousSceneButton.setEnabled(row > 0)
+        ui.nextSceneButton.setEnabled(0 <= row < number - 1)
+        ui.scenePlaceLabel.setText(f"Scene {row + 1} of {number}" if row >= 0 else "")
 
     def length_changed(self, seconds):
         if self.scene is not None:
+            self.pause()
+            self.left = None  # Play gives it its new length
             self.scene.seconds = seconds
             self.write_scene(self.ui.scenesList.currentRow())
             self.changed()
@@ -401,12 +462,14 @@ class BoardWindow(QObject):
         self.changed()
 
     def pick_images(self):
+        self.pause()  # so they go into the scene that is shown now
         paths, _ = QFileDialog.getOpenFileNames(self.ui, "Add images to the scene", "", FILTER)
         if paths:
             self.add_images(paths)
 
     def add_images(self, paths):
         """Add images (picked or dropped) to the selected scene, or to a first one. Other files are skipped."""
+        self.pause()
         usable = [path for path in paths if is_image(path) and Path(path).is_file()]
         skipped, failed = len(paths) - len(usable), []
         if usable:
@@ -448,6 +511,7 @@ class BoardWindow(QObject):
 
     # ----- saving
     def changed(self):
+        self.pause()
         self.board.changed = time.time()
         self.save_timer.start()  # again with every key, so it saves in the first pause
 
@@ -472,6 +536,7 @@ class BoardWindow(QObject):
                 self.draw_view()
             return False
         if kind == QEvent.Type.Close:
+            self.pause()
             self.save_now()
             self.page.window_closed(self)
         elif kind in (QEvent.Type.DragEnter, QEvent.Type.Drop):

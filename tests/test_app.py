@@ -5257,6 +5257,70 @@ class AppTest(unittest.TestCase):
         self.click(own.undoSceneButton)
         self.assertEqual(len(board.scenes), 1)
 
+    def test_storyboard_plays(self):
+        page = self.window.storyboards
+        root = self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Beach", True)
+        board.scenes = [storyboards.Scene("A", seconds=0.3), storyboards.Scene("B", seconds=0.6), storyboards.Scene("C", seconds=0.3)]
+        board.save()
+        page.reload(board.folder)
+        page.open()
+        (board_window,) = page.windows.values()
+        own, view = board_window.ui, board_window.ui.scenesList
+        state = lambda: (view.currentRow(), own.playScenesButton.text(), own.scenePlaceLabel.text(),  # noqa: E731
+                         own.previousSceneButton.isEnabled(), own.nextSceneButton.isEnabled())
+        self.assertEqual(state(), (0, "Play", "Scene 1 of 3", False, True))
+        self.click(own.nextSceneButton)
+        self.assertEqual(state(), (1, "Play", "Scene 2 of 3", True, True))
+        self.click(own.nextSceneButton)
+        self.assertEqual(state(), (2, "Play", "Scene 3 of 3", True, False))
+
+        # from the last one Play starts at the first, each scene for its own time, and stays on the last
+        shown, start = [], time.monotonic()
+        view.currentRowChanged.connect(lambda row: shown.append((row, time.monotonic() - start)))
+        self.click(own.playScenesButton)
+        self.assertEqual(state()[:2], (0, "Pause"))
+        wait_for(lambda: own.playScenesButton.text() == "Play")
+        whole = time.monotonic() - start
+        self.assertEqual([row for row, _when in shown], [0, 1, 2])
+        for when, least in ((shown[1][1], 0.3), (shown[2][1], 0.9), (whole, 1.2)):
+            self.assertGreater(when, least - 0.02)
+        self.assertEqual(state(), (2, "Play", "Scene 3 of 3", True, False))
+
+        # paused with Space, and the rest of the scene's time after that
+        view.setCurrentRow(1)
+        view.setFocus()
+        QTest.keyClick(view, Qt.Key.Key_Space)
+        QTest.qWait(100)
+        QTest.keyClick(view, Qt.Key.Key_Space)
+        self.assertEqual(state()[:2], (1, "Play"))
+        self.assertTrue(0 < board_window.left < 560)
+        QTest.qWait(700)
+        self.assertEqual(view.currentRow(), 1)
+        self.click(own.playScenesButton)
+        self.assertLess(board_window.play_timer.interval(), 560)
+        self.click(own.previousSceneButton)  # it goes on playing from there, with that scene's whole time
+        self.assertEqual((state()[:2], board_window.play_timer.interval()), ((0, "Pause"), 300))
+
+        # typing, a new length and a new scene stop it, so nothing lands in the wrong scene
+        QTest.keyClicks(own.sceneNotesEdit, "x")
+        self.assertEqual(state()[:2], (0, "Play"))
+        self.click(own.playScenesButton)
+        own.sceneLengthSpin.setValue(0.7)
+        self.assertEqual((state()[:2], board_window.left), ((0, "Play"), None))
+        self.click(own.playScenesButton)
+        self.click(own.addSceneButton)
+        self.assertEqual(state(), (3, "Play", "Scene 4 of 4", True, False))
+        view.setCurrentRow(0)
+        self.click(own.playScenesButton)
+        self.click(own.deleteSceneButton)
+        self.assertEqual(state()[:3], (0, "Play", "Scene 1 of 3"))
+        for _scene in range(3):
+            self.click(own.deleteSceneButton)
+        self.assertEqual((state(), own.playScenesButton.isEnabled()), ((-1, "Play", "", False, False), False))
+
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does
         page = self.window.storyboards
