@@ -39,6 +39,11 @@ def seconds_text(seconds):
     return QLocale().toString(float(seconds), "g", 6) + " s"
 
 
+def played_text(milliseconds, seconds):
+    """How far it has come: "3 / 5 s". Whole seconds, as a clock counts."""
+    return f"{int(milliseconds // 1000)} / {seconds_text(seconds)}"
+
+
 def scene_name(number, scene):
     """What a menu calls it: "2. The fox walks"."""
     about = " ".join(scene.description.split())[:40] or "No description"
@@ -139,6 +144,8 @@ class BoardWindow(QObject):
         self.save_timer.timeout.connect(self.save)
         self.play_timer = QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)  # one scene's time
         self.play_timer.timeout.connect(self.scene_played)
+        self.clock = QTimer(self, interval=100)  # shows the seconds while it plays
+        self.clock.timeout.connect(self.show_time)
         self.left = None  # paused: how many milliseconds of the scene are left
         for view, size in ((ui.sceneImagesList, CHOICE), (ui.scenesList, CARD)):
             view.setViewMode(QListView.ViewMode.IconMode)
@@ -151,6 +158,8 @@ class BoardWindow(QObject):
             box.setTabChangesFocus(True)
             box.textChanged.connect(self.typed)
         ui.sceneLengthSpin.valueChanged.connect(self.length_changed)
+        self.length_box = ui.sceneLengthSpin.lineEdit()
+        self.length_box.installEventFilter(self)  # a click selects the whole number
         ui.scenesList.currentRowChanged.connect(lambda _row: self.show_scene())
         ui.sceneImagesList.currentRowChanged.connect(self.choose)
         ui.addSceneButton.clicked.connect(self.add_scene)
@@ -654,11 +663,29 @@ class BoardWindow(QObject):
         ui.previousSceneButton.setEnabled(row > 0)
         ui.nextSceneButton.setEnabled(0 <= row < number - 1)
         ui.scenePlaceLabel.setText(f"Scene {row + 1} of {number}" if row >= 0 else "")
+        if self.play_timer.isActive():
+            self.clock.start()
+        else:
+            self.clock.stop()
+        self.show_time()
+
+    def show_time(self):
+        """The seconds of the scene and of the whole story: while it plays, and where it was paused."""
+        left = self.play_timer.remainingTime() if self.play_timer.isActive() else self.left
+        if left is None or self.scene is None:
+            self.ui.playTimeLabel.setText("")
+            return
+        scenes, row = self.board.scenes, self.ui.scenesList.currentRow()
+        here = max(0, self.scene.seconds * 1000 - left)
+        before = sum(scene.seconds for scene in scenes[:row]) * 1000
+        self.ui.playTimeLabel.setText(f"{played_text(here, self.scene.seconds)}  ·  "
+                                      f"Story {played_text(before + here, self.board.seconds())}")
 
     def length_changed(self, seconds):
         if self.scene is not None:
             self.pause()
             self.left = None  # Play gives it its new length
+            self.show_time()
             self.scene.seconds = seconds
             self.write_scene(self.ui.scenesList.currentRow())
             self.changed()
@@ -845,6 +872,10 @@ class BoardWindow(QObject):
         if watched is self.ui.sceneView:
             if kind == QEvent.Type.Resize:
                 self.draw_view()
+            return False
+        if watched is self.length_box:
+            if kind == QEvent.Type.MouseButtonRelease and not self.length_box.hasSelectedText():  # not after dragging over a part
+                QTimer.singleShot(0, self.ui.sceneLengthSpin.selectAll)  # when the box is done with the click
             return False
         if watched is self.images_area:
             return kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton

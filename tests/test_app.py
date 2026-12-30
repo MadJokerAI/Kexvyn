@@ -5305,12 +5305,41 @@ class AppTest(unittest.TestCase):
         self.click(own.previousSceneButton)  # it goes on playing from there, with that scene's whole time
         self.assertEqual((state()[:2], board_window.play_timer.interval()), ((0, "Pause"), 300))
 
+        # the seconds of the scene and of the story: while it plays and when paused, not when it is stopped
+        time_text = own.playTimeLabel.text
+        self.click(own.playScenesButton)
+        self.assertIn("Story 0 / ", time_text())
+        view.setCurrentRow(1)  # another scene while it is paused
+        self.assertEqual(time_text(), "")
+        texts = storyboard_window.seconds_text
+        board_window.board.scenes[0].seconds = 1.2
+        self.click(own.playScenesButton)
+        self.assertEqual(time_text(), f"0 / {texts(0.6)}  ·  Story 1 / {texts(2.1)}")
+        view.setCurrentRow(0)
+        wait_for(lambda: time_text() == f"1 / {texts(1.2)}  ·  Story 1 / {texts(2.1)}")
+        wait_for(lambda: own.playScenesButton.text() == "Play")
+        self.assertEqual((view.currentRow(), time_text()), (2, ""))
+        board_window.board.scenes[0].seconds = 0.3
+        view.setCurrentRow(0)
+        self.click(own.playScenesButton)
+
+        # a click in Length selects the number, so 5 gives 5 seconds; also with the box in use already
+        spin, line = own.sceneLengthSpin, own.sceneLengthSpin.lineEdit()
+        view.setCurrentRow(1)
+        for key, seconds in (("5", 5.0), ("7", 7.0)):
+            QTest.mouseClick(line, Qt.MouseButton.LeftButton)
+            QTest.qWait(20)
+            QTest.keyClicks(line, key)
+            self.assertEqual((spin.value(), board_window.scene.seconds), (seconds, seconds))
+        view.setCurrentRow(0)
+        self.click(own.playScenesButton)
+
         # typing, a new length and a new scene stop it, so nothing lands in the wrong scene
         QTest.keyClicks(own.sceneNotesEdit, "x")
         self.assertEqual(state()[:2], (0, "Play"))
         self.click(own.playScenesButton)
         own.sceneLengthSpin.setValue(0.7)
-        self.assertEqual((state()[:2], board_window.left), ((0, "Play"), None))
+        self.assertEqual((state()[:2], board_window.left, time_text()), ((0, "Play"), None, ""))
         self.click(own.playScenesButton)
         self.click(own.addSceneButton)
         self.assertEqual(state(), (3, "Play", "Scene 4 of 4", True, False))
