@@ -51,13 +51,19 @@ class CivitaiTest(unittest.TestCase):
         self.asked = asked = []
 
         class Handler(BaseHTTPRequestHandler):
+            # the connection stays open, as with Civitai. When a server closes it after each answer, Qt now and then sends
+            # a question a second time by itself, and the count of what was asked is wrong
+            protocol_version = "HTTP/1.1"
+
             def do_GET(self):
                 asked.append((self.path, dict(self.headers)))
                 status, answer = ANSWERS[self.path.strip("/")]
                 self.send_response(status)
                 self.send_header("Set-Cookie", "who=you")
+                body = json.dumps(answer).encode()
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(json.dumps(answer).encode())
+                self.wfile.write(body)
 
             def log_message(self, *_):
                 pass

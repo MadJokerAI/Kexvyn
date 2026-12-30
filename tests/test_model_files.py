@@ -100,6 +100,9 @@ class ModelFilesTest(unittest.TestCase):
             for name in "abc":
                 self.assertEqual(models.fingerprint(f"{name}.safetensors"), ("", model_files.HINT_READING))
             old = models.thread
+            self.assertLess(time.monotonic() - begun, 0.5)
+            wait_for(lambda: looks)  # the thread is looking now. Stopped sooner, it wouldn't look at all
+            begun = time.monotonic()
             models.shut_down()
             self.assertLess(time.monotonic() - begun, 0.5)
             answers.set()
