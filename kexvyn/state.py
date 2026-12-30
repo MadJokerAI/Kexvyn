@@ -1,7 +1,7 @@
 """Remembers settings between sessions in a small JSON file.
 
-Each time Kexvyn starts with a good file, that file is copied to a backup beside it (.bak). When the file is damaged,
-by a disk error say, the backup is used: the settings as they were when Kexvyn was started the last time. The backup is
+Each time Kexvyn has started with a good file, those settings are written to a backup beside it (.bak). When the file is
+damaged, by a disk error say, or has values that Kexvyn can't use, the backup is used: the settings as they were when Kexvyn was started the last time. The backup is
 not written while Kexvyn runs, so whatever damages the file then can't reach both.
 """
 import json
@@ -25,28 +25,36 @@ def read(path):
     return data if isinstance(data, dict) else None
 
 
-def load(path):
-    """(the saved settings, what to tell the user when they were damaged). Without a file it is a first start: the
-    backup is left alone then, so deleting the file still is a way to begin again."""
+def choices(path):
+    """The settings to start with, the best first: the file, its backup, and none (the first settings). Kexvyn takes the
+    next ones when it can't use these. Each comes with what to tell the user, "" when nothing is wrong.
+    Without a file it is a first start: the backup is left alone then, so deleting the file still is a way to begin again."""
     path = Path(path)
     if not path.exists():
-        return {}, ""
-    backup, damaged = Path(f"{path}.bak"), path.with_suffix(".damaged.json")
+        yield {}, ""
+        return
     data = read(path)
     if data is not None:
-        if data:
-            copy(path, backup)
-        return data, ""
-    copy(path, damaged)  # soon a new file takes its place. Someone may still get something out of this one
+        yield data, ""
+    # the file is damaged, or has values in it that Kexvyn can't use
+    copy(path, path.with_suffix(".damaged.json"))  # soon a new file takes its place. Someone may still get something out of this one
+    backup = backup_of(path)
     data = read(backup)
-    if data is None:
-        said = "Kexvyn's settings file was damaged, and there is no backup of it yet. So Kexvyn starts with its first settings."
-    else:
+    if data is not None:
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(backup.stat().st_mtime))
-        said = (f"Kexvyn's settings file was damaged, so its backup from {when} is used. "
-                "What you changed in the settings after that is gone.")
+        yield data, told(f"Kexvyn's settings file was damaged, so its backup from {when} is used. "
+                         "What you changed in the settings after that is gone.")
+    yield {}, told("Kexvyn's settings file was damaged, and there is no backup that can be used. "
+                   "So Kexvyn starts with its first settings.")
+
+
+def told(said):
     log.write(said)
-    return data or {}, f"{said}\n\nYour Gallery, notes, prompts and projects are not in that file: nothing in them has changed."
+    return f"{said}\n\nYour Gallery, notes, prompts and projects are not in that file: nothing in them has changed."
+
+
+def backup_of(path):
+    return Path(f"{path}.bak")
 
 
 def copy(path, to):

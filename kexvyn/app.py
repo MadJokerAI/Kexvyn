@@ -9,6 +9,8 @@ import re
 import sys
 import shutil
 import tempfile
+import traceback
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -891,8 +893,20 @@ class MainWindow(QObject):
                             max(length.minimum(), min(length.maximum(), data["music_length"])))
 
     def restore_state(self):
+        """Start with the saved settings. If they can't be used, start with their backup, and else with the first settings."""
+        for data, self.settings_damaged in state.choices(self.state_file):
+            try:
+                self.use_settings(deepcopy(data))  # a copy, as what is used here may get changed
+                break
+            except Exception:  # a value of the wrong kind can go wrong anywhere
+                error_log.write(traceback.format_exc())
+        else:
+            raise RuntimeError("Kexvyn can't start, not even with its first settings.")
+        if data and not self.settings_damaged:
+            state.save(state.backup_of(self.state_file), data)  # only now is it known that they are good
+
+    def use_settings(self, data):
         """The Video page's settings are at the top of the file, the Image page's under "images"."""
-        data, self.settings_damaged = state.load(self.state_file)
         sliders, checks = self.shared()
         for name, slider in sliders.items():
             if type(data.get(name)) is int:

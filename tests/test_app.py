@@ -1291,6 +1291,35 @@ class AppTest(unittest.TestCase):
         self.open_window()  # to begin again, some delete the file
         self.assertEqual(self.window.settings_damaged, "")
 
+    def test_settings_that_cannot_be_used_come_back_from_the_backup(self):
+        """The file can be read, but a value in it is of a kind that stops the start."""
+        backup, size = Path(f"{self.state_file}.bak"), self.ui.sizeSlider
+        size.setValue(33)
+        self.restart()
+        kept, log = backup.read_text(encoding="utf-8"), []
+        self.enterContext(patch.object(kexvyn_app.error_log, "write", log.append))
+        for wrong in ({"last_page": {"x": 1}}, {"last_page": [None]}, {"share_thumbnail_kind": {"x": 1}}):
+            with self.subTest(wrong):
+                self.window.shut_down()
+                self.ui.close()
+                bad = json.dumps(json.loads(kept) | {"size": 44} | wrong)
+                self.state_file.write_text(bad, encoding="utf-8")
+                self.open_window()
+                self.assertEqual(self.ui.sizeSlider.value(), 33)
+                self.assertIn("its backup from", self.window.settings_damaged)
+                self.assertEqual(backup.read_text(encoding="utf-8"), kept)  # the bad file didn't take its place
+                self.assertEqual(self.state_file.with_suffix(".damaged.json").read_text(encoding="utf-8"), bad)
+                self.assertTrue(any("Traceback" in text for text in log))
+        # the backup can't be used either: the first settings
+        self.window.shut_down()
+        self.ui.close()
+        backup.write_text(bad, encoding="utf-8")
+        self.state_file.write_text(bad, encoding="utf-8")
+        self.open_window()
+        self.assertIn("no backup that can be used", self.window.settings_damaged)
+        self.restart()  # and the next time all is well
+        self.assertEqual(self.window.settings_damaged, "")
+
     def test_damaged_settings_fall_back_to_defaults(self):
         defaults = self.window.settings()
         for text in ("{", "[]", "", '{"size": "big", "volume": null, "position": 4, "use_logo": 1, "quality": [], "end": [2, "x"], "area": [0, 0, NaN, 1], "move": 3, "text_color": "red", "caption": 5, "text_font": "No such font", "text_position": [1], "finish": {},'
