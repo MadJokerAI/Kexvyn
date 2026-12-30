@@ -16,9 +16,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHe
 from . import civitai, comfy, comfy_server, dividers, gallery, highlight, menus, notes, prompts, theme
 from .add_window import CategoryWindow
 from .card_row import CardRow
-from .category_list import CARD_DRAG, KINDS, NONE, PLACE_ROLE, CategoryList, full, inside  # noqa: F401
+from .category_list import CARD_DRAG, PLACE_ROLE, CategoryList, full, inside  # noqa: F401
 from .find import FindBar, TextFinder
-from .gallery import NO_CATEGORY, TRASH_NAME, is_image, is_video, same, trash_file, untrash_file
+from .gallery import NO_CATEGORY, TRASH_NAME, is_image, is_video, trash_file, untrash_file
 from .gallery_page import FILTER, show_in_folder
 from .notes_page import SAVE_PAUSE, when
 from .projects_page import card_picture
@@ -105,9 +105,7 @@ class PromptsPage(CategoryList, QObject):
                                ui.renamePromptCategoryButton, ui.deletePromptCategoryButton)
         for check in (ui.promptImagesCheck, ui.promptVideosCheck, ui.promptAllFilesCheck):
             check.clicked.connect(lambda _on, check=check: self.kind_clicked(check))
-        ui.promptCategoryCombo.activated.connect(self.category_picked)
-        ui.promptSubcategoryCombo.activated.connect(self.subcategory_picked)
-        ui.promptSubsubcategoryCombo.activated.connect(self.subsubcategory_picked)
+        ui.promptMoveButton.clicked.connect(self.move_prompt)
         self.search_bar.changed.connect(self.find_changed)
         self.search_bar.stepped.connect(self.step_search)
         ui.promptsFindAllButton.toggled.connect(lambda _on: self.find_changed())
@@ -387,11 +385,8 @@ class PromptsPage(CategoryList, QObject):
         place = self.ask_category(paths)
         if place is None:
             return
-        names = [name for name in place if name]
-        for level, name in enumerate(names):
-            above = names[:level]
-            if name not in inside(self.categories, *above) and not self.change_categories(prompts.add_category, name, *above):
-                return
+        if not self.make_categories(place):
+            return
         self.last_place = place
         self.changed.emit()
         made, failed, texts = {}, [], False  # made: (positive, negative), or the file when it has none -> its prompt
@@ -501,35 +496,28 @@ class PromptsPage(CategoryList, QObject):
         self.prompts = prompts.load_all(self.chosen)
         self.categories = prompts.categories(self.chosen, self.prompts)
 
-    def fill_categories(self):
-        """The tree, and the category box under the title."""
-        super().fill_categories()
-        self.ui.promptCategoryCombo.clear()
-        self.ui.promptCategoryCombo.addItems([NO_CATEGORY, *self.categories, "New category…"])
-
-    def category_picked(self, index):
-        """A category was picked for the shown prompt, in the box under its title."""
-        self.picked(index, self.ui.promptCategoryCombo)
-
-    def subcategory_picked(self, index):
-        """The same for the box beside it, with the subcategories of the prompt's category."""
-        if self.prompt:
-            self.picked(index, self.ui.promptSubcategoryCombo, *self.there_now(self.prompt.place)[:1])
-
-    def subsubcategory_picked(self, index):
-        """And for the last box, with those inside the prompt's subcategory."""
-        if self.prompt:
-            self.picked(index, self.ui.promptSubsubcategoryCombo, *self.there_now(self.prompt.place)[:2])
-
-    def picked(self, index, combo, *above):
-        """The box has a line for none, one for each name inside the ones above, and New… as the last."""
-        last = index == combo.count() - 1
-        name = self.new_category(*above) if last else [*inside(self.categories, *above)][index - 1] if index else ""
+    def move_prompt(self):
+        """The button beside the title: another category for the shown prompt, in the same window as + Prompt has."""
         prompt = self.prompt
-        if prompt is None or last and not name or same(name, prompt.place[len(above)]):
-            self.show_prompt()  # nothing new: the box shows what it was again
+        if prompt is None:
             return
-        self.move_item(full(*above, name), follow=True)
+        before = self.there_now(prompt.place)
+        place = self.ask_move(prompt, before)
+        if place is None or place == before or not self.make_categories(place):
+            return
+        self.fill()  # with the new categories, if any
+        self.move_item(place, follow=True)
+
+    def ask_move(self, prompt, place):
+        """The (category, subcategory, sub-subcategory) picked for this prompt, or None when Cancel was picked."""
+        files = [path for path in map(prompt.path, prompt.files) if path.is_file()]
+        return CategoryWindow(files, over(self.ui), self.categories, place, "Move prompt").ask()
+
+    def make_categories(self, place):
+        """Make those of these names that aren't there yet. False when that failed."""
+        names = [name for name in place if name]
+        return all(name in inside(self.categories, *names[:level])
+                   or self.change_categories(prompts.add_category, name, *names[:level]) for level, name in enumerate(names))
 
     def eventFilter(self, _watched, event):
         return self.card_over_tree(event)
@@ -551,15 +539,10 @@ class PromptsPage(CategoryList, QObject):
                 box.setPlainText(text)
         for box in self.boxes:
             box.blockSignals(False)
-        ui.promptCategoryCombo.setEnabled(prompt is not None)
-        place = self.there_now(prompt.place) if prompt else full()
-        ui.promptCategoryCombo.setCurrentIndex([*self.categories].index(place[0]) + 1 if place[0] else 0)
-        for level, combo in ((1, ui.promptSubcategoryCombo), (2, ui.promptSubsubcategoryCombo)):
-            names = [*inside(self.categories, *place[:level])] if place[level - 1] else []
-            combo.clear()
-            combo.addItems([NONE[level], *names, f"New {KINDS[level]}…"])
-            combo.setCurrentIndex(names.index(place[level]) + 1 if place[level] else 0)
-            combo.setEnabled(bool(place[level - 1]))
+        ui.promptMoveButton.setEnabled(prompt is not None)
+        place = " › ".join(filter(None, self.there_now(prompt.place))) if prompt else ""
+        ui.promptMoveButton.setToolTip(f"Category: {place or NO_CATEGORY}. Click to move this prompt" if prompt else
+                                       "Category: move this prompt")
         self.fill_settings()
         self.fill_files()
         self.mark_search()

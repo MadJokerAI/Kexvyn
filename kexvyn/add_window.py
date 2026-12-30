@@ -1,7 +1,7 @@
 """The small windows of + Note and + Prompt (viewer, Feed and Gallery), and + To item (Feed): where should the file go?
 
 They show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
-CategoryWindow: the category of the new prompt, on three levels. ItemWindow: an item of the gallery. They only ask; the rest is
+CategoryWindow: the category of a new prompt, or of one to move, on three levels. ItemWindow: an item of the gallery. They only ask; the rest is
 done by notes_page.py, prompts_page.py and feed_page.py, and only when Save is chosen.
 """
 import tempfile
@@ -37,14 +37,14 @@ class AddWindow(QDialog):
         self.setWindowTitle(title)
         self.setStyleSheet(STYLE)
         theme.restyle(self)  # the colours above are the dark ones
-        first = Path(paths[0])
+        first = Path(paths[0]) if paths else None  # a prompt to move may have no files: then only the question is there
         self.picture = QLabel(self)
         self.picture.setObjectName("addPicture")
         self.picture.setFixedSize(PICTURE)
         self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
         more = f"\nand {len(paths) - 1} more" if len(paths) > 1 else ""
         name = QLabel(self)
-        name.setText(name.fontMetrics().elidedText(first.name, Qt.TextElideMode.ElideMiddle, PICTURE.width()) + more)
+        name.setText(name.fontMetrics().elidedText(first.name if first else "", Qt.TextElideMode.ElideMiddle, PICTURE.width()) + more)
         name.setToolTip("\n".join(Path(path).name for path in paths[:20]))
         name.setProperty("muted", True)
         self.cancel_button = QPushButton("Cancel", self)
@@ -67,7 +67,11 @@ class AddWindow(QDialog):
         self.right.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(14)
-        top.addLayout(left)
+        if first:
+            top.addLayout(left)
+        else:
+            self.picture.hide()
+            name.hide()
         top.addLayout(self.right, 1)
         bottom = QHBoxLayout()
         bottom.addStretch(1)
@@ -83,7 +87,7 @@ class AddWindow(QDialog):
             """In the background: finding a frame in a clip takes a moment."""
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
                 made = Path(folder) / "small.jpg"
-                return QImage(str(made)) if notes.make_thumb(first, made) else QImage()
+                return QImage(str(made)) if first and notes.make_thumb(first, made) else QImage()
         self.task = Task(small_picture, self)
         self.task.done.connect(self.show_picture)
         self.task.start()
@@ -158,8 +162,8 @@ class CategoryWindow(AddWindow):
     """names: the categories, as category_list.categories() gives them; suggested: the place chosen at first. The answer: a
     place (category, subcategory, sub-subcategory). They can be new names, or "" for none."""
 
-    def __init__(self, paths, parent, names, suggested=("", "", "")):
-        super().__init__(paths, parent, "Save as a prompt")
+    def __init__(self, paths, parent, names, suggested=("", "", ""), title="Save as a prompt"):
+        super().__init__(paths, parent, title)
         self.resize(480, 350)
         self.names = names
         self.choice, self.sub_choice, self.third_choice = self.choices = [

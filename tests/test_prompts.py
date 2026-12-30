@@ -721,7 +721,7 @@ class PromptsTest(unittest.TestCase):
         self.pick(3)
         self.assertEqual(self.categories()[3], "Åland (0)")  # an empty one is remembered
         self.assertEqual((self.cards(), self.ui.promptsEmptyLabel.text()), ([], "No prompts in this category"))
-        self.assertFalse(self.ui.promptCategoryCombo.isEnabled())
+        self.assertFalse(self.ui.promptMoveButton.isEnabled())
         self.click(self.ui.newPromptButton)  # made here, so it goes here
         self.assertEqual((self.page.prompt.category, self.categories()[3]), ("Åland", "Åland (1)"))
         # renamed: its prompts follow, with typing that isn't saved yet, and their dates stay
@@ -761,25 +761,53 @@ class PromptsTest(unittest.TestCase):
                 self.assertEqual((self.root / "categories-damaged.json").read_text("utf-8"), text)
                 self.assertEqual(json.loads(listed.read_text("utf-8")), {"categories": ["Places", "New"], "subcategories": {}})
 
+    def move(self, place):
+        """Click the move button and pick this place, or None for Cancel. Returns the place the window started with."""
+        started = []
+
+        def ask(_page, _prompt, now):
+            started.append(now)
+            return place
+        with patch.object(prompts_page.PromptsPage, "ask_move", ask):
+            self.click(self.ui.promptMoveButton)
+        return started[0]
+
     def test_pick_the_category_of_a_prompt(self):
         self.three()
-        combo = self.ui.promptCategoryCombo
-
-        def choose(text):
-            combo.setCurrentIndex(combo.findText(text))
-            combo.activated.emit(combo.currentIndex())
-        self.assertEqual((self.page.prompt.title, combo.currentText()), ("Cat", "Uncategorized"))
-        choose("Places")
-        self.assertEqual((prompts.load(self.page.prompt.folder).category, combo.currentText()), ("Places", "Places"))
+        button = self.ui.promptMoveButton
+        self.assertEqual((self.page.prompt.title, button.toolTip()), ("Cat", "Category: Uncategorized. Click to move this prompt"))
+        self.assertEqual(self.move(("Places", "", "")), ("", "", ""))
+        self.assertEqual((prompts.load(self.page.prompt.folder).category, button.toolTip()),
+                         ("Places", "Category: Places. Click to move this prompt"))
         self.pick(2)
-        with self.name("Pets"):
-            choose("New category…")
-        self.assertEqual((self.page.prompt.title, self.page.view, self.cards()), ("Cat", ("Pets", "", ""), ["Cat"]))  # goes along
-        with self.name(""):
-            choose("New category…")  # cancelled
-        self.assertEqual((combo.currentText(), self.page.prompt.category), ("Pets", "Pets"))
-        choose("Uncategorized")
+        self.page.boxes[1].setPlainText("typed just now")
+        self.assertEqual(self.move(("Pets", "Big", "Tigers")), ("Places", "", ""))  # new ones on every level
+        self.assertEqual((self.page.prompt.title, self.page.view, self.cards()), ("Cat", ("Pets", "Big", "Tigers"), ["Cat"]))
+        kept = prompts.load(self.page.prompt.folder)
+        self.assertEqual((kept.place, kept.text), (("Pets", "Big", "Tigers"), "typed just now"))
+        self.assertEqual(self.move(None), ("Pets", "Big", "Tigers"))  # cancelled
+        self.assertEqual(self.page.prompt.place, ("Pets", "Big", "Tigers"))
+        self.move(("", "", ""))
         self.assertEqual((self.page.prompt.category, self.page.view), ("", ("", "", "")))
+        self.assertEqual(self.messages, [])
+
+    def test_the_window_to_move_a_prompt(self):
+        """With a picture of the prompt, or only the question when it has no files."""
+        self.three()
+        seen = []
+
+        def fake_exec(window):
+            window.show()
+            seen.append((window.windowTitle(), window.picture.isVisible(), window.choice.currentText()))
+            window.choice.setCurrentText("Places")
+            window.save_button.click()
+            return window.result()
+        with patch.object(add_window.CategoryWindow, "exec", fake_exec):
+            self.click(self.ui.promptMoveButton)
+            self.assertEqual(self.page.prompt.category, "Places")
+            self.page.prompt.add_file(self.picture())
+            self.click(self.ui.promptMoveButton)
+        self.assertEqual(seen, [("Move prompt", False, "Uncategorized"), ("Move prompt", True, "Places")])
 
     def drag(self, row, kind=QEvent.Type.Drop):
         """The selected card is let go on that line of the categories. True when the line takes it."""
@@ -878,36 +906,31 @@ class PromptsTest(unittest.TestCase):
 
     def test_move_a_prompt_to_a_subcategory(self):
         self.with_subs()
-        combo, sub_combo = self.ui.promptCategoryCombo, self.ui.promptSubcategoryCombo
-
-        def choose(box, text):
-            box.setCurrentIndex(box.findText(text))
-            box.activated.emit(box.currentIndex())
         self.pick(1)
-        self.assertEqual((self.page.prompt.title, sub_combo.isEnabled()), ("Cat", False))  # no category, no subcategory
+        self.assertEqual(self.page.prompt.title, "Cat")
         self.assertTrue(self.drag(3))  # onto Sea
         self.assertEqual(self.placed()["Cat"], ("Places", "Sea"))
         self.pick(3)
-        self.assertEqual((self.page.prompt.title, sub_combo.currentText()), ("Cat", "Sea"))
+        self.assertEqual((self.page.prompt.title, self.ui.promptMoveButton.toolTip()),
+                         ("Cat", "Category: Places › Sea. Click to move this prompt"))
         self.assertFalse(self.drag(3))  # it is there already
-        choose(combo, "Places")  # picked again: it keeps its subcategory
+        self.move(("Places", "Sea", ""))  # picked again: nothing changes
         self.assertEqual(self.placed()["Cat"], ("Places", "Sea"))
-        choose(sub_combo, "Town")
+        self.move(("Places", "Town", ""))
         self.assertEqual((self.placed()["Cat"], self.page.view, self.page.prompt.title),
                          (("Places", "Town"), ("Places", "Town", ""), "Cat"))  # goes along
         self.pick(2)
-        with self.name("Hills"):
-            choose(sub_combo, "New subcategory…")
+        self.move(("Places", "Hills", ""))  # a new one
         self.assertEqual((self.placed()["Cat"], self.page.view), (("Places", "Hills"), ("Places", "", "")))
         self.assertTrue(self.drag(2))  # onto the category itself: out of the subcategory
         self.assertEqual(self.placed()["Cat"], ("Places", ""))
-        choose(sub_combo, "Sea")
+        self.move(("Places", "Sea", ""))
         self.page.search_bar.open()
         self.ui.promptsFindEdit.setText("sea")
         self.assertEqual(self.cards(), ["Cat", "Harbour"])
         self.page.search_bar.close()
-        choose(combo, "Uncategorized")
-        self.assertEqual((self.placed()["Cat"], sub_combo.isEnabled()), (("", ""), False))
+        self.move(("", "", ""))
+        self.assertEqual(self.placed()["Cat"], ("", ""))
         self.assertEqual(self.messages, [])
 
     def test_three_levels(self):
@@ -922,24 +945,16 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual((self.page.view, ui.newPromptSubcategoryButton.isEnabled()), (("Places", "Sea", "Waves"), False))
         self.click(ui.newPromptButton)  # made here, so it goes here
         self.assertEqual(prompts.load(self.page.prompt.folder).place, ("Places", "Sea", "Waves"))
-        self.assertEqual(ui.promptSubsubcategoryCombo.currentText(), "Waves")
+        self.assertIn("Places › Sea › Waves", ui.promptMoveButton.toolTip())
         self.assertEqual(json.loads((self.root / "categories.json").read_text("utf-8"))["subsubcategories"],
                          {"Places": {"Sea": ["Waves"]}})
         self.pick(3)
         self.assertEqual(len(self.cards()), 2)  # a subcategory shows those inside it too
-        # the third box
+        # moved on the third level
         ui.promptsList.setCurrentRow(self.cards().index("Harbour"))
-        box = ui.promptSubsubcategoryCombo
-        self.assertEqual([box.itemText(i) for i in range(box.count())],
-                         ["No sub-subcategory", "Waves", "New sub-subcategory…"])
-
-        def choose(combo, text):
-            combo.setCurrentIndex(combo.findText(text))
-            combo.activated.emit(combo.currentIndex())
-        choose(box, "Waves")
+        self.move(("Places", "Sea", "Waves"))
         self.assertEqual(prompts.load(self.root / "0001").place, ("Places", "Sea", "Waves"))
-        with self.name("Beach"):
-            choose(box, "New sub-subcategory…")
+        self.move(("Places", "Sea", "Beach"))
         self.assertEqual(prompts.load(self.root / "0001").place, ("Places", "Sea", "Beach"))
         # renaming the one above keeps it, and a fold is kept
         self.pick(3)
