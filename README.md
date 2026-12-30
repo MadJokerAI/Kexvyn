@@ -44,6 +44,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
   (edit the clips on a timeline and join them into one video)
 - Put clips on a timeline, drag them into order, and choose a transition for each cut: Cut, Fade, Fade to black,
   Fade to white, Slide, Wipe, Seamless cut and many more
+- **Lossless picture** joins clips with plain cuts without compressing the picture again, when the clips allow it
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
 - **Preview with transitions** makes a small, quick version of the merged video and plays it in a window
 - **Play all** plays the ticked clips at once, one after another with plain cuts; drag the ▶ handle on the line across the clips, click it to play
