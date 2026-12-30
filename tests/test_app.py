@@ -1240,7 +1240,7 @@ class AppTest(unittest.TestCase):
 
     def test_settings_are_saved_without_closing(self):
         self.ui.sizeSlider.setValue(44)
-        wait_for(lambda: kexvyn_app.state.load(self.state_file).get("size") == 44, 5)
+        wait_for(lambda: (kexvyn_app.state.read(self.state_file) or {}).get("size") == 44, 5)
 
     def test_missing_logo_comes_back_when_the_file_does(self):
         self.add_logo()
@@ -1253,6 +1253,43 @@ class AppTest(unittest.TestCase):
         away.rename(self.logo)
         self.restart()
         self.assertEqual(self.ui.logoLabel.text(), self.logo.name)
+
+    def test_damaged_settings_come_back_from_the_backup(self):
+        backup, size = Path(f"{self.state_file}.bak"), self.ui.sizeSlider
+        size.setValue(33)
+        self.restart()
+        self.assertEqual((self.ui.sizeSlider.value(), self.window.settings_damaged), (33, ""))
+        kept = backup.read_text(encoding="utf-8")
+        self.assertEqual(json.loads(kept)["size"], 33)
+        self.ui.sizeSlider.setValue(44)
+        self.window.save_state()
+        self.assertEqual(backup.read_text(encoding="utf-8"), kept)  # only at a start
+        for damaged in (b"", b"\0" * 500, self.state_file.read_bytes()[:200], b"[1, 2]", b"\xff\xfe{"):
+            self.window.shut_down()
+            self.ui.close()
+            self.state_file.write_bytes(damaged)
+            self.open_window()
+            self.assertEqual(self.ui.sizeSlider.value(), 33, damaged[:9])
+            self.assertIn("its backup from", self.window.settings_damaged)
+            self.assertEqual(self.state_file.with_suffix(".damaged.json").read_bytes(), damaged)
+            self.assertEqual(backup.read_text(encoding="utf-8"), kept)
+        self.restart()  # the next time all is well
+        self.assertEqual((self.ui.sizeSlider.value(), self.window.settings_damaged), (33, ""))
+        # both damaged, and no file: Kexvyn still starts
+        self.window.shut_down()
+        self.ui.close()
+        backup.write_text("{", encoding="utf-8")
+        self.state_file.write_text("{", encoding="utf-8")
+        self.open_window()
+        self.assertNotEqual(self.ui.sizeSlider.value(), 33)
+        self.assertIn("no backup", self.window.settings_damaged)
+        self.restart()
+        self.window.shut_down()
+        self.ui.close()
+        self.state_file.unlink()
+        self.assertTrue(backup.exists())
+        self.open_window()  # to begin again, some delete the file
+        self.assertEqual(self.window.settings_damaged, "")
 
     def test_damaged_settings_fall_back_to_defaults(self):
         defaults = self.window.settings()

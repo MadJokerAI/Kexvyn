@@ -12,13 +12,13 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRegularExpression, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPixmap, QRegularExpressionValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVideoSink
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
-from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, sound_line, state, theme, thumbnail, video, websites
+from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, settings_file, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -248,6 +248,7 @@ class MainWindow(QObject):
         super().__init__()
         self.ui = ui = load_ui("main_window.ui")
         self.state_file = state_file
+        self.imported = None  # settings from another computer: they are saved instead of these when Kexvyn closes
         self.save_timer = QTimer(self, singleShot=True, interval=500)  # one write after a slider drag, not hundreds
         self.save_timer.timeout.connect(self.save_state)
         ui.setWindowTitle(f"Kexvyn {__version__}")
@@ -781,6 +782,9 @@ class MainWindow(QObject):
 
     def save_state(self):
         self.save_timer.stop()
+        if self.imported is not None:
+            state.save(self.state_file, self.imported)
+            return
         here = self.page_state()
         pages = {page: here if page_of(self.mode) == page else self.page_data.get(page) for page in ("video", "image")}
         data = dict(pages["video"] or {})
@@ -888,7 +892,7 @@ class MainWindow(QObject):
 
     def restore_state(self):
         """The Video page's settings are at the top of the file, the Image page's under "images"."""
-        data = state.load(self.state_file)
+        data, self.settings_damaged = state.load(self.state_file)
         sliders, checks = self.shared()
         for name, slider in sliders.items():
             if type(data.get(name)) is int:
@@ -1274,6 +1278,67 @@ class MainWindow(QObject):
             self.save_timer.start()
         self.show_folders()  # cancelled: the earlier choice is shown again
 
+    # ----- the settings, to another computer (settings_file.py)
+    SETTINGS_FILTER = f"Kexvyn settings (*{settings_file.ENDING})"
+
+    def export_settings(self):
+        dialog = self.settings_dialog
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        path, _ = QFileDialog.getSaveFileName(dialog, "Export settings", str(Path(documents) / f"Kexvyn settings{settings_file.ENDING}"),
+                                              self.SETTINGS_FILTER)
+        if not path:
+            return
+        path = path if path.lower().endswith(settings_file.ENDING) else path + settings_file.ENDING
+        self.save_state()  # as they are now
+        data = state.read(self.state_file)
+        try:
+            if not data:
+                raise OSError("Kexvyn's settings could not be read.")
+            missing = settings_file.export(data, path)
+        except OSError as exc:
+            QMessageBox.warning(dialog, "Export settings", f"The settings could not be exported.\n\n{exc}")
+            return
+        text = f"Saved as {Path(path).name}.\n\nOn the other computer, choose Import settings… in the same place."
+        if missing:
+            text += "\n\nThese logos could not be found, so they are not in it:\n" + "\n".join(missing[:10])
+        QMessageBox.information(dialog, "Export settings", text)
+
+    def import_settings(self):
+        dialog = self.settings_dialog
+        path, _ = QFileDialog.getOpenFileName(dialog, "Import settings", "", self.SETTINGS_FILTER)
+        if not path:
+            return
+        try:
+            data, logos = settings_file.read(path)
+        except settings_file.NotSettings:
+            QMessageBox.warning(dialog, "Import settings", f"{Path(path).name} is not a settings file from Kexvyn, or it is damaged.")
+            return
+        self.save_state()
+        here = state.read(self.state_file) or {}
+        data, missing = settings_file.fit(data, here)
+        text = ("Use these settings instead of the ones Kexvyn has now?\n\nKexvyn then closes. Start it again, and it has "
+                "the new settings. Nothing in your Gallery, notes, projects, prompts or audio is changed.")
+        if missing:
+            text += ("\n\nThese folders are not on this computer, so what you have chosen here stays:\n" + "\n".join(missing[:10])
+                     + (f"\nand {len(missing) - 10} more" if len(missing) > 10 else ""))
+        box = QMessageBox(QMessageBox.Icon.Question, "Import settings", text, QMessageBox.StandardButton.Cancel, dialog)
+        use = box.addButton("Import and close", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is not use:
+            return
+        file = Path(self.state_file)
+        try:
+            shutil.copyfile(file, file.with_suffix(".before-import.json"))
+            data = settings_file.put_logos(data, logos, file.with_suffix(".logos"))
+        except OSError as exc:
+            QMessageBox.warning(dialog, "Import settings", f"The settings could not be imported.\n\n{exc}")
+            return
+        self.imported = data
+        dialog.hide()
+        if not self.ui.close():  # Cancel, because of unsaved changes in a project or a picture
+            self.imported = None
+            self.save_state()
+
     def pick_volume_start(self, which):
         self.pick_viewer_volume(self.settings_dialog.volumeFixedSlider.value() if which == "fixed" else None)
 
@@ -1383,6 +1448,8 @@ class MainWindow(QObject):
                                   (dialog.mergeWhereCombo, self.pick_merge_where)):
                 # activated: picked by the user, not when it is only shown
                 combo.activated.connect(lambda _row, c=combo, p=picked: p(c.currentData()))
+            dialog.exportSettingsButton.clicked.connect(self.export_settings)
+            dialog.importSettingsButton.clicked.connect(self.import_settings)
             dialog.errorLogButton.clicked.connect(
                 lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(error_log.file))))
             dialog.checkUpdatesButton.clicked.connect(lambda: self.updater.check())
@@ -4982,6 +5049,8 @@ def main():
             else:
                 window.ui.show()
                 window.open_start_page()
+                if window.settings_damaged:
+                    QTimer.singleShot(0, lambda: QMessageBox.warning(window.ui, "Kexvyn", window.settings_damaged))
                 if first or window.folders_unasked:
                     QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
         if sys.platform == "darwin" and not file:

@@ -76,6 +76,8 @@ class ErrorLog:
         self.hooks[1](args)
 
     def write(self, text):
+        if self.file is None:  # not started, as in the tests
+            return
         text = without_home(text.strip())
         with self.lock:
             if text in self.seen or len(self.seen) >= MOST:
