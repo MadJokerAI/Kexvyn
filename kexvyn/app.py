@@ -1073,10 +1073,13 @@ class MainWindow(QObject):
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
                        self.audio_page.ui, self.storyboards.ui,
+                       *(window.ui for window in self.storyboards.windows.values()),
                        *self.generator.dialogs(),
                        *filter(None, (self.settings_dialog, self.about_dialog, self.quality_dialog)))
         for viewer in self.feed.viewers:
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
+        for window in self.storyboards.windows.values():
+            window.redraw()
         self.prompts.comfy.show_state()
         self.generator.redraw()
         self.draw_frames()  # also the Feed's placeholder squares take the new colours
@@ -2478,6 +2481,7 @@ class MainWindow(QObject):
             if not self.projects.may_close() or not all(viewer.close() for viewer in list(self.feed.viewers)):
                 event.ignore()  # Cancel, because of unsaved changes
                 return True
+            self.storyboards.close_windows()
         if watched is self.left_panel:
             if event.type() == QEvent.Type.Resize:
                 self.fit_clip_list()

@@ -20,6 +20,7 @@ from .find import FindBar
 from .gallery import NO_CATEGORY, TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
+from .storyboard_window import BoardWindow
 from .widgets import FloatingMessage, load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the storyboard's folder, as text
@@ -55,6 +56,8 @@ class StoryboardsPage(CategoryList, QObject):
         self.noted = None  # the one whose name and notes are in the boxes
         self.typed = False  # something in the notes is not saved yet
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
+        self.windows = {}  # the open storyboard windows: folder as text -> its window (storyboard_window.py)
+        self.window_place = ""  # the size and place the last one had
         self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
         self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.notes_timer.timeout.connect(self.save_notes)
@@ -83,6 +86,8 @@ class StoryboardsPage(CategoryList, QObject):
         ui.storyboardsSplitter.splitterMoved.connect(lambda *_: self.changed.emit())
         self.widths = ""  # where the divider was left, as Qt writes it down
         cards.currentItemChanged.connect(lambda *_: self.show_details())
+        cards.itemDoubleClicked.connect(lambda _card: self.open())
+        ui.storyboardOpenButton.clicked.connect(self.open)
         ui.storyboardScenesList.setIconSize(SCENE_PICTURE)
         ui.newStoryboardButton.clicked.connect(self.new_storyboard)
         ui.storyboardNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
@@ -92,7 +97,7 @@ class StoryboardsPage(CategoryList, QObject):
         for key, action in ((QKeySequence.StandardKey.New, self.new_storyboard),
                             (QKeySequence.StandardKey.Undo, self.undo_delete)):  # a text box keeps its own Undo
             QShortcut(key, ui, action, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        for key, action in ((Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
+        for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
             QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
         self.message = FloatingMessage(ui.storyboardsMessage, ui.storyboardsStatusLabel, ui.storyboardsCard)
         self.fill()
@@ -144,7 +149,8 @@ class StoryboardsPage(CategoryList, QObject):
         splitter = self.ui.storyboardsSplitter
         if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
             self.widths = splitter.saveState().toBase64().toStdString()
-        return {"storyboards_folder": self.chosen, "storyboards_split": self.widths} | self.row.save()
+        return {"storyboards_folder": self.chosen, "storyboards_split": self.widths,
+                "storyboard_window": self.window_place} | self.row.save()
 
     def restore(self, data):
         self.row.restore(data)
@@ -154,6 +160,8 @@ class StoryboardsPage(CategoryList, QObject):
             self.ui.storyboardsSplitter.restoreState(QByteArray.fromBase64(split.encode()))
         if isinstance(data.get("storyboards_folder"), str):
             self.chosen = data["storyboards_folder"]
+        if isinstance(data.get("storyboard_window"), str):
+            self.window_place = data["storyboard_window"]
 
     # ----- the cards
     def say(self, text, undo=False):
@@ -254,7 +262,7 @@ class StoryboardsPage(CategoryList, QObject):
             box.blockSignals(True)  # filling it in isn't typing
             box.setPlainText(text)
             box.blockSignals(False)
-        for part in (ui.storyboardNameEdit, box, ui.storyboardFolderButton, ui.storyboardDeleteButton):
+        for part in (ui.storyboardNameEdit, box, ui.storyboardOpenButton, ui.storyboardFolderButton, ui.storyboardDeleteButton):
             part.setEnabled(board is not None)
         highlight.boxes(self.words.split(), box)  # what is searched for
 
@@ -297,18 +305,50 @@ class StoryboardsPage(CategoryList, QObject):
         if self.write(board) and self.card_of(board):
             self.name_card(self.card_of(board), board)
 
-    def write(self, board):
-        """Save it. False, and said why, when that fails."""
+    def write(self, board, window=None):
+        """Save it. False, and said why, when that fails. window: the one to say it over, or else Kexvyn's own."""
         try:
             board.save()
             return True
         except OSError as exc:
-            QMessageBox.warning(over(self.ui), "Storyboard", f"It could not be saved:\n{board.folder}\n\n{exc}")
+            QMessageBox.warning(window or over(self.ui), "Storyboard", f"It could not be saved:\n{board.folder}\n\n{exc}")
             return False
 
     def shut_down(self):
         """The program is closing: keep what was typed in the last moment."""
         self.save_notes()
+        self.close_windows()
+
+    # ----- the storyboard windows
+    def open(self):
+        """The selected storyboard in a window of its own, or the one that has it already."""
+        self.save_notes()
+        board = self.current()
+        if board is None:
+            return
+        window = self.windows.get(str(board.folder))
+        if window is None:
+            window = self.windows[str(board.folder)] = BoardWindow(self, board, self.window_place)
+        window.show()
+
+    def window_closed(self, window):
+        """Its last changes are saved."""
+        self.window_place = window.place()
+        self.windows.pop(str(window.board.folder), None)
+        window.ui.deleteLater()
+        window.deleteLater()
+        self.changed.emit()
+
+    def close_windows(self):
+        for window in list(self.windows.values()):
+            window.ui.close()
+
+    def refresh(self, board):
+        """Its window saved a change: show it on the card and on the right."""
+        if self.card_of(board):
+            self.draw_card(self.card_of(board), board)
+        if board is self.noted:
+            self.show_scenes(board)
 
     # ----- what the buttons do
     def new_storyboard(self):
@@ -359,6 +399,8 @@ class StoryboardsPage(CategoryList, QObject):
                 board.title, board.changed = before
             if self.card_of(board):  # only its card: the list stays as it is
                 self.name_card(self.card_of(board), board)
+            if str(board.folder) in self.windows:
+                self.windows[str(board.folder)].show_title()
         box.setText(board.title)
 
     def show_folder(self):
@@ -377,6 +419,8 @@ class StoryboardsPage(CategoryList, QObject):
             "Your own images are not touched."
         if QMessageBox.question(self.ui, "Delete storyboard", question) != QMessageBox.StandardButton.Yes:
             return
+        if str(board.folder) in self.windows:
+            self.windows[str(board.folder)].ui.close()  # it saves first
         try:
             if bin_there:
                 self.deleted.append((trash_file(board.folder), str(board.folder), name))
@@ -427,7 +471,12 @@ class StoryboardsPage(CategoryList, QObject):
         super().search(text)
 
     def reread_items(self):
-        self.boards = storyboards.load_all(self.chosen) if self.chosen else []
+        """Read them from the disk. One that is open in a window stays the same Storyboard, with what was just typed in it."""
+        for window in self.windows.values():
+            window.save_now()
+        found = storyboards.load_all(self.chosen) if self.chosen else []
+        self.boards = [self.windows[str(board.folder)].board if str(board.folder) in self.windows else board
+                       for board in found]
         self.categories = category_list.categories(self.chosen, self.boards) if self.chosen else {}
 
     def eventFilter(self, _watched, event):

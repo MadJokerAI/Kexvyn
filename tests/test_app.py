@@ -12,6 +12,7 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -48,7 +49,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
                                QWidget)
 
-from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboards_page
+from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboard_window, storyboards_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -5024,6 +5025,132 @@ class AppTest(unittest.TestCase):
             self.click(dialog.storyboardsFolderChange)
         self.assertEqual(page.chosen, str(sounds / "Storyboards"))  # a folder of their own, beside the sounds
         self.assertEqual(len(storyboards.load_all(root)), 2)  # nothing was moved
+
+    def test_storyboard_window(self):
+        ui, window, page = self.ui, self.window, self.window.storyboards
+        root, mine = self.dir / "boards å", self.picture("fox å.png")
+        page.set_root(root)
+        self.click(ui.storyboardsPageButton)
+        for name, copies in (("Linked", False), ("Beach", True)):
+            with patch.object(page, "ask_new", lambda name=name, copies=copies: (name, ("", "", ""), copies)):
+                self.click(page.ui.newStoryboardButton)
+        self.click(page.ui.storyboardOpenButton)
+        (board_window,) = page.windows.values()
+        own = board_window.ui
+        self.assertTrue(own.isVisible() and own.windowTitle().startswith("Beach"))
+        self.assertFalse(own.sceneDescriptionEdit.isEnabled() or own.copySceneImageButton.isEnabled())
+        self.click(page.ui.storyboardOpenButton)  # the same window, not a second one
+        self.assertEqual(list(page.windows.values()), [board_window])
+        saved = lambda: next(b for b in storyboards.load_all(root) if b.name() == "Beach")  # noqa: E731
+
+        # images dropped on it with no scene yet start the first one; other files are skipped
+        text = self.dir / "list.txt"
+        text.write_text("no image")
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path)) for path in (self.logo, mine, text)])
+        for kind in (QDragEnterEvent, QDropEvent):
+            place = QPoint(50, 50) if kind is QDragEnterEvent else QPointF(50, 50)
+            event = kind(place, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(own, event)
+            self.assertTrue(event.isAccepted())
+        wait_for(lambda: self.boxes)
+        self.assertIn("1 file skipped", self.boxes.pop())
+        self.assertEqual((saved().files, len(saved().scenes)), ([self.logo.name, "fox å.png"], 1))  # saved at once
+        self.assertEqual((own.sceneImagesList.count(), own.sceneImagesList.currentRow()), (2, 0))
+        seen = lambda: own.sceneView.pixmap().toImage().pixelColor(5, 5).name()  # noqa: E731
+        self.assertEqual(seen(), "#ff0000")
+        own.sceneImagesList.setCurrentRow(1)  # the other one is used instead
+        self.assertEqual((seen(), board_window.scene.chosen), ("#336699", 1))
+
+        window.pick_theme("Light")
+        self.assertIn(theme.LIGHT["#13151a"], own.styleSheet())
+        self.assertEqual(own.sceneImagesList.currentRow(), 1)
+        window.pick_theme("Dark")
+
+        # what is typed, on the card at once and on the disk after a pause
+        QTest.keyClicks(own.sceneDescriptionEdit, "Waves roll in")
+        QTest.keyClicks(own.scenePromptEdit, "sea at sunrise")
+        QTest.keyClicks(own.sceneNotesEdit, "slow")
+        own.sceneLengthSpin.setValue(7.5)
+        self.assertEqual(own.scenesList.item(0).text(), f"Scene 1 · {storyboard_window.seconds_text(7.5)}\nWaves roll in\n2 images")
+        wait_for(lambda: saved().scenes[0].notes == "slow" and saved().scenes[0].seconds == 7.5)
+        scene = saved().scenes[0]
+        self.assertEqual((scene.description, scene.prompt, scene.chosen), ("Waves roll in", "sea at sunrise", 1))
+        self.assertIn("1 scene · 0:07", page.ui.storyboardsList.currentItem().text())  # and on the page
+        self.assertEqual(page.ui.storyboardScenesList.item(0).text(), "1. Waves roll in")
+        self.click(own.copyScenePromptButton)
+        self.assertEqual(self.copied.pop(), "sea at sunrise")
+        pasted = []
+        with patch.object(widgets.QGuiApplication, "clipboard", lambda: SimpleNamespace(setImage=pasted.append)):
+            self.click(own.copySceneImageButton)
+        self.assertEqual(pasted[0].pixelColor(5, 5).name(), "#336699")
+
+        # a second scene has boxes of its own
+        self.click(own.addSceneButton)
+        self.assertEqual((own.scenesList.currentRow(), own.sceneDescriptionEdit.toPlainText()), (1, ""))
+        self.assertEqual((own.sceneLengthSpin.value(), own.boardTotalLabel.text()), (5.0, "2 scenes · 0:12"))
+        self.assertFalse(own.copyScenePromptButton.isEnabled() or own.copySceneImageButton.isEnabled())
+        QTest.keyClicks(own.sceneDescriptionEdit, "The fox")
+        own.scenesList.setCurrentRow(0)
+        self.assertEqual(own.sceneDescriptionEdit.toPlainText(), "Waves roll in")
+
+        # the page and the window don't undo each other's work, also while something typed isn't saved yet
+        QTest.keyClicks(own.sceneDescriptionEdit, "Big ")
+        page.rename()
+        page.ui.storyboardNameEdit.setText("Sea")
+        QTest.keyClick(page.ui.storyboardNameEdit, Qt.Key.Key_Return)
+        self.assertTrue(own.windowTitle().startswith("Sea"))
+        QTest.keyClicks(own.sceneDescriptionEdit, "Slow ")
+        page.move_item(("Trips", "", ""))
+        page.reload()
+        self.assertIs(page.current(), board_window.board)
+        found = next(b for b in storyboards.load_all(root) if b.name() == "Sea")
+        self.assertEqual((found.category, [scene.description for scene in found.scenes]),
+                         ("Trips", ["Big Slow Waves roll in", "The fox"]))
+
+        # linked images: nothing is copied, and one that is gone is still shown small
+        linked = next(b for b in page.boards if b.name() == "Linked")
+        page.reload(linked.folder)
+        linked = page.current()  # read again from the disk
+        page.open()
+        second = page.windows[str(linked.folder)]
+        with patch.object(kexvyn_app.QFileDialog, "getOpenFileNames", lambda *a: ([str(mine)], "")):
+            self.click(second.ui.addImagesButton)
+        self.assertEqual((linked.files, linked.scenes[0].pictures[0].file), ([], str(mine.resolve())))
+        self.assertTrue(second.ui.imageGoneLabel.isHidden())
+        mine.unlink()
+        second.show_scene()
+        self.assertIn("was moved or deleted", second.ui.imageGoneLabel.text())
+        self.assertFalse(second.picture.isNull())
+
+        # images added a few at a time lie beside each other, and so do many scenes
+        for _round in range(3):
+            board_window.add_images([str(self.logo)] * 4)
+            QTest.qWait(20)
+        for _scene in range(8):
+            self.click(own.addSceneButton)
+        for view, scene in ((own.scenesList, 0), (own.sceneImagesList, 0)):
+            own.scenesList.setCurrentRow(scene)
+            QTest.qWait(20)
+            places = [view.visualItemRect(view.item(row)) for row in range(view.count())]
+            self.assertGreaterEqual(len(places), 10)
+            for place, following in zip(places, places[1:]):
+                self.assertGreater(following.left(), place.right())
+                self.assertGreater(place.width(), view.iconSize().width())
+
+        # Delete closes its window; Kexvyn closes the other one, which saves what was typed last
+        with patch.object(storyboards_page.QMessageBox, "question",
+                          lambda *a: storyboards_page.QMessageBox.StandardButton.Yes):
+            page.delete()
+        self.assertEqual(list(page.windows.values()), [board_window])
+        QTest.keyClicks(own.sceneDescriptionEdit, "Very ")
+        own.resize(1000, 700)
+        ui.close()
+        self.assertEqual(page.windows, {})
+        self.assertIn("Very ", storyboards.load_all(root)[0].scenes[0].description)
+        self.restart()
+        self.assertEqual(self.window.storyboards.window_place, page.window_place)
+        self.assertTrue(page.window_place)
 
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does

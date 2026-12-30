@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>StoryboardWindow</class>
+ <widget class="QWidget" name="storyboardWindow">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>1200</width><height>820</height></rect></property>
+  <property name="minimumSize"><size><width>860</width><height>640</height></size></property>
+  <property name="styleSheet">
+   <string notr="true">QWidget#storyboardWindow { background: #13151a; }
+QFrame#sceneViewCard, QFrame#sceneDetailsCard, QFrame#scenesCard { background: #1d2027; border-radius: 14px; }
+QLabel#sceneView { background: #0d0f12; border-radius: 8px; color: #8b93a3; }
+QLabel#sceneTitleLabel { font-size: 15px; font-weight: bold; }
+QPlainTextEdit { padding: 6px 8px; }
+QDoubleSpinBox { background: #2a2e37; color: #e8eaf0; border: 1px solid #2a2e37; border-radius: 8px; padding: 4px 8px; }
+QDoubleSpinBox:focus { border: 1px solid #3b82f6; }
+QDoubleSpinBox:disabled { color: #6b7280; }
+QListWidget#sceneImagesList, QListWidget#scenesList { outline: none; }
+QListWidget#sceneImagesList::item { padding: 4px; border-radius: 6px; }
+QListWidget#sceneImagesList::item:selected { background: transparent; }
+QListWidget#scenesList::item { padding: 7px; border: 2px solid transparent; border-radius: 10px; }
+QListWidget#scenesList::item:selected { background: #2a2e37; border: 2px solid #3b82f6; color: #e8eaf0; }</string>
+  </property>
+  <layout class="QVBoxLayout" name="storyboardWindowLayout" stretch="0,1,0">
+   <property name="spacing"><number>8</number></property><property name="leftMargin"><number>8</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>8</number></property><property name="bottomMargin"><number>8</number></property>
+   <item><layout class="QHBoxLayout" name="boardTopRow"><property name="spacing"><number>8</number></property>
+    <item><widget class="QPushButton" name="addSceneButton"><property name="text"><string>+ Scene</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="toolTip"><string>Add a scene at the end</string></property><property name="primary" stdset="0"><bool>true</bool></property></widget></item>
+    <item><widget class="QPushButton" name="addImagesButton"><property name="text"><string>+ Images</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="toolTip"><string>Add images to the selected scene, to choose from. You can also drop them on this window</string></property></widget></item>
+    <item><spacer name="boardTopSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>10</height></size></property></spacer></item>
+    <item><widget class="QLabel" name="boardTotalLabel"><property name="text"><string></string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+   </layout></item>
+   <item><layout class="QHBoxLayout" name="boardMiddleRow" stretch="1,0"><property name="spacing"><number>8</number></property>
+    <item><widget class="QFrame" name="sceneViewCard"><layout class="QVBoxLayout" name="sceneViewLayout" stretch="1,0,0"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>12</number></property><property name="topMargin"><number>12</number></property><property name="rightMargin"><number>12</number></property><property name="bottomMargin"><number>12</number></property>
+     <item><widget class="QLabel" name="sceneView"><property name="text"><string></string></property><property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Ignored"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property><property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+     <item><widget class="QLabel" name="imageGoneLabel"><property name="text"><string></string></property><property name="wordWrap"><bool>true</bool></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+     <item><widget class="QListWidget" name="sceneImagesList"><property name="minimumSize"><size><width>0</width><height>96</height></size></property><property name="maximumSize"><size><width>16777215</width><height>96</height></size></property><property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property></widget></item>
+    </layout></widget></item>
+    <item><widget class="QFrame" name="sceneDetailsCard"><property name="minimumSize"><size><width>330</width><height>0</height></size></property><property name="maximumSize"><size><width>330</width><height>16777215</height></size></property><layout class="QVBoxLayout" name="sceneDetailsLayout"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+     <item><widget class="QLabel" name="sceneTitleLabel"><property name="text"><string>No scene selected</string></property></widget></item>
+     <item><widget class="QLabel" name="sceneDescriptionLabel"><property name="text"><string>Description</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+     <item><widget class="QPlainTextEdit" name="sceneDescriptionEdit"><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>2</verstretch></sizepolicy></property><property name="minimumSize"><size><width>0</width><height>54</height></size></property><property name="placeholderText"><string>What happens in this scene</string></property></widget></item>
+     <item><widget class="QLabel" name="scenePromptLabel"><property name="text"><string>Prompt</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+     <item><widget class="QPlainTextEdit" name="scenePromptEdit"><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>3</verstretch></sizepolicy></property><property name="minimumSize"><size><width>0</width><height>54</height></size></property><property name="placeholderText"><string>The prompt to make the clip with</string></property></widget></item>
+     <item><layout class="QHBoxLayout" name="sceneCopyRow"><property name="spacing"><number>8</number></property>
+      <item><widget class="QPushButton" name="copyScenePromptButton"><property name="text"><string>Copy prompt</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="toolTip"><string>Copy the prompt, to paste in the program that makes the clip</string></property></widget></item>
+      <item><widget class="QPushButton" name="copySceneImageButton"><property name="text"><string>Copy image</string></property><property name="minimumSize"><size><width>0</width><height>32</height></size></property><property name="toolTip"><string>Copy the chosen image, to paste in another program</string></property></widget></item>
+     </layout></item>
+     <item><layout class="QHBoxLayout" name="sceneLengthRow"><property name="spacing"><number>8</number></property>
+      <item><widget class="QLabel" name="sceneLengthLabel"><property name="text"><string>Length</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item><widget class="QDoubleSpinBox" name="sceneLengthSpin"><property name="minimumSize"><size><width>90</width><height>32</height></size></property><property name="buttonSymbols"><enum>QAbstractSpinBox::ButtonSymbols::NoButtons</enum></property><property name="toolTip"><string>How long this scene is planned to be. Type it, or use the mouse wheel or the up and down keys</string></property><property name="suffix"><string> s</string></property><property name="decimals"><number>1</number></property><property name="minimum"><double>0.5</double></property><property name="maximum"><double>3600</double></property><property name="singleStep"><double>0.5</double></property></widget></item>
+      <item><spacer name="sceneLengthSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>10</height></size></property></spacer></item>
+     </layout></item>
+     <item><widget class="QLabel" name="sceneNotesLabel"><property name="text"><string>Notes</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+     <item><widget class="QPlainTextEdit" name="sceneNotesEdit"><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>2</verstretch></sizepolicy></property><property name="minimumSize"><size><width>0</width><height>54</height></size></property><property name="placeholderText"><string>Notes about this scene</string></property></widget></item>
+    </layout></widget></item>
+   </layout></item>
+   <item><widget class="QFrame" name="scenesCard"><layout class="QVBoxLayout" name="scenesLayout"><property name="leftMargin"><number>8</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>8</number></property><property name="bottomMargin"><number>8</number></property>
+     <item><widget class="QListWidget" name="scenesList"><property name="minimumSize"><size><width>0</width><height>190</height></size></property><property name="maximumSize"><size><width>16777215</width><height>190</height></size></property><property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property></widget></item>
+   </layout></widget></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

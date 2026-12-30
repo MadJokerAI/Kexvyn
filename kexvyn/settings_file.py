@@ -19,7 +19,7 @@ from . import __version__
 
 ENDING = ".kexvyn"
 LARGEST = 200 << 20  # bytes of one file in it. More is no settings file of ours
-THIS_COMPUTER = ("window", "viewer_place", "gpu", "ask_folders")  # about its screen, graphics card and first start
+THIS_COMPUTER = ("window", "viewer_place", "storyboard_window", "gpu", "ask_folders")  # about its screen, graphics card and first start
 # the settings that are a folder -> what the user knows it as
 FOLDERS = {"gallery": "Gallery", "notes_folder": "Notes", "projects_folder": "Projects", "prompts_folder": "Prompts",
            "storyboards_folder": "Storyboards",
