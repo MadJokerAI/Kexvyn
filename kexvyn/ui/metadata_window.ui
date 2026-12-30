@@ -122,16 +122,6 @@
       </spacer>
      </item>
      <item>
-      <widget class="QLabel" name="metadataSourceLabel">
-       <property name="text">
-        <string>Read with ExifTool</string>
-       </property>
-       <property name="muted" stdset="0">
-        <bool>true</bool>
-       </property>
-      </widget>
-     </item>
-     <item>
       <widget class="QPushButton" name="metadataSearchButton">
        <property name="text">
         <string/>
@@ -345,6 +335,16 @@
      <property name="bottomMargin">
       <number>0</number>
      </property>
+     <item>
+      <widget class="QLabel" name="metadataSourceLabel">
+       <property name="text">
+        <string>Read with ExifTool</string>
+       </property>
+       <property name="muted" stdset="0">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
      <item>
       <spacer name="spacer6">
        <property name="orientation">
