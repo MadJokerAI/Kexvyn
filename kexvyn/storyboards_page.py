@@ -1,0 +1,434 @@
+"""The Storyboard page: the categories, the storyboards as cards, and the details of the selected one: its name, its
+scenes in order, and notes.
+
+How storyboards are kept is in storyboards.py. As on the Audio page, typing is saved after a short pause.
+"""
+import shutil
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QObject, QSize, QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QFileDialog, QListView, QListWidgetItem, QMessageBox
+
+from . import category_list, dividers, gallery, highlight, storyboards
+from .add_window import StoryboardWindow
+from .audio_page import length_text
+from .card_row import CardRow
+from .category_list import CategoryList
+from .find import FindBar
+from .gallery import NO_CATEGORY, TRASH_NAME, trash_file, untrash_file
+from .gallery_page import show_in_folder
+from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
+from .widgets import FloatingMessage, load_ui, over
+
+FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the storyboard's folder, as text
+SCENE_PICTURE = QSize(80, 45)  # in the list of scenes on the right
+
+
+def scenes_text(board):
+    number = len(board.scenes)
+    return f"{number} scene{'' if number == 1 else 's'}"
+
+
+def kind_text(board):
+    return "own copies" if board.copies else "linked files"
+
+
+def card_tip(board):
+    tip = f"{board.name()}\n" + ("It has copies of its images, so your own can be moved or deleted" if board.copies else
+                                 "It uses your own images where they are")
+    text = board.text.strip()
+    return tip + (f"\n\n{text[:TIP_NOTES]}{'…' if len(text) > TIP_NOTES else ''}" if text else "")
+
+
+class StoryboardsPage(CategoryList, QObject):
+    NOUN, TITLE, CARDS = "storyboard", "Storyboard", "storyboardsList"
+
+    changed = Signal()  # something worth remembering: the folder, the size of the cards
+
+    def __init__(self, parent_ui):
+        super().__init__(parent_ui)
+        self.ui = ui = load_ui("storyboards_page.ui", parent_ui)
+        self.chosen = ""  # the storyboards' folder; "" until the user has chosen one
+        self.boards = []  # every storyboard in it, the most recently changed first
+        self.noted = None  # the one whose name and notes are in the boxes
+        self.typed = False  # something in the notes is not saved yet
+        self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
+        self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
+        self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
+        self.notes_timer.timeout.connect(self.save_notes)
+        ui.storyboardNotesEdit.textChanged.connect(self.notes_typed)
+        for box in (ui.storyboardNotesEdit, ui.storyboardNameEdit):
+            box.setAcceptDrops(False)  # a dropped file would be put in as text
+        cards = ui.storyboardsList
+        cards.setViewMode(QListView.ViewMode.IconMode)
+        cards.setResizeMode(QListView.ResizeMode.Adjust)
+        cards.setMovement(QListView.Movement.Static)
+        cards.setWordWrap(False)
+        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
+        # Sort, the sizes and the spacing. + Storyboard is in the same row
+        self.row = CardRow(ui, "storyboards", cards, ui.storyboardsCard, SIZES, 16 / 9, (ui.newStoryboardButton,))
+        self.row.ordered.connect(self.fill)
+        self.row.redraw.connect(self.draw_cards)
+        self.row.changed.connect(self.changed)
+        self.set_up_categories(ui.storyboardCategoriesTree, ui.newStoryboardCategoryButton,
+                               ui.newStoryboardSubcategoryButton, ui.renameStoryboardCategoryButton,
+                               ui.deleteStoryboardCategoryButton)
+        self.find = FindBar(ui, "storyboard", self)  # the search row, as in the Gallery
+        self.find.changed.connect(self.search)
+        self.find.stepped.connect(lambda direction: dividers.step(cards, direction))
+        ui.storyboardsSplitter.setStretchFactor(0, 0)  # a wider window leaves the categories' width alone
+        ui.storyboardsSplitter.setStretchFactor(1, 1)
+        ui.storyboardsSplitter.splitterMoved.connect(lambda *_: self.changed.emit())
+        self.widths = ""  # where the divider was left, as Qt writes it down
+        cards.currentItemChanged.connect(lambda *_: self.show_details())
+        ui.storyboardScenesList.setIconSize(SCENE_PICTURE)
+        ui.newStoryboardButton.clicked.connect(self.new_storyboard)
+        ui.storyboardNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
+        ui.storyboardFolderButton.clicked.connect(self.show_folder)
+        ui.storyboardDeleteButton.clicked.connect(self.delete)
+        ui.storyboardUndoButton.clicked.connect(self.undo_delete)
+        for key, action in ((QKeySequence.StandardKey.New, self.new_storyboard),
+                            (QKeySequence.StandardKey.Undo, self.undo_delete)):  # a text box keeps its own Undo
+            QShortcut(key, ui, action, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        for key, action in ((Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
+            QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
+        self.message = FloatingMessage(ui.storyboardsMessage, ui.storyboardsStatusLabel, ui.storyboardsCard)
+        self.fill()
+
+    # ----- where storyboards are kept
+    def set_root(self, folder):
+        self.save_notes()
+        self.chosen = str(folder)
+        self.view = self.view_before = None  # another folder has its own categories
+        self.changed.emit()
+        self.reload()
+
+    def choose_folder(self, window=None):
+        """Pick any folder. Returns True when one was picked."""
+        folder = QFileDialog.getExistingDirectory(window or self.ui, "Choose where storyboards are saved", self.chosen)
+        if not folder:
+            return False
+        self.set_root(storyboards.place_for(folder))
+        return True
+
+    def ask_where(self):
+        """The first time: ask where storyboards are saved. True when there is a folder afterwards."""
+        if self.chosen:
+            return True
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        place = Path(documents) / storyboards.DOCUMENTS_FOLDER
+        answer = self.where_dialog(place)
+        if answer == "documents":
+            self.set_root(place)
+            return True
+        return answer == "choose" and self.choose_folder()
+
+    def where_dialog(self, place):
+        """The question itself: "documents", "choose" or "later". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Storyboard", "Where should your storyboards be kept?",
+                          parent=over(self.ui))
+        box.setInformativeText(f"In Documents, they get a folder of their own:\n{place}\n\n"
+                               "You can change it later in Settings, under Folders.")
+        documents = box.addButton("In Documents", QMessageBox.ButtonRole.AcceptRole)
+        choose = box.addButton("Choose a folder…", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)  # asked again the next time
+        box.setDefaultButton(documents)
+        box.exec()
+        clicked = box.clickedButton()
+        return "documents" if clicked is documents else "choose" if clicked is choose else "later"
+
+    # ----- remembered between runs
+    def save(self):
+        splitter = self.ui.storyboardsSplitter
+        if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
+            self.widths = splitter.saveState().toBase64().toStdString()
+        return {"storyboards_folder": self.chosen, "storyboards_split": self.widths} | self.row.save()
+
+    def restore(self, data):
+        self.row.restore(data)
+        split = data.get("storyboards_split")
+        if isinstance(split, str):
+            self.widths = split
+            self.ui.storyboardsSplitter.restoreState(QByteArray.fromBase64(split.encode()))
+        if isinstance(data.get("storyboards_folder"), str):
+            self.chosen = data["storyboards_folder"]
+
+    # ----- the cards
+    def say(self, text, undo=False):
+        """A short message over the bottom of the cards. undo: with the Undo button, when there is something to put back,
+        and for as long as chosen in Settings. Ctrl+Z works after that too."""
+        undo = undo and bool(self.deleted)
+        self.ui.storyboardUndoButton.setVisible(undo)
+        self.message.show(text, self.undo_seconds() if undo else 5)
+
+    def shown(self):
+        """The page came into view: read the storyboards again. The very first time, ask where they go."""
+        self.say("")
+        self.reload()
+        if not self.chosen:
+            self.ask_where()
+
+    def reload(self, keep=None):
+        """Read the storyboards again. keep: the folder of the one to select, or else the one selected now."""
+        self.save_notes()
+        self.reread_items()
+        self.fill(keep)
+
+    def fill(self, keep=None):
+        """Show the storyboards of the chosen category that fit the search."""
+        cards = self.ui.storyboardsList
+        keep = str(keep or (self.current().folder if self.current() else ""))
+        self.fill_categories()
+        shown = [board for board in self.boards if board.matches(self.words) and self.in_view(board)]
+        shown = self.row.in_order(shown, lambda board: board.name(), lambda board: board.size())
+        self.row.show_count(len(shown), "storyboard")
+        self.row.started()
+        cards.blockSignals(True)
+        cards.clear()
+        for name, group in self.divided(shown):
+            dividers.add(cards, name)
+            for board in group:
+                item = QListWidgetItem()
+                self.draw_card(item, board)
+                item.setData(FOLDER_ROLE, str(board.folder))
+                cards.addItem(item)
+                if str(board.folder) == keep:
+                    cards.setCurrentItem(item)
+        if cards.currentItem() is None:
+            dividers.select(cards, 0)
+        cards.blockSignals(False)
+        cards.setVisible(bool(shown))
+        empty = self.ui.storyboardsEmptyLabel
+        empty.setVisible(not shown)
+        empty.setText("No storyboards yet. Click + Storyboard to plan your first video" if not self.boards else
+                      "No storyboards found" if self.words else "No storyboards in this category")
+        self.find.show_count(f"{len(shown)} found" if self.words else "", bool(shown))
+        self.show_details()
+
+    def draw_card(self, item, board):
+        item.setIcon(card_picture(board.cover() or "", self.row.drawn, self.row.frame, self.ui.devicePixelRatioF()))
+        self.name_card(item, board)
+
+    def draw_cards(self):
+        """The pictures again, in another size or with another line around them. The cards stay where they are."""
+        self.row.started()
+        by_folder = {str(board.folder): board for board in self.boards}
+        for row in range(self.ui.storyboardsList.count()):
+            item = self.ui.storyboardsList.item(row)
+            if item.data(FOLDER_ROLE) in by_folder:
+                self.draw_card(item, by_folder[item.data(FOLDER_ROLE)])
+
+    def name_card(self, item, board):
+        measure = self.ui.storyboardsList.fontMetrics()
+        name = measure.elidedText(board.name(), Qt.TextElideMode.ElideRight, self.row.drawn.width() - 10)
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(board.changed))
+        item.setText(f"{name}\n{when}\n{scenes_text(board)} · {length_text(board.seconds())}\n{kind_text(board)}")
+        item.setToolTip(card_tip(board))
+
+    def card_of(self, board):
+        """Its card, or None when it isn't among those shown."""
+        cards = self.ui.storyboardsList
+        return next((cards.item(row) for row in range(cards.count())
+                     if cards.item(row).data(FOLDER_ROLE) == str(board.folder)), None)
+
+    def current(self):
+        """The selected storyboard, or None."""
+        item = self.ui.storyboardsList.currentItem()
+        return item and next((board for board in self.boards if str(board.folder) == item.data(FOLDER_ROLE)), None)
+
+    # ----- the details on the right
+    def show_details(self):
+        self.save_notes()  # of the one shown until now
+        ui, board = self.ui, self.current()
+        if board is None or board is not self.noted:
+            ui.storyboardNameEdit.setText(board.title if board else "")
+            ui.storyboardNameEdit.setCursorPosition(0)  # a long name shows its start
+            self.show_scenes(board)
+        self.noted = board
+        ui.storyboardNameEdit.setPlaceholderText("Untitled" if board else "No storyboard selected")
+        self.show_kind()
+        box, text = ui.storyboardNotesEdit, board.text if board else ""
+        if box.toPlainText() != text:  # or the cursor would jump while typing
+            box.blockSignals(True)  # filling it in isn't typing
+            box.setPlainText(text)
+            box.blockSignals(False)
+        for part in (ui.storyboardNameEdit, box, ui.storyboardFolderButton, ui.storyboardDeleteButton):
+            part.setEnabled(board is not None)
+        highlight.boxes(self.words.split(), box)  # what is searched for
+
+    def show_kind(self):
+        """Under the name: its category, and whether it has copies."""
+        board = self.noted
+        where = " › ".join(filter(None, board.place)) or NO_CATEGORY if board else ""
+        self.ui.storyboardKindLabel.setText(f"{where} · {kind_text(board)}" if board else "")
+
+    def show_scenes(self, board):
+        """Its scenes in order, each with its image and description."""
+        ui, scenes = self.ui, board.scenes if board else []
+        ui.storyboardScenesLabel.setText(f"Scenes ({len(scenes)})" if scenes else "Scenes")
+        ui.storyboardScenesList.clear()
+        for number, scene in enumerate(scenes, 1):
+            picture = scene.picture()
+            text = " ".join(scene.description.split())
+            item = QListWidgetItem(f"{number}. {text}")
+            item.setIcon(card_picture(board.small(picture) if picture else "", SCENE_PICTURE, self.row.frame,
+                                      ui.devicePixelRatioF()))
+            item.setToolTip(f"Scene {number}, {length_text(scene.seconds)}\n{scene.description}".strip())
+            ui.storyboardScenesList.addItem(item)
+
+    def notes_typed(self):
+        self.typed = True
+        highlight.boxes(self.words.split(), self.ui.storyboardNotesEdit)
+        self.notes_timer.start()  # again with every key, so it saves in the first pause
+
+    def save_notes(self):
+        """Save what was typed, the name too, if it isn't saved yet."""
+        self.save_name()
+        self.notes_timer.stop()
+        if not self.typed:
+            return
+        self.typed = False
+        board, text = self.noted, self.ui.storyboardNotesEdit.toPlainText()
+        if board is None or text == board.text:
+            return
+        board.text, board.changed = text, time.time()
+        if self.write(board) and self.card_of(board):
+            self.name_card(self.card_of(board), board)
+
+    def write(self, board):
+        """Save it. False, and said why, when that fails."""
+        try:
+            board.save()
+            return True
+        except OSError as exc:
+            QMessageBox.warning(over(self.ui), "Storyboard", f"It could not be saved:\n{board.folder}\n\n{exc}")
+            return False
+
+    def shut_down(self):
+        """The program is closing: keep what was typed in the last moment."""
+        self.save_notes()
+
+    # ----- what the buttons do
+    def new_storyboard(self):
+        """+ Storyboard: ask for its name, category and kind of images, and make it."""
+        if not self.ask_where():
+            return
+        answer = self.ask_new()
+        if answer is None:
+            return
+        name, place, copies = answer
+        try:
+            board = storyboards.new_storyboard(self.chosen, name, copies, self.spelled(place))
+        except OSError as exc:
+            QMessageBox.warning(over(self.ui), "Storyboard", f"It could not be made in\n{self.chosen}\n\n{exc}")
+            return
+        self.find.close()  # or the new one could be hidden by the search
+        self.reread_items()
+        if not self.in_view(board):
+            self.view = self.view_before = board.place
+        self.reload(board.folder)
+        self.say(f"Made “{board.name()[:40]}”")
+
+    def ask_new(self):
+        """The window that asks: (name, place, copies), or None when it is cancelled. Tests answer it in its place."""
+        return StoryboardWindow(over(self.ui), self.categories, self.view or ("", "", "")).ask()
+
+    def spelled(self, place):
+        """A category that is there already keeps its spelling, also when it was typed in another way."""
+        return tuple(there or name for there, name in zip(self.there_now(place), place))
+
+    def rename(self):
+        """F2: type another name in the details."""
+        if self.current():
+            self.ui.storyboardNameEdit.setFocus()
+            self.ui.storyboardNameEdit.selectAll()
+
+    def save_name(self):
+        """Give the shown storyboard the name in the box. Left empty, or not possible: the old one is back."""
+        board, box = self.noted, self.ui.storyboardNameEdit
+        name = box.text().strip()
+        if board is None or name == board.title[:box.maxLength()].strip():  # an older, longer name is left alone
+            return
+        if name:
+            before = board.title, board.changed
+            board.title, board.changed = name, time.time()
+            box.setText(name)  # first: a message takes the focus, which would try again
+            if not self.write(board):
+                board.title, board.changed = before
+            if self.card_of(board):  # only its card: the list stays as it is
+                self.name_card(self.card_of(board), board)
+        box.setText(board.title)
+
+    def show_folder(self):
+        if self.current():
+            show_in_folder(self.current().folder / storyboards.STORYBOARD_FILE)
+
+    def delete(self):
+        board = self.current()
+        if board is None:
+            return
+        self.save_notes()  # so it is whole when it is put back
+        name, bin_there = board.name(), gallery.system_trash_usable(board.folder)
+        question = (f"Move the storyboard “{name}” to the {TRASH_NAME}?" if bin_there else
+                    f"This drive has no {TRASH_NAME}, so the storyboard “{name}” will be deleted for good. Delete it?")
+        question += ("\n\nIts own copies of the images go with it. " if board.files else "\n\n") + \
+            "Your own images are not touched."
+        if QMessageBox.question(self.ui, "Delete storyboard", question) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            if bin_there:
+                self.deleted.append((trash_file(board.folder), str(board.folder), name))
+            else:
+                shutil.rmtree(board.folder)
+        except OSError as exc:
+            QMessageBox.warning(self.ui, "Delete storyboard", f"{name}: {exc}")
+        else:
+            self.noted = None
+            self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”", undo=bin_there)
+        self.reload()
+
+    def undo_delete(self):
+        """Put the storyboard deleted last back; again for the one before it."""
+        if not self.deleted:
+            return
+        where, folder, name = self.deleted.pop()
+        try:
+            back = Path(untrash_file(where, folder))  # beside a newer one when that has its number by now
+        except (OSError, ValueError) as exc:
+            self.say("")
+            QMessageBox.warning(self.ui, "Storyboard", f"“{name}” was not put back.\n\n{exc}")
+            return
+        here = back.parent == Path(self.chosen)
+        self.say(f"Put “{name[:40]}” back" + ("" if here else f" in {back.parent}"), undo=True)  # for the one before it
+        self.find.close()
+        self.view = self.view_before = None  # All, so it is seen
+        self.reload(back)
+
+    # ----- categories: the tree itself is category_list.py
+    def listed(self):
+        return self.boards
+
+    def category_root(self):
+        return self.chosen
+
+    def save_now(self):
+        self.save_notes()
+
+    def name_of(self, board):
+        return board.name()
+
+    def shown_item(self):
+        return self.current()
+
+    def search(self, text):
+        self.save_notes()  # or words typed a moment ago would not be found
+        super().search(text)
+
+    def reread_items(self):
+        self.boards = storyboards.load_all(self.chosen) if self.chosen else []
+        self.categories = category_list.categories(self.chosen, self.boards) if self.chosen else {}
+
+    def eventFilter(self, _watched, event):
+        return self.card_over_tree(event)

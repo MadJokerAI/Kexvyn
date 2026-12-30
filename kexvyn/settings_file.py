@@ -6,7 +6,7 @@ An exported file is a zip file with another name:
     about.json         {"kexvyn": the version, "logos": {"the logo's path on the old computer": "logos/1 name.png", ...}}
     logos/...          the logos used by the Logo tab and by the presets
 
-The Gallery, notes, projects, prompts and sounds are not in it: they are folders of the user, which can be copied.
+The Gallery, notes, projects, storyboards, prompts and sounds are not in it: they are folders of the user, which can be copied.
 Folders are often somewhere else on the other computer. fit() uses those that are there, and otherwise keeps the ones
 chosen there already.
 """
@@ -22,6 +22,7 @@ LARGEST = 200 << 20  # bytes of one file in it. More is no settings file of ours
 THIS_COMPUTER = ("window", "viewer_place", "gpu", "ask_folders")  # about its screen, graphics card and first start
 # the settings that are a folder -> what the user knows it as
 FOLDERS = {"gallery": "Gallery", "notes_folder": "Notes", "projects_folder": "Projects", "prompts_folder": "Prompts",
+           "storyboards_folder": "Storyboards",
            "audio_folder": "Audio", "models_folder": "ComfyUI's models", "folder": "Save tab",
            "merge_custom_folder": "Merged clips", "version_custom_folder": "Edited versions",
            "gallery_export_folder": "Gallery export", "share_last_folder": "Share"}

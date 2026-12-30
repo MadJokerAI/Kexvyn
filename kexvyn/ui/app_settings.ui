@@ -2545,6 +2545,71 @@ QLabel:disabled { color: #6b7280; }</string>
             </layout>
            </item>
            <item row="3" column="0">
+            <widget class="QLabel" name="storyboardsFolderTitle">
+             <property name="text">
+              <string>Storyboards</string>
+             </property>
+             <property name="toolTip">
+              <string>Choose where storyboards are saved</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <layout class="QHBoxLayout" name="storyboardsFolderLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="storyboardsFolderChange">
+               <property name="text">
+                <string>Change…</string>
+               </property>
+               <property name="toolTip">
+                <string>Choose where storyboards are saved</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="storyboardsFolderPath">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="storyboardsFolderGap">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="4" column="0">
             <widget class="QLabel" name="promptsFolderTitle">
              <property name="text">
               <string>Prompts</string>
@@ -2554,7 +2619,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="3" column="1">
+           <item row="4" column="1">
             <layout class="QHBoxLayout" name="promptsFolderLayout">
              <property name="spacing">
               <number>8</number>
@@ -2609,7 +2674,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="4" column="0">
+           <item row="5" column="0">
             <widget class="QLabel" name="audioFolderTitle">
              <property name="text">
               <string>Audio</string>
@@ -2619,7 +2684,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="4" column="1">
+           <item row="5" column="1">
             <layout class="QHBoxLayout" name="audioFolderLayout">
              <property name="spacing">
               <number>8</number>
@@ -2674,7 +2739,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="5" column="0">
+           <item row="6" column="0">
             <widget class="QLabel" name="mergeFolderTitle">
              <property name="text">
               <string>Merged clips go to</string>
@@ -2684,7 +2749,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="5" column="1">
+           <item row="6" column="1">
             <layout class="QHBoxLayout" name="settingsLine31">
              <property name="spacing">
               <number>8</number>
@@ -2735,7 +2800,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="6" column="0">
+           <item row="7" column="0">
             <widget class="QLabel" name="mergeFolderLabel">
              <property name="text">
               <string>Folder for merged clips</string>
@@ -2745,7 +2810,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="6" column="1">
+           <item row="7" column="1">
             <layout class="QHBoxLayout" name="mergeFolderLayout">
              <property name="spacing">
               <number>8</number>
@@ -2800,10 +2865,10 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="7" column="0" colspan="2">
+           <item row="8" column="0" colspan="2">
           <widget class="QLabel" name="foldersHint">
            <property name="text">
-            <string>Changing a folder moves nothing. Your gallery, notes, projects, prompts and audio stay in the old folder, and show again if you choose it again.</string>
+            <string>Changing a folder moves nothing. Your gallery, notes, projects, storyboards, prompts and audio stay in the old folder, and show again if you choose it again.</string>
            </property>
            <property name="wordWrap">
             <bool>true</bool>
@@ -2813,13 +2878,13 @@ QLabel:disabled { color: #6b7280; }</string>
            </property>
           </widget>
          </item>
-           <item row="8" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+           <item row="9" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="moveSettingsLabel">
              <property name="text"><string>Another computer</string></property>
              <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
             </widget>
            </item>
-           <item row="8" column="1">
+           <item row="9" column="1">
             <layout class="QVBoxLayout" name="moveSettingsLayout">
              <property name="spacing"><number>4</number></property>
              <item>
@@ -2849,7 +2914,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="moveSettingsHint">
-               <property name="text"><string>One file with all settings, presets and logos. Your Gallery, notes, projects, prompts and audio are not in it: copy the folders above to the other computer yourself, and choose them there.</string></property>
+               <property name="text"><string>One file with all settings, presets and logos. Your Gallery, notes, projects, storyboards, prompts and audio are not in it: copy the folders above to the other computer yourself, and choose them there.</string></property>
                <property name="wordWrap"><bool>true</bool></property>
                <property name="muted" stdset="0"><bool>true</bool></property>
               </widget>

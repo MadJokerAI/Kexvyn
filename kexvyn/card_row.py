@@ -1,4 +1,4 @@
-"""The row above the cards on the Projects and Prompts pages, as in the Gallery: Sort, how many there are, Small, Medium
+"""The row above the cards on the Projects, Storyboard and Prompts pages, as in the Gallery: Sort, how many there are, Small, Medium
 and Large, and the sliders for the size and the spacing. The widgets are in the pages' own .ui files, with names that
 start with the page's: projectsSortCombo, promptsSortCombo and so on.
 
@@ -29,11 +29,11 @@ def in_order(items, key, name, size=None):
 class CardRow(QObject):
     ordered, redraw, changed = Signal(), Signal(), Signal()
 
-    def __init__(self, ui, page, cards, card, sizes, shape):
-        """page: "projects" or "prompts". cards: the list, in this card. sizes: the pictures' heights with Small, Medium
-        and Large. shape: how wide a picture is for its height."""
+    def __init__(self, ui, page, cards, card, sizes, shape, others=()):
+        """page: "projects", "storyboards" or "prompts". cards: the list, in this card. sizes: the pictures' heights with Small, Medium
+        and Large. shape: how wide a picture is for its height. others: more buttons in the row."""
         super().__init__(ui)
-        self.page, self.cards, self.card, self.shape = page, cards, card, shape
+        self.page, self.cards, self.card, self.shape, self.others = page, cards, card, shape, others
         self.frame = dict(FRAME_DEFAULT)  # the line around the pictures: app.py puts the Gallery's here
         self.count_text = ""  # how many cards, in full; a small window may show less of it
         self.row, self.combo, self.count, self.word, self.size, self.spacing = (
@@ -124,7 +124,7 @@ class CardRow(QObject):
         self.fit()
 
     def fit(self):
-        fit_row(self.card, self.row, (self.combo, *self.buttons), self.count, self.count_text, self.word,
+        fit_row(self.card, self.row, (*self.others, self.combo, *self.buttons), self.count, self.count_text, self.word,
                 (self.size, self.spacing))
 
     def eventFilter(self, _watched, event):

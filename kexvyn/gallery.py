@@ -33,6 +33,7 @@ COVER = "cover"  # inside an item: the same pictures, of the version or added fi
 PROJECT_FILE = "project.json"  # what makes a folder a project of Merge / Edit (projects.py)
 PROMPT_FILE = "prompt.json"  # what makes a folder a saved prompt (prompts.py)
 AUDIO_FILE = "audio.json"  # what makes a folder a saved sound (audio_library.py)
+STORYBOARD_FILE = "storyboard.json"  # what makes a folder a storyboard (storyboards.py)
 VERSIONS = "versions"  # inside an item's folder: the edited versions saved there
 DAMAGED_INFO = "info-damaged.json"  # an unreadable info.json, kept as it was when Rebuild writes a new one
 _FROM_FILE = {}  # prompts read again from an item's own file, by its path and time: see Gallery.details
@@ -144,7 +145,7 @@ def from_system_trash(where, target):
 
 
 def kept_in(path):
-    """"a gallery", "a note", "a prompt", "a saved sound" or "a project" when the file is one of theirs, so nothing else may delete it; otherwise ""."""
+    """"a gallery", "a note", "a prompt", "a saved sound", "a storyboard" or "a project" when the file is one of theirs, so nothing else may delete it; otherwise ""."""
     for folder in list(Path(path).parents)[:2]:  # the file's folder, and the one above: versions/ and .thumbs/
         if (folder / "note.json").is_file() or (folder / "note.json.bak").is_file():
             return "a note"
@@ -152,6 +153,8 @@ def kept_in(path):
             return "a prompt"
         if (folder / AUDIO_FILE).is_file() or (folder / (AUDIO_FILE + ".bak")).is_file():
             return "a saved sound"
+        if (folder / STORYBOARD_FILE).is_file() or (folder / (STORYBOARD_FILE + ".bak")).is_file():
+            return "a storyboard"
         if (folder / PROJECT_FILE).is_file():
             return "a project"
         if (folder.parent / LIST).is_file() and (folder.name.isdigit() or (folder / "info.json").is_file()):
@@ -238,7 +241,7 @@ def in_place(item, place):
 
 
 class Filed:
-    """For a prompt, project or sound: its category, subcategory and subsubcategory as one place."""
+    """For a prompt, project, sound or storyboard: its category, subcategory and subsubcategory as one place."""
 
     @property
     def place(self):

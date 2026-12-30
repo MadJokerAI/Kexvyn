@@ -1,7 +1,8 @@
 """The small windows of + Note and + Prompt (viewer, Feed and Gallery), and + To item (Feed): where should the file go?
 
 They show the file, with Save and Cancel. NoteWindow: a new note, with a title and a text, or one of the saved notes.
-CategoryWindow: the category of a new prompt, or of one to move, on three levels. ItemWindow: an item of the gallery. They only ask; the rest is
+CategoryWindow: the category of a new prompt, or of one to move, on three levels. StoryboardWindow: a new storyboard's name,
+category and kind of images. ItemWindow: an item of the gallery. They only ask; the rest is
 done by notes_page.py, prompts_page.py and feed_page.py, and only when Save is chosen.
 """
 import tempfile
@@ -205,6 +206,40 @@ class CategoryWindow(AddWindow):
 
     def answer(self):
         return tuple(self.picked(3) + ["", "", ""])[:3]
+
+
+class StoryboardWindow(CategoryWindow):
+    """+ Storyboard. The answer: (name, place, True for copies of the images or False for linked ones)."""
+
+    def __init__(self, parent, names, suggested=("", "", "")):
+        super().__init__([], parent, names, suggested, "New storyboard")
+        self.resize(480, 480)
+        self.save_button.setText("Create")
+        self.save_button.setToolTip("Create (Ctrl+Enter)")
+        self.name = QLineEdit(self)
+        self.name.setMaxLength(100)
+        self.name.setMinimumHeight(32)
+        self.name.returnPressed.connect(self.accept)
+        self.right.insertWidget(0, QLabel("Name", self))
+        self.right.insertWidget(1, self.name)
+        self.kind = self.add_dropdown("Images")
+        self.kind.addItem("Keep own copies", True)
+        self.kind.addItem("Link to my files", False)
+        self.about = QLabel(self)
+        self.about.setProperty("muted", True)
+        self.about.setWordWrap(True)
+        self.right.addWidget(self.about)
+        self.kind.currentIndexChanged.connect(self.show_kind)
+        self.show_kind()
+        self.name.setFocus()
+
+    def show_kind(self, *_):
+        self.about.setText("The images are copied into the storyboard, so your own can be moved or deleted."
+                           if self.kind.currentData() else
+                           "The images stay where they are and take no extra room, but they are missing here if you move them.")
+
+    def answer(self):
+        return self.name.text().strip(), super().answer(), self.kind.currentData()
 
 
 class ItemWindow(AddWindow):

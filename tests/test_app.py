@@ -48,7 +48,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
                                QWidget)
 
-from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page
+from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboards_page
 from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
@@ -117,7 +117,8 @@ class AppTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         # the first-time question of Notes, Projects and Prompts is answered "Later", so it never waits for a click
-        for page in (kexvyn_app.NotesPage, project_bar.ProjectBar, kexvyn_app.PromptsPage, audio_page.AudioPage):
+        for page in (kexvyn_app.NotesPage, project_bar.ProjectBar, kexvyn_app.PromptsPage, audio_page.AudioPage,
+                     storyboards_page.StoryboardsPage):
             self.enterContext(patch.object(page, "where_dialog", lambda _page, _place: "later"))
         self.bin = self.dir / "bin"  # never the real Recycle Bin; laid out like Windows' own
         self.bin.mkdir()
@@ -2902,7 +2903,7 @@ class AppTest(unittest.TestCase):
                 self.assertGreaterEqual(part.width(), part.sizeHint().width(), part.objectName())
             self.assertLessEqual(max(abs(part.geometry().center().y() - row[0].geometry().center().y()) for part in row), 1)
             spaces.append(row[2].x() - row[1].geometry().right())
-        self.assertLess(spaces[0], spaces[1])
+        self.assertLessEqual(spaces[0], spaces[1])  # the sliders and the word Spacing get the room first
         self.assertLess(spaces[1], spaces[2])
         self.assertIn(ui.gallerySpacingTitle, row)  # there is room in the large window
         # the space between the files
@@ -4664,7 +4665,7 @@ class AppTest(unittest.TestCase):
 
         def offered():
             return [combo.itemText(row) for row in range(combo.count())]
-        self.assertEqual(offered(), ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Audio", "Notes & Ideas", "Metadata",
+        self.assertEqual(offered(), ["Video", "Image", "Gallery", "Feed", "Projects", "Storyboard", "Prompts", "Audio", "Notes & Ideas", "Metadata",
                                      "Last used"])
         dialog.pageOrderList.setCurrentRow(1)
         self.click(dialog.pageUpButton)  # the list follows the order of the buttons, and the choice stays
@@ -4738,24 +4739,26 @@ class AppTest(unittest.TestCase):
         def shown():
             names = {getattr(self.ui, button): name for name, button in kexvyn_app.PAGE_BUTTONS.items()}
             return [names[button] for button in sorted(names, key=lambda button: button.x())]
-        default = ["video", "images", "gallery", "feed", "projects", "prompts", "audio", "notes", "metadata"]
+        default = ["video", "images", "gallery", "feed", "projects", "storyboards", "prompts", "audio", "notes", "metadata"]
         self.assertEqual(shown(), default)
         self.window.show_app_settings()
         dialog = self.window.settings_dialog
         pages = dialog.pageOrderList
-        self.assertEqual([pages.item(row).text() for row in range(9)],
-                         ["Video", "Image", "Gallery", "Feed", "Projects", "Prompts", "Audio", "Notes & Ideas", "Metadata"])
+        self.assertEqual([pages.item(row).text() for row in range(10)],
+                         ["Video", "Image", "Gallery", "Feed", "Projects", "Storyboard", "Prompts", "Audio",
+                          "Notes & Ideas", "Metadata"])
         self.assertFalse(dialog.pageUpButton.isEnabled() or dialog.pageOrderDefaultButton.isEnabled())
-        pages.setCurrentRow(8)
+        pages.setCurrentRow(9)
         self.assertFalse(dialog.pageDownButton.isEnabled())
         self.click(dialog.pageUpButton)
         self.click(dialog.pageUpButton)
         QApplication.processEvents()
-        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "projects", "prompts", "metadata", "audio", "notes"])
+        self.assertEqual(shown(), ["video", "images", "gallery", "feed", "projects", "storyboards", "prompts", "metadata",
+                                   "audio", "notes"])
         self.assertEqual(pages.currentItem().text(), "Metadata")  # still selected, to move it further
         pages.model().moveRow(QModelIndex(), 3, QModelIndex(), 0)  # as a drag does: the Feed first
         QApplication.processEvents()
-        mine = ["feed", "video", "images", "gallery", "projects", "prompts", "metadata", "audio", "notes"]
+        mine = ["feed", "video", "images", "gallery", "projects", "storyboards", "prompts", "metadata", "audio", "notes"]
         self.assertEqual(shown(), mine)
         self.click(self.ui.feedPageButton)  # they still open their own pages
         self.assertIs(self.ui.pages.currentWidget(), self.window.feed.ui)
@@ -4768,7 +4771,8 @@ class AppTest(unittest.TestCase):
         self.assertEqual(shown(), default)
         # a page that came later goes to its usual place; nonsense is left out
         self.assertEqual(page_order.tidy(["feed", "video", "gallery", 5, "feed", "gone", []], default),
-                         ["feed", "projects", "prompts", "audio", "notes", "metadata", "video", "images", "gallery"])
+                         ["feed", "projects", "storyboards", "prompts", "audio", "notes", "metadata", "video", "images",
+                          "gallery"])
         self.assertEqual(page_order.tidy("x", default), default)
 
     def test_prompts_page_in_the_window(self):
@@ -4924,6 +4928,122 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(page.sounds), 2)
         self.assertEqual((song.read_bytes(), away.read_bytes()), (own[song], own[tone]))
         self.assertEqual(self.boxes, [])
+
+    def test_storyboard_page(self):
+        ui, window, page = self.ui, self.window, self.window.storyboards
+        root, details = self.dir / "boards å", page.ui
+        self.click(ui.storyboardsPageButton)
+        self.assertIs(ui.pages.currentWidget(), page.ui)
+        with patch.object(page, "ask_new") as asked:  # no folder yet, and "Later" was the answer: nothing is asked
+            self.click(details.newStoryboardButton)
+        asked.assert_not_called()
+        page.set_root(root)
+        self.assertFalse(details.storyboardsEmptyLabel.isHidden())
+        self.assertFalse(details.storyboardNameEdit.isEnabled())
+        for answer in (None, ("Beach film", ("Trips", "Summer", ""), True), ("Fox", ("", "", ""), False)):
+            with patch.object(page, "ask_new", lambda answer=answer: answer):
+                self.click(details.newStoryboardButton)
+        beach, fox = sorted(page.boards, key=lambda board: board.name())
+        self.assertEqual((beach.name(), beach.copies, beach.place), ("Beach film", True, ("Trips", "Summer", "")))
+        self.assertEqual((fox.copies, page.current().name(), page.categories), (False, "Fox", {"Trips": {"Summer": {}}}))
+
+        # scenes, as the storyboard window will make them: the page shows them
+        beach.scenes = [storyboards.Scene("Waves", seconds=5), storyboards.Scene("The fox on the sand", seconds=70)]
+        beach.add_picture(beach.scenes[1], self.logo)
+        beach.save()
+        page.view = None
+        page.reload(beach.folder)
+        self.assertEqual(details.storyboardsCountLabel.text().split()[0], "2")
+        text = details.storyboardsList.currentItem().text().split("\n")
+        self.assertEqual((text[0], text[2:]), ("Beach film", ["2 scenes · 1:15", "own copies"]))
+        self.assertEqual(details.storyboardKindLabel.text(), "Trips › Summer · own copies")
+        self.assertEqual([details.storyboardScenesList.item(row).text() for row in range(2)],
+                         ["1. Waves", "2. The fox on the sand"])
+        picture = details.storyboardsList.currentItem().icon().pixmap(160, 90).toImage()
+        self.assertGreater(picture.pixelColor(picture.width() // 2, picture.height() // 2).red(), 200)  # the logo
+
+        # the name and the notes are saved, the notes when another page is opened too
+        page.rename()
+        details.storyboardNameEdit.setText("Sea film")
+        QTest.keyClick(details.storyboardNameEdit, Qt.Key.Key_Return)
+        QTest.keyClicks(details.storyboardNotesEdit, "for the summer")
+        self.click(ui.videoPageButton)
+        saved = {board.name(): board for board in storyboards.load_all(root)}
+        self.assertEqual((saved["Sea film"].text, len(saved["Sea film"].scenes)), ("for the summer", 2))
+        self.click(ui.storyboardsPageButton)
+        self.assertIn("Sea film", details.storyboardsList.currentItem().text())
+
+        # Search looks in the scenes too; Ctrl+F is for the page shown
+        window.open_find()
+        self.assertTrue(ui.topSearchButton.isChecked())
+        details.storyboardFindEdit.setText("sand")
+        self.assertEqual((details.storyboardsList.count(), details.storyboardFindCount.text()), (1, "1 found"))
+        page.find.close()
+        self.assertEqual(details.storyboardsList.count(), 2)
+
+        # another category, and the order
+        page.reload(fox.folder)
+        page.move_item(("Animals", "", ""))
+        self.assertEqual(next(b for b in storyboards.load_all(root) if b.name() == "Fox").place, ("Animals", "", ""))
+        details.storyboardsSortCombo.setCurrentIndex(details.storyboardsSortCombo.findData("name"))
+        page.row.sort_chosen()
+        self.assertEqual([details.storyboardsList.item(row).text().split("\n")[0] for row in range(2)], ["Fox", "Sea film"])
+
+        # Delete and Undo: the user's own image is never touched
+        page.reload(beach.folder)
+        button = storyboards_page.QMessageBox.StandardButton
+        with patch.object(storyboards_page.QMessageBox, "question", lambda *a: button.No):
+            self.click(details.storyboardDeleteButton)
+        self.assertEqual(len(page.boards), 2)
+        with patch.object(storyboards_page.QMessageBox, "question", lambda *a: self.boxes.append(a[2]) or button.Yes):
+            self.click(details.storyboardDeleteButton)
+        self.assertIn("Your own images are not touched", self.boxes.pop())
+        self.assertEqual(([board.name() for board in page.boards], self.logo.is_file()), (["Fox"], True))
+        self.assertFalse(details.storyboardUndoButton.isHidden())
+        self.click(details.storyboardUndoButton)
+        self.assertEqual((page.current().name(), page.current().text, len(page.boards)), ("Sea film", "for the summer", 2))
+        self.assertTrue(page.current().file(page.current().scenes[1].picture()).is_file())
+        with patch.object(storyboards_page, "show_in_folder") as shown:
+            self.click(details.storyboardFolderButton)
+        shown.assert_called_once_with(page.current().folder / "storyboard.json")
+        self.assertEqual(gallery.kept_in(page.current().folder / "logo.png"), "a storyboard")  # the Feed can't delete it
+
+        # remembered, and changed in Settings
+        details.storyboardsSizeSlider.setValue(200)
+        window.save_state()
+        self.restart()
+        window, page = self.window, self.window.storyboards
+        self.assertEqual((page.chosen, page.ui.storyboardsSizeSlider.value()), (str(root), 200))
+        window.show_app_settings()
+        dialog = window.settings_dialog
+        self.assertEqual(dialog.storyboardsFolderPath.toolTip(), str(root))
+        sounds = self.dir / "sounds"
+        (sounds / "0001").mkdir(parents=True)
+        (sounds / "0001" / "audio.json").write_text("{}")
+        with patch.object(storyboards_page.QFileDialog, "getExistingDirectory", lambda *a: str(sounds)):
+            self.click(dialog.storyboardsFolderChange)
+        self.assertEqual(page.chosen, str(sounds / "Storyboards"))  # a folder of their own, beside the sounds
+        self.assertEqual(len(storyboards.load_all(root)), 2)  # nothing was moved
+
+    def test_new_storyboard_window(self):
+        asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does
+        page = self.window.storyboards
+        page.chosen = str(self.dir / "boards")
+        page.categories = {"Trips": {"Summer": {}}}
+        page.view = ("Trips", "", "")
+
+        def fill_in(box):
+            self.assertEqual(box.choice.currentText(), "Trips")  # the category shown
+            box.name.setText("  My film ")
+            before = box.about.text()
+            box.kind.setCurrentIndex(1)
+            self.assertNotEqual(box.about.text(), before)
+            box.sub_choice.setCurrentText("summer")
+            return True
+        with patch.object(storyboards_page.StoryboardWindow, "exec", fill_in):
+            self.assertEqual(asked.ask_new(page), ("My film", ("Trips", "Summer", ""), False))
+        with patch.object(storyboards_page.StoryboardWindow, "exec", lambda box: False):
+            self.assertIsNone(asked.ask_new(page))
 
     def test_audio_right_click_menu(self):
         ui, window, page = self.ui, self.window, self.window.audio_page
@@ -7665,9 +7785,13 @@ class AppTest(unittest.TestCase):
         window.audio_page.set_root(self.dir / "audio")
         with patch.object(window.audio_page, "ask_how", lambda paths: "copy"):
             window.audio_page.add_files([str(self.music(f"{name}.wav")) for name in places])
+        window.storyboards.set_root(self.dir / "boards")
+        for name in places:
+            storyboards.new_storyboard(self.dir / "boards", name, True)
         window.dividers.set_look(on=True)
         for page, button, sort in ((window.prompts, ui.promptsPageButton, "promptsSortCombo"),
                                    (window.projects_page, ui.projectsPageButton, "projectsSortCombo"),
+                                   (window.storyboards, ui.storyboardsPageButton, "storyboardsSortCombo"),
                                    (window.audio_page, ui.audioPageButton, "audioSortCombo")):
             with self.subTest(page.NOUN):
                 self.click(button)

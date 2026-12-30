@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import audio_track, notes, video
-from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, Filed, free_path, read_place
+from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Filed, free_path, read_place
 
 AUDIO_FOLDER = "Audio"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Audio"  # the one suggested the first time, in Documents
@@ -69,7 +69,8 @@ def place_for(chosen):
     """Where sounds go when the user chooses this folder: the folder itself, or an Audio folder of their own inside a
     gallery folder, the notes, prompts or projects folder, so they never mix."""
     place = notes.place_for(chosen, AUDIO_FOLDER)
-    others = (notes.NOTE_FILE, notes.NOTE_FILE + ".bak", PROMPT_FILE, PROMPT_FILE + ".bak", PROJECT_FILE)
+    others = (notes.NOTE_FILE, notes.NOTE_FILE + ".bak", PROMPT_FILE, PROMPT_FILE + ".bak", PROJECT_FILE,
+              STORYBOARD_FILE)
     folders = [folder for folder in place.iterdir() if folder.is_dir()] if place.is_dir() else []
     if any((folder / name).is_file() for folder in folders for name in others):
         return place / AUDIO_FOLDER

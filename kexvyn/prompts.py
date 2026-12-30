@@ -27,7 +27,7 @@ from typing import ClassVar
 from . import civitai, notes
 from .category_list import (CATEGORIES_FILE, NO_SUBCATEGORY, add_category, categories, check_free, known,  # noqa: F401
                             rename_category, save_categories)
-from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, Filed, free_path, read_place
+from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Filed, free_path, read_place
 
 PROMPTS_FOLDER = "Prompts"  # their own folder inside a folder that holds something else of Kexvyn's
 # the two kinds comfy.read_all() gives -> their files, with the names ComfyUI gives them too
@@ -115,7 +115,7 @@ def place_for(chosen):
     """Where prompts go when the user chooses this folder: the folder itself, or a Prompts folder of their own inside
     a gallery folder, the notes folder or the projects folder, so they never mix."""
     place = notes.place_for(chosen, PROMPTS_FOLDER)
-    others = (notes.NOTE_FILE, notes.NOTE_FILE + ".bak", PROJECT_FILE, AUDIO_FILE)
+    others = (notes.NOTE_FILE, notes.NOTE_FILE + ".bak", PROJECT_FILE, AUDIO_FILE, STORYBOARD_FILE)
     folders = [folder for folder in place.iterdir() if folder.is_dir()] if place.is_dir() else []
     if any((folder / name).is_file() for folder in folders for name in others):
         return place / PROMPTS_FOLDER

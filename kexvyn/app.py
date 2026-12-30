@@ -34,6 +34,7 @@ from .notes_page import NotesPage
 from .outside import KexvynApp, files_beside, is_media, read_arguments
 from .project_bar import ProjectBar
 from .projects_page import ProjectsPage
+from .storyboards_page import StoryboardsPage
 from .prompt_panel import EDGE, HEADER, SettingsSheet
 from .prompts_page import PromptsPage
 from .share import ShareCopy
@@ -121,8 +122,8 @@ CLIPS_HEIGHT = 108  # the least height of the list with Merge / Edit: four clips
 TABS_LOWEST = 240  # the least height of the settings tabs there; they scroll when they need more
 STATUS_ROOM = 80  # pixels for the words beside the Merge button, or its row is split in two
 PAGE_BUTTONS = {"video": "videoPageButton", "images": "imagesPageButton", "gallery": "galleryPageButton",
-                "feed": "feedPageButton", "projects": "projectsPageButton", "prompts": "promptsPageButton",
-                "audio": "audioPageButton", "notes": "notesPageButton", "metadata": "metadataPageButton"}
+                "feed": "feedPageButton", "projects": "projectsPageButton", "storyboards": "storyboardsPageButton",
+                "prompts": "promptsPageButton", "audio": "audioPageButton", "notes": "notesPageButton", "metadata": "metadataPageButton"}
 MODE_BUTTONS = {"video": "videoPageButton", "image": "imagesPageButton", "merge": "videoPageButton"}
 # the settings saved before Video and Merge Clips became one page: the Merge tab's, which the Video page takes over
 OLD_MERGE_KEYS = ("merge_transition", "merge_seconds", "merge_frames", "merge_cuts", "merge_size", "merge_name",
@@ -333,7 +334,11 @@ class MainWindow(QObject):
         ui.pages.addWidget(self.projects_page.ui)
         self.prompts = PromptsPage(ui)  # saved prompts (prompts_page.py and .ui)
         self.prompts.undo_seconds = lambda: self.gallery.undo_seconds
-        for page in (self.projects_page, self.prompts):
+        self.storyboards = StoryboardsPage(ui)  # videos planned as scenes (storyboards_page.py and .ui)
+        self.storyboards.undo_seconds = lambda: self.gallery.undo_seconds
+        self.storyboards.changed.connect(self.save_timer.start)
+        ui.pages.addWidget(self.storyboards.ui)
+        for page in (self.projects_page, self.storyboards, self.prompts):
             page.row.frame = self.gallery.frame  # the same line around the pictures, set in Settings
         ui.pages.addWidget(self.prompts.ui)
         self.prompts.changed.connect(self.save_timer.start)
@@ -352,8 +357,8 @@ class MainWindow(QObject):
         self.gallery.promptWanted.connect(self.prompts.new_from_files)  # + Prompt in the Gallery, and on the Feed and its viewer
         self.feed.promptWanted.connect(self.prompts.new_from_files)
         self.audio_page = AudioPage(ui)  # saved sounds (audio_page.py and .ui)
-        self.dividers = dividers.Dividers(self)  # between subcategories, the same on these four pages
-        for page in (self.gallery, self.prompts, self.projects_page, self.audio_page):
+        self.dividers = dividers.Dividers(self)  # between subcategories, the same on these five pages
+        for page in (self.gallery, self.prompts, self.projects_page, self.storyboards, self.audio_page):
             page.dividers = self.dividers
         self.dividers.changed.connect(self.save_timer.start)
         ui.pages.addWidget(self.audio_page.ui)
@@ -524,6 +529,7 @@ class MainWindow(QObject):
                              (ui.feedPageButton, self.feed.ui),
                              (ui.notesPageButton, self.notes.ui),
                              (ui.projectsPageButton, self.projects_page.ui),
+                             (ui.storyboardsPageButton, self.storyboards.ui),
                              (ui.promptsPageButton, self.prompts.ui),
                              (ui.audioPageButton, self.audio_page.ui)):
             button.clicked.connect(lambda _=False, b=button, p=page: self.show_page(p, b))
@@ -595,6 +601,7 @@ class MainWindow(QObject):
         self.prompt_find.toggled.connect(self.show_search_button)
         self.gallery.find.toggled.connect(self.show_search_button)
         self.projects_page.find.toggled.connect(self.show_search_button)
+        self.storyboards.find.toggled.connect(self.show_search_button)
         self.prompts.search_bar.toggled.connect(self.show_search_button)
         self.feed.search_bar.toggled.connect(self.show_search_button)
         self.show_search_button()
@@ -824,7 +831,7 @@ class MainWindow(QObject):
             data["ask_folders"] = True
         state.save(self.state_file, data | self.gallery.save() | self.feed.save() | self.notes.save()
                    | self.projects.save() | self.projects_page.save() | self.prompts.save()
-                   | self.audio_page.save())
+                   | self.audio_page.save() | self.storyboards.save())
 
     def apply_page_state(self, data):
         """Set the page's controls from saved settings. Anything missing or unusable keeps its value."""
@@ -954,6 +961,7 @@ class MainWindow(QObject):
         self.prompts.restore(data)
         self.show_generate_buttons(self.prompts.comfy_on)
         self.audio_page.restore(data)
+        self.storyboards.restore(data)
         if type(data.get("meta_text_size")) is int:
             self.meta_points = max(SIZES[0], min(SIZES[1], data["meta_text_size"]))
         set_text_size(self.ui.metadataView, self.meta_points)
@@ -1064,7 +1072,7 @@ class MainWindow(QObject):
 
     def apply_theme(self):
         theme.set_mode(self.theme_mode, self.ui, self.feed.ui, self.notes.ui, self.projects_page.ui, self.prompts.ui,
-                       self.audio_page.ui,
+                       self.audio_page.ui, self.storyboards.ui,
                        *self.generator.dialogs(),
                        *filter(None, (self.settings_dialog, self.about_dialog, self.quality_dialog)))
         for viewer in self.feed.viewers:
@@ -1107,7 +1115,8 @@ class MainWindow(QObject):
     def ask_folders(self):
         """The very first start: ask where everything is kept (first_start.py) and give the pages their folders."""
         use = {"gallery": self.gallery.use_folder, "notes": self.notes.set_root, "projects": self.projects.set_root,
-               "prompts": self.prompts.set_root, "audio": self.audio_page.set_root}
+               "prompts": self.prompts.set_root, "audio": self.audio_page.set_root,
+               "storyboards": self.storyboards.set_root}
         for part, folder in FirstStart(self.ui).ask().items():
             use[part](folder)
         if self.folders_unasked:
@@ -1250,6 +1259,7 @@ class MainWindow(QObject):
         show_path(dialog.notesFolderPath, self.notes.chosen, "Not chosen yet")
         show_path(dialog.projectsFolderPath, self.projects.chosen, "Not chosen yet")
         show_path(dialog.promptsFolderPath, self.prompts.chosen, "Not chosen yet")
+        show_path(dialog.storyboardsFolderPath, self.storyboards.chosen, "Not chosen yet")
         show_path(dialog.audioFolderPath, self.audio_page.chosen, "Not chosen yet")
         show_path(dialog.modelsFolderPath, models.folder, "Not chosen yet")
         dialog.modelsFolderNone.setVisible(bool(models.folder))
@@ -1274,6 +1284,10 @@ class MainWindow(QObject):
 
     def change_prompts_folder(self):
         self.prompts.choose_folder(window=self.settings_dialog)
+        self.show_folders()
+
+    def change_storyboards_folder(self):
+        self.storyboards.choose_folder(window=self.settings_dialog)
         self.show_folders()
 
     def change_audio_folder(self):
@@ -1334,7 +1348,7 @@ class MainWindow(QObject):
         here = state.read(self.state_file) or {}
         data, missing = settings_file.fit(data, here)
         text = ("Use these settings instead of the ones Kexvyn has now?\n\nKexvyn then closes. Start it again, and it has "
-                "the new settings. Nothing in your Gallery, notes, projects, prompts or audio is changed.")
+                "the new settings. Nothing in your Gallery, notes, projects, storyboards, prompts or audio is changed.")
         if missing:
             text += ("\n\nThese folders are not on this computer, so what you have chosen here stays:\n" + "\n".join(missing[:10])
                      + (f"\nand {len(missing) - 10} more" if len(missing) > 10 else ""))
@@ -1521,6 +1535,7 @@ class MainWindow(QObject):
             dialog.notesFolderChange.clicked.connect(self.change_notes_folder)
             dialog.projectsFolderChange.clicked.connect(self.change_projects_folder)
             dialog.promptsFolderChange.clicked.connect(self.change_prompts_folder)
+            dialog.storyboardsFolderChange.clicked.connect(self.change_storyboards_folder)
             dialog.audioFolderChange.clicked.connect(self.change_audio_folder)
             dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
@@ -1611,6 +1626,7 @@ class MainWindow(QObject):
         """The line around the thumbnails again, on the pages that follow the Gallery's."""
         self.feed.draw_again()
         self.projects_page.row.draw(always=True)
+        self.storyboards.row.draw(always=True)
         self.prompts.row.draw(always=True)
 
     def show_thumb_frame(self):
@@ -1698,7 +1714,7 @@ class MainWindow(QObject):
         self.dividers.set_look(**look)
         self.show_dividers()
         self.gallery.fill_list()
-        for page in (self.prompts, self.projects_page, self.audio_page):
+        for page in (self.prompts, self.projects_page, self.storyboards, self.audio_page):
             page.fill()
 
     def show_dividers(self):
@@ -2018,6 +2034,10 @@ class MainWindow(QObject):
             self.projects_page.shown()
         else:
             self.projects_page.save_notes()
+        if page is self.storyboards.ui:
+            self.storyboards.shown()
+        else:
+            self.storyboards.save_notes()
         if page is self.prompts.ui:
             self.prompts.shown()
         else:
@@ -2662,6 +2682,7 @@ class MainWindow(QObject):
         page = self.ui.pages.currentWidget()
         return {self.ui.metadataPage: self.prompt_find, self.ui.galleryPage: self.gallery.find,
                 self.projects_page.ui: self.projects_page.find,
+                self.storyboards.ui: self.storyboards.find,
                 self.prompts.ui: self.prompts.search_bar,
                 self.feed.ui: self.feed.search_bar}.get(page)
 
@@ -2692,6 +2713,7 @@ class MainWindow(QObject):
         self.prompt_find.close()
         self.gallery.find.close()
         self.projects_page.find.close()
+        self.storyboards.find.close()
         self.prompts.search_bar.close()
         self.feed.search_bar.close()
         self.show_search_button()
@@ -5004,6 +5026,7 @@ class MainWindow(QObject):
         self.generator.shut_down()
         self.prompts.shut_down()
         self.audio_page.shut_down()
+        self.storyboards.shut_down()
         self.updater.shut_down()
         civitai.names.shut_down()
         civitai.names.found.disconnect(self.names_found)
