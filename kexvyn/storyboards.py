@@ -47,6 +47,22 @@ class Scene:
         """The chosen picture, or None when it has none."""
         return self.pictures[self.chosen] if self.pictures else None
 
+    def take(self, index):
+        """Take one of its pictures out: (the picture, whether it was the one to use)."""
+        used = index == self.chosen
+        picture = self.pictures.pop(index)
+        if index < self.chosen or self.chosen >= len(self.pictures):
+            self.chosen = max(0, self.chosen - 1)
+        return picture, used
+
+    def put(self, index, picture, used):
+        """Put it back there, as it was before take()."""
+        self.pictures.insert(index, picture)
+        if used:
+            self.chosen = index
+        elif index <= self.chosen and len(self.pictures) > 1:
+            self.chosen += 1
+
     def data(self):
         return {"description": self.description, "prompt": self.prompt, "notes": self.notes, "seconds": self.seconds,
                 "pictures": [{"file": picture.file, "thumb": picture.thumb} for picture in self.pictures],
@@ -68,6 +84,7 @@ class Storyboard(notes.Note, Filed):
     """A note whose title is the storyboard's name and whose text is the notes about it."""
     copies: bool = True  # its images are copies in its folder; False: the user's own files
     scenes: list = field(default_factory=list)
+    steps: list = field(default_factory=list, repr=False, compare=False)  # what Undo can take back. Not in the file
     category: str = ""
     subcategory: str = ""
     subsubcategory: str = ""
@@ -126,25 +143,66 @@ class Storyboard(notes.Note, Filed):
         found = " ".join(parts).lower()
         return all(word in found for word in words.lower().split())
 
-    def add_picture(self, scene, source):
-        """Add an image to this scene, as a copy or linked. save() is still to be called."""
+    def add_picture(self, scene, source, copies=None):
+        """Add an image to this scene, as a copy or linked. save() is still to be called. copies: when not the storyboard's
+        usual way."""
+        copies = self.copies if copies is None else copies
         source = Path(source).resolve()
         thumbs = self.folder / notes.THUMBS
         thumbs.mkdir(exist_ok=True)
-        if self.copies:
+        if copies:
             copy = free_path(self.folder, source.name)  # never overwrites: a second "a.png" becomes "a_2.png"
             shutil.copy2(source, copy)
             self.files.append(copy.name)
-        small = free_path(thumbs, f"{copy.name if self.copies else source.name}.jpg")
+        small = free_path(thumbs, f"{copy.name if copies else source.name}.jpg")
         notes.make_thumb(source, small)
-        scene.pictures.append(Picture(copy.name if self.copies else str(source), small.name))
+        scene.pictures.append(Picture(copy.name if copies else str(source), small.name))
         self.changed = time.time()
+
+    def add_saved(self, scene, name):
+        """Add an image that was saved in the storyboard's folder already: an edited copy from the viewer."""
+        self.list_file(name)
+        scene.pictures.append(Picture(name, self.thumb(name).name))
+        self.changed = time.time()
+
+    def copy_picture(self, scene, source, picture):
+        """Copy an image of another storyboard (source), or of this one, to this scene. Raises OSError when it is gone."""
+        path = source.file(picture)
+        if picture.file in source.files:  # the other one's own copy goes when it is deleted there: always copied
+            self.add_picture(scene, path, copies=True)
+        elif path.is_file() or self.copies:
+            self.add_picture(scene, path)
+        else:  # linked, and gone for now: still linked here too, with its small picture
+            thumbs = self.folder / notes.THUMBS
+            thumbs.mkdir(exist_ok=True)
+            small = free_path(thumbs, f"{path.name}.jpg")
+            old = source.folder / notes.THUMBS / picture.thumb
+            if picture.thumb and old.is_file():
+                shutil.copy2(old, small)
+            scene.pictures.append(Picture(picture.file, small.name))
+            self.changed = time.time()
+
+    def copy_scene(self, source, scene, row, only=None):
+        """Put a copy of another storyboard's scene (or of one of its own) at this place in the order. only: a new, empty
+        scene with just this image. Gives back the new scene, and the names of images that could not be copied."""
+        new, failed = Scene(), []
+        if only is None:
+            new = Scene(scene.description, scene.prompt, scene.notes, scene.seconds)
+        for picture in scene.pictures if only is None else [only]:
+            try:
+                self.copy_picture(new, source, picture)
+                if picture is scene.picture():
+                    new.chosen = len(new.pictures) - 1
+            except OSError:
+                failed.append(source.file(picture).name)
+        self.scenes.insert(row, new)
+        self.changed = time.time()
+        return new, failed
 
     def missing(self):
         """The linked files that are no longer where they were, each once."""
-        if self.copies:
-            return []
-        files = dict.fromkeys(picture.file for scene in self.scenes for picture in scene.pictures)
+        files = dict.fromkeys(picture.file for scene in self.scenes for picture in scene.pictures
+                              if picture.file not in self.files)
         return [file for file in files if not Path(file).is_file()]
 
     def relink(self, found):
@@ -155,20 +213,28 @@ class Storyboard(notes.Note, Filed):
                     picture.file = str(Path(found[picture.file]))
         self.changed = time.time()
 
+    def row_of(self, scene):
+        """Where this very scene is in the order, or None. (Two scenes can have the same words, so not with ==.)"""
+        return next((row for row, own in enumerate(self.scenes) if own is scene), None)
+
     def move_scene(self, start, end):
         """Take the scene at one place in the order and put it at another."""
         self.scenes.insert(end, self.scenes.pop(start))
         self.changed = time.time()
 
-    def remove_scene(self, row):
-        """Take a scene out. Gives back the scene, and the names of the storyboard's own copies that only it used. They
-        are still in the folder: storyboard_window.py moves them to the Recycle Bin. Linked files are never among them."""
-        scene = self.scenes.pop(row)
-        used = {picture.file for other in self.scenes for picture in other.pictures}
-        own = [name for name in self.files if name in {picture.file for picture in scene.pictures} - used]
+    def unlist(self, pictures):
+        """These were taken out: the names of the storyboard's own copies that nothing in it uses any more, off its list.
+        They are still in the folder: storyboard_window.py moves them to the Recycle Bin. Linked files are never among them."""
+        used = {picture.file for scene in self.scenes for picture in scene.pictures}
+        own = [name for name in self.files if name in {picture.file for picture in pictures} - used]
         self.files = [name for name in self.files if name not in own]
         self.changed = time.time()
-        return scene, own
+        return own
+
+    def remove_scene(self, row):
+        """Take a scene out. Gives back the scene, and the names of the storyboard's own copies that only it used."""
+        scene = self.scenes.pop(row)
+        return scene, self.unlist(scene.pictures)
 
 
 def place_for(chosen):

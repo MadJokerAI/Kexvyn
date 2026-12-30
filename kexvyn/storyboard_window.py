@@ -3,7 +3,8 @@
 Top left the selected scene's image, large, with all its images below it: a click chooses the one to use. Play shows the scenes
 one after another, each for its planned length. On the right what
 happens in the scene, its prompt, length and notes. At the bottom the scenes in order: drag a card to change it (SceneDrag).
-The layout is storyboard_window.ui.
+A right-click on a scene or an image opens its menu. The layout is
+storyboard_window.ui.
 
 The page and this window share the same Storyboard, so what one of them saves never undoes what the other did. Typing is
 saved after a short pause, as on the page.
@@ -11,16 +12,18 @@ saved after a short pause, as on the page.
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QLocale, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtCore import QByteArray, QEvent, QLocale, QObject, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QListView, QListWidgetItem, QMenu, QMessageBox
 
-from . import images, theme
+from . import images, menus, theme
 from .audio_page import length_text
 from .gallery import IMAGE_EXTS, TRASH_NAME, is_image, system_trash_usable, trash_file, untrash_file
+from .gallery_page import show_in_folder
 from .projects import find_moved
 from .projects_page import SAVE_PAUSE, card_picture
 from .storyboards import Scene
+from .viewer import Kept
 from .widgets import copy_text, flash_saved, load_ui
 
 FILTER = f"Images ({' '.join('*' + ending for ending in IMAGE_EXTS)})"
@@ -28,6 +31,7 @@ CHOICE = QSize(112, 63)  # the scene's images below the large one
 CARD = QSize(160, 90)  # the images on the scenes' cards
 CHOSEN = {"colour": "#4ade80", "size": 3}  # the green frame around the image that is used
 NO_FRAME = {"colour": "#000000", "size": 0}
+ASKED = {"colour": "#3b82f6", "size": 3}  # a blue one while an image's menu is open
 
 
 def seconds_text(seconds):
@@ -146,16 +150,25 @@ class BoardWindow(QObject):
         ui.addSceneButton.clicked.connect(self.add_scene)
         ui.addImagesButton.clicked.connect(self.pick_images)
         ui.findImagesButton.clicked.connect(self.find_images)
-        ui.deleteSceneButton.clicked.connect(self.delete_scene)
+        ui.deleteSceneButton.clicked.connect(lambda: self.delete_scene())
         ui.undoSceneButton.clicked.connect(self.undo)
         ui.playScenesButton.clicked.connect(self.play_or_pause)
         ui.previousSceneButton.clicked.connect(lambda: self.step(-1))
         ui.nextSceneButton.clicked.connect(lambda: self.step(1))
-        QShortcut(QKeySequence(Qt.Key.Key_Space), ui.scenesList, self.play_or_pause, context=Qt.ShortcutContext.WidgetShortcut)
-        QShortcut(QKeySequence(Qt.Key.Key_Delete), ui.scenesList, self.delete_scene, context=Qt.ShortcutContext.WidgetShortcut)
-        QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo,  # a text box keeps its own Undo
-                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        self.steps = page.steps.setdefault(str(board.folder), [])  # what Undo takes back, the last one first
+        for key, view, action in ((Qt.Key.Key_Space, ui.scenesList, self.play_or_pause),
+                                  (Qt.Key.Key_Delete, ui.scenesList, self.delete_scene),
+                                  (Qt.Key.Key_Delete, ui.sceneImagesList,
+                                   lambda: self.remove_image(ui.sceneImagesList.currentRow()))):
+            shortcut = QShortcut(QKeySequence(key), view)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)  # not in the line above: PySide doesn't use it there
+            shortcut.activated.connect(action)
+        QShortcut(QKeySequence.StandardKey.Undo, ui, self.undo)  # in the whole window. A text box keeps its own Undo
+        for view, menu in ((ui.scenesList, self.scene_menu), (ui.sceneImagesList, self.image_menu)):
+            view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            view.customContextMenuRequested.connect(menu)
+        ui.sceneImagesList.viewport().installEventFilter(self)  # a right-click there doesn't choose the image
+        self.message_timer = QTimer(self, singleShot=True, interval=5000)
+        self.message_timer.timeout.connect(lambda: ui.boardMessageLabel.setText(""))
         self.drag = SceneDrag(ui.scenesList, self.move_scene)
         ui.copyScenePromptButton.clicked.connect(self.copy_prompt)
         ui.copySceneImageButton.clicked.connect(self.copy_image)
@@ -228,38 +241,64 @@ class BoardWindow(QObject):
         self.ui.boardTotalLabel.setText(f"{number} scene{'' if number == 1 else 's'} · {length_text(self.board.seconds())}")
 
     def add_scene(self):
-        self.board.scenes.append(Scene())
+        self.insert_scene(len(self.board.scenes))
+
+    def insert_scene(self, row):
+        """A new, empty scene at this place in the order."""
+        self.board.scenes.insert(row, Scene())
         self.changed()
-        self.fill_scenes(len(self.board.scenes) - 1)
-        self.ui.scenesList.scrollToItem(self.ui.scenesList.currentItem())
+        self.fill_scenes(row)
         self.ui.sceneDescriptionEdit.setFocus()
 
+    def duplicate_scene(self):
+        """Another scene like the selected one, after it."""
+        row = self.ui.scenesList.currentRow()
+        _new, failed = self.copying(lambda: self.board.copy_scene(self.board, self.scene, row + 1))
+        self.fill_scenes(row + 1)
+        self.save()
+        self.tell_missing(failed)
+
     def move_scene(self, start, end):
-        """A card was dragged to another place."""
+        """A card was dragged to another place, or moved with its menu."""
+        self.board.steps.append(("order", self.board.scenes[start], start))
         self.board.move_scene(start, end)
-        self.steps.append(("order", start, end))
         self.fill_scenes(end)
         self.save()
 
-    def delete_scene(self):
-        """Take the selected scene out. The storyboard's own copies of its images go to the Recycle Bin; the user's own files
-        are never touched."""
+    def delete_scene(self, sent=None):
+        """Take the selected scene out. sent: it was moved to another storyboard: (that one, the scene there, its data)."""
         row, board = self.ui.scenesList.currentRow(), self.board
         if row < 0:
             return
-        bin_there = system_trash_usable(board.folder)
-        if board.copies and self.scene.pictures and not bin_there and QMessageBox.question(
-                self.ui, "Delete scene", f"This drive has no {TRASH_NAME}, so the storyboard's own copies of this scene's images "
-                "will be deleted for good. Delete the scene?\n\nYour own images are not touched.") != QMessageBox.StandardButton.Yes:
-            return
         files = list(board.files)
         scene, own = board.remove_scene(row)
-        self.save_timer.stop()
-        if not self.page.write(board, self.ui):  # not saved, so nothing is deleted
+        done = self.discard(own, "Delete scene", "this scene's images")
+        if done is None:
             board.scenes.insert(row, scene)
             board.files = files
             return
-        places, failed = {}, []  # copy -> where it is in the Recycle Bin, or None when it is still in the folder
+        places, can_undo = done
+        if can_undo:
+            board.steps.append(("delete", row, scene, places, sent))
+        self.fill_scenes(row)
+        self.page.refresh(board)
+
+    def discard(self, own, title, what):
+        """Something was taken out of the storyboard: save it, and move its own copies that aren't used now (own) to the
+        Recycle Bin. The user's own files are never touched. Gives back None when nothing was done, because it could not be
+        saved or the user said no, or else (copy -> where it is in the Recycle Bin, or None when it is still in the folder;
+        whether Undo can bring it all back)."""
+        board, bin_there = self.board, system_trash_usable(self.board.folder)
+        if own and not bin_there and QMessageBox.question(
+                self.ui, title, f"This drive has no {TRASH_NAME}, so the storyboard's own copies of {what} will be deleted for "
+                "good. Delete them?\n\nYour own images are not touched.") != QMessageBox.StandardButton.Yes:
+            return None
+        if own and not self.page.close_viewer():  # it has unsaved changes, and Cancel was picked
+            return None
+        self.save_timer.stop()
+        if not self.page.write(board, self.ui):  # not saved, so nothing is deleted
+            return None
+        places, failed = {}, []
         for name in own:
             try:
                 if bin_there:
@@ -269,30 +308,54 @@ class BoardWindow(QObject):
             except OSError as exc:
                 places[name] = None
                 failed.append(f"{name}: {exc}")
-        if bin_there or not own:
-            self.steps.append(("delete", row, scene, places))
-        self.fill_scenes(row)
-        self.page.refresh(board)
         if failed:
-            QMessageBox.warning(self.ui, "Delete scene", "The scene is deleted, but these copies are still in the storyboard's "
-                                "folder:\n\n" + "\n".join(failed))
+            QMessageBox.warning(self.ui, title, "It is taken out, but these copies are still in the storyboard's folder:\n\n"
+                                + "\n".join(failed))
+        return places, bin_there or not own
 
+    # ----- Undo
     def undo(self):
         """Take back the last move or deletion; again for the one before it."""
-        if not self.steps:
+        if not self.board.steps:
             return
-        kind, row, *rest = self.steps.pop()
-        if kind == "order":
-            self.board.move_scene(rest[0], row)
-        else:
-            row, failed = self.put_back(row, *rest)
-            if failed:
-                QMessageBox.warning(self.ui, "Undo", "The scene is back, but not these images:\n\n" + "\n".join(failed))
-        self.fill_scenes(row)
+        kind, *step = self.board.steps.pop()
+        row = {"order": self.undo_order, "delete": self.undo_delete, "image": self.undo_image,
+               "image moved": self.undo_image_moved}[kind](*step)
+        self.fill_scenes(self.ui.scenesList.currentRow() if row is None else row)
         self.save()
 
-    def put_back(self, row, scene, places):
-        """A deleted scene, with its copies out of the Recycle Bin. Gives back its place, and what could not be put back."""
+    def undo_order(self, scene, before):
+        row = self.board.row_of(scene)
+        if row is not None:
+            self.board.move_scene(row, before)
+            return before
+
+    def undo_delete(self, row, scene, places, sent):
+        self.restore(places, scene.pictures)
+        row = min(row, len(self.board.scenes))
+        self.board.scenes.insert(row, scene)
+        if sent:
+            self.take_back(*sent)
+        return row
+
+    def undo_image(self, scene, index, picture, used, places):
+        self.restore(places, [picture])
+        scene.put(index, picture, used)
+        return self.board.row_of(scene)
+
+    def undo_image_moved(self, scene, index, picture, used, target, made):
+        """made: the other scene was made for it, so it goes too when nothing else is in it."""
+        there = next((place for place, own in enumerate(target.pictures) if own is picture), None)
+        if there is not None:
+            target.take(there)
+            scene.put(index, picture, used)
+            row = self.board.row_of(target)
+            if made and row is not None and target.data() == Scene().data():
+                self.board.scenes.pop(row)
+        return self.board.row_of(scene)
+
+    def restore(self, places, pictures):
+        """Bring the storyboard's copies back out of the Recycle Bin, for these pictures."""
         board, failed = self.board, []
         for name, where in places.items():
             back = name
@@ -303,19 +366,221 @@ class BoardWindow(QObject):
                     failed.append(f"{name}: {exc}")
                     continue
             board.files.append(back)
-            for picture in scene.pictures:
+            for picture in pictures:
                 if picture.file == name:
                     picture.file = back
-        row = min(row, len(board.scenes))
-        board.scenes.insert(row, scene)
-        return row, failed
+        if failed:
+            QMessageBox.warning(self.ui, "Undo", "It is back, but not these images:\n\n" + "\n".join(failed))
+
+    def take_back(self, board, scene, data):
+        """Undo of a move to another storyboard: the scene goes from there, unless it was changed there since."""
+        row = board.row_of(scene) if any(own is board for own in self.page.boards) else None
+        if row is None or scene.data() != data:
+            QMessageBox.information(self.ui, "Undo", f"The scene is back here. “{board.name()}” keeps its own one too, because it "
+                                    "was changed since.")
+            return
+        _scene, own = board.remove_scene(row)
+        if self.page.write(board, self.ui):
+            for name in own:
+                try:
+                    trash_file(board.path(name)) if system_trash_usable(board.folder) else board.path(name).unlink()
+                except OSError:
+                    pass  # an extra copy that nothing uses stays in its folder
+        self.page.received(board)
 
     def show_undo(self):
-        button = self.ui.undoSceneButton
-        button.setEnabled(bool(self.steps))
-        button.setToolTip("Nothing to undo" if not self.steps else
-                          "Put the scene back where it was (Ctrl+Z)" if self.steps[-1][0] == "order" else
-                          "Put the deleted scene back (Ctrl+Z)")
+        button, steps = self.ui.undoSceneButton, self.board.steps
+        button.setEnabled(bool(steps))
+        button.setToolTip({"order": "Put the scene back where it was (Ctrl+Z)", "delete": "Put the scene back (Ctrl+Z)",
+                           "image": "Put the image back (Ctrl+Z)", "image moved": "Put the image back in its scene (Ctrl+Z)"
+                           }[steps[-1][0]] if steps else "Nothing to undo")
+
+    # ----- the menus of a right-click
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
+
+    def scene_menu(self, place):
+        """The menu of the scene under the mouse. What it can't do now is left out."""
+        view = self.ui.scenesList
+        row, last = view.indexAt(place).row(), view.count() - 1
+        if row < 0:
+            return
+        self.pause()
+        view.setCurrentRow(row)
+        menu = QMenu(self.ui)
+        if self.scene.prompt.strip():
+            menu.addAction("Copy prompt", self.copy_prompt)
+        if not self.picture.isNull():
+            menu.addAction("Copy image", self.copy_image)
+        menu.addSeparator()
+        menu.addAction("Add scene before", lambda: self.insert_scene(row))
+        menu.addAction("Add scene after", lambda: self.insert_scene(row + 1))
+        menu.addAction("Duplicate scene", self.duplicate_scene)
+        menu.addSeparator()
+        if row > 0:
+            menu.addAction("Move to the start", lambda: self.move_scene(row, 0))
+        if row < last:
+            menu.addAction("Move to the end", lambda: self.move_scene(row, last))
+        menu.addSeparator()
+        self.boards_menu(menu.addMenu("Copy to storyboard"), self.send_scene)
+        self.boards_menu(menu.addMenu("Move to storyboard"), lambda board: self.send_scene(board, move=True))
+        menu.addSeparator()
+        menu.addAction("Delete scene\tDel", lambda: self.delete_scene()).setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def image_menu(self, place):
+        """The menu of the image under the mouse. It has a blue frame meanwhile; the one the scene uses stays the same."""
+        view, scene = self.ui.sceneImagesList, self.scene
+        row = view.indexAt(place).row()
+        if row < 0:
+            return
+        self.pause()
+        picture = scene.pictures[row]
+        path, menu = self.board.file(picture), QMenu(self.ui)
+        there = path.is_file()
+        if row != scene.chosen:
+            menu.addAction("Use this image", lambda: view.setCurrentRow(row))
+        if there:
+            menu.addAction("View", lambda: self.view_image(path))
+            menu.addAction("Copy image", lambda: self.copy_file(path))
+        menu.addSeparator()
+        self.scenes_menu(menu.addMenu("Copy to scene"), lambda target: self.copy_to_scene(picture, target))
+        self.scenes_menu(menu.addMenu("Move to scene"), lambda target: self.move_to_scene(row, target))
+        self.boards_menu(menu.addMenu("Copy to storyboard"), lambda board: self.send_scene(board, only=picture))
+        menu.addSeparator()
+        item = self.page.gallery_place(path) if there else None
+        if item:
+            menu.addAction("Show in Gallery", lambda: self.page.show_in_gallery(*item))
+        if there:
+            menu.addAction("Show in folder", lambda: show_in_folder(path))
+        menu.addSeparator()
+        menu.addAction("Remove from scene\tDel", lambda: self.remove_image(row)).setProperty("icon_name", "bin")
+        self.draw_choice(row, ASKED)
+        self.show_menu(menu)
+        menu.deleteLater()
+        if self.scene is not None and row < len(self.scene.pictures):
+            self.draw_choice(row)
+
+    def boards_menu(self, menu, choose):
+        """The other storyboards by name, and New storyboard…"""
+        for board in sorted(self.page.boards, key=lambda board: board.name().lower()):
+            if board is not self.board:
+                menu.addAction(board.name()[:60].replace("&", "&&"), lambda board=board: choose(board)).setProperty("plain", True)
+        menu.addSeparator()
+        menu.addAction("New storyboard…", lambda: self.send_to_new(choose))
+
+    def send_to_new(self, choose):
+        board = self.page.new_storyboard()
+        if board:
+            choose(board)
+
+    def scenes_menu(self, menu, choose):
+        """The storyboard's other scenes, and New scene: choose(None)."""
+        for number, scene in enumerate(self.board.scenes, 1):
+            if scene is not self.scene:
+                about = " ".join(scene.description.split())[:40] or "No description"
+                menu.addAction(f"{number}. {about}".replace("&", "&&"), lambda scene=scene: choose(scene)).setProperty("plain", True)
+        menu.addSeparator()
+        menu.addAction("New scene", lambda: choose(None))
+
+    # ----- what the menus do
+    def say(self, text):
+        """A short message in the top row."""
+        self.ui.boardMessageLabel.setText(text)
+        self.message_timer.start()
+
+    def copying(self, work):
+        """Do it with the waiting mouse pointer: large images take a moment."""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return work()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def tell_missing(self, failed, more=""):
+        if failed:
+            QMessageBox.warning(self.ui, "Storyboard", "These images could not be copied:\n\n" + "\n".join(failed[:10]) + more)
+
+    def send_scene(self, board, move=False, only=None):
+        """Copy the selected scene to the end of another storyboard, or move it there. only: just this image, in a new scene."""
+        self.save_now()
+        new, failed = self.copying(lambda: board.copy_scene(self.board, self.scene, len(board.scenes), only))
+        if (only and failed) or not self.page.write(board, self.ui):  # as if nothing was done
+            _scene, own = board.remove_scene(board.row_of(new))
+            for name in own:
+                board.path(name).unlink(missing_ok=True)  # a copy made a moment ago
+            self.tell_missing(failed if only else [])
+            return
+        self.page.received(board)
+        name = f"“{board.name()[:40]}”"
+        if move and not failed:
+            before = len(self.board.scenes)
+            self.delete_scene(sent=(board, new, new.data()))
+            self.say(f"Moved to {name}" if len(self.board.scenes) < before else f"Copied to {name}")
+            return
+        self.say(f"Copied to {name}")
+        self.tell_missing(failed, f"\n\nThe scene was copied to {name} without them, and is still here." if move else "")
+
+    def copy_to_scene(self, picture, target):
+        """target: another scene of this storyboard, or None for a new one at the end."""
+        scene, board = target or Scene(), self.board
+        try:
+            self.copying(lambda: board.copy_picture(scene, board, picture))
+        except OSError:
+            self.tell_missing([board.file(picture).name])
+            return
+        if target is None:
+            board.scenes.append(scene)
+        self.fill_scenes(self.ui.scenesList.currentRow())
+        self.save()
+        self.say(f"Copied to scene {board.row_of(scene) + 1}")
+
+    def move_to_scene(self, index, target):
+        scene, board = target or Scene(), self.board
+        if target is None:
+            board.scenes.append(scene)
+        old = self.scene
+        picture, used = old.take(index)
+        scene.pictures.append(picture)
+        board.steps.append(("image moved", old, index, picture, used, scene, target is None))
+        self.fill_scenes(self.ui.scenesList.currentRow())
+        self.save()
+        self.say(f"Moved to scene {board.row_of(scene) + 1}")
+
+    def remove_image(self, index):
+        """Take an image out of the selected scene."""
+        scene, board = self.scene, self.board
+        if scene is None or not 0 <= index < len(scene.pictures):
+            return
+        self.pause()
+        files = list(board.files)
+        picture, used = scene.take(index)
+        done = self.discard(board.unlist([picture]), "Remove from scene", "this image")
+        if done is None:
+            scene.put(index, picture, used)
+            board.files = files
+            return
+        places, can_undo = done
+        if can_undo:
+            board.steps.append(("image", scene, index, picture, used, places))
+        self.fill_scenes(self.ui.scenesList.currentRow())
+        self.page.refresh(board)
+
+    def view_image(self, chosen):
+        """Kexvyn's viewer with this scene's images, or the Windows program when Settings says so."""
+        board, scene, page = self.board, self.scene, self.page
+        paths = [str(path) for path in map(board.file, scene.pictures) if path.is_file()]
+        if page.open_in_viewer is None or not page.open_in_viewer(paths, paths.index(str(chosen)), Kept(
+                lambda _path: None, lambda _path: board.folder, lambda _path, edited: page.picture_saved(board, scene, edited),
+                "a new image in this scene")):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(chosen)))
+
+    def copy_file(self, path):
+        """The image itself, to paste in another program."""
+        QGuiApplication.clipboard().setImage(images.read(path))
+        self.say("Copied the image")
 
     # ----- the selected scene
     def show_scene(self):
@@ -423,9 +688,8 @@ class BoardWindow(QObject):
     def draw_images(self):
         """The small ones, with the green frame around the chosen one, and that one large."""
         view, scene = self.ui.sceneImagesList, self.scene
-        for row, picture in enumerate(scene.pictures if scene else ()):
-            view.item(row).setIcon(card_picture(self.board.small(picture), CHOICE, CHOSEN if row == scene.chosen else NO_FRAME,
-                                                self.ui.devicePixelRatioF()))
+        for row in range(len(scene.pictures) if scene else 0):
+            self.draw_choice(row)
         view.setVisible(bool(scene and scene.pictures))
         chosen = scene.picture() if scene else None
         self.picture = QPixmap()
@@ -440,9 +704,16 @@ class BoardWindow(QObject):
             text = f"{len(gone)} of this scene's images {'was' if len(gone) == 1 else 'were'} moved or deleted."
         self.ui.imageGoneLabel.setText(text)
         self.ui.imageGoneLabel.setVisible(bool(gone))
-        self.ui.findImagesButton.setVisible(bool(gone) and not self.board.copies)
+        self.ui.findImagesButton.setVisible(any(picture.file not in self.board.files for picture in gone))
         self.draw_view()
         self.show_buttons()
+
+    def draw_choice(self, row, frame=None):
+        """One of the small ones."""
+        scene = self.scene
+        self.ui.sceneImagesList.item(row).setIcon(card_picture(
+            self.board.small(scene.pictures[row]), CHOICE, frame or (CHOSEN if row == scene.chosen else NO_FRAME),
+            self.ui.devicePixelRatioF()))
 
     def draw_view(self):
         """The large image, as large as there is room for but never larger than it is."""
@@ -569,6 +840,8 @@ class BoardWindow(QObject):
             if kind == QEvent.Type.Resize:
                 self.draw_view()
             return False
+        if watched is self.ui.sceneImagesList.viewport():
+            return kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton
         if kind == QEvent.Type.Close:
             self.pause()
             self.save_now()

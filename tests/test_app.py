@@ -5196,7 +5196,7 @@ class AppTest(unittest.TestCase):
         drag(2, 2)  # to the front
         self.assertEqual(order(), "ABCDEFGH")
         drag(1, side(2))  # beside itself: nothing happens
-        self.assertEqual((order(), len(board_window.steps)), ("ABCDEFGH", 2))
+        self.assertEqual((order(), len(board.steps)), ("ABCDEFGH", 2))
         drag(1, side(4), drop=False)
         self.assertTrue(board_window.drag.line.isVisible())
         QTest.keyClick(view, Qt.Key.Key_Escape)
@@ -5407,6 +5407,173 @@ class AppTest(unittest.TestCase):
         own_window.show_scene()
         self.assertFalse(own_window.ui.imageGoneLabel.isHidden())
         self.assertTrue(own_window.ui.findImagesButton.isHidden())
+
+    def test_storyboard_menus(self):
+        window, page = self.window, self.window.storyboards
+        root = self.dir / "boards å"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        files = {name: self.picture(name + ".png") for name in "abc"}
+        for name, copies in (("Own", True), ("Linked", False), ("Trailer & more", True)):
+            board = storyboards.new_storyboard(root, name, copies)
+            if name != "Trailer & more":
+                board.scenes = [storyboards.Scene("Waves", "sea", "slow", 7.5), storyboards.Scene("Fox"), storyboards.Scene("End")]
+                for letter in "abc":
+                    board.add_picture(board.scenes[0], files[letter])
+                board.scenes[0].chosen = 1
+            board.save()
+        page.reload()
+        get = lambda name: next(board for board in page.boards if board.name() == name)  # noqa: E731
+        words = lambda board: [scene.description for scene in board.scenes]  # noqa: E731
+        names = lambda scene: [Path(picture.file).name for picture in scene.pictures]  # noqa: E731
+
+        def menu_of(owner, view, row, *choose):
+            """Right-click this row. Gives the menu's rows; choose: a row to click, or a menu and then its row."""
+            rows = []
+
+            def answer(_owner, menu):
+                rows.extend("-" if action.isSeparator() else action.text().split("\t")[0] for action in menu.actions())
+                for text in choose:
+                    action = next(a for a in menu.actions() if a.text().split("\t")[0] == text)
+                    menu = action.menu() or action.trigger()
+            with patch.object(type(owner), "show_menu", answer):
+                view.customContextMenuRequested.emit(view.visualItemRect(view.item(row)).center())
+            QTest.qWait(20)
+            return rows
+
+        # a storyboard's card
+        cards = page.ui.storyboardsList
+        at = lambda name: next(i for i in range(cards.count()) if cards.item(i).text().startswith(name))  # noqa: E731
+        self.assertEqual(menu_of(page, cards, at("Linked")), ["Open", "-", "Rename", "Duplicate", "Move to category", "-",
+                                                             "Show in folder", "-", "Delete storyboard"])
+        self.assertEqual(page.current().name(), "Linked")
+        menu_of(page, cards, at("Own"), "Rename")
+        QTest.keyClick(page.ui.storyboardNameEdit, Qt.Key.Key_Return)
+        self.assertEqual(page.windows, {})  # Enter in the name box doesn't open it
+        menu_of(page, cards, at("Own"), "Open")
+        (own,) = page.windows.values()
+        board, scenes, pictures = own.board, own.ui.scenesList, own.ui.sceneImagesList
+
+        # a scene
+        self.assertEqual(menu_of(own, scenes, 0), [
+            "Copy prompt", "Copy image", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
+            "Copy to storyboard", "Move to storyboard", "-", "Delete scene"])
+        self.assertEqual(menu_of(own, scenes, 2)[:4], ["-", "Add scene before", "Add scene after", "Duplicate scene"])  # Qt hides a first line
+        self.assertEqual(scenes.currentRow(), 2)
+        menu_of(own, scenes, 2, "Move to the start")
+        self.assertEqual(words(board), ["End", "Waves", "Fox"])
+        menu_of(own, scenes, 1, "Add scene before")
+        self.assertEqual((words(board), scenes.currentRow()), (["End", "", "Waves", "Fox"], 1))
+        own.undo()  # the move: also when a scene was added since
+        self.assertEqual(sorted(words(board)), ["", "End", "Fox", "Waves"])
+        menu_of(own, scenes, words(board).index(""), "Delete scene")
+        self.assertEqual(words(board)[0], "Waves")
+        menu_of(own, scenes, 0, "Duplicate scene")
+        self.assertEqual(words(board)[:2], ["Waves", "Waves"])
+        first, second = board.scenes[:2]
+        self.assertEqual((second.prompt, second.seconds, second.chosen, len(board.files)), ("sea", 7.5, 1, 6))
+        self.assertFalse(set(names(first)) & set(names(second)))  # copies of its own
+
+        # copied to a storyboard with links, whose images must not go with this one: it gets its own copies
+        linked = get("Linked")
+        menu_of(own, scenes, 1, "Copy to storyboard", "Linked")
+        self.assertIn("Copied to “Linked”", own.ui.boardMessageLabel.text())
+        there = next(b for b in storyboards.load_all(root) if b.name() == "Linked")
+        self.assertEqual((words(there)[-1], there.scenes[-1].chosen, len(there.files)), ("Waves", 1, 3))
+        self.assertTrue(all(there.file(picture).is_file() for picture in there.scenes[-1].pictures))
+        self.assertEqual(there.missing(), [])
+
+        # moved, and back with Undo
+        menu_of(own, scenes, 1, "Move to storyboard", "Trailer && more")
+        trailer = get("Trailer & more")
+        self.assertEqual((len(board.files), words(trailer), len(trailer.files)), (3, ["Waves"], 3))
+        self.click(own.ui.undoSceneButton)
+        self.assertEqual((words(board)[:2], len(board.files), words(trailer), trailer.files), (["Waves"] * 2, 6, [], []))
+        self.assertTrue(all(board.path(name).is_file() for name in board.files))
+        # changed there since: both stay
+        menu_of(own, scenes, 1, "Move to storyboard", "Trailer && more")
+        trailer.scenes[0].notes = "new"
+        self.click(own.ui.undoSceneButton)
+        self.assertIn("keeps its own one too", self.boxes.pop())
+        self.assertEqual((words(board)[:2], words(trailer)), (["Waves"] * 2, ["Waves"]))
+        # an image that is gone can't be copied: a move leaves the scene here
+        board.file(board.scenes[1].pictures[0]).unlink()
+        menu_of(own, scenes, 1, "Move to storyboard", "Trailer && more")
+        self.assertIn("is still here", self.boxes.pop())
+        self.assertEqual((words(board)[:2], len(trailer.scenes[-1].pictures)), (["Waves"] * 2, 2))
+        # not saved there: nothing is left of it
+        before = sorted(path.name for path in trailer.folder.iterdir())
+        with patch.object(storyboards.Storyboard, "save", side_effect=OSError("disk full")):
+            menu_of(own, scenes, 0, "Move to storyboard", "Trailer && more")
+        self.boxes.clear()
+        self.assertEqual((sorted(path.name for path in trailer.folder.iterdir()), len(trailer.scenes), words(board)[0]), (before, 2, "Waves"))
+        # to a new one
+        with patch.object(page, "ask_new", lambda: ("Fresh", ("", "", ""), False)):
+            menu_of(own, scenes, 0, "Copy to storyboard", "New storyboard…")
+        self.assertEqual((words(get("Fresh")), len(get("Fresh").files)), (["Waves"], 3))
+
+        # an image: a right-click doesn't change which one is used
+        menu_of(own, scenes, 1, "Delete scene")
+        scenes.setCurrentRow(0)
+        QTest.mouseClick(pictures.viewport(), Qt.MouseButton.RightButton, pos=pictures.visualItemRect(pictures.item(0)).center())
+        rows = menu_of(own, pictures, 0)
+        self.assertEqual(rows, ["Use this image", "View", "Copy image", "-", "Copy to scene", "Move to scene", "Copy to storyboard",
+                                "-", "Show in folder", "-", "Remove from scene"])
+        scene = board.scenes[0]
+        self.assertEqual((scene.chosen, menu_of(own, pictures, 1)[0]), (1, "View"))
+        menu_of(own, pictures, 0, "Use this image")
+        self.assertEqual(scene.chosen, 0)
+        all_three = names(scene)
+        menu_of(own, pictures, 1, "Copy to scene", "3. Fox")
+        self.assertEqual((names(scene), len(board.scenes[2].pictures), len(board.files)), (all_three, 1, 4))
+        menu_of(own, pictures, 0, "Move to scene", "New scene")
+        self.assertEqual((names(scene), names(board.scenes[-1]), scene.chosen), (all_three[1:], all_three[:1], 0))
+        number = len(board.scenes)
+        self.click(own.ui.undoSceneButton)
+        self.assertEqual((names(scene), len(board.scenes), scene.chosen), (all_three, number - 1, 0))  # the new one goes too
+        menu_of(own, pictures, 2, "Copy to storyboard", "Linked")
+        self.assertEqual((linked.scenes[-1].description, len(linked.scenes[-1].pictures)), ("", 1))
+        # removed, with its copy to the Recycle Bin, and back: also with the key
+        path = board.file(scene.pictures[0])
+        menu_of(own, pictures, 0, "Remove from scene")
+        self.assertEqual((names(scene), scene.chosen, path.exists()), (all_three[1:], 0, False))
+        self.click(own.ui.undoSceneButton)
+        self.assertEqual((names(scene), scene.chosen, path.exists()), (all_three, 0, True))
+        pictures.setFocus()
+        QTest.keyClick(pictures, Qt.Key.Key_Delete)
+        self.assertEqual((names(scene), len(board.scenes)), (all_three[1:], number - 1))
+        own.undo()
+
+        # View: an edited copy is added to the scene
+        shown = []
+        with patch.object(page, "open_in_viewer", lambda *a: shown.append(a) or True):
+            menu_of(own, pictures, 1, "View")
+        paths, start, kept = shown[0]
+        self.assertEqual((len(paths), start), (3, 1))
+        edited = kept.folder_for(paths[1]) / "edited.png"
+        shutil.copy2(files["a"], edited)
+        kept.saved(paths[1], edited)
+        self.assertEqual((names(scene)[-1], pictures.count(), "edited.png" in board.files), ("edited.png", 4, True))
+        again = next(b for b in storyboards.load_all(root) if b.name() == "Own")
+        self.assertEqual([scene.data() for scene in again.scenes], [scene.data() for scene in board.scenes])
+
+        # Show in Gallery, for a linked image that is there; removing the link leaves the user's file
+        self.open_gallery()
+        self.gallery_add(files["c"])
+        (item,) = window.gallery.data["items"]
+        media = window.gallery.gallery.media(item)
+        self.click(self.ui.storyboardsPageButton)
+        page.reload(linked.folder)
+        page.open()
+        other = page.windows[str(linked.folder)]
+        other.add_images([str(media)])
+        last = other.ui.sceneImagesList.count() - 1
+        with patch.object(window.gallery, "show_item") as show:
+            menu_of(other, other.ui.sceneImagesList, last, "Show in Gallery")
+        self.assertEqual(show.call_args.args[1], item["id"])
+        self.assertTrue(self.ui.galleryPageButton.isChecked())
+        menu_of(other, other.ui.sceneImagesList, last, "Remove from scene")
+        self.assertTrue(media.is_file())
 
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does

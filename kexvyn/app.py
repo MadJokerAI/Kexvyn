@@ -337,6 +337,10 @@ class MainWindow(QObject):
         self.storyboards = StoryboardsPage(ui)  # videos planned as scenes (storyboards_page.py and .ui)
         self.storyboards.undo_seconds = lambda: self.gallery.undo_seconds
         self.storyboards.changed.connect(self.save_timer.start)
+        self.storyboards.open_in_viewer = self.feed.open_kept
+        self.storyboards.close_viewer = self.feed.close_kept_viewer
+        self.storyboards.gallery_place = self.gallery_place
+        self.storyboards.show_in_gallery = self.show_gallery_item
         ui.pages.addWidget(self.storyboards.ui)
         for page in (self.projects_page, self.storyboards, self.prompts):
             page.row.frame = self.gallery.frame  # the same line around the pictures, set in Settings
@@ -4986,6 +4990,18 @@ class MainWindow(QObject):
             _file, root, item_id = self.edited
             self.ui.galleryPageButton.click()
             self.gallery.show_item(root, item_id)
+
+    def gallery_place(self, path):
+        """(gallery folder, item) of a file that is in one of the galleries on the list, or None."""
+        folder = Path(path).parent
+        root = self.gallery.listed(folder.parent) if in_a_gallery(path) else None
+        return (root, folder.name) if root else None
+
+    def show_gallery_item(self, root, item_id):
+        """Asked for in a window of its own (a storyboard's): Kexvyn's window comes to the front with that item."""
+        self.come_forward()
+        self.ui.galleryPageButton.click()
+        self.gallery.show_item(root, item_id)
 
     def open_saved(self, item):
         """Double-click or the menu: open what the row was saved as."""

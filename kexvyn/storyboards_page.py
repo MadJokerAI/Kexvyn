@@ -8,10 +8,10 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QObject, QSize, QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox
+from PySide6.QtGui import QCursor, QKeySequence, QShortcut
+from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox
 
-from . import category_list, dividers, gallery, highlight, storyboards
+from . import category_list, dividers, gallery, highlight, menus, storyboards
 from .add_window import StoryboardWindow
 from .audio_page import length_text
 from .card_row import CardRow
@@ -58,7 +58,10 @@ class StoryboardsPage(CategoryList, QObject):
         self.typed = False  # something in the notes is not saved yet
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.windows = {}  # the open storyboard windows: folder as text -> its window (storyboard_window.py)
-        self.steps = {}  # folder as text -> what Undo can take back in its window. Kept while Kexvyn is open
+        self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
+        self.gallery_place = lambda path: None  # a file -> (gallery folder, item) when it is in the Gallery. Set by app.py
+        self.show_in_gallery = lambda root, item: None  # set by app.py
         self.window_place = ""  # the size and place the last one had
         self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
         self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
@@ -89,6 +92,8 @@ class StoryboardsPage(CategoryList, QObject):
         self.widths = ""  # where the divider was left, as Qt writes it down
         cards.currentItemChanged.connect(lambda *_: self.show_details())
         cards.itemDoubleClicked.connect(lambda _card: self.open())
+        cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        cards.customContextMenuRequested.connect(self.card_menu)
         ui.storyboardOpenButton.clicked.connect(self.open)
         ui.storyboardDuplicateButton.clicked.connect(self.duplicate)
         ui.storyboardScenesList.setIconSize(SCENE_PICTURE)
@@ -101,7 +106,9 @@ class StoryboardsPage(CategoryList, QObject):
                             (QKeySequence.StandardKey.Undo, self.undo_delete)):  # a text box keeps its own Undo
             QShortcut(key, ui, action, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         for key, action in ((Qt.Key.Key_Return, self.open), (Qt.Key.Key_F2, self.rename), (Qt.Key.Key_Delete, self.delete)):
-            QShortcut(QKeySequence(key), cards, action, context=Qt.ShortcutContext.WidgetShortcut)
+            shortcut = QShortcut(QKeySequence(key), cards)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)  # not in the line above: PySide doesn't use it there
+            shortcut.activated.connect(action)
         self.message = FloatingMessage(ui.storyboardsMessage, ui.storyboardsStatusLabel, ui.storyboardsCard)
         self.fill()
 
@@ -354,9 +361,52 @@ class StoryboardsPage(CategoryList, QObject):
         if board is self.noted:
             self.show_scenes(board)
 
+    def received(self, board):
+        """Another storyboard's window put something in this one, or took it back: show it, also in its own window."""
+        window = self.windows.get(str(board.folder))
+        if window is not None:
+            window.fill_scenes(window.ui.scenesList.currentRow())
+        self.refresh(board)
+
+    def picture_saved(self, board, scene, edited):
+        """An edited copy from the viewer was saved in the storyboard's folder: add it to its scene."""
+        try:
+            if not any(own is board for own in self.boards) or board.row_of(scene) is None:
+                raise OSError("Its scene is no longer there.")
+            board.add_saved(scene, edited.name)
+            board.save()
+        except OSError as exc:
+            QMessageBox.warning(over(self.ui), "Storyboard", f"The picture was saved, but not added to its scene:\n{edited}\n\n{exc}")
+            return
+        self.received(board)
+
+    # ----- the menu of a right-click
+    def card_menu(self, place):
+        """The menu of the storyboard under the mouse. Its rows do what the buttons and keys do."""
+        ui, card = self.ui, dividers.card_at(self.ui.storyboardsList, place)
+        if card is None:
+            return
+        ui.storyboardsList.setCurrentItem(card)
+        menu = QMenu(ui)
+        menu.addAction("Open", self.open)
+        menu.addSeparator()
+        menu.addAction("Rename\tF2", self.rename)
+        menu.addAction("Duplicate", self.duplicate)
+        self.move_menu(menu)
+        menu.addSeparator()
+        menu.addAction("Show in folder", self.show_folder)
+        menu.addSeparator()
+        menu.addAction("Delete storyboard\tDel", self.delete).setProperty("icon_name", "bin")
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
+
     # ----- what the buttons do
     def new_storyboard(self):
-        """+ Storyboard: ask for its name, category and kind of images, and make it."""
+        """+ Storyboard: ask for its name, category and kind of images, and make it. Gives it back, or None."""
         if not self.ask_where():
             return
         answer = self.ask_new()
@@ -374,6 +424,7 @@ class StoryboardsPage(CategoryList, QObject):
             self.view = self.view_before = board.place
         self.reload(board.folder)
         self.say(f"Made “{board.name()[:40]}”")
+        return next((own for own in self.boards if own.folder == board.folder), None)
 
     def duplicate(self):
         """Another one like it, in the same category, to try something without changing this one."""
@@ -399,7 +450,7 @@ class StoryboardsPage(CategoryList, QObject):
 
     def ask_new(self):
         """The window that asks: (name, place, copies), or None when it is cancelled. Tests answer it in its place."""
-        return StoryboardWindow(over(self.ui), self.categories, self.view or ("", "", "")).ask()
+        return StoryboardWindow(QApplication.activeWindow() or over(self.ui), self.categories, self.view or ("", "", "")).ask()
 
     def spelled(self, place):
         """A category that is there already keeps its spelling, also when it was typed in another way."""
@@ -456,7 +507,6 @@ class StoryboardsPage(CategoryList, QObject):
             QMessageBox.warning(self.ui, "Delete storyboard", f"{name}: {exc}")
         else:
             self.noted = None
-            self.steps.pop(str(board.folder), None)  # a new storyboard may get the same folder number
             self.say(f"Moved “{name[:40]}” to the {TRASH_NAME}" if bin_there else f"Deleted “{name[:40]}”", undo=bin_there)
         self.reload()
 
@@ -498,11 +548,14 @@ class StoryboardsPage(CategoryList, QObject):
         super().search(text)
 
     def reread_items(self):
-        """Read them from the disk. One that is open in a window stays the same Storyboard, with what was just typed in it."""
+        """Read them from the disk. One that is open in a window stays the same Storyboard, with what was just typed in it.
+        So does one that didn't change on the disk, with what Undo can take back in it."""
         for window in self.windows.values():
             window.save_now()
         found = storyboards.load_all(self.chosen) if self.chosen else []
-        self.boards = [self.windows[str(board.folder)].board if str(board.folder) in self.windows else board
+        known = {board.folder: board for board in self.boards}
+        self.boards = [self.windows[str(board.folder)].board if str(board.folder) in self.windows else
+                       known[board.folder] if board.folder in known and known[board.folder].data() == board.data() else board
                        for board in found]
         self.categories = category_list.categories(self.chosen, self.boards) if self.chosen else {}
 
