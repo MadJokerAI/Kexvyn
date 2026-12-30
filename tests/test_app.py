@@ -4925,6 +4925,62 @@ class AppTest(unittest.TestCase):
         self.assertEqual((song.read_bytes(), away.read_bytes()), (own[song], own[tone]))
         self.assertEqual(self.boxes, [])
 
+    def test_audio_right_click_menu(self):
+        ui, window, page = self.ui, self.window, self.window.audio_page
+        page.chosen = str(self.dir / "audio")
+        mine = self.music("mine.wav", seconds=8)
+        for how, file in (("link", mine), ("copy", self.music("song.wav", seconds=8))):
+            with patch.object(page, "ask_how", lambda paths, how=how: how):
+                page.add_files([str(file)])
+        self.click(ui.audioPageButton)
+        cards = page.ui.audioList
+
+        def menu_of(name, *choose):
+            """Right-click this sound. Gives the menu's rows; choose: a row to click, or a menu and then its row."""
+            rows = []
+
+            def answer(_page, menu):
+                rows.extend("-" if action.isSeparator() else action.text().split("\t")[0] for action in menu.actions())
+                for text in choose:
+                    action = next(a for a in menu.actions() if a.text().split("\t")[0].strip() == text)
+                    self.assertTrue(action.isEnabled(), text)
+                    menu = action.menu() or action.trigger()
+            card = next(cards.item(i) for i in range(cards.count()) if cards.item(i).text().split("\n")[0] == name)
+            with patch.object(type(page), "show_menu", answer):
+                cards.customContextMenuRequested.emit(cards.visualItemRect(card).center())
+            QTest.qWait(30)
+            return rows
+        self.assertEqual(menu_of("mine"), ["Play", "Use as music", "-", "Rename", "Move to category", "-", "Show in folder",
+                                           "-", "Delete"])
+        self.assertEqual(page.current().name(), "mine")  # it is selected first
+        # Play, and then the same row says Pause
+        menu_of("song", "Play")
+        playing = audio_page.QMediaPlayer.PlaybackState.PlayingState
+        wait_for(lambda: page.player.playbackState() == playing)
+        self.assertEqual(menu_of("song", "Pause")[0], "Pause")
+        self.assertNotEqual(page.player.playbackState(), playing)
+        page.stop()
+        menu_of("song", "Rename")
+        self.assertEqual(page.ui.audioNameEdit.selectedText(), "song")
+        # Move to category: a new one, and back
+        with patch.object(category_list.QInputDialog, "getText", lambda *a, **k: ("Calm", True)):
+            menu_of("song", "Move to category", "New category…")
+        places = lambda: {sound.name(): sound.place[0] for sound in audio_page.audio_library.load_all(page.chosen)}
+        self.assertEqual((places(), list(page.categories)), ({"mine": "", "song": "Calm"}, ["Calm"]))
+        menu_of("song", "Move to category", "Uncategorized")
+        self.assertEqual(places()["song"], "")
+        menu_of("song", "Use as music")
+        self.assertEqual((ui.pages.currentWidget(), Path(window.music_file).name), (ui.videoPage, "song.wav"))
+        # a file that is missing: it can't be played, but looked for
+        self.click(ui.audioPageButton)
+        mine.rename(self.dir / "moved.wav")
+        page.reload()
+        self.assertEqual([row for row in menu_of("mine") if row != "-"], ["Rename", "Move to category", "Find file…", "Delete"])
+        with patch.object(audio_page.QMessageBox, "question", lambda *a: self.boxes.append(a[2])):
+            menu_of("song", "Delete")
+        self.assertTrue(self.boxes.pop())  # it asks; the answer was no
+        self.assertEqual(len(page.sounds), 2)
+
     def test_audio_details_and_sort(self):
         ui, page = self.ui, self.window.audio_page
         self.click(ui.audioPageButton)

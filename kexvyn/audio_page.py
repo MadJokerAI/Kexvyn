@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMessageBox, QStyle
+from PySide6.QtWidgets import QApplication, QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QStyle
 
-from . import audio_library, category_list, dividers, gallery, highlight, theme
+from . import audio_library, category_list, dividers, gallery, highlight, menus, theme
 from .card_row import in_order
 from .category_list import CategoryList
 from .gallery import TRASH_NAME, trash_file, untrash_file
@@ -145,6 +145,8 @@ class AudioPage(CategoryList, QObject):
         ui.audioSeekSlider.installEventFilter(self)  # a click goes to that moment
         ui.audioVolumeSlider.valueChanged.connect(self.set_volume)
         cards.itemDoubleClicked.connect(lambda _card: self.play_from_start())
+        cards.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        cards.customContextMenuRequested.connect(self.card_menu)
         QShortcut(QKeySequence(Qt.Key.Key_Space), cards, self.play_pause, context=Qt.ShortcutContext.WidgetShortcut)
         theme.set_icon(ui.audioPlayButton, "play")
         ui.audioAddButton.clicked.connect(self.pick_files)
@@ -363,6 +365,37 @@ class AudioPage(CategoryList, QObject):
         card = cards.visualItemRect(item)
         middle = QPointF(card.center().x(), card.top() + 8 + PICTURE.height() / 2)  # 8: the card's padding
         return (QPointF(place) - middle).manhattanLength() <= BUTTON * 1.4
+
+    # ----- the right-click menu
+    def card_menu(self, place):
+        """The menu of the sound under the mouse. Its rows click the buttons that do the same, and a row is left out when
+        its button is grey or hidden."""
+        ui, card = self.ui, dividers.card_at(self.ui.audioList, place)
+        if card is None:
+            return
+        ui.audioList.setCurrentItem(card)
+        menu = QMenu(ui)
+
+        def add(text, button):
+            if button.isEnabled() and not button.isHidden():
+                menu.addAction(text, button.click)
+        playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        add("Pause" if playing else "Play", ui.audioPlayButton)
+        add("Use as music", ui.audioUseButton)
+        menu.addSeparator()
+        menu.addAction("Rename\tF2", self.rename)
+        self.move_menu(menu)
+        menu.addSeparator()
+        add("Show in folder", ui.audioFolderButton)
+        add("Find file…", ui.audioFindButton)
+        menu.addSeparator()
+        menu.addAction("Delete\tDel", ui.audioDeleteButton.click)
+        self.show_menu(menu)
+        menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu where the mouse is. The tests answer it in its place."""
+        menus.open_menu(menu, QCursor.pos())
 
     # ----- the player. It only listens: the file is never changed
     def play_pause(self):
