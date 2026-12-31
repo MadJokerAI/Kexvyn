@@ -4506,6 +4506,19 @@ class AppTest(unittest.TestCase):
         self.assertIn("#13151a", self.ui.styleSheet())  # back to exactly what the layout says
         self.assertEqual(self.ui.palette().window().color().name(), "#13151a")
 
+    def test_settings_and_about_leave_no_selection_on_their_buttons(self):
+        for button, name in ((self.ui.appSettingsButton, "settings_dialog"), (self.ui.aboutButton, "about_dialog")):
+            self.click(button)
+            dialog = getattr(self.window, name)
+            self.assertTrue(dialog.isVisible())
+            dialog.close()
+            self.ui.activateWindow()
+            QTest.qWait(50)
+            self.assertFalse(button.hasFocus(), name)
+            button.setFocus(Qt.FocusReason.TabFocusReason)  # the Tab key still gets there
+            self.assertTrue(button.hasFocus(), name)
+            button.clearFocus()
+
     def test_every_dark_colour_has_a_light_partner(self):
         layouts = Path(kexvyn_app.HERE / "ui").glob("*.ui")
         used = {c.lower() for path in layouts for c in re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text(encoding="utf-8"))}

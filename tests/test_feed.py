@@ -1669,10 +1669,15 @@ class FeedTest(unittest.TestCase):
             path = self.output / f"{number:02}.png"
             image.save(str(path))
             os.utime(path, (time.time() - number,) * 2)
-        quick = shapes.quick
+        quick, read, go_on = shapes.quick, [], threading.Event()
+        self.addCleanup(go_on.set)  # so nothing waits for it if the test fails
 
         def slowly(path):
-            time.sleep(0.1)
+            read.append(path)
+            if len(read) > 10:  # the rest waits until the test has looked, however busy the computer is
+                go_on.wait(30)
+            else:
+                time.sleep(0.1)
             return quick(path)
         self.open_feed()
         feed, view = self.feed, self.f.feedList
@@ -1687,6 +1692,7 @@ class FeedTest(unittest.TestCase):
             self.assertEqual(view.count(), 40)
             wait_for(lambda: widths() == {200})  # also the ones not read yet: they are guessed
             self.assertTrue(feed.shape_task and feed.shapes_quick)  # still reading
+            go_on.set()
             wait_for(lambda: feed.shape_task is None and not feed.shapes_quick, 15)
         self.assertEqual(widths(), {200})
         # the list was hidden while it was empty: its files are the right size at once all the same
