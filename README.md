@@ -362,6 +362,7 @@ Kexvyn is written in Python with PySide6 (Qt).
   error log). Tests in `tests/test_error_log.py`
 - `packaging/check_user_data.py`: makes Gallery, Notes, Prompts, Projects and Storyboard folders with the last release and checks that this
   version opens them without changing anything (`build.py` runs it first)
+- `packaging/small_update.py`: makes the small update for Windows, and tells when a full version is needed (`build.py` uses it)
 - `packaging/check_versions.py`: tells whether ExifTool, FFmpeg, RIFE, PySide6 and Python are the newest ones (`build.py` runs
   it too, and goes on either way). Tests in `tests/test_versions.py`
 
@@ -375,6 +376,10 @@ Light mode swaps each dark color for its partner in `kexvyn/theme.py`, so give a
 `py packaging/build.py` first checks that this version can't harm the Gallery, Notes, Prompts, Projects and Storyboard folders
 made by the last release (`packaging/check_user_data.py`), then makes `dist/Kexvyn` (the program), tests it, and makes
 `dist/Kexvyn-Setup.exe`.
+
+When only Kexvyn's own files changed since the last full version, it also makes the small update, `dist/Kexvyn-Update-base1.zip`,
+and tests it inside that full version, which it keeps in `dist/base1`. When Python, Qt, FFmpeg, ExifTool, RIFE or `starter.py`
+changed, it stops and asks you to make `BASE` in `starter.py` 1 higher.
 It needs PyInstaller, FFmpeg and Inno Setup.
 ExifTool is included when `tools/exiftool` holds `exiftool.exe` with its `exiftool_files` folder beside it
 (both from the ExifTool zip; `tools/` is not in Git). Without it, the program shows FFmpeg's shorter list. The version number is in `kexvyn/__init__.py`.

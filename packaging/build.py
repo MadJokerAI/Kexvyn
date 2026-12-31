@@ -1,4 +1,4 @@
-"""Build the program, test it, and make the installer:  py packaging/build.py
+"""Build the program, test it, and make the installer, and on Windows the small update:  py packaging/build.py
 It first runs check_user_data.py, so a version that could harm people's Gallery or Notes is never built. check_versions.py tells
 when a program inside Kexvyn, such as ExifTool, is outdated."""
 import hashlib
@@ -11,8 +11,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-from kexvyn import __version__  # noqa: E402
+sys.path[:0] = [str(ROOT), str(ROOT / "packaging")]
+import small_update  # noqa: E402
+from kexvyn import __version__, updates  # noqa: E402
 
 DIST = ROOT / "dist"
 WINDOWS = sys.platform == "win32"
@@ -185,16 +186,19 @@ def licenses(ffmpeg, exif):
         "with your own build of the same version.\n", encoding="utf-8")
 
 
-def check(program, exif, home=None):
+def check(program, exif, home=None, update=None):
     """Run the program's self-test without Python or FFmpeg on PATH, as on someone else's computer.
     home: the folder the report must show the tools were found in (normally the program's own);
-    False when it runs from somewhere else, as an AppImage or an app on a mounted .dmg does."""
+    False when it runs from somewhere else, as an AppImage or an app on a mounted .dmg does.
+    update: a small update to start it with, unpacked as Kexvyn itself does."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         report = Path(temp) / "report.txt"
         clean = {key: value for key, value in os.environ.items() if not key.upper().startswith(("PYTHON", "QT_"))}
         clean["PATH"] = r"C:\Windows\System32;C:\Windows" if WINDOWS else "/usr/bin:/bin"
         if WINDOWS:
-            clean["LOCALAPPDATA"] = temp  # where winget's FFmpeg would be found
+            clean["LOCALAPPDATA"] = temp  # where winget's FFmpeg would be found, and the small updates
+            if update:
+                updates.unpack(update, __version__, Path(temp) / "Kexvyn Qt" / "updates")
             clean["QT_QPA_FONTDIR"] = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
         clean["QT_QPA_PLATFORM"] = "offscreen"  # drawn in memory: a build never takes the focus from another window
         clean["APPIMAGE_EXTRACT_AND_RUN"] = "1"  # an AppImage runs without FUSE, which GitHub's computers lack
@@ -209,6 +213,8 @@ def check(program, exif, home=None):
     home = program.parent if home is None else home
     if code != 0 or home and str(home).casefold() not in text.casefold():
         sys.exit("The packaged program failed its self-test.")
+    if (f"Kexvyn {__version__}, packaged: True" + (", a small update" if update else "")) not in text.splitlines():
+        sys.exit("The self-test was done by another version of Kexvyn.")
     if exif and "ExifTool: ok" not in text:
         sys.exit("The packaged program could not use its ExifTool.")
     if rife() and "smooth motion: ok, with RIFE" not in text:
@@ -216,7 +222,7 @@ def check(program, exif, home=None):
               "That is expected only on a computer without a Vulkan graphics card.")
 
 
-def installer():
+def installer(update=None):
     folders = [os.environ.get("LOCALAPPDATA", "") + r"\Programs", os.environ.get("ProgramFiles(x86)", ""),
                os.environ.get("ProgramFiles", "")]
     compilers = [Path(folder) / f"Inno Setup {n}" / "ISCC.exe" for n in (6, 7) for folder in folders]
@@ -225,23 +231,25 @@ def installer():
         print("Inno Setup was not found, so there is no installer. The program itself is in dist/Kexvyn.")
         return
     subprocess.run([str(compiler), "/Qp", f"/DAppVersion={__version__}", str(ROOT / "packaging" / "installer.iss")], check=True)
-    release_files(DIST / "Kexvyn-Setup.exe")
+    release_files(DIST / "Kexvyn-Setup.exe", update)
 
 
-def release_files(setup):
+def release_files(setup, update=None):
     """What a GitHub release needs besides the installer: its checksum, which the update check
-    insists on, and notes to fill in (shown in Kexvyn before an update)."""
-    digest = hashlib.sha256(setup.read_bytes()).hexdigest()
-    checksum = setup.with_name(setup.name + ".sha256")
-    checksum.write_text(f"{digest}  {setup.name}\n", encoding="utf-8")
+    insists on, and notes to fill in (shown in Kexvyn before an update). The same for the small update, when there is one."""
+    files = []
+    for path in [setup, update] if update else [setup]:
+        checksum = path.with_name(path.name + ".sha256")
+        checksum.write_text(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n", encoding="utf-8")
+        files += [path, checksum]
     notes = DIST / f"release-notes-{__version__}.md"
     if not notes.exists():  # never overwrite notes already written
         notes.write_text(
             f"## What's new in Kexvyn {__version__}\n\n- \n\n## Fixed\n\n- \n\n"
             "Your Gallery and Notes folders are safe: updates never change or remove them.\n\n"
             "<!-- Paste this into the release on GitHub. Tag it v" + __version__ + " and attach "
-            f"{setup.name} and {checksum.name}. -->\n", encoding="utf-8")
-    print(setup, checksum, notes, sep="\n")
+            f"{', '.join(path.name for path in files)}. -->\n", encoding="utf-8")
+    print("To attach to the release:", *files, "Its notes:", notes, sep="\n")
 
 
 def appimage():
@@ -299,6 +307,12 @@ def check_versions():
 
 if __name__ == "__main__":
     versions = check_versions()
+    small, now = False, None
+    if WINDOWS:
+        for old in DIST.glob("Kexvyn-Update-base*.zip*"):  # of an earlier build, so it can't be attached by mistake
+            old.unlink()
+        now = small_update.parts(tool("ffmpeg"), exiftool(), rife())
+        small = small_update.is_wanted(now, small_update.first_full())  # stops here when a full version is needed
     # first: this version must not harm the Gallery and Notes folders people already have
     subprocess.run([sys.executable, str(ROOT / "packaging" / "check_user_data.py")], check=True)
     exif = build()
@@ -307,7 +321,14 @@ if __name__ == "__main__":
     else:
         check(DIST / "Kexvyn" / ("Kexvyn.exe" if WINDOWS else "Kexvyn"), exif)
     if WINDOWS:
-        installer()
+        update = None
+        if small:
+            update = small_update.make()
+            print("The small update, in the first full version it is for:", flush=True)
+            check(small_update.kept() / "Kexvyn" / "Kexvyn.exe", exif, update=update)
+        else:
+            small_update.keep(now, DIST / "Kexvyn")
+        installer(update)
     elif LINUX:
         packed = appimage()
         check(packed, exif, home=False)  # the finished file too, as someone would open it

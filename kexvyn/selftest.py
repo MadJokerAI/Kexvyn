@@ -2,6 +2,8 @@
 
 Code that runs from source can still fail once packaged, when a plugin or a file was left out.
 """
+import ast
+import importlib
 import json
 import subprocess
 import sys
@@ -13,6 +15,8 @@ from pathlib import Path
 from PySide6.QtCore import QLibraryInfo, QPoint
 from PySide6.QtGui import QColor, QImage, QImageReader
 from PySide6.QtWidgets import QApplication
+
+import starter
 
 from . import __version__, comfy, exiftool, images, video
 from .app import MainWindow
@@ -37,7 +41,8 @@ def wait_for(condition, what, seconds=60):
 
 
 def run(report):
-    lines = [f"Kexvyn {__version__}, packaged: {getattr(sys, 'frozen', False)}", f"FFmpeg: {video.FFMPEG}",
+    lines = [f"Kexvyn {__version__}, packaged: {getattr(sys, 'frozen', False)}{', a small update' if starter.running else ''}",
+             f"FFmpeg: {video.FFMPEG}",
              f"FFprobe: {video.FFPROBE}", f"ExifTool: {exiftool.EXIFTOOL}", f"RIFE: {video.RIFE}"]
 
     def say(line):  # written at once, so a step that hangs can be told from one that failed
@@ -53,7 +58,28 @@ def run(report):
     return 0 if lines[-1] == "ALL OK" else 1
 
 
+def modules():
+    """Every module Kexvyn's own files use, with what they take from it, also those only loaded when they are needed. An installed program has just
+    the ones its own version used, so a small update may ask for one that isn't there."""
+    found = {}
+    for path in Path(__file__).parent.glob("*.py"):
+        for part in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(part, ast.Import):
+                for name in part.names:
+                    found.setdefault(name.name, set())
+            elif isinstance(part, ast.ImportFrom) and not part.level:
+                found.setdefault(part.module, set()).update(name.name for name in part.names)
+    return found
+
+
 def check(folder, say):
+    if starter.running:
+        for name, parts in modules().items():
+            module = importlib.import_module(name)
+            for part in parts:
+                if not hasattr(module, part):  # a module of its own, such as ctypes.wintypes
+                    importlib.import_module(f"{name}.{part}")
+        say("modules: ok")
     formats = {bytes(name).decode() for name in QImageReader.supportedImageFormats()}
     missing = {"png", "jpg", "webp", "gif", "bmp", "ico"} - formats
     assert not missing, f"picture formats missing: {missing}"
