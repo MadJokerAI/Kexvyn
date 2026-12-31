@@ -71,7 +71,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - See every metadata tag of a video or picture (with ExifTool), and search in them
 
 **Gallery**
-- Keep your videos and pictures in categories, up to three levels deep, and drag items from one to another. Thumbnails come in the size and with the space between them you like.
+- Keep your videos and pictures in categories, up to three levels deep, and drag items from one to another. A new subcategory can
+  be made in several categories at once. Thumbnails come in the size and with the space between them you like.
   Sort them: Newest (at every start), Oldest, by name or by file size
 - Give an item a title and comments, and add more clips or pictures to it, also by dropping them on it
 - Choose which of an item's pictures or clips is its thumbnail
@@ -98,8 +99,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 ![The Gallery: pictures and clips in categories, and the ComfyUI prompt and settings of the chosen one](docs/screenshots/gallery-prompt.png)
 
 **Feed**
-- Watch your ComfyUI output folders: new pictures and clips show up as thumbnails by themselves, with their resolution
-  and length. Sort them: Newest (at every start), Oldest, by name or by file size
+- Watch your ComfyUI output folders, each with a name of your own if you like: new pictures and clips show up as thumbnails by
+  themselves, with their resolution and length. Sort them: Newest (at every start), Oldest, by name or by file size
 - **Search** the prompts, settings and file names of one file or all of them, in one watched folder or all. Turn on
   "Remember what has been read" in Settings to read each file only once (off at first: nothing is written to disk)
 - See a file's prompt, copy it with a button, and add one or several to the Gallery; files already added get a tick
@@ -214,7 +215,10 @@ Get Kexvyn from [Releases](https://github.com/MadJokerAI/Kexvyn/releases). Every
   tick **Allow executing file as program**. Then double-click it.
 
 Smooth motion with RIFE runs on your graphics card. On a computer without one, Kexvyn uses FFmpeg's slower way
-instead. To update on Mac or Linux, download the new file from Releases.
+instead.
+
+On Windows, Kexvyn can update itself: **Check for updates** in Settings. Most updates are small, about 1 MB. To update on Mac or
+Linux, download the new file from Releases.
 
 ### Updates keep your Gallery and Notes safe
 
