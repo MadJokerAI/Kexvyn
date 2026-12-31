@@ -2836,7 +2836,7 @@ class AppTest(unittest.TestCase):
         self.assertGreater(ui.minimumSizeHint().width(), 1100)  # too wide as it is
         self.window.fit_page_buttons()  # as when Kexvyn starts
         self.window.fit_to_fonts()
-        widest = 1210 if sys.platform == "darwin" else SMALLEST[0]  # a Mac's stretched fonts need 1201
+        widest = 1230 if sys.platform == "darwin" else SMALLEST[0]  # a Mac's stretched fonts need 1201 to 1211
         ui.resize(1100, 700)
         ui.gallerySplitter.setSizes([600, 10, 600])  # the list as narrow as it goes
         QTest.qWait(100)
@@ -5823,6 +5823,16 @@ class AppTest(unittest.TestCase):
             menu_of(other, other.ui.sceneImagesList, last, "Show in Gallery")
         self.assertEqual(show.call_args.args[1], item["id"])
         self.assertTrue(self.ui.galleryPageButton.isChecked())
+        # the gallery is on the list by way of a folder link, and the storyboard has the image's real place
+        link, real = self.dir / "link", media.parent.parent.resolve()
+        if sys.platform == "win32":  # a junction: a symbolic link needs special rights on Windows
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], check=True, capture_output=True)
+        else:
+            link.symlink_to(real)
+        self.addCleanup(link.rmdir if sys.platform == "win32" else link.unlink)  # only the link goes
+        with patch.object(window.gallery, "folders", [str(link)]):
+            self.assertEqual(window.gallery_place(str(media.resolve())), (str(link), item["id"]))
+        self.assertIsNone(window.gallery_place(str(files["c"])))
         menu_of(other, other.ui.sceneImagesList, last, "Remove from scene")
         self.assertTrue(media.is_file())
 

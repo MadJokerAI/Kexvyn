@@ -5008,8 +5008,12 @@ class MainWindow(QObject):
 
     def gallery_place(self, path):
         """(gallery folder, item) of a file that is in one of the galleries on the list, or None."""
+        if not in_a_gallery(path):
+            return None
         folder = Path(path).parent
-        root = self.gallery.listed(folder.parent) if in_a_gallery(path) else None
+        root = self.gallery.listed(folder.parent)
+        if root is None:  # path can be the real place of a gallery that is on the list by way of a folder link
+            root = next((known for known in self.gallery.folders if Path(known).resolve() == folder.parent.resolve()), None)
         return (root, folder.name) if root else None
 
     def show_gallery_item(self, root, item_id):
