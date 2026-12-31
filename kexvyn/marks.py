@@ -4,13 +4,15 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 
 MARKS = {"red": "#ef4444", "orange": "#f97316", "yellow": "#facc15", "green": "#22c55e", "turquoise": "#22d3ee",
-         "blue": "#3b82f6", "purple": "#8b5cf6", "pink": "#f472b6", "brown": "#9a5b2e", "gray": "#9ca3af"}
+         "blue": "#3b82f6", "purple": "#8b5cf6", "pink": "#f472b6", "gray": "#9ca3af", "white": "#ffffff"}
+BEFORE = {"brown": "white"}  # brown looked too much like orange: what was marked with it is white now
 
 
 def mark_of(item):
     """The item's colour, as it is called in MARKS, or "" without one (also for one this version doesn't know)."""
     mark = item.get("mark")
-    return mark if isinstance(mark, str) and mark in MARKS else ""
+    mark = BEFORE.get(mark, mark) if isinstance(mark, str) else ""
+    return mark if mark in MARKS else ""
 
 
 def draw_dot(painter, x, y, size, mark, line):

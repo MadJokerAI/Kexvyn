@@ -4012,6 +4012,9 @@ class AppTest(unittest.TestCase):
         page.gallery.set_mark(ids[3], "silver")
         page.refresh()
         self.assertEqual(tops()[0], "Marked (2)")
+        page.gallery.set_mark(ids[3], "brown")  # a colour there was at first
+        page.refresh()
+        self.assertEqual(colours()[-1], ("White", "(1)"))
         self.gallery_idle()
 
     def test_gallery_right_click_menus(self):
