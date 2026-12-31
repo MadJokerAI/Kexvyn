@@ -683,7 +683,7 @@ class StoryboardsPage(CategoryList, QObject):
 
     def undo_delete(self):
         """Put the storyboard deleted last back; again for the one before it."""
-        if not self.deleted:
+        if not self.deleted or self.undo_category():
             return
         where, folder, name = self.deleted.pop()
         try:

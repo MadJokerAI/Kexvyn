@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator, QWidget
 
 import quiet  # noqa: E402,F401  no sound, and the tests wait as the app does
-from kexvyn import drag_label, add_window, category_list, gallery, notes, prompts, prompts_page, widgets
+from kexvyn import drag_label, add_window, category_list, gallery, notes, prompts, prompts_page, subcategory_window, widgets
 
 APP = QApplication.instance() or QApplication([])
 
@@ -740,9 +741,12 @@ class PromptsTest(unittest.TestCase):
         self.ui.promptCategoriesTree.setCurrentItem(self.lines()[row])
         QTest.qWait(1)  # the cards follow just after the click
 
-    def name(self, name):
-        """What is typed when a category's name is asked for."""
-        return patch.object(self.page, "ask_name", lambda *_: name)
+    @contextmanager
+    def name(self, name, *more):
+        """What is typed when a category's name is asked for. more: the other places ticked, in the window for a new subcategory."""
+        with patch.object(self.page, "ask_name", lambda *_: name), \
+                patch.object(subcategory_window, "ask", lambda *_: (name, list(more))):
+            yield
 
     def three(self):
         """Harbour and Wall in Places, Cat in none; the cards show the newest first."""
@@ -994,6 +998,49 @@ class PromptsTest(unittest.TestCase):
         self.page.search_bar.close()
         self.move(("", "", ""))
         self.assertEqual(self.placed()["Cat"], ("", ""))
+        self.assertEqual(self.messages, [])
+
+    def test_the_same_subcategory_in_several_categories(self):
+        self.with_subs()
+        with self.name("Pets"):
+            self.click(self.ui.newPromptCategoryButton)
+        self.assertEqual(self.categories()[2:], ["Pets (0)", "Places (2)", "- Sea (1)", "- Town (0)"])
+        self.pick(2)
+        with self.name("Sea", ("Places",)):  # Places has it already, and keeps what is in it
+            self.click(self.ui.newPromptSubcategoryButton)
+        with self.name("Night", ("Places",)):
+            self.pick(2)
+            self.click(self.ui.newPromptSubcategoryButton)
+        self.assertEqual(self.categories()[2:], ["Pets (0)", "- Night (0)", "- Sea (0)",
+                                                 "Places (2)", "- Night (0)", "- Sea (1)", "- Town (0)"])
+        self.assertIn("“Night” is now in 2 places", self.ui.promptsStatusLabel.text())
+        self.assertEqual((self.placed()["Harbour"], self.messages), (("Places", "Sea"), []))
+        # undo, one at a time: Night in both, then Sea in Pets only, as Places had it before
+        self.assertFalse(self.ui.promptUndoButton.isHidden())
+        self.pick(3)
+        self.assertEqual(self.page.view, ("Pets", "Night", ""))
+        self.click(self.ui.promptUndoButton)
+        self.assertEqual(self.page.view, ("Pets", "", ""))  # it was shown: now the one above it
+        self.assertEqual(self.categories()[2:], ["Pets (0)", "- Sea (0)", "Places (2)", "- Sea (1)", "- Town (0)"])
+        self.assertIn("Took “Night” away again", self.ui.promptsStatusLabel.text())
+        self.click(self.ui.promptUndoButton)
+        self.assertEqual(self.categories()[2:], ["Pets (0)", "Places (2)", "- Sea (1)", "- Town (0)"])
+
+    def test_undo_keeps_a_subcategory_in_use(self):
+        self.with_subs()  # Places, Town and Sea were made here, and Harbour is in Sea
+        self.page.undo_delete()
+        self.assertIn("“Sea” is kept in 1 place", self.ui.promptsStatusLabel.text())
+        self.assertEqual(self.placed()["Harbour"], ("Places", "Sea"))
+        self.page.undo_delete()  # Town
+        self.page.undo_delete()  # Places
+        self.assertEqual(self.categories()[2:], ["Places (2)", "- Sea (1)"])
+        self.page.undo_delete()  # nothing left
+        with self.name("Pets"):
+            self.click(self.ui.newPromptCategoryButton)
+        with patch.object(self.page, "category_root", lambda: self.root / "other"):
+            self.page.undo_delete()  # made in another folder: left alone
+        self.page.reload()
+        self.assertIn("Pets (0)", self.categories())
         self.assertEqual(self.messages, [])
 
     def test_three_levels(self):

@@ -667,7 +667,7 @@ class AudioPage(CategoryList, QObject):
 
     def undo_delete(self):
         """Put the sound deleted last back; again for the one before it."""
-        if not self.deleted:
+        if not self.deleted or self.undo_category():
             return
         where, folder, name = self.deleted.pop()
         try:

@@ -1082,13 +1082,40 @@ class Gallery:
     # ----- categories. A place is (category, subcategory, sub-subcategory); "" from some level on means the one above it.
     def add_category(self, name, parent="", sub=""):
         """A new category, or a new one inside this parent, or inside this subcategory of it."""
+        self.add_in_places(name, [(parent, sub)])
+
+    def add_in_places(self, name, places):
+        """The same new name in each of these places, (category, subcategory) or (category,). A place that has the name
+        already is left as it is; when all have it, it is an error. Gives back the places that got it."""
         with self._lock:
             data = self.load()
-            names = self._names(data, parent, sub)
-            if any(same(existing, name) for existing in names):
+            free = [place for place in places if not any(same(existing, name) for existing in self._names(data, *place))]
+            if not free:
                 raise ValueError(f"“{name}” already exists.")
-            names.append(name)
+            for place in free:
+                self._names(data, *place).append(name)
             self._save(data)
+            return free
+
+    def take_back(self, name, places):
+        """Undo add_in_places(): the name goes away again, but not where something is in it by now. Gives back the places
+        that are gone, and how many are kept."""
+        with self._lock:
+            data, gone, kept = self.load(), [], 0
+            for above in places:
+                above = tuple(filter(None, above))
+                place = (*above, name, "", "")[:3]
+                names = self._names(data, *above)
+                if name not in names:
+                    continue
+                if any(in_place(item, place) for item in data["items"]) or len(above) < 2 and self._names(data, *above, name):
+                    kept += 1
+                else:
+                    names.remove(name)
+                    gone.append(place)
+            if gone:
+                self._save(data)
+            return gone, kept
 
     def rename_category(self, place, name):
         with self._lock:

@@ -14,7 +14,7 @@ from PySide6.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QDrag, QIc
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QWidget)
 
-from . import civitai, comfy, dividers, highlight, icons, menus, overlay, shapes, theme
+from . import civitai, comfy, dividers, highlight, icons, menus, overlay, shapes, subcategory_window, theme
 from .compare import Picture
 from .find import FindBar, TextFinder
 from .drag_label import put_label
@@ -494,6 +494,8 @@ class GalleryPage(QObject):
         self.export_folder = ""  # where the last export went; the next one starts there
         self.export_how = "file"  # the last choice: "file", "all" or "zip"
         ui.galleryUndoButton.clicked.connect(self.undo)
+        QShortcut(QKeySequence.StandardKey.Undo, ui.galleryPage, self.undo,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)  # a text box keeps its own
         ui.galleryUndoButton.hide()
         # messages float over the bottom of the list, with Undo for a while when there is something to put back
         self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton)
@@ -2747,6 +2749,9 @@ class GalleryPage(QObject):
     def undo(self):
         if self.removed:
             gallery, removed = self.removed.pop()
+            if removed[0] == "category":
+                self.undo_category(gallery, *removed[1:])
+                return
             put_back = []
 
             def restore():
@@ -2762,22 +2767,44 @@ class GalleryPage(QObject):
                 else:
                     self.say(f"Restored {put_back[0]}")
 
+    def undo_category(self, gallery, name, places):
+        """Take a category that was just made away again."""
+        result = []
+
+        def take_back():
+            result.extend(gallery.take_back(name, places))
+            if self.view in result[0]:  # it was shown: now the one above it
+                above = tuple(filter(None, self.view))[:-1]
+                self.view = (*above, "", "", "")[:3]
+        if self.change(take_back):
+            self.say(subcategory_window.taken_back(name, *result))
+
     # ----- categories
     def ask_name(self, title, text=""):
         name, accepted = QInputDialog.getText(self.ui, title, "Name", text=text)
         return name.strip() if accepted else ""
 
     def new_category(self, parent="", sub=""):
-        """A new category, or a new one inside this parent, or inside this subcategory of it."""
-        name = self.ask_name(f"New sub-subcategory in {sub}" if sub else f"New subcategory in {parent}" if parent
-                             else "New category")
+        """A new category, or a new one inside this parent, or inside this subcategory of it. The other categories can get
+        the same one."""
+        title = f"New sub-subcategory in {sub}" if sub else f"New subcategory in {parent}" if parent else "New category"
+        above = tuple(filter(None, (parent, sub)))
+        names = {}
+        for category, inside, deeper in self.places():
+            names.setdefault(category, []).extend([inside] if inside and not deeper else [])
+        others = subcategory_window.other_places(names, *above) if above else []
+        name, more = subcategory_window.ask(self.ui, title, above, others) if others else (self.ask_name(title), [])
         if name:
             place = (parent, sub, name) if sub else (parent, name, "") if parent else (name, "", "")
             before, self.view = self.view, place
-            if not self.change(lambda: self.gallery.add_category(name, parent, sub)):
+            gallery = self.gallery
+            if not self.change(lambda: self.removed.append(
+                    (gallery, ("category", name, gallery.add_in_places(name, [above, *more]))))):
                 self.view = before
                 self.refresh()
-            elif parent and (hint := self.dividers.hint()):
+                return
+            self.say(subcategory_window.made(name, len(more) + 1))  # with Undo
+            if parent and not more and (hint := self.dividers.hint()):
                 self.message.show(hint, dividers.HINT_SECONDS)
 
     def rename_category(self):

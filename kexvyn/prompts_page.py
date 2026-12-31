@@ -458,7 +458,7 @@ class PromptsPage(CategoryList, QObject):
 
     def undo_delete(self):
         """Put the prompt deleted last back; again for the one before it."""
-        if not self.deleted:
+        if not self.deleted or self.undo_category():
             return
         where, folder, name = self.deleted.pop()
         self.say("")

@@ -422,7 +422,7 @@ QListWidget#storyboardsList::item:selected { background: #2563eb; color: #ffffff
            <property name="text"><string>Undo</string></property>
            <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
            <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-           <property name="toolTip"><string>Put the storyboard deleted last back from the Recycle Bin (Ctrl+Z)</string></property>
+           <property name="toolTip"><string>Undo the last Delete or new category (Ctrl+Z)</string></property>
            <property name="primary" stdset="0"><bool>true</bool></property>
            <property name="visible"><bool>false</bool></property>
           </widget>

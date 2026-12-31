@@ -54,7 +54,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import dividers, drag_label, lossless, marks, moving_logo, shapes, sound_line
+from kexvyn import dividers, drag_label, lossless, marks, moving_logo, shapes, sound_line, subcategory_window
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
@@ -3776,7 +3776,10 @@ class AppTest(unittest.TestCase):
         self.assertTrue(box.isHidden() and ui.galleryUndoButton.isHidden())
         ui.galleryList.setCurrentRow(0)
         self.assertTrue(ui.galleryUndoButton.isHidden())  # it stays away
-        self.window.gallery.undo()  # as Ctrl+Z does; Undo is back for the one before
+        count = len(self.window.gallery.removed)
+        QTest.keyClick(ui.galleryNameEdit, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # a text box keeps its own
+        self.assertEqual(len(self.window.gallery.removed), count)
+        QTest.keyClick(ui.galleryList, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # Undo is back for the one before
         self.assertTrue(ui.galleryUndoButton.isVisible())
         self.click(ui.galleryUndoButton)
         self.gallery_idle()
@@ -3907,6 +3910,46 @@ class AppTest(unittest.TestCase):
         self.assertIn("deleted too: Parrots, Night birds", asked[0])
         self.assertEqual(self.tree(), ["All (3)", "Animals (3)", "Uncategorized (0)"])
         self.assertEqual((page.view, sorted(self.rows())), (("Animals", "", ""), ["0001", "0002", "0003"]))
+
+    def test_gallery_makes_the_same_subcategory_in_several(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        for name in ("Animals", "People", "Places"):
+            Gallery(root).add_category(name)
+        Gallery(root).add_category("Night", "People")
+        page.refresh()
+        self.choose_category("Animals")
+        asked = []
+
+        def ask(_parent, *question):
+            asked.append(question)
+            return "Night", question[2]  # all of them
+        with patch.object(subcategory_window, "ask", ask):
+            self.click(ui.newSubcategoryButton)
+            self.gallery_idle()
+            self.assertEqual(page.view, ("Animals", "Night", ""))
+            self.click(ui.newSubcategoryButton)
+        self.gallery_idle()
+        self.assertEqual(asked, [("New subcategory in Animals", ("Animals",), [("People",), ("Places",)]),
+                                 ("New sub-subcategory in Night", ("Animals", "Night"), [("People", "Night"), ("Places", "Night")])])
+        self.assertEqual(self.tree(), ["All (0)", "Animals (0)", "Night (0)", "Night (0)", "People (0)", "Night (0)", "Night (0)",
+                                       "Places (0)", "Night (0)", "Night (0)", "Uncategorized (0)"])
+        self.assertIn("“Night” is now in 3 places", ui.galleryStatus.text())
+        self.click(ui.galleryUndoButton)
+        self.gallery_idle()
+        self.assertEqual((page.view, self.tree()[1:]), (("Animals", "Night", ""), [
+            "Animals (0)", "Night (0)", "People (0)", "Night (0)", "Places (0)", "Night (0)", "Uncategorized (0)"]))
+        page.message.timer.timeout.emit()  # the time is up: only Ctrl+Z is left
+        self.assertTrue(ui.galleryUndoButton.isHidden())
+        QTest.keyClick(ui.galleryTree, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # People had it before: it stays there
+        self.gallery_idle()
+        self.assertEqual((page.view, self.tree()[1:]), (("Animals", "", ""), [
+            "Animals (0)", "People (0)", "Night (0)", "Places (0)", "Uncategorized (0)"]))
+        self.assertIn("Took “Night” away again", ui.galleryStatus.text())
+        self.assertTrue(ui.galleryUndoButton.isHidden())  # nothing left
+        with patch.object(subcategory_window, "ask", lambda *_: ("", [])):  # cancelled
+            self.choose_category("Animals")
+            self.click(ui.newSubcategoryButton)
+        self.assertEqual(page.view, ("Animals", "", ""))
 
     def gallery_menu(self, view, row, *choose):
         """Right-click this row. Gives the menu's rows ("-" is a line); choose: a row to click, or a menu and then its row."""
@@ -9184,6 +9227,26 @@ class AppTest(unittest.TestCase):
                 page.fill()
                 self.assertEqual(self.outline(view), ["one", "two"])
                 window.dividers.set_look(on=True)
+
+    def test_undo_of_a_new_category_on_each_page(self):
+        window = self.window
+        window.audio_page.set_root(self.dir / "audio")
+        window.storyboards.set_root(self.dir / "storyboards")
+        window.projects.set_root(self.dir / "projects")
+        for page, button in ((window.audio_page, "audioUndoButton"), (window.storyboards, "storyboardUndoButton"),
+                             (window.projects_page, "projectUndoButton")):
+            names = iter(("Nature", "Rain"))
+            with patch.object(page, "ask_name", lambda *_a: next(names)):
+                page.new_category()
+                page.new_category("Nature")
+            self.assertEqual(page.categories, {"Nature": {"Rain": {}}}, button)
+            undo = getattr(page.ui, button)
+            for left in ({"Nature": {}}, {}):
+                self.assertFalse(undo.isHidden(), button)
+                undo.click()
+                self.assertEqual(page.categories, left, button)
+            self.assertTrue(undo.isHidden(), button)
+        self.assertEqual(self.boxes, [])
 
     def test_the_hint_about_dividers_comes_once(self):
         ui, window, page = self.ui, self.window, self.window.gallery

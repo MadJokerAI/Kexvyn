@@ -6455,7 +6455,7 @@ QDialog { background: #13151a; }</string>
                  <property name="text"><string>Undo</string></property>
                  <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
                  <property name="minimumSize"><size><width>0</width><height>30</height></size></property>
-                 <property name="toolTip"><string>Undo the last Delete (Ctrl+Z)</string></property>
+                 <property name="toolTip"><string>Undo the last Delete or new category (Ctrl+Z)</string></property>
                 </widget>
                </item>
               </layout>

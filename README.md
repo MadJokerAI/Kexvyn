@@ -313,6 +313,7 @@ Kexvyn is written in Python with PySide6 (Qt).
   and writes the saved sounds
 - `kexvyn/audio_track.py`: your own audio on the timeline with Merge / Edit
 - `kexvyn/dividers.py`: the named dividers between subcategories, in the Gallery, Projects, Storyboard, Prompts and Audio
+- `kexvyn/subcategory_window.py`: the window for a new subcategory, where the other categories can get the same one
 - `kexvyn/category_list.py`: the categories, three levels deep, for the Projects, Storyboard, Prompts and Audio pages
 - `kexvyn/card_row.py`: Sort, the thumbnail sizes and the spacing above the cards on the Projects, Storyboard and Prompts pages
 - `kexvyn/marks.py`: the colors an item in the Gallery can be marked with

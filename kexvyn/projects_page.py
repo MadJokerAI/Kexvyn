@@ -231,6 +231,9 @@ class ProjectsPage(CategoryList, QObject):
     def say(self, text):
         self.bar.say(text)
 
+    def offer_undo(self, text):
+        self.show_status(text, undo=True)
+
     def name_of(self, project):
         return project.name
 
@@ -517,7 +520,7 @@ class ProjectsPage(CategoryList, QObject):
 
     def undo_delete(self):
         """Put the project deleted last back; again for the one before it."""
-        if not self.deleted or self.bar.busy:
+        if not self.deleted or self.bar.busy or self.undo_category():
             return
         where, folder, name = self.deleted.pop()
         self.show_status("")

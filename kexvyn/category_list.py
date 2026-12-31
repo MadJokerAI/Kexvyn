@@ -23,14 +23,17 @@ calling set_up_categories() when it is made, and having
     fill()               show the cards again, and the tree with fill_categories()
     say(text)            the line that says what happened
     name_of(item)        what it is called
+    deleted              what Undo can put back: a list the page and new_category() add to. The page's undo_delete() lets
+                         undo_category() try first
 """
 import json
+from collections import namedtuple
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, Qt, QTimer
 from PySide6.QtWidgets import QInputDialog, QMessageBox, QTreeWidgetItem
 
-from . import dividers, menus, notes
+from . import dividers, menus, notes, subcategory_window
 from .gallery import NO_CATEGORY, free_path, same
 from .drag_label import CardDrag
 from .widgets import TreeHold, over
@@ -41,6 +44,7 @@ NO_SUBSUBCATEGORY = "No sub-subcategory"
 NONE = NO_CATEGORY, NO_SUBCATEGORY, NO_SUBSUBCATEGORY  # what "" is called on each level
 KINDS = "category", "subcategory", "sub-subcategory"
 PLACE_ROLE = Qt.ItemDataRole.UserRole  # in the tree: the place, see CategoryList.view
+Made = namedtuple("Made", "root name places")  # in the page's list for Undo: a name that new_category() made, and where
 CARD_DRAG = "application/x-qabstractitemmodeldatalist"  # what Qt calls a dragged list item
 
 
@@ -129,11 +133,38 @@ def check_free(name, taken):
 
 def add_category(root, found, name, *above):
     """A new category, or a new one inside this category, or inside this subcategory of it."""
+    add_in_places(root, found, name, [above])
+
+
+def add_in_places(root, found, name, places):
+    """The same new name in each of these places, all on one level, such as [("Anna",), ("Eva",)]. A place that has the name
+    already is left as it is; when all have it, it is an error. Gives back the places that got it."""
     names = categories(root, found)
-    level = inside(names, *above)
-    check_free(name, [NONE[len(above)], *level])
-    level[name] = {}
+    check_free(name, [NONE[len(places[0])]])
+    free = [above for above in places if not known(inside(names, *above), name)]
+    if not free:
+        raise ValueError(f"“{name}” already exists.")
+    for above in free:
+        inside(names, *above)[name] = {}
     save_categories(root, names)
+    return free
+
+
+def take_back(root, found, name, places):
+    """Undo add_in_places(): the name goes away again, but not where something is in it by now. Gives back the places
+    that are gone, and how many are kept."""
+    names, gone, kept = categories(root, found), [], 0
+    for above in places:
+        level = inside(names, *above)
+        own = known(level, name)
+        if own and (level[own] or any(in_place(item, full(*above, own)) for item in found)):
+            kept += 1
+        elif own:
+            del level[own]
+            gone.append(full(*above, own))
+    if gone:
+        save_categories(root, names)
+    return gone, kept
 
 
 def rename_category(root, found, place, new):
@@ -292,16 +323,47 @@ class CategoryList:
             self.reread_items()  # also after a failure: show what is on the disk
 
     def new_category(self, *above):
-        """A new category, or a new one inside this category, or inside this subcategory of it. Returns its name, or ""
-        when none was made."""
+        """A new category, or a new one inside this category, or inside this subcategory of it. The other categories can get
+        the same one. Returns its name, or "" when none was made."""
         title = f"New {KINDS[len(above)]}" + (f" in {above[-1]}" if above else "")
-        name = self.ask_name(title) if self.ask_where() else ""
-        if not name or not self.change_categories(add_category, name, *above):
+        name, more = "", []
+        if self.ask_where():
+            others = subcategory_window.other_places(self.categories, *above) if above else []
+            name, more = subcategory_window.ask(self.ui, title, above, others) if others else (self.ask_name(title), [])
+        got = []  # the places that didn't have it yet
+        if not name or not self.change_categories(
+                lambda root, found: got.extend(add_in_places(root, found, name, [above, *more]))):
             name = ""
         self.fill()
-        if name and above and (hint := self.dividers.hint()):
+        if name:
+            self.deleted.append(Made(str(self.category_root()), name, got))
+            self.offer_undo(subcategory_window.made(name, len(more) + 1))
+        if name and above and not more and (hint := self.dividers.hint()):
             self.message.show(hint, dividers.HINT_SECONDS)
         return name
+
+    def offer_undo(self, text):
+        """This message, with the Undo button. Projects has another way."""
+        self.say(text, undo=True)
+
+    def undo_category(self):
+        """Take the category made last away again, when that was the last thing done that Undo knows. True when it was."""
+        if not self.deleted or not isinstance(self.deleted[-1], Made):
+            return False
+        made, result = self.deleted.pop(), []
+        if made.root != str(self.category_root()):
+            self.say("That category was made in another folder")
+        elif self.change_categories(lambda root, found: result.extend(take_back(root, found, made.name, made.places))):
+            gone, kept = result
+
+            def still(view):
+                """This view, or the one above it when it is gone."""
+                above = tuple(filter(None, view or ()))[:-1]
+                return view if view not in gone else full(*above) if above else None
+            self.view, self.view_before = still(self.view), still(self.view_before)
+            self.fill()
+            self.offer_undo(subcategory_window.taken_back(made.name, gone, kept))  # for the one before it
+        return True
 
     def rename_category(self):
         place = self.view or full()
