@@ -1,5 +1,6 @@
 """Build the program, test it, and make the installer:  py packaging/build.py
-It first runs check_user_data.py, so a version that could harm people's Gallery or Notes is never built."""
+It first runs check_user_data.py, so a version that could harm people's Gallery or Notes is never built. check_versions.py tells
+when a program inside Kexvyn, such as ExifTool, is outdated."""
 import hashlib
 import os
 import shutil
@@ -283,7 +284,21 @@ def dmg():
     return output
 
 
+def check_versions():
+    """What check_versions.py says about the programs inside Kexvyn. It runs on its own, so whatever happens to it,
+    the build goes on."""
+    try:
+        said = subprocess.run([sys.executable, str(ROOT / "packaging" / "check_versions.py")], capture_output=True,
+                              text=True, errors="replace", timeout=120)
+        text = said.stdout if said.returncode == 0 else f"  Could not be checked (it stopped with code {said.returncode}).\n"
+    except (OSError, subprocess.TimeoutExpired) as error:
+        text = f"  Could not be checked ({error}).\n"
+    print("The programs inside Kexvyn:\n" + text, flush=True)
+    return text
+
+
 if __name__ == "__main__":
+    versions = check_versions()
     # first: this version must not harm the Gallery and Notes folders people already have
     subprocess.run([sys.executable, str(ROOT / "packaging" / "check_user_data.py")], check=True)
     exif = build()
@@ -306,3 +321,5 @@ if __name__ == "__main__":
         finally:
             subprocess.run(["hdiutil", "detach", str(mount)], check=False)
         release_files(packed)
+    if "OUTDATED" in versions:  # again, where it is seen
+        print("Note: something inside Kexvyn is outdated.\n" + versions)

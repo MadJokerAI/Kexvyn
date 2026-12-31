@@ -354,6 +354,8 @@ Kexvyn is written in Python with PySide6 (Qt).
   error log). Tests in `tests/test_error_log.py`
 - `packaging/check_user_data.py`: makes Gallery, Notes, Prompts, Projects and Storyboard folders with the last release and checks that this
   version opens them without changing anything (`build.py` runs it first)
+- `packaging/check_versions.py`: tells whether ExifTool, FFmpeg, RIFE, PySide6 and Python are the newest ones (`build.py` runs
+  it too, and goes on either way). Tests in `tests/test_versions.py`
 
 The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
 Colors are in the `styleSheet` property of `MainWindow`, written for dark mode.
