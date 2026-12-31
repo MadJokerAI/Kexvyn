@@ -46,8 +46,8 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QStyle, QStyleOptionComboBox,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
+                               QPushButton, QScrollArea, QSlider, QStyle, QStyleOptionComboBox, QWidget)
 
 from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboard_window, storyboards_page
 from kexvyn import app as kexvyn_app
@@ -4769,6 +4769,18 @@ class AppTest(unittest.TestCase):
         with patch.object(self.window, "play_done_sound") as sound:
             self.window.show_app_settings()
         self.assertEqual((dialog.whenDoneCombo.currentData(), sound.called), ("sound", False))
+
+    def test_every_setting_has_an_explanation(self):
+        """With the mouse over a setting's name, or over what you click, a text says what it is for."""
+        self.click(self.ui.appSettingsButton)
+        pages = self.window.settings_dialog.settingsPages
+        for kind in (QLabel, QAbstractButton, QComboBox, QSlider, QListWidget):
+            for widget in pages.findChildren(kind):
+                name = widget.objectName()
+                if widget.property("muted") or name.endswith(("Path", "Status", "TestLabel")):
+                    continue  # the grey texts are explanations themselves; the others tell a folder or an answer
+                self.assertTrue(widget.toolTip(), name)
+                self.assertLessEqual(max(map(len, widget.toolTip().split("\n"))), 70, name)  # not one very long line
 
     def test_start_page(self):
         """Settings chooses the page Kexvyn opens on: Video at first, or the page used last."""

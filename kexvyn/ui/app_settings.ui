@@ -337,6 +337,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="4" column="0">
             <widget class="QLabel" name="feedSearchLabel">
+             <property name="toolTip"><string>Keeps each file's name, prompts and settings in a file beside Kexvyn's own settings, so a search doesn't read the files again after a restart. Turning it off deletes that file. Your pictures and clips are not touched</string></property>
              <property name="text">
               <string>Feed search</string>
              </property>
@@ -354,6 +355,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="5" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="updatesLabel">
+             <property name="toolTip"><string>Kexvyn asks GitHub which version is the newest. Nothing about you or your files is sent</string></property>
              <property name="text">
               <string>Updates</string>
              </property>
@@ -395,6 +397,7 @@ QLabel:disabled { color: #6b7280; }</string>
                </property>
                <item>
                 <widget class="QPushButton" name="checkUpdatesButton">
+                 <property name="toolTip"><string>Look for a newer version of Kexvyn now. You see what is new before anything is downloaded</string></property>
                  <property name="text">
                   <string>Check for updates</string>
                  </property>
@@ -423,6 +426,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QCheckBox" name="checkUpdatesAtStartCheck">
+               <property name="toolTip"><string>Look for a newer version by itself each time Kexvyn starts. While this is off, it only looks when you click the button</string></property>
                <property name="text">
                 <string>Check when Kexvyn starts</string>
                </property>
@@ -445,6 +449,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="6" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="moveSettingsLabel">
+             <property name="toolTip"><string>Take your settings with you to another computer, or keep a copy of them</string></property>
              <property name="text"><string>Another computer</string></property>
              <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
             </widget>
@@ -488,6 +493,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
           <item row="7" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="errorLogLabel">
+             <property name="toolTip"><string>A text file with what went wrong, if something did. Useful when you report a problem</string></property>
              <property name="text"><string>Error log</string></property>
              <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
             </widget>
@@ -565,6 +571,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </property>
            <item row="0" column="0">
             <widget class="QLabel" name="appearanceLabel">
+             <property name="toolTip"><string>Dark or light colors in all of Kexvyn</string></property>
              <property name="text">
               <string>Theme</string>
              </property>
@@ -589,6 +596,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
              <item>
               <widget class="QComboBox" name="themeCombo">
+               <property name="toolTip"><string>Dark or light colors in all of Kexvyn</string></property>
                <property name="minimumSize">
                 <size>
                  <width>220</width>
@@ -620,6 +628,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="1" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="pageOrderTitle">
+             <property name="toolTip"><string>The order of the page buttons at the top of Kexvyn. Drag a page to its place, or use the buttons</string></property>
              <property name="text">
               <string>Order of the pages</string>
              </property>
@@ -758,6 +767,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="2" column="0">
             <widget class="QLabel" name="comfySettingsLabel">
+             <property name="toolTip"><string>The settings stored in a file: model, LoRA, seed and so on. Choose for each page whether they show</string></property>
              <property name="text">
               <string>Prompt settings</string>
              </property>
@@ -773,6 +783,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <property name="bottomMargin"><number>0</number></property>
              <item row="0" column="0">
               <widget class="QLabel" name="promptSettingsComboLabel">
+               <property name="toolTip"><string>The settings stored in a file (model, LoRA, seed and so on) on the Metadata page</string></property>
                <property name="text"><string>Metadata page</string></property>
               </widget>
              </item>
@@ -784,6 +795,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item row="0" column="2">
               <widget class="QLabel" name="gallerySettingsComboLabel">
+               <property name="toolTip"><string>The settings stored in a file (model, LoRA, seed and so on) on the Gallery page</string></property>
                <property name="text"><string>Gallery page</string></property>
               </widget>
              </item>
@@ -795,6 +807,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item row="1" column="0">
               <widget class="QLabel" name="feedSettingsComboLabel">
+               <property name="toolTip"><string>The settings stored in a file (model, LoRA, seed and so on) on the Feed page</string></property>
                <property name="text"><string>Feed page</string></property>
               </widget>
              </item>
@@ -1198,6 +1211,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="overlayPreview">
+               <property name="toolTip"><string>The resolution at the bottom of each thumbnail in the Gallery and the Feed, and in the Feed a clip's length</string></property>
                <property name="text">
                 <string></string>
                </property>
@@ -1269,7 +1283,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Subcategory dividers</string>
              </property>
              <property name="toolTip">
-              <string>Browsing a category that has subcategories: a line with the name of each subcategory above its items, in the Gallery and on the Prompts, Projects and Audio pages</string>
+              <string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Prompts, Projects and Audio pages</string>
              </property>
             </widget>
            </item>
@@ -1284,12 +1298,13 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Show</string>
                </property>
                <property name="toolTip">
-                <string>Browsing a category that has subcategories: a line with the name of each subcategory above its items, in the Gallery and on the Prompts, Projects and Audio pages</string>
+                <string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Prompts, Projects and Audio pages</string>
                </property>
               </widget>
              </item>
              <item>
               <widget class="QLabel" name="dividersPreview">
+               <property name="toolTip"><string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Prompts, Projects and Audio pages</string></property>
                <property name="text">
                 <string></string>
                </property>
@@ -1361,7 +1376,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Subcategory background</string>
              </property>
              <property name="toolTip">
-              <string>Behind each subcategory's items, together with the dividers. Shaded: every other one a little lighter or darker. Colored: a faint color for each</string>
+              <string>A background behind each subcategory's items. Only while the dividers show. Shaded: every other one a little lighter or darker. Colored: a faint color for each</string>
              </property>
             </widget>
            </item>
@@ -1370,7 +1385,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QComboBox" name="dividersBackgroundCombo">
                <property name="toolTip">
-                <string>Behind each subcategory's items, together with the dividers. Shaded: every other one a little lighter or darker. Colored: a faint color for each</string>
+                <string>A background behind each subcategory's items. Only while the dividers show. Shaded: every other one a little lighter or darker. Colored: a faint color for each</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -1401,7 +1416,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Marked category</string>
              </property>
              <property name="toolTip">
-              <string>Where Marked is in the Gallery's list of categories</string>
+              <string>Where the Gallery's list of categories shows Marked, with the items you have marked with a color</string>
              </property>
             </widget>
            </item>
@@ -1410,7 +1425,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QComboBox" name="markedPlaceCombo">
                <property name="toolTip">
-                <string>Where Marked is in the Gallery's list of categories</string>
+                <string>Where the Gallery's list of categories shows Marked, with the items you have marked with a color</string>
                </property>
                <property name="minimumSize">
                 <size>
@@ -1540,6 +1555,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="1" column="0">
             <widget class="QLabel" name="viewerSizeLabel">
+             <property name="toolTip"><string>How large the viewer opens</string></property>
              <property name="text">
               <string>Size of the viewer</string>
              </property>
@@ -1602,7 +1618,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Place on the screen</string>
              </property>
              <property name="toolTip">
-              <string>With Kexvyn's size or Picture's size. Maximized and Last used have a place of their own</string>
+              <string>Where on the screen the viewer opens. Only for Kexvyn's size and Picture's size: Maximized and Last used have a place of their own</string>
              </property>
             </widget>
            </item>
@@ -1638,7 +1654,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>With Kexvyn's size or Picture's size. Maximized and Last used have a place of their own</string>
+                <string>Where on the screen the viewer opens. Only for Kexvyn's size and Picture's size: Maximized and Last used have a place of their own</string>
                </property>
               </widget>
              </item>
@@ -1663,7 +1679,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>When one is already open</string>
              </property>
              <property name="toolTip">
-              <string>Opening a file while a viewer is open. A file that is already in one brings that viewer forward</string>
+              <string>What happens when you open another file while a viewer is open. A file that is already in one brings that viewer forward</string>
              </property>
             </widget>
            </item>
@@ -1699,7 +1715,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>Opening a file while a viewer is open. A file that is already in one brings that viewer forward</string>
+                <string>What happens when you open another file while a viewer is open. A file that is already in one brings that viewer forward</string>
                </property>
               </widget>
              </item>
@@ -1724,7 +1740,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>While browsing</string>
              </property>
              <property name="toolTip">
-              <string>Going to another file in the viewer: what the page behind it selects</string>
+              <string>When you go to another file in the viewer: whether the page behind it follows along</string>
              </property>
             </widget>
            </item>
@@ -1760,7 +1776,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>Going to another file in the viewer: what the page behind it selects</string>
+                <string>When you go to another file in the viewer: whether the page behind it follows along</string>
                </property>
               </widget>
              </item>
@@ -1781,6 +1797,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="5" column="0">
             <widget class="QLabel" name="viewerSoundLabel">
+             <property name="toolTip"><string>Clips in the viewer start with their sound on. M turns it on and off in the viewer, until Kexvyn is closed</string></property>
              <property name="text">
               <string>Sound</string>
              </property>
@@ -1792,7 +1809,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Play clips with sound</string>
              </property>
              <property name="toolTip">
-              <string>M turns the sound on and off in the viewer, until Kexvyn is closed</string>
+              <string>Clips in the viewer start with their sound on. M turns it on and off in the viewer, until Kexvyn is closed</string>
              </property>
             </widget>
            </item>
@@ -1876,6 +1893,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
              <item>
               <widget class="QSlider" name="volumeFixedSlider">
+               <property name="toolTip"><string>The volume the viewer has each time Kexvyn starts, when Volume at start is Always the same</string></property>
                <property name="minimumSize">
                 <size>
                  <width>220</width>
@@ -1904,6 +1922,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="volumeFixedValue">
+               <property name="toolTip"><string>The volume the viewer has each time Kexvyn starts, when Volume at start is Always the same</string></property>
                <property name="text">
                 <string></string>
                </property>
@@ -1930,7 +1949,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Sound with several open</string>
              </property>
              <property name="toolTip">
-              <string>When several viewers are open: which of them you hear</string>
+              <string>Which viewer you hear when several are open</string>
              </property>
             </widget>
            </item>
@@ -1966,7 +1985,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>When several viewers are open: which of them you hear</string>
+                <string>Which viewer you hear when several are open</string>
                </property>
               </widget>
              </item>
@@ -2016,6 +2035,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="10" column="0">
             <widget class="QLabel" name="endVolumeLabel">
+             <property name="toolTip"><string>Only for this sound. Clips in the viewer have their own volume</string></property>
              <property name="text"><string>Volume of that sound</string></property>
             </widget>
            </item>
@@ -2035,6 +2055,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="endVolumeValue">
+               <property name="toolTip"><string>Only for this sound. Clips in the viewer have their own volume</string></property>
                <property name="text"><string></string></property>
               </widget>
              </item>
@@ -2085,6 +2106,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </property>
            <item row="0" column="0">
             <widget class="QLabel" name="editedPicturesLabel">
+             <property name="toolTip"><string>When you save a picture edited in the viewer, choose each time: over the original, or as a new file (…_edit) beside it</string></property>
              <property name="text">
               <string>Saving edited pictures</string>
              </property>
@@ -2096,7 +2118,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Ask where to save</string>
              </property>
              <property name="toolTip">
-              <string>The viewer's Save asks: over the original, or as a new file (…_edit) beside it</string>
+              <string>When you save a picture edited in the viewer, choose each time: over the original, or as a new file (…_edit) beside it</string>
              </property>
             </widget>
            </item>
@@ -2106,7 +2128,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>When it doesn't ask</string>
              </property>
              <property name="toolTip">
-              <string>What Save does when it doesn't ask</string>
+              <string>What Save does with an edited picture while Ask where to save is off</string>
              </property>
             </widget>
            </item>
@@ -2142,7 +2164,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>What Save does when it doesn't ask</string>
+                <string>What Save does with an edited picture while Ask where to save is off</string>
                </property>
               </widget>
              </item>
@@ -2167,7 +2189,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Merged clips go to</string>
              </property>
              <property name="toolTip">
-              <string>Merge still asks each time. This is what is chosen when it asks</string>
+              <string>The folder Merge suggests for the finished clip. It still asks each time, so you can choose another one</string>
              </property>
             </widget>
            </item>
@@ -2203,7 +2225,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>Merge still asks each time. This is what is chosen when it asks</string>
+                <string>The folder Merge suggests for the finished clip. It still asks each time, so you can choose another one</string>
                </property>
               </widget>
              </item>
@@ -2289,6 +2311,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </item>
            <item row="4" column="0">
             <widget class="QLabel" name="deletingLabel">
+             <property name="toolTip"><string>A question before a file is deleted, so nothing goes by mistake. Several files at once always ask</string></property>
              <property name="text">
               <string>Deleting files</string>
              </property>
@@ -2300,7 +2323,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Ask before deleting a file</string>
              </property>
              <property name="toolTip">
-              <string>Several files at once always ask</string>
+              <string>A question before a file is deleted, so nothing goes by mistake. Several files at once always ask</string>
              </property>
             </widget>
            </item>
@@ -2310,7 +2333,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Messages with Undo stay</string>
              </property>
              <property name="toolTip">
-              <string>How long the message and its Undo button stay after something is removed, on the Gallery and Feed pages. Ctrl+Z works after that too</string>
+              <string>How long the message and its Undo button stay after you remove or delete something. Ctrl+Z works after that too</string>
              </property>
             </widget>
            </item>
@@ -2346,7 +2369,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </size>
                </property>
                <property name="toolTip">
-                <string>How long the message and its Undo button stay after something is removed, on the Gallery and Feed pages. Ctrl+Z works after that too</string>
+                <string>How long the message and its Undo button stay after you remove or delete something. Ctrl+Z works after that too</string>
                </property>
               </widget>
              </item>
@@ -2846,6 +2869,7 @@ QLabel:disabled { color: #6b7280; }</string>
          <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>4</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
          <item>
           <widget class="QLabel" name="websitesTitle">
+           <property name="toolTip"><string>Websites you share to often. They show in the Share menu, so you can open one straight from a file</string></property>
            <property name="text"><string>Your websites, in the Share menu</string></property>
           </widget>
          </item>
@@ -2956,6 +2980,7 @@ QLabel:disabled { color: #6b7280; }</string>
            </property>
            <item row="0" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="civitaiNamesLabel">
+             <property name="toolTip"><string>Shows a model's name instead of a number, by asking Civitai. The names are kept in a file beside Kexvyn's own settings, so each is asked for once. Turning it off deletes that file. Your pictures and clips are not touched</string></property>
              <property name="text"><string>Model names</string></property>
             </widget>
            </item>
@@ -2966,7 +2991,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QCheckBox" name="civitaiNamesCheck">
                <property name="text"><string>Look up model names on Civitai</string></property>
-               <property name="toolTip"><string>The names are kept in a file beside Kexvyn's own settings, so each is asked for once. Turning it off deletes that file. Your pictures and clips are not touched</string></property>
+               <property name="toolTip"><string>Shows a model's name instead of a number, by asking Civitai. The names are kept in a file beside Kexvyn's own settings, so each is asked for once. Turning it off deletes that file. Your pictures and clips are not touched</string></property>
               </widget>
              </item>
              <item>
@@ -2983,6 +3008,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
                 <item>
                  <widget class="QLabel" name="civitaiSiteLabel">
+                  <property name="toolTip"><string>The website a click on a model's name opens in your browser. The names themselves always come from civitai.com</string></property>
                   <property name="text"><string>Model links open on</string></property>
                  </widget>
                 </item>
@@ -3009,6 +3035,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
                 <item>
                  <widget class="QLabel" name="modelsFolderTitle">
+                  <property name="toolTip"><string>Choose the folder your models and LoRAs are in. It can be on a network drive</string></property>
                   <property name="text"><string>ComfyUI's models folder, to link the models in its files too</string></property>
                  </widget>
                 </item>
@@ -3078,6 +3105,7 @@ QLabel:disabled { color: #6b7280; }</string>
          <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>4</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
          <item>
           <widget class="QCheckBox" name="comfyOnCheck">
+           <property name="toolTip"><string>Lets Kexvyn send prompts and workflows to ComfyUI, on this computer or another one. Off: ComfyUI is never contacted</string></property>
            <property name="text"><string>Connect to ComfyUI (experimental)</string></property>
           </widget>
          </item>
@@ -3095,6 +3123,7 @@ QLabel:disabled { color: #6b7280; }</string>
          <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
          <item>
           <widget class="QLabel" name="comfyTitle">
+           <property name="toolTip"><string>The computers where you run ComfyUI. The Prompts page has a dropdown where you choose which one to use</string></property>
            <property name="text"><string>Your ComfyUI addresses, to choose from on the Prompts page</string></property>
           </widget>
          </item>

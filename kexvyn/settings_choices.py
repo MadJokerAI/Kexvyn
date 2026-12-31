@@ -1,6 +1,9 @@
 """The dropdowns in Settings: for each, its choices as (the value kept in the settings file, the text, an explanation
 shown when the mouse is over it). The window itself is ui/app_settings.ui; what a choice does is in app.py."""
+import textwrap
+
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QWidget
 
 from .feed_page import SAVE_NEW, SAVE_ORIGINAL, VIEWER, WINDOWS
 from .sounds import OFF
@@ -89,6 +92,13 @@ CHOICES = {
 def values(name):
     """What this dropdown can be set to, to check what the settings file says."""
     return [value for value, _text, _tip in CHOICES[name]]
+
+
+def break_tips(dialog):
+    """Long explanations on several lines: Qt shows a text on one line, however long it is."""
+    for widget in dialog.findChildren(QWidget):
+        if widget.toolTip():
+            widget.setToolTip(textwrap.fill(widget.toolTip(), 70))
 
 
 def fill(dialog):

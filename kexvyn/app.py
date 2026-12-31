@@ -1471,6 +1471,7 @@ class MainWindow(QObject):
             dialog.settingsSections.currentRowChanged.connect(dialog.settingsPages.setCurrentIndex)
             dialog.settingsSections.setCurrentRow(0)
             settings_choices.fill(dialog)
+            settings_choices.break_tips(dialog)
             for combo, picked in ((dialog.themeCombo, self.pick_theme),
                                   (dialog.startPageCombo, self.pick_start_page),
                                   (dialog.whenDoneCombo, self.pick_when_done),
