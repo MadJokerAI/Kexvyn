@@ -39,9 +39,9 @@ def seconds_text(seconds):
     return QLocale().toString(float(seconds), "g", 6) + " s"
 
 
-def played_text(milliseconds, seconds):
-    """How far it has come: "3 / 5 s". Whole seconds, as a clock counts."""
-    return f"{int(milliseconds // 1000)} / {seconds_text(seconds)}"
+def keep_place(label, texts):
+    """Give a label room for the widest of these texts, so what is beside it stays still when its own text changes."""
+    label.setMinimumWidth(max(label.fontMetrics().horizontalAdvance(text) for text in texts) + 2)
 
 
 def scene_name(number, scene):
@@ -673,13 +673,23 @@ class BoardWindow(QObject):
         """The seconds of the scene and of the whole story: while it plays, and where it was paused."""
         left = self.play_timer.remainingTime() if self.play_timer.isActive() else self.left
         if left is None or self.scene is None:
-            self.ui.playTimeLabel.setText("")
+            self.ui.playTimePart.hide()
             return
         scenes, row = self.board.scenes, self.ui.scenesList.currentRow()
         here = max(0, self.scene.seconds * 1000 - left)
         before = sum(scene.seconds for scene in scenes[:row]) * 1000
-        self.ui.playTimeLabel.setText(f"{played_text(here, self.scene.seconds)}  ·  "
-                                      f"Story {played_text(before + here, self.board.seconds())}")
+        ui, story = self.ui, self.board.seconds()
+        ui.sceneSecondsLabel.setText(str(int(here // 1000)))  # whole seconds, as a clock counts
+        ui.sceneWholeLabel.setText("/ " + seconds_text(self.scene.seconds))
+        ui.storySecondsLabel.setText(str(int((before + here) // 1000)))
+        ui.storyWholeLabel.setText("/ " + seconds_text(story))
+        if ui.playTimePart.isHidden():  # it starts: every number gets the room it needs at most
+            keep_place(ui.scenePlaceLabel, [f"Scene {len(scenes)} of {len(scenes)}"])
+            keep_place(ui.sceneSecondsLabel, [str(int(scene.seconds)) for scene in scenes])
+            keep_place(ui.sceneWholeLabel, ["/ " + seconds_text(scene.seconds) for scene in scenes])
+            keep_place(ui.storySecondsLabel, [str(int(story))])
+            keep_place(ui.storyWholeLabel, ["/ " + seconds_text(story)])
+            ui.playTimePart.show()
 
     def length_changed(self, seconds):
         if self.scene is not None:

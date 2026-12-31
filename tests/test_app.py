@@ -5306,7 +5306,8 @@ class AppTest(unittest.TestCase):
         self.assertEqual((state()[:2], board_window.play_timer.interval()), ((0, "Pause"), 300))
 
         # the seconds of the scene and of the story: while it plays and when paused, not when it is stopped
-        time_text = own.playTimeLabel.text
+        parts = (own.sceneSecondsLabel, own.sceneWholeLabel, own.storyWordLabel, own.storySecondsLabel, own.storyWholeLabel)
+        time_text = lambda: "" if own.playTimePart.isHidden() else " ".join(part.text() for part in parts)  # noqa: E731
         self.click(own.playScenesButton)
         self.assertIn("Story 0 / ", time_text())
         view.setCurrentRow(1)  # another scene while it is paused
@@ -5314,9 +5315,9 @@ class AppTest(unittest.TestCase):
         texts = storyboard_window.seconds_text
         board_window.board.scenes[0].seconds = 1.2
         self.click(own.playScenesButton)
-        self.assertEqual(time_text(), f"0 / {texts(0.6)}  ·  Story 1 / {texts(2.1)}")
+        self.assertEqual(time_text(), f"0 / {texts(0.6)} ·  Story 1 / {texts(2.1)}")
         view.setCurrentRow(0)
-        wait_for(lambda: time_text() == f"1 / {texts(1.2)}  ·  Story 1 / {texts(2.1)}")
+        wait_for(lambda: time_text() == f"1 / {texts(1.2)} ·  Story 1 / {texts(2.1)}")
         wait_for(lambda: own.playScenesButton.text() == "Play")
         self.assertEqual((view.currentRow(), time_text()), (2, ""))
         board_window.board.scenes[0].seconds = 0.3
@@ -5691,6 +5692,37 @@ class AppTest(unittest.TestCase):
             page.ui.projectsList.setFocus()
             QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Return)  # on its card it does
             self.assertTrue(opened.called)
+
+    def test_storyboard_seconds_stay_in_place(self):
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Beach", True)
+        board.scenes = [storyboards.Scene(seconds=seconds) for seconds in (5, 20.5, 120.5, *[125.5] * 9)]
+        board.save()
+        page.reload(board.folder)
+        page.open()
+        (window,) = page.windows.values()
+        own = window.ui
+        own.resize(own.minimumSize())
+        parts = (own.scenePlaceLabel, own.sceneSecondsLabel, own.sceneWholeLabel, own.storyWordLabel, own.storySecondsLabel,
+                 own.storyWholeLabel)
+        self.click(own.playScenesButton)
+        places = set()
+        for row, played in ((0, 1), (0, 4), (1, 9), (1, 12), (2, 101), (11, 7)):  # one to four figures
+            own.scenesList.setCurrentRow(row)
+            window.play_timer.start(round(board.scenes[row].seconds * 1000) - played * 1000 - 50)
+            window.show_time()
+            QTest.qWait(20)
+            self.assertEqual(own.sceneSecondsLabel.text(), str(played))
+            places.add(tuple((part.mapTo(own, part.rect().topLeft()).x(), part.width()) for part in parts))
+            for part in parts:
+                self.assertLessEqual(part.sizeHint().width(), part.width(), part.objectName())  # nothing is cut off
+        self.assertEqual(len(places), 1)
+        self.assertEqual(own.width(), own.minimumSize().width())
+        card = own.playTimePart.parentWidget()
+        self.assertLessEqual(own.playTimePart.geometry().right(), card.width())
+        window.pause()
 
     def test_new_storyboard_window(self):
         asked = kexvyn_app.StoryboardsPage  # the window itself, filled in as the user does
