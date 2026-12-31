@@ -8819,6 +8819,70 @@ class AppTest(unittest.TestCase):
                 "page": "https://github.com/MadJokerAI/Kexvyn/releases/tag/v" + version,
                 "installer": setup.as_uri(), "checksum": (self.dir / "Kexvyn-Setup.exe.sha256").as_uri()}
 
+    def small_release(self, version="99.0.0", files=None, good=True, inside=None):
+        """The same release with a small update too. files: others than it should have."""
+        packed = self.dir / updates.SMALL
+        with zipfile.ZipFile(packed, "w") as file:
+            for name, text in (files or {"kexvyn/__init__.py": "", "kexvyn/app.py": "new", "kexvyn/ui/a.ui": "å"}).items():
+                file.writestr(name, text)
+            file.writestr("update.json", json.dumps(inside or {"version": version, "base": kexvyn_app.starter.BASE}))
+        digest = updates.sha256(packed) if good else "0" * 64
+        (self.dir / f"{updates.SMALL}.sha256").write_text(f"{digest}  {updates.SMALL}\n")
+        return self.release(version) | {"small": packed.as_uri(), "small_checksum": (self.dir / f"{updates.SMALL}.sha256").as_uri(),
+                                        "small_size": 800_000, "installer_size": 138_324_772}
+
+    def test_small_update_is_unpacked(self):
+        place, starter = self.dir / "local" / "updates", kexvyn_app.starter
+        with patch.object(starter, "folder", lambda: place):
+            self.assertFalse(updates.is_small(self.release()))
+            self.assertTrue(updates.is_small(self.small_release()))
+            # what is wrong is never used, and nothing is left where the updates are
+            wrong = [({"good": False}, "did not match"), ({"files": {"kexvyn/app.py": "", "../out.py": ""}}, "belong"),
+                     ({"files": {"kexvyn/app.py": "", "kexvyn/../../out.py": ""}}, "belong"),
+                     ({"files": {"other/app.py": ""}}, "belong"), ({"files": {"kexvyn/__init__.py": ""}}, "not the update"),
+                     ({"inside": {"version": "98.0.0", "base": starter.BASE}}, "not the update"),
+                     ({"inside": {"version": "99.0.0", "base": starter.BASE + 1}}, "not the update")]
+            for how, said in wrong:
+                with self.assertRaisesRegex(updates.UpdateError, said):
+                    updates.download_small(self.small_release(**how))
+                self.assertEqual((starter.updates(place), [path.name for path in self.dir.rglob("out.py")]), ([], []))
+            # half an update of an earlier try goes
+            for name in ("99.0.0", "99.0.0.new", "98.0.0.new"):
+                (place / name / "kexvyn").mkdir(parents=True, exist_ok=True)
+            (place / "mine.new").mkdir()
+            release = self.small_release()
+            found = updates.download_small(release)
+            self.assertEqual((found, (found / "kexvyn" / "app.py").read_text()), (place / "99.0.0", "new"))
+            self.assertEqual(sorted(path.name for path in place.iterdir()), ["99.0.0", "mine.new"])
+            self.assertEqual(starter.choose(place, __version__), ("99.0.0", found))
+            # it isn't downloaded again, and one that could not start here isn't offered: the whole installer is
+            with patch.object(updates, "download_file", side_effect=AssertionError):
+                self.assertEqual(updates.download_small(release), found)
+            starter.failed(place, "99.0.0")
+            self.assertFalse(updates.is_small(release))
+        self.assertFalse(updates.is_small(release))  # run from source, or on a Mac or Linux
+
+    def test_small_update_in_the_window(self):
+        window, starter, place, quits = self.window, kexvyn_app.starter, self.dir / "updates", []
+        with patch.object(starter, "folder", lambda: place), patch.object(updates, "latest", lambda: self.small_release()), \
+                patch.object(updates, "can_install", lambda: True), patch.object(starter, "again", False), \
+                patch.object(updates, "run_installer", side_effect=AssertionError), \
+                patch("kexvyn.update_window.QApplication.quit", lambda: quits.append(starter.again)):
+            window.updater.check()
+            wait_for(lambda: window.updater.dialog is not None and window.updater.dialog.isVisible())
+            update = window.updater.dialog
+            self.assertEqual(update.updateVersionLabel.text(), f"You have version {__version__}. The download is 0.8 MB.")
+            self.click(update.installButton)
+            wait_for(lambda: quits)
+            self.assertEqual((quits, [name for name, _folder in starter.updates(place)]), ([True], ["99.0.0"]))
+            # it stayed open, as Cancel was picked: it doesn't start again whenever it is closed
+            wait_for(lambda: not starter.again)
+            # that version failed here: now the whole installer
+            starter.failed(place, "99.0.0")
+            window.updater.show_release(self.small_release())
+            self.assertIn("The download is 138 MB.", update.updateVersionLabel.text())
+            self.assertFalse(window.updater.small)
+
     def test_update_versions_and_checksums(self):
         self.assertTrue(updates.newer("v0.3.10", "0.3.9"))
         self.assertTrue(updates.newer("1.0", "0.9.9"))
@@ -8830,10 +8894,14 @@ class AppTest(unittest.TestCase):
             updates.expected_checksum("c" * 64 + "  something-else.exe")
         answer = {"tag_name": "v0.4.0", "body": "Notes", "html_url": "https://github.com/x",
                   "assets": [{"name": "Kexvyn-Setup.exe", "browser_download_url": "https://dl/setup"},
-                             {"name": "Kexvyn-Setup.exe.sha256", "browser_download_url": "https://dl/sum"}]}
+                             {"name": "Kexvyn-Setup.exe.sha256", "browser_download_url": "https://dl/sum"},
+                             {"name": updates.SMALL, "browser_download_url": "https://dl/small", "size": 5},
+                             {"name": "Kexvyn-Update-base999.zip", "browser_download_url": "https://dl/other", "size": 6}]}
         with patch.object(updates, "fetch", lambda url: json.dumps(answer).encode()):
             release = updates.latest()
         self.assertEqual((release["version"], release["installer"], release["checksum"]), ("0.4.0", "https://dl/setup", "https://dl/sum"))
+        self.assertEqual((release["small"], release["small_size"], release["small_checksum"], release["installer_size"]),
+                         ("https://dl/small", 5, None, 0))
 
         def missing(url):
             raise updates.urllib.error.HTTPError(url, 404, "Not Found", None, None)

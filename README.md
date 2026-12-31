@@ -248,7 +248,8 @@ ComfyUI whose address you chose, and sends it a workflow with its prompts when y
 
 There are two other uses of the network:
 - The update check asks GitHub for the newest version, and only when you click Check for updates (or at start, if you
-  turn that on in Settings).
+  turn that on in Settings). On Windows it then downloads only a small update when just Kexvyn's own files are new, or else
+  the whole installer.
 - **Look up model names on Civitai** (off at first): some files have only a number for a model or LoRA. With this on,
   Kexvyn asks civitai.com for its name and remembers it. Files from Automatic1111 and Forge often have a fingerprint
   (hash) of the model, which Kexvyn asks about too, to link to it. For files from ComfyUI, choose your models folder: Kexvyn calculates the fingerprint from the

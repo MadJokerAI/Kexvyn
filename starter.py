@@ -33,6 +33,11 @@ SKIP = "KEXVYN_SKIP_UPDATES"  # versions that just failed, told to the Kexvyn th
 built_in = "0"  # the installed version, known when Kexvyn has started
 running = None  # the update in use, or None for the installed version
 is_ready = False
+again = False  # Kexvyn is to start once more when it has closed: a new update was unpacked
+
+
+def is_version(text):
+    return bool(re.fullmatch(r"\d+(\.\d+){1,3}", text))
 
 
 def folder():
@@ -86,7 +91,7 @@ def updates(place, all_of_them=False):
     except OSError:
         return []
     for one in inside:
-        if not re.fullmatch(r"\d+(\.\d+){1,3}", one.name) or not (one / "kexvyn" / "app.py").is_file():
+        if not is_version(one.name) or not (one / "kexvyn" / "app.py").is_file():
             continue
         try:
             about = json.loads((one / "update.json").read_text(encoding="utf-8"))
@@ -120,10 +125,13 @@ def failed(place, version):
     write_state(place, state)
 
 
-def start_again(version):
-    """Kexvyn once more, without this update. What it loaded can't be taken back, so it is a new program."""
-    skip = " ".join([*os.environ.get(SKIP, "").split(), version])
-    subprocess.Popen([sys.executable, *sys.argv[1:]], close_fds=True,
+def start_again(version=""):
+    """Kexvyn once more, without this update when one is given. What is loaded can't be taken back, so it is a new program."""
+    skip = " ".join([*os.environ.get(SKIP, "").split(), version]).strip()
+    arguments = sys.argv[1:]
+    if not version:  # after an update: not the file that was opened with it, only its settings
+        arguments = arguments[:2] if arguments[:1] == ["--settings"] else []
+    subprocess.Popen([sys.executable, *arguments], close_fds=True,
                      env=os.environ | {SKIP: skip, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
 
 
@@ -187,4 +195,6 @@ def run():
         start_again(running)
         return 1
     forget_try()  # it ended as it should, perhaps without a window: Kexvyn was open already
+    if again:
+        start_again()
     return ended

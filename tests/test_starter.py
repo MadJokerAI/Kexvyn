@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -16,13 +17,14 @@ import sys
 sys.frozen, sys.platform = True, "win32"
 sys.path[:0] = [sys.argv.pop(1), {root!r}]
 import starter
-starter.start_again = lambda version: print("again without", version)
+starter.start_again = lambda version="": print("again without", version or "nothing")
 print("ended", starter.run())
 """
 WORKS = "import starter\ndef main():\n    print('{0} runs')\n    print('tell', repr(starter.ready()))\n    return 0\n"
 BREAKS = "import nothing_like_this\n"
 STOPS = "import os\ndef main():\n    print('{0} stops', flush=True)\n    os._exit(3)\n"
 LATER = "import starter\ndef main():\n    starter.ready()\n    raise ValueError('much later')\n"
+UPDATED = "import starter\ndef main():\n    starter.ready()\n    starter.again = True\n    print('closed')\n    return 0\n"
 IS_OPEN = "def main():\n    print('{0} was open already')\n    return 0\n"
 
 
@@ -117,6 +119,20 @@ class StarterTest(unittest.TestCase):
             self.assertEqual(self.start(), [])
             self.assertIn("much later", self.error)
         self.assertEqual(self.state()["failed"], [])
+
+    def test_starts_again_after_an_update(self):
+        self.package(self.dir / "installed", "0.17.0", UPDATED)
+        self.assertEqual(self.start(), ["closed", "again without nothing", "ended 0"])
+
+    def test_what_it_is_started_again_with(self):
+        import starter
+
+        for arguments, version, wanted in (([], "", []), (["a clip.mp4"], "", []), (["a clip.mp4"], "0.17.1", ["a clip.mp4"]),
+                                           (["--settings", "x.json", "a.mp4"], "", ["--settings", "x.json"])):
+            with patch.object(starter.subprocess, "Popen") as started, patch.object(sys, "argv", ["Kexvyn", *arguments]):
+                starter.start_again(version)
+            self.assertEqual(started.call_args[0][0], [sys.executable, *wanted])
+            self.assertEqual(started.call_args[1]["env"][starter.SKIP], version)
 
     def test_the_self_test_shows_the_error(self):
         self.update("0.17.1", BREAKS)
