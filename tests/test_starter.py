@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # starts as the installed program does, but says what it would start again instead of doing it
 START = """
-import sys
+import json, os, pathlib, re, shutil, subprocess, sys  # what starter.py uses, while this is still the real system
 sys.frozen, sys.platform = True, "win32"
 sys.path[:0] = [sys.argv.pop(1), {root!r}]
 import starter

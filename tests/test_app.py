@@ -157,6 +157,13 @@ class AppTest(unittest.TestCase):
         self.ui.close()
         self.open_window()
 
+    def folder_link(self, link, real):
+        if sys.platform == "win32":  # a junction: a symbolic link needs special rights on Windows
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], check=True, capture_output=True)
+        else:
+            link.symlink_to(real)
+        self.addCleanup(link.rmdir if sys.platform == "win32" else link.unlink)  # only the link goes
+
     def delete_clip(self, path):
         """A clip just shown is held by the player a moment longer. Kexvyn itself waits for that too, in trash_file()."""
         def deleted():
@@ -5985,11 +5992,7 @@ class AppTest(unittest.TestCase):
         self.assertTrue(self.ui.galleryPageButton.isChecked())
         # the gallery is on the list by way of a folder link, and the storyboard has the image's real place
         link, real = self.dir / "link", media.parent.parent.resolve()
-        if sys.platform == "win32":  # a junction: a symbolic link needs special rights on Windows
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], check=True, capture_output=True)
-        else:
-            link.symlink_to(real)
-        self.addCleanup(link.rmdir if sys.platform == "win32" else link.unlink)  # only the link goes
+        self.folder_link(link, real)
         with patch.object(window.gallery, "folders", [str(link)]):
             self.assertEqual(window.gallery_place(str(media.resolve())), (str(link), item["id"]))
         self.assertIsNone(window.gallery_place(str(files["c"])))
@@ -6202,6 +6205,16 @@ class AppTest(unittest.TestCase):
             with patch.object(self.window, "clips_dialog", lambda _name, answer=answer: answer):
                 self.click(button)
             self.assertEqual(names(), wanted, answer)
+        # a clip that is on the list by way of a folder link is the same clip
+        link = self.dir / "link"
+        self.folder_link(link, one.parent.resolve())
+        self.window.clear_videos()
+        self.window.add_paths([str(link / "one.mp4")])
+        with patch.object(self.window, "clips_dialog", lambda _name: "add"):
+            self.click(button)
+        self.assertEqual(names(), ["one.mp4", "two.mp4", "two.mp4"])
+        with patch.object(self.window, "clips_dialog", lambda _name: "new"):
+            self.click(button)
         # an open project with changes: asked about first, and Cancel leaves the list alone
         with patch.object(self.window, "clips_dialog", lambda _name: "new"), \
                 patch.object(self.window.projects, "ask_unsaved", lambda *a: False):
@@ -6314,6 +6327,15 @@ class AppTest(unittest.TestCase):
         own.scenesList.setCurrentRow(0)
         pick("Planned")
         self.assertEqual((corner(0), own.boardTotalLabel.text()), (plain, "2 scenes · 0:10"))
+
+    def test_storyboard_seconds_with_wider_fonts(self):  # as on Linux
+        app = QApplication.instance()
+        before = app.font()
+        self.addCleanup(app.setFont, before)
+        wide = app.font()
+        wide.setStretch(125)
+        app.setFont(wide)
+        self.test_storyboard_seconds_stay_in_place()
 
     def test_storyboard_seconds_stay_in_place(self):
         page, root = self.window.storyboards, self.dir / "boards"

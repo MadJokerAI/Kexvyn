@@ -766,6 +766,10 @@ class BoardWindow(QObject):
             keep_place(ui.storySecondsLabel, [str(int(story))])
             keep_place(ui.storyWholeLabel, ["/ " + seconds_text(story)])
             ui.playTimePart.show()
+            for part in (ui.playTimePart, ui.sceneViewCard):
+                part.layout().activate()  # count its new sizes now
+            # with a wide font, as on Linux, the smallest window has no room for them
+            ui.setMinimumWidth(max(ui.minimumWidth(), ui.layout().minimumSize().width()))
 
     def length_changed(self, seconds):
         if self.scene is not None:

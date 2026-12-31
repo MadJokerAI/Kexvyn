@@ -2940,7 +2940,8 @@ class MainWindow(QObject):
         ui.mergeIntoOneButton.click()
         if not self.merging() or ui.pages.currentWidget() is not ui.videoPage:
             return  # a viewer with unsaved changes stayed open
-        same = lambda path: os.path.normcase(os.path.abspath(path))  # noqa: E731
+        # the real place: a clip on the list can have been reached through a folder link
+        same = lambda path: os.path.normcase(os.path.realpath(path))  # noqa: E731
         if ui.fileList.count():
             choice = choice or self.clips_dialog(name)
             if choice == "cancel":
