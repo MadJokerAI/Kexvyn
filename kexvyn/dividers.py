@@ -16,7 +16,7 @@ TEXT_PLACES = ("left", "Left"), ("center", "Centered"), ("right", "Right")  # wh
 BACKGROUNDS = ("none", "None"), ("shaded", "Shaded"), ("colored", "Colored")  # behind each subcategory's items
 HUES = 215, 150, 35, 285, 0, 185  # blue, green, brown, purple, red, teal, and then blue again
 DIVIDER_ROLE = Qt.ItemDataRole.UserRole + 50  # in the list: the divider's name; an item has none
-HINT = "Tip: a divider between subcategories can be turned on in Settings, under Appearance"
+HINT = "Tip: a divider between subcategories can be turned on in Settings, under Thumbnails & categories"
 HINT_SECONDS = 15
 
 

@@ -328,7 +328,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/moving_logo.py`: reads the pictures of an animated logo
 - `kexvyn/motion_controls.py`: position, movement and rotation controls, shared by the Logo and Text tabs
 - `kexvyn/state.py`: remembers settings in `.kexvyn-qt.json` in your home folder, with a backup in `.kexvyn-qt.json.bak`
-- `kexvyn/settings_file.py`: exports and imports the settings (Settings, Folders). Tests in `tests/test_settings_file.py`
+- `kexvyn/settings_file.py`: exports and imports the settings (Settings, General). Tests in `tests/test_settings_file.py`
 - `kexvyn/error_log.py`: writes unexpected errors to `.kexvyn-qt.errors.txt` in your home folder (Settings, General, Show
   error log). Tests in `tests/test_error_log.py`
 - `packaging/check_user_data.py`: makes Gallery, Notes, Prompts and Projects folders with the last release and checks that this

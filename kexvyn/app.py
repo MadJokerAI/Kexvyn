@@ -1253,7 +1253,7 @@ class MainWindow(QObject):
         elif self.when_done == "folder" and saved and Path(saved).is_file():
             show_in_folder(saved)
 
-    # ----- Settings, Folders: where notes and merged clips go. Changing a folder moves and deletes nothing.
+    # ----- Settings: where notes (Folders) and merged clips (Saving & deleting) go. Changing a folder moves and deletes nothing.
     def show_folders(self):
         dialog = self.settings_dialog
 
@@ -1457,8 +1457,12 @@ class MainWindow(QObject):
     def show_comfy_settings(self):
         """Settings, opened on its ComfyUI section."""
         self.show_app_settings()
-        sections = self.settings_dialog.settingsSections
-        sections.setCurrentRow(next(row for row in range(sections.count()) if sections.item(row).text() == "ComfyUI"))
+        self.show_section(self.settings_dialog.comfySection)
+
+    def show_section(self, section):
+        """Choose a section in the list on the left in Settings: the list and the sections are in the same order."""
+        dialog = self.settings_dialog
+        dialog.settingsSections.setCurrentRow(dialog.settingsPages.indexOf(section))
 
     def show_app_settings(self):
         if self.settings_dialog is None:
@@ -1595,6 +1599,10 @@ class MainWindow(QObject):
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
         dialog.feedSaveAskCheck.blockSignals(False)
         dialog.show()
+        # tall enough for the longest section: texts on several lines are not counted by themselves
+        pages = dialog.settingsPages
+        pages.setMinimumHeight(max(pages.widget(row).layout().minimumHeightForWidth(pages.width())
+                                   for row in range(pages.count())))
         dialog.raise_()
         dialog.activateWindow()
 
@@ -1685,10 +1693,10 @@ class MainWindow(QObject):
         self.prompts.names_found()
 
     def show_names_setting(self):
-        """Settings, opened on its General section, with the choice highlighted for a moment."""
+        """Settings, opened on its Model names section, with the choice highlighted for a moment."""
         self.show_app_settings()
         dialog = self.settings_dialog
-        dialog.settingsSections.setCurrentRow(0)
+        self.show_section(dialog.modelNamesSection)
         dialog.civitaiNamesCheck.setFocus()
         if not hasattr(dialog, "names_glow"):
             dialog.names_glow = SettingGlow(dialog.civitaiNamesCheck, dialog.civitaiNamesHint)

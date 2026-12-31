@@ -52,13 +52,13 @@ QLabel:disabled { color: #6b7280; }</string>
       <widget class="QListWidget" name="settingsSections">
        <property name="minimumSize">
         <size>
-         <width>170</width>
+         <width>190</width>
          <height>0</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>170</width>
+         <width>190</width>
          <height>16777215</height>
         </size>
        </property>
@@ -77,6 +77,11 @@ QLabel:disabled { color: #6b7280; }</string>
        </item>
        <item>
         <property name="text">
+         <string>Thumbnails &amp; categories</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Viewer</string>
         </property>
        </item>
@@ -87,12 +92,17 @@ QLabel:disabled { color: #6b7280; }</string>
        </item>
        <item>
         <property name="text">
+         <string>Folders</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Sharing</string>
         </property>
        </item>
        <item>
         <property name="text">
-         <string>Folders</string>
+         <string>Model names</string>
         </property>
        </item>
        <item>
@@ -100,7 +110,7 @@ QLabel:disabled { color: #6b7280; }</string>
          <string>ComfyUI</string>
         </property>
        </item>
-      </widget>
+       </widget>
      </item>
      <item>
       <widget class="QStackedWidget" name="settingsPages">
@@ -325,14 +335,31 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="4" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+           <item row="4" column="0">
+            <widget class="QLabel" name="feedSearchLabel">
+             <property name="text">
+              <string>Feed search</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1">
+            <widget class="QCheckBox" name="rememberSearchCheck">
+             <property name="text">
+              <string>Remember what has been read</string>
+             </property>
+             <property name="toolTip">
+              <string>Keeps each file's name, prompts and settings in a file beside Kexvyn's own settings, so a search doesn't read the files again after a restart. Turning it off deletes that file. Your pictures and clips are not touched</string>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="updatesLabel">
              <property name="text">
               <string>Updates</string>
              </property>
             </widget>
            </item>
-           <item row="4" column="1">
+           <item row="5" column="1">
             <layout class="QVBoxLayout" name="updatesLayout">
              <property name="spacing">
               <number>8</number>
@@ -404,7 +431,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="updatesStatusLabel">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
                <property name="wordWrap">
                 <bool>true</bool>
@@ -416,125 +443,50 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="5" column="0">
-            <widget class="QLabel" name="feedSearchLabel">
-             <property name="text">
-              <string>Feed search</string>
-             </property>
-            </widget>
-           </item>
-           <item row="5" column="1">
-            <widget class="QCheckBox" name="rememberSearchCheck">
-             <property name="text">
-              <string>Remember what has been read</string>
-             </property>
-             <property name="toolTip">
-              <string>Keeps each file's name, prompts and settings in a file beside Kexvyn's own settings, so a search doesn't read the files again after a restart. Turning it off deletes that file. Your pictures and clips are not touched</string>
-             </property>
-            </widget>
-           </item>
            <item row="6" column="0" alignment="Qt::AlignmentFlag::AlignTop">
-            <widget class="QLabel" name="civitaiNamesLabel">
-             <property name="text"><string>Model names</string></property>
+            <widget class="QLabel" name="moveSettingsLabel">
+             <property name="text"><string>Another computer</string></property>
+             <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
             </widget>
            </item>
            <item row="6" column="1">
-            <layout class="QVBoxLayout" name="civitaiNamesLayout">
-             <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>0</number></property>
+            <layout class="QVBoxLayout" name="moveSettingsLayout">
              <property name="spacing"><number>4</number></property>
              <item>
-              <widget class="QCheckBox" name="civitaiNamesCheck">
-               <property name="text"><string>Look up model names on Civitai</string></property>
-               <property name="toolTip"><string>The names are kept in a file beside Kexvyn's own settings, so each is asked for once. Turning it off deletes that file. Your pictures and clips are not touched</string></property>
-              </widget>
+              <layout class="QHBoxLayout" name="moveSettingsLine">
+               <property name="spacing"><number>8</number></property>
+               <item>
+                <widget class="QPushButton" name="exportSettingsButton">
+                 <property name="text"><string>Export settings…</string></property>
+                 <property name="toolTip"><string>Save all settings, presets and logos in one file</string></property>
+                 <property name="minimumSize"><size><width>130</width><height>32</height></size></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QPushButton" name="importSettingsButton">
+                 <property name="text"><string>Import settings…</string></property>
+                 <property name="toolTip"><string>Use the settings from a file you exported. It asks before anything changes</string></property>
+                 <property name="minimumSize"><size><width>130</width><height>32</height></size></property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="moveSettingsGap">
+                 <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                 <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+                </spacer>
+               </item>
+              </layout>
              </item>
              <item>
-              <widget class="QLabel" name="civitaiNamesHint">
-               <property name="text"><string>Shows the names of models and LoRAs that a file has only a number for, and links models to their pages. For this, Kexvyn sends the number or fingerprint (hash) in the file to civitai.com, never your files or prompts. Like any website, Civitai sees your IP address, and here also which models you look up.</string></property>
+              <widget class="QLabel" name="moveSettingsHint">
+               <property name="text"><string>One file with all settings, presets and logos. Your Gallery, notes, projects, storyboards, prompts and audio are not in it: copy their folders to the other computer yourself, and choose them there, under Folders.</string></property>
                <property name="wordWrap"><bool>true</bool></property>
                <property name="muted" stdset="0"><bool>true</bool></property>
               </widget>
              </item>
-             <item>
-              <widget class="QWidget" name="civitaiSite">
-               <layout class="QHBoxLayout" name="civitaiSiteLayout">
-                <property name="spacing"><number>10</number></property>
-                <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
-                <item>
-                 <widget class="QLabel" name="civitaiSiteLabel">
-                  <property name="text"><string>Model links open on</string></property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QComboBox" name="civitaiSiteCombo">
-                  <property name="minimumSize"><size><width>180</width><height>32</height></size></property>
-                  <property name="maximumSize"><size><width>180</width><height>32</height></size></property>
-                  <property name="toolTip"><string>The website a click on a model's name opens in your browser. The names themselves always come from civitai.com</string></property>
-                 </widget>
-                </item>
-                <item>
-                 <spacer name="civitaiSiteGap">
-                  <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-                  <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
-                 </spacer>
-                </item>
-               </layout>
-              </widget>
-             </item>
-             <item>
-              <widget class="QWidget" name="modelsFolder">
-               <layout class="QVBoxLayout" name="modelsFolderLayout">
-                <property name="spacing"><number>4</number></property>
-                <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
-                <item>
-                 <widget class="QLabel" name="modelsFolderTitle">
-                  <property name="text"><string>ComfyUI's models folder, to link the models in its files too</string></property>
-                 </widget>
-                </item>
-                <item>
-                 <layout class="QHBoxLayout" name="modelsFolderLine">
-                  <property name="spacing"><number>8</number></property>
-                  <item>
-                   <widget class="QPushButton" name="modelsFolderChange">
-                    <property name="text"><string>Choose…</string></property>
-                    <property name="toolTip"><string>Choose the folder your models and LoRAs are in. It can be on a network drive</string></property>
-                    <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
-                   </widget>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="modelsFolderNone">
-                    <property name="text"><string>Clear</string></property>
-                    <property name="toolTip"><string>Don't look at models any more. The folder and what is in it are not touched</string></property>
-                    <property name="minimumSize"><size><width>70</width><height>32</height></size></property>
-                   </widget>
-                  </item>
-                  <item>
-                   <widget class="QLabel" name="modelsFolderPath">
-                    <property name="text"><string/></property>
-                    <property name="muted" stdset="0"><bool>true</bool></property>
-                   </widget>
-                  </item>
-                  <item>
-                   <spacer name="modelsFolderGap">
-                    <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-                    <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
-                   </spacer>
-                  </item>
-                 </layout>
-                </item>
-                <item>
-                 <widget class="QLabel" name="modelsFolderHint">
-                  <property name="text"><string>ComfyUI's files only have the model's file name. Kexvyn reads that file in the background to calculate its fingerprint, and sends only that. The first time a model is read can take a while: minutes for a large one, above all from a network drive. After that it is remembered.</string></property>
-                  <property name="wordWrap"><bool>true</bool></property>
-                  <property name="muted" stdset="0"><bool>true</bool></property>
-                 </widget>
-                </item>
-               </layout>
-              </widget>
-             </item>
             </layout>
            </item>
-           <item row="7" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+          <item row="7" column="0" alignment="Qt::AlignmentFlag::AlignTop">
             <widget class="QLabel" name="errorLogLabel">
              <property name="text"><string>Error log</string></property>
              <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
@@ -562,7 +514,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="errorLogHint">
-               <property name="text"><string/></property>
+               <property name="text"><string></string></property>
                <property name="wordWrap"><bool>true</bool></property>
                <property name="muted" stdset="0"><bool>true</bool></property>
               </widget>
@@ -854,7 +806,49 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="3" column="0">
+           </layout>
+         </item>
+         <item>
+          <spacer name="settingsGap15">
+           <property name="orientation">
+            <enum>Qt::Orientation::Vertical</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>0</width>
+             <height>0</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+       <widget class="QWidget" name="thumbnailsSection">
+        <layout class="QVBoxLayout" name="thumbnailsSectionLayout">
+         <property name="spacing">
+          <number>16</number>
+         </property>
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>4</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <layout class="QGridLayout" name="thumbnailsGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
+           </property>
+           <property name="verticalSpacing">
+            <number>12</number>
+           </property>
+           <item row="0" column="0">
             <widget class="QLabel" name="badgeLabel">
              <property name="text">
               <string>Badge on merged clips</string>
@@ -864,7 +858,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="3" column="1">
+           <item row="0" column="1">
             <layout class="QHBoxLayout" name="badgeLayout">
              <property name="spacing">
               <number>8</number>
@@ -884,7 +878,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="badgePreview">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
                <property name="toolTip">
                 <string>How merged clips are marked in the Gallery</string>
@@ -967,7 +961,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="4" column="0">
+           <item row="1" column="0">
             <widget class="QLabel" name="editBadgeLabel">
              <property name="text">
               <string>Badge on edited files</string>
@@ -977,7 +971,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="4" column="1">
+           <item row="1" column="1">
             <layout class="QHBoxLayout" name="editBadgeLayout">
              <property name="spacing">
               <number>8</number>
@@ -997,7 +991,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="editBadgePreview">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
                <property name="toolTip">
                 <string>How files with edited versions are marked in the Gallery. With two or more, it also says how many</string>
@@ -1080,7 +1074,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="5" column="0">
+           <item row="2" column="0">
             <widget class="QLabel" name="frameLabel">
              <property name="text">
               <string>Frame on thumbnails</string>
@@ -1090,7 +1084,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="5" column="1">
+           <item row="2" column="1">
             <layout class="QHBoxLayout" name="frameLayout">
              <property name="spacing">
               <number>8</number>
@@ -1110,7 +1104,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="framePreview">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
                <property name="toolTip">
                 <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects and Prompts pages</string>
@@ -1177,7 +1171,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="6" column="0">
+           <item row="3" column="0">
             <widget class="QLabel" name="overlayLabel">
              <property name="text">
               <string>Text on thumbnails</string>
@@ -1187,7 +1181,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="6" column="1">
+           <item row="3" column="1">
             <layout class="QHBoxLayout" name="overlayLayout">
              <property name="spacing">
               <number>8</number>
@@ -1205,7 +1199,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="overlayPreview">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -1269,7 +1263,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="7" column="0">
+           <item row="4" column="0">
             <widget class="QLabel" name="dividersLabel">
              <property name="text">
               <string>Subcategory dividers</string>
@@ -1279,7 +1273,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="7" column="1">
+           <item row="4" column="1">
             <layout class="QHBoxLayout" name="dividersLayout">
              <property name="spacing">
               <number>8</number>
@@ -1297,7 +1291,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="dividersPreview">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -1361,7 +1355,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="8" column="0">
+           <item row="5" column="0">
             <widget class="QLabel" name="dividersBackgroundLabel">
              <property name="text">
               <string>Subcategory background</string>
@@ -1371,7 +1365,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="8" column="1">
+           <item row="5" column="1">
             <layout class="QHBoxLayout" name="dividersBackgroundLayout">
              <item>
               <widget class="QComboBox" name="dividersBackgroundCombo">
@@ -1401,7 +1395,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="9" column="0">
+           <item row="6" column="0">
             <widget class="QLabel" name="markedPlaceLabel">
              <property name="text">
               <string>Marked category</string>
@@ -1411,7 +1405,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="9" column="1">
+           <item row="6" column="1">
             <layout class="QHBoxLayout" name="markedPlaceLayout">
              <item>
               <widget class="QComboBox" name="markedPlaceCombo">
@@ -1444,7 +1438,7 @@ QLabel:disabled { color: #6b7280; }</string>
           </layout>
          </item>
          <item>
-          <spacer name="settingsGap15">
+          <spacer name="thumbnailsGap">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
@@ -1786,74 +1780,13 @@ QLabel:disabled { color: #6b7280; }</string>
             </layout>
            </item>
            <item row="5" column="0">
-            <widget class="QLabel" name="viewerHeardLabel">
-             <property name="text">
-              <string>Sound with several open</string>
-             </property>
-             <property name="toolTip">
-              <string>When several viewers are open: which of them you hear</string>
-             </property>
-            </widget>
-           </item>
-           <item row="5" column="1">
-            <layout class="QHBoxLayout" name="settingsLineHeard">
-             <property name="spacing">
-              <number>8</number>
-             </property>
-             <property name="leftMargin">
-              <number>0</number>
-             </property>
-             <property name="topMargin">
-              <number>0</number>
-             </property>
-             <property name="rightMargin">
-              <number>0</number>
-             </property>
-             <property name="bottomMargin">
-              <number>0</number>
-             </property>
-             <item>
-              <widget class="QComboBox" name="viewerHeardCombo">
-               <property name="minimumSize">
-                <size>
-                 <width>220</width>
-                 <height>32</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>220</width>
-                 <height>32</height>
-                </size>
-               </property>
-               <property name="toolTip">
-                <string>When several viewers are open: which of them you hear</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="settingsGapHeard">
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-            </layout>
-           </item>
-           <item row="6" column="0">
             <widget class="QLabel" name="viewerSoundLabel">
              <property name="text">
               <string>Sound</string>
              </property>
             </widget>
            </item>
-           <item row="6" column="1">
+           <item row="5" column="1">
             <widget class="QCheckBox" name="viewerSoundCheck">
              <property name="text">
               <string>Play clips with sound</string>
@@ -1863,7 +1796,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="7" column="0">
+           <item row="6" column="0">
             <widget class="QLabel" name="volumeStartLabel">
              <property name="text">
               <string>Volume at start</string>
@@ -1873,7 +1806,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="7" column="1">
+           <item row="6" column="1">
             <layout class="QHBoxLayout" name="settingsLine22">
              <property name="spacing">
               <number>8</number>
@@ -1924,7 +1857,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="8" column="1">
+           <item row="7" column="1">
             <layout class="QHBoxLayout" name="volumeFixedLayout">
              <property name="spacing">
               <number>8</number>
@@ -1972,12 +1905,73 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="volumeFixedValue">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
              <item>
               <spacer name="settingsGap24">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="8" column="0">
+            <widget class="QLabel" name="viewerHeardLabel">
+             <property name="text">
+              <string>Sound with several open</string>
+             </property>
+             <property name="toolTip">
+              <string>When several viewers are open: which of them you hear</string>
+             </property>
+            </widget>
+           </item>
+           <item row="8" column="1">
+            <layout class="QHBoxLayout" name="settingsLineHeard">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="viewerHeardCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>When several viewers are open: which of them you hear</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapHeard">
                <property name="orientation">
                 <enum>Qt::Orientation::Horizontal</enum>
                </property>
@@ -2009,7 +2003,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QPushButton" name="endSoundPlayButton">
-               <property name="text"><string/></property>
+               <property name="text"><string></string></property>
                <property name="iconOnly" stdset="0"><bool>true</bool></property>
                <property name="iconName" stdset="0"><string>play</string></property>
                <property name="minimumSize"><size><width>38</width><height>32</height></size></property>
@@ -2041,7 +2035,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
              <item>
               <widget class="QLabel" name="endVolumeValue">
-               <property name="text"><string/></property>
+               <property name="text"><string></string></property>
               </widget>
              </item>
              <item><spacer name="endVolumeGap"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property></spacer></item>
@@ -2168,13 +2162,139 @@ QLabel:disabled { color: #6b7280; }</string>
             </layout>
            </item>
            <item row="2" column="0">
+            <widget class="QLabel" name="mergeFolderTitle">
+             <property name="text">
+              <string>Merged clips go to</string>
+             </property>
+             <property name="toolTip">
+              <string>Merge still asks each time. This is what is chosen when it asks</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <layout class="QHBoxLayout" name="settingsLine31">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="mergeWhereCombo">
+               <property name="minimumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>220</width>
+                 <height>32</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>Merge still asks each time. This is what is chosen when it asks</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap32">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="mergeFolderLabel">
+             <property name="text">
+              <string>Folder for merged clips</string>
+             </property>
+             <property name="toolTip">
+              <string>Merge suggests this folder. Choosing another one in Merge's window changes it here too</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <layout class="QHBoxLayout" name="mergeFolderLayout">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="mergeFolderChange">
+               <property name="text">
+                <string>Change…</string>
+               </property>
+               <property name="toolTip">
+                <string>Choose where merged clips are saved</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="mergeFolderPath">
+               <property name="text">
+                <string></string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGap34">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item row="4" column="0">
             <widget class="QLabel" name="deletingLabel">
              <property name="text">
               <string>Deleting files</string>
              </property>
             </widget>
            </item>
-           <item row="2" column="1">
+           <item row="4" column="1">
             <widget class="QCheckBox" name="feedDeleteAskCheck">
              <property name="text">
               <string>Ask before deleting a file</string>
@@ -2184,7 +2304,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="3" column="0">
+           <item row="5" column="0">
             <widget class="QLabel" name="messageTimeLabel">
              <property name="text">
               <string>Messages with Undo stay</string>
@@ -2194,7 +2314,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </property>
             </widget>
            </item>
-           <item row="3" column="1">
+           <item row="5" column="1">
             <layout class="QHBoxLayout" name="settingsLineMessageTime">
              <property name="spacing">
               <number>8</number>
@@ -2275,95 +2395,6 @@ QLabel:disabled { color: #6b7280; }</string>
          </item>
         </layout>
        </widget>
-       <widget class="QWidget" name="sharingSection">
-        <layout class="QVBoxLayout" name="sharingSectionLayout">
-         <property name="spacing"><number>12</number></property>
-         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>4</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
-         <item>
-          <widget class="QLabel" name="websitesTitle">
-           <property name="text"><string>Your websites, in the Share menu</string></property>
-          </widget>
-         </item>
-         <item>
-          <layout class="QHBoxLayout" name="websitesLayout">
-           <property name="spacing"><number>8</number></property>
-           <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
-           <item>
-            <widget class="QListWidget" name="websiteList">
-             <property name="minimumSize"><size><width>260</width><height>202</height></size></property>
-             <property name="maximumSize"><size><width>16777215</width><height>240</height></size></property>
-             <property name="toolTip"><string>Drag a website to its place. The Share menu follows</string></property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QVBoxLayout" name="websiteButtons">
-             <property name="spacing"><number>6</number></property>
-             <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
-           <item>
-            <widget class="QPushButton" name="websiteAddButton">
-             <property name="text"><string>Add…</string></property>
-             <property name="toolTip"><string>Add a website to the Share menu</string></property>
-             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
-             <property name="autoDefault"><bool>false</bool></property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="websiteChangeButton">
-             <property name="text"><string>Change…</string></property>
-             <property name="toolTip"><string>Change the selected website&#39;s name or address</string></property>
-             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
-             <property name="autoDefault"><bool>false</bool></property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="websiteRemoveButton">
-             <property name="text"><string>Remove</string></property>
-             <property name="toolTip"><string>Take the selected website off the list</string></property>
-             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
-             <property name="autoDefault"><bool>false</bool></property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="websiteUpButton">
-             <property name="text"><string>Move up</string></property>
-             <property name="toolTip"><string>One place up in the Share menu</string></property>
-             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
-             <property name="autoDefault"><bool>false</bool></property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QPushButton" name="websiteDownButton">
-             <property name="text"><string>Move down</string></property>
-             <property name="toolTip"><string>One place down in the Share menu</string></property>
-             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
-             <property name="autoDefault"><bool>false</bool></property>
-            </widget>
-           </item>
-             <item>
-              <spacer name="websiteButtonsGap">
-               <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
-               <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
-              </spacer>
-             </item>
-            </layout>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <widget class="QLabel" name="websitesHint">
-           <property name="text"><string>Choosing one copies the file without hidden data and opens the site in your browser, where you paste it with Ctrl+V. Kexvyn uploads nothing itself.</string></property>
-           <property name="wordWrap"><bool>true</bool></property>
-           <property name="muted" stdset="0"><bool>true</bool></property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="sharingGap">
-           <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
-           <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
-          </spacer>
-         </item>
-        </layout>
-       </widget>
        <widget class="QWidget" name="foldersSection">
         <layout class="QVBoxLayout" name="foldersSectionLayout">
          <property name="spacing">
@@ -2435,7 +2466,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="galleryFolderPath">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -2500,7 +2531,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="notesFolderPath">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -2565,7 +2596,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="projectsFolderPath">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -2630,7 +2661,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="storyboardsFolderPath">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -2695,7 +2726,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="promptsFolderPath">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -2760,7 +2791,7 @@ QLabel:disabled { color: #6b7280; }</string>
              <item>
               <widget class="QLabel" name="audioFolderPath">
                <property name="text">
-                <string/>
+                <string></string>
                </property>
               </widget>
              </item>
@@ -2779,133 +2810,7 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
-           <item row="6" column="0">
-            <widget class="QLabel" name="mergeFolderTitle">
-             <property name="text">
-              <string>Merged clips go to</string>
-             </property>
-             <property name="toolTip">
-              <string>Merge still asks each time. This is what is chosen when it asks</string>
-             </property>
-            </widget>
-           </item>
-           <item row="6" column="1">
-            <layout class="QHBoxLayout" name="settingsLine31">
-             <property name="spacing">
-              <number>8</number>
-             </property>
-             <property name="leftMargin">
-              <number>0</number>
-             </property>
-             <property name="topMargin">
-              <number>0</number>
-             </property>
-             <property name="rightMargin">
-              <number>0</number>
-             </property>
-             <property name="bottomMargin">
-              <number>0</number>
-             </property>
-             <item>
-              <widget class="QComboBox" name="mergeWhereCombo">
-               <property name="minimumSize">
-                <size>
-                 <width>220</width>
-                 <height>32</height>
-                </size>
-               </property>
-               <property name="maximumSize">
-                <size>
-                 <width>220</width>
-                 <height>32</height>
-                </size>
-               </property>
-               <property name="toolTip">
-                <string>Merge still asks each time. This is what is chosen when it asks</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="settingsGap32">
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-            </layout>
-           </item>
-           <item row="7" column="0">
-            <widget class="QLabel" name="mergeFolderLabel">
-             <property name="text">
-              <string>Folder for merged clips</string>
-             </property>
-             <property name="toolTip">
-              <string>Merge suggests this folder. Choosing another one in Merge's window changes it here too</string>
-             </property>
-            </widget>
-           </item>
-           <item row="7" column="1">
-            <layout class="QHBoxLayout" name="mergeFolderLayout">
-             <property name="spacing">
-              <number>8</number>
-             </property>
-             <property name="leftMargin">
-              <number>0</number>
-             </property>
-             <property name="topMargin">
-              <number>0</number>
-             </property>
-             <property name="rightMargin">
-              <number>0</number>
-             </property>
-             <property name="bottomMargin">
-              <number>0</number>
-             </property>
-             <item>
-              <widget class="QPushButton" name="mergeFolderChange">
-               <property name="text">
-                <string>Change…</string>
-               </property>
-               <property name="toolTip">
-                <string>Choose where merged clips are saved</string>
-               </property>
-               <property name="minimumSize">
-                <size>
-                 <width>100</width>
-                 <height>32</height>
-                </size>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="mergeFolderPath">
-               <property name="text">
-                <string/>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="settingsGap34">
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-            </layout>
-           </item>
-           <item row="8" column="0" colspan="2">
+           <item row="6" column="0" colspan="2">
           <widget class="QLabel" name="foldersHint">
            <property name="text">
             <string>Changing a folder moves nothing. Your gallery, notes, projects, storyboards, prompts and audio stay in the old folder, and show again if you choose it again.</string>
@@ -2918,53 +2823,242 @@ QLabel:disabled { color: #6b7280; }</string>
            </property>
           </widget>
          </item>
-           <item row="9" column="0" alignment="Qt::AlignmentFlag::AlignTop">
-            <widget class="QLabel" name="moveSettingsLabel">
-             <property name="text"><string>Another computer</string></property>
-             <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+           </layout>
+         </item>
+         <item>
+          <spacer name="settingsGap35">
+           <property name="orientation">
+            <enum>Qt::Orientation::Vertical</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>0</width>
+             <height>0</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+       <widget class="QWidget" name="sharingSection">
+        <layout class="QVBoxLayout" name="sharingSectionLayout">
+         <property name="spacing"><number>12</number></property>
+         <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>4</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QLabel" name="websitesTitle">
+           <property name="text"><string>Your websites, in the Share menu</string></property>
+          </widget>
+         </item>
+         <item>
+          <layout class="QHBoxLayout" name="websitesLayout">
+           <property name="spacing"><number>8</number></property>
+           <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QListWidget" name="websiteList">
+             <property name="minimumSize"><size><width>260</width><height>202</height></size></property>
+             <property name="maximumSize"><size><width>16777215</width><height>240</height></size></property>
+             <property name="toolTip"><string>Drag a website to its place. The Share menu follows</string></property>
             </widget>
            </item>
-           <item row="9" column="1">
-            <layout class="QVBoxLayout" name="moveSettingsLayout">
-             <property name="spacing"><number>4</number></property>
+           <item>
+            <layout class="QVBoxLayout" name="websiteButtons">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QPushButton" name="websiteAddButton">
+             <property name="text"><string>Add…</string></property>
+             <property name="toolTip"><string>Add a website to the Share menu</string></property>
+             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+             <property name="autoDefault"><bool>false</bool></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="websiteChangeButton">
+             <property name="text"><string>Change…</string></property>
+             <property name="toolTip"><string>Change the selected website's name or address</string></property>
+             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+             <property name="autoDefault"><bool>false</bool></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="websiteRemoveButton">
+             <property name="text"><string>Remove</string></property>
+             <property name="toolTip"><string>Take the selected website off the list</string></property>
+             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+             <property name="autoDefault"><bool>false</bool></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="websiteUpButton">
+             <property name="text"><string>Move up</string></property>
+             <property name="toolTip"><string>One place up in the Share menu</string></property>
+             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+             <property name="autoDefault"><bool>false</bool></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="websiteDownButton">
+             <property name="text"><string>Move down</string></property>
+             <property name="toolTip"><string>One place down in the Share menu</string></property>
+             <property name="minimumSize"><size><width>110</width><height>32</height></size></property>
+             <property name="autoDefault"><bool>false</bool></property>
+            </widget>
+           </item>
              <item>
-              <layout class="QHBoxLayout" name="moveSettingsLine">
-               <property name="spacing"><number>8</number></property>
-               <item>
-                <widget class="QPushButton" name="exportSettingsButton">
-                 <property name="text"><string>Export settings…</string></property>
-                 <property name="toolTip"><string>Save all settings, presets and logos in one file</string></property>
-                 <property name="minimumSize"><size><width>130</width><height>32</height></size></property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QPushButton" name="importSettingsButton">
-                 <property name="text"><string>Import settings…</string></property>
-                 <property name="toolTip"><string>Use the settings from a file you exported. It asks before anything changes</string></property>
-                 <property name="minimumSize"><size><width>130</width><height>32</height></size></property>
-                </widget>
-               </item>
-               <item>
-                <spacer name="moveSettingsGap">
-                 <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
-                 <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
-                </spacer>
-               </item>
-              </layout>
-             </item>
-             <item>
-              <widget class="QLabel" name="moveSettingsHint">
-               <property name="text"><string>One file with all settings, presets and logos. Your Gallery, notes, projects, storyboards, prompts and audio are not in it: copy the folders above to the other computer yourself, and choose them there.</string></property>
-               <property name="wordWrap"><bool>true</bool></property>
-               <property name="muted" stdset="0"><bool>true</bool></property>
-              </widget>
+              <spacer name="websiteButtonsGap">
+               <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+               <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+              </spacer>
              </item>
             </layout>
            </item>
           </layout>
          </item>
          <item>
-          <spacer name="settingsGap35">
+          <widget class="QLabel" name="websitesHint">
+           <property name="text"><string>Choosing one copies the file without hidden data and opens the site in your browser, where you paste it with Ctrl+V. Kexvyn uploads nothing itself.</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+           <property name="muted" stdset="0"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="sharingGap">
+           <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+           <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+       <widget class="QWidget" name="modelNamesSection">
+        <layout class="QVBoxLayout" name="modelNamesSectionLayout">
+         <property name="spacing">
+          <number>16</number>
+         </property>
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>4</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <layout class="QGridLayout" name="modelNamesGrid" columnstretch="0,1" columnminimumwidth="178,0">
+           <property name="horizontalSpacing">
+            <number>14</number>
+           </property>
+           <property name="verticalSpacing">
+            <number>12</number>
+           </property>
+           <item row="0" column="0" alignment="Qt::AlignmentFlag::AlignTop">
+            <widget class="QLabel" name="civitaiNamesLabel">
+             <property name="text"><string>Model names</string></property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <layout class="QVBoxLayout" name="civitaiNamesLayout">
+             <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>0</number></property>
+             <property name="spacing"><number>4</number></property>
+             <item>
+              <widget class="QCheckBox" name="civitaiNamesCheck">
+               <property name="text"><string>Look up model names on Civitai</string></property>
+               <property name="toolTip"><string>The names are kept in a file beside Kexvyn's own settings, so each is asked for once. Turning it off deletes that file. Your pictures and clips are not touched</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="civitaiNamesHint">
+               <property name="text"><string>Shows the names of models and LoRAs that a file has only a number for, and links models to their pages. For this, Kexvyn sends the number or fingerprint (hash) in the file to civitai.com, never your files or prompts. Like any website, Civitai sees your IP address, and here also which models you look up.</string></property>
+               <property name="wordWrap"><bool>true</bool></property>
+               <property name="muted" stdset="0"><bool>true</bool></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QWidget" name="civitaiSite">
+               <layout class="QHBoxLayout" name="civitaiSiteLayout">
+                <property name="spacing"><number>10</number></property>
+                <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QLabel" name="civitaiSiteLabel">
+                  <property name="text"><string>Model links open on</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QComboBox" name="civitaiSiteCombo">
+                  <property name="minimumSize"><size><width>180</width><height>32</height></size></property>
+                  <property name="maximumSize"><size><width>180</width><height>32</height></size></property>
+                  <property name="toolTip"><string>The website a click on a model's name opens in your browser. The names themselves always come from civitai.com</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="civitaiSiteGap">
+                  <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+                 </spacer>
+                </item>
+               </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QWidget" name="modelsFolder">
+               <layout class="QVBoxLayout" name="modelsFolderLayout">
+                <property name="spacing"><number>4</number></property>
+                <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QLabel" name="modelsFolderTitle">
+                  <property name="text"><string>ComfyUI's models folder, to link the models in its files too</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <layout class="QHBoxLayout" name="modelsFolderLine">
+                  <property name="spacing"><number>8</number></property>
+                  <item>
+                   <widget class="QPushButton" name="modelsFolderChange">
+                    <property name="text"><string>Choose…</string></property>
+                    <property name="toolTip"><string>Choose the folder your models and LoRAs are in. It can be on a network drive</string></property>
+                    <property name="minimumSize"><size><width>100</width><height>32</height></size></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <widget class="QPushButton" name="modelsFolderNone">
+                    <property name="text"><string>Clear</string></property>
+                    <property name="toolTip"><string>Don't look at models any more. The folder and what is in it are not touched</string></property>
+                    <property name="minimumSize"><size><width>70</width><height>32</height></size></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <widget class="QLabel" name="modelsFolderPath">
+                    <property name="text"><string></string></property>
+                    <property name="muted" stdset="0"><bool>true</bool></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <spacer name="modelsFolderGap">
+                    <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                    <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+                   </spacer>
+                  </item>
+                 </layout>
+                </item>
+                <item>
+                 <widget class="QLabel" name="modelsFolderHint">
+                  <property name="text"><string>ComfyUI's files only have the model's file name. Kexvyn reads that file in the background to calculate its fingerprint, and sends only that. The first time a model is read can take a while: minutes for a large one, above all from a network drive. After that it is remembered.</string></property>
+                  <property name="wordWrap"><bool>true</bool></property>
+                  <property name="muted" stdset="0"><bool>true</bool></property>
+                 </widget>
+                </item>
+               </layout>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           </layout>
+         </item>
+         <item>
+          <spacer name="modelNamesGap">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>
            </property>
@@ -3152,6 +3246,6 @@ QLabel:disabled { color: #6b7280; }</string>
    </item>
   </layout>
  </widget>
- <resources/>
- <connections/>
+ <resources></resources>
+ <connections></connections>
 </ui>

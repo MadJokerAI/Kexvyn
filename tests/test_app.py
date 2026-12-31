@@ -4745,15 +4745,21 @@ class AppTest(unittest.TestCase):
         dialog = self.window.settings_dialog
         sections, pages = dialog.settingsSections, dialog.settingsPages
         self.assertEqual(sections.count(), pages.count())
-        first_in = {"General": dialog.startPageCombo, "Appearance": dialog.themeCombo, "Viewer": dialog.openWithCombo,
-                    "Saving & deleting": dialog.feedSaveAskCheck, "Sharing": dialog.websiteAddButton,
-                    "Folders": dialog.notesFolderChange, "ComfyUI": dialog.comfyAddButton}
+        first_in = {"General": dialog.startPageCombo, "Appearance": dialog.themeCombo,
+                    "Thumbnails & categories": dialog.frameSizeCombo, "Viewer": dialog.openWithCombo,
+                    "Saving & deleting": dialog.mergeWhereCombo, "Folders": dialog.notesFolderChange,
+                    "Sharing": dialog.websiteAddButton, "Model names": dialog.civitaiNamesCheck,
+                    "ComfyUI": dialog.comfyAddButton}
         self.assertEqual([sections.item(row).text() for row in range(sections.count())], list(first_in))
         self.assertTrue(dialog.startPageCombo.isVisible())  # General is shown first
         for row, shown in enumerate(first_in.values()):
             rect = sections.visualItemRect(sections.item(row))
             QTest.mouseClick(sections.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
             self.assertEqual([w.isVisible() for w in first_in.values()], [w is shown for w in first_in.values()])
+            page = pages.currentWidget()
+            for label in page.findChildren(QLabel):  # no text is cut off, in any section
+                if label.wordWrap() and label.isVisible():
+                    self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.objectName())
         # with the keyboard; and opening Settings shows the choices without picking them
         sections.setCurrentRow(0)
         self.assertEqual(self.window.start_page, "video")
@@ -6179,7 +6185,7 @@ class AppTest(unittest.TestCase):
         def pick_where(folder):
             with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
                 pick_choice(dialog.mergeWhereCombo, "custom")
-        dialog.settingsSections.setCurrentRow(5)
+        window.show_section(dialog.foldersSection)
         self.assertEqual(dialog.galleryFolderPath.text(), "Not chosen yet")
         first, second = self.dir / "first gallery", self.dir / "second gallery"
         for folder in (first, second):
@@ -6199,6 +6205,7 @@ class AppTest(unittest.TestCase):
         # merged clips: the first clip's folder at first; A folder I choose asks for one the first time
         self.assertEqual(dialog.mergeWhereCombo.currentData(), "original")
         self.assertFalse(dialog.mergeWhereCombo.model().item(2).isEnabled())  # no gallery folder yet
+        window.show_section(dialog.savingSection)
         self.assertFalse(dialog.mergeFolderChange.isVisible() or dialog.mergeFolderLabel.isVisible())
         pick_where("")
         self.assertFalse(dialog.mergeFolderChange.isVisible())
@@ -8550,7 +8557,7 @@ class AppTest(unittest.TestCase):
             combo.setCurrentIndex(row)
             combo.activated.emit(row)
             self.assertEqual(line_at(), lines, combo.currentText())
-        dialog.settingsSections.setCurrentRow(1)
+        window.show_section(dialog.thumbnailsSection)
         QTest.qWait(50)
         sample = dialog.dividersPreview
         self.assertGreaterEqual(sample.width(), sample.pixmap().deviceIndependentSize().width())  # not cut off
