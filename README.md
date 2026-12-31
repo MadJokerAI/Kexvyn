@@ -110,6 +110,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - **+ Gallery**, **+ Note** and **+ Prompt** put a copy of a file where you want to keep it. The button turns green when
   it is saved
 - **+ To item** adds files to an item that is already in the Gallery. You can also drag them from the Feed onto the item
+- Files dragged from the Feed or a folder: hold them over a category to open it and see its items, then let go on an item, or on the category itself to add them there
 - Drag files from the Feed to another program or a folder; they are copied there
 - Choose how large the thumbnails are and the space between them, and hide the file names
 - Delete files, with Undo

@@ -116,12 +116,13 @@ class TextCircle(QObject):
 
 class TreeHold(QObject):
     """While something is dragged over a tree of categories: held near the top or bottom the tree scrolls, and a folded
-    category opens after a moment. mark(row) is called with the line under the mouse, to colour it."""
+    category opens after a moment. mark(row) is called with the line under the mouse, to colour it, and rested(row), if
+    given, when the mouse has stayed on a line for that moment."""
     TICK, OPENS, EDGE = 120, 6, 28  # ms between two steps, steps until a folded line opens, pixels from the top or bottom
 
-    def __init__(self, tree, mark):
+    def __init__(self, tree, mark, rested=None):
         super().__init__(tree)
-        self.tree, self.mark = tree, mark
+        self.tree, self.mark, self.rested = tree, mark, rested
         self.point, self.row, self.ticks = None, None, 0  # where the mouse is, over which line, for how many steps
         self.timer = QTimer(self, interval=self.TICK)
         self.timer.timeout.connect(self.step)
@@ -141,8 +142,11 @@ class TreeHold(QObject):
         bar.setValue(bar.value() + way * bar.singleStep())
         self.hold(self.point)  # another line may be under the mouse now
         self.ticks += 1
-        if self.row and self.ticks == self.OPENS and not self.row.isExpanded():
-            self.row.setExpanded(True)
+        if self.row and self.ticks == self.OPENS:
+            if not self.row.isExpanded():
+                self.row.setExpanded(True)
+            if self.rested:
+                self.rested(self.row)
 
     def end(self):
         self.timer.stop()

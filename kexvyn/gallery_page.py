@@ -627,40 +627,52 @@ class GalleryPage(QObject):
         self.hold_timer.stop()
         self.item_mark.hide()
 
-    # ----- an item dragged onto a category
+    # ----- an item, or files from elsewhere, dragged onto a category
     def set_up_tree_drop(self):
         self.tree_area.setAcceptDrops(True)
         self.tree_area.installEventFilter(self)
         self.dragged = None  # the item being dragged out of the list
-        self.tree_hold = TreeHold(self.ui.galleryTree, self.mark_held)
+        self.tree_hold = TreeHold(self.ui.galleryTree, self.mark_held, self.show_held)
 
     def place_for_dragged(self, row):
-        """The place of this line in the tree, if the dragged item can move there. Otherwise None."""
+        """The place of this line in the tree, if what is dragged can go there. Otherwise None."""
         place = tuple(row.data(0, ROLE)) if row else ALL
-        fits = self.dragged and place != ALL and place[0] != MARKED and not self.everywhere and place != place_of(self.dragged)
-        return place if fits else None
+        if place == ALL or place[0] == MARKED or self.everywhere:
+            return None
+        return None if self.dragged and place == place_of(self.dragged) else place  # an item is there already
 
     def drag_on_tree(self, event):
         """An item dragged over the categories: the one under the mouse is marked, and takes it when it is let go.
-        Files from elsewhere are left to the page, which asks for their category."""
+        With files from elsewhere, such as the Feed, the Add window then starts at that category."""
         kind = event.type()
         if kind == QEvent.Type.DragLeave:
             self.end_tree_hold()
             return False
-        if not self.dragged or not event.mimeData().hasFormat(GALLERY_DRAG):
+        data, item = event.mimeData(), self.dragged
+        own = data.hasFormat(GALLERY_DRAG)
+        paths = [] if own else [url.toLocalFile() for url in data.urls() if url.isLocalFile()]
+        if not paths and not (own and item):
             return False
         point = event.position().toPoint()
         place = self.place_for_dragged(self.ui.galleryTree.itemAt(point))
-        event.setDropAction(Qt.DropAction.CopyAction)
-        event.setAccepted(place is not None or kind == QEvent.Type.DragEnter)  # refused on entering, the rest wouldn't come
+        event.setDropAction(Qt.DropAction.CopyAction)  # files stay where they are
+        event.setAccepted(bool(paths) or place is not None or kind == QEvent.Type.DragEnter)  # refused on entering, the rest wouldn't come
         if kind != QEvent.Type.Drop:
             self.tree_hold.hold(point)
             return True
         self.end_tree_hold()
-        if place:
-            item = self.dragged
-            QTimer.singleShot(0, self, lambda: self.move_to(item, place))  # when the dragging is over
+        # when the dragging is over: a window that opens would freeze the program the files came from
+        if paths:
+            QTimer.singleShot(0, self, lambda: self.add(paths, place=place))
+        elif place:
+            QTimer.singleShot(0, self, lambda: self.move_to(item, place))
         return True
+
+    def show_held(self, row):
+        """Files from elsewhere were held over this category for a moment: show what is in it, so they can be let go on
+        one of its items. While an item of the Gallery is dragged, the list stays as it is."""
+        if not self.dragged:
+            self.ui.galleryTree.setCurrentItem(row)
 
     def mark_held(self, row):
         """Colour the category under the mouse. The list doesn't change: it follows the tree's current line."""
@@ -2002,9 +2014,10 @@ class GalleryPage(QObject):
             return
         self.add(paths)
 
-    def add(self, paths, made_from=None, root=None, then=None):
+    def add(self, paths, made_from=None, root=None, then=None, place=None):
         """Ask for a category, then copy the files in, in the background. False if nothing was started.
         then: called with the new ids once the copying is done.
+        place: the category chosen at first, otherwise the one that is shown.
         For a merged clip: made_from (what it was made of, see Gallery.add), root (the gallery folder it
         goes into, which is then shown)."""
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
@@ -2015,7 +2028,7 @@ class GalleryPage(QObject):
         if self.problem:
             self.complain(self.problem)
             return False
-        answer = AddDialog(over(self.ui), paths, self.data, ALL if self.shows_marked() else self.view).ask()
+        answer = AddDialog(over(self.ui), paths, self.data, place or (ALL if self.shows_marked() else self.view)).ask()
         if answer is None:
             return False
         place, times = answer

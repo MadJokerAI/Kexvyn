@@ -4159,6 +4159,68 @@ class AppTest(unittest.TestCase):
         drag(0, hold)
         self.assertEqual((root / "gallery.json").read_bytes(), before)
 
+    def test_files_held_over_a_category_open_and_show_it(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), category="Cars")
+        self.gallery_add(self.picture("b.png"), category="Animals", sub="Birds")
+        tree, view = ui.galleryTree, ui.galleryList
+        self.choose_category("Cars")
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.picture("other.png")))])
+
+        def line(text):
+            found, = tree.findItems(text, Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive)
+            return found
+
+        def over(kind, area, point):
+            args = Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+            event = QDropEvent(QPointF(point), *args) if kind == QEvent.Type.Drop else QDragEnterEvent(point, *args)
+            event.ignore()
+            QApplication.sendEvent(area, event)
+            self.assertTrue(event.isAccepted())
+
+        def on_tree(kind, text):
+            over(kind, tree.viewport(), tree.visualItemRect(line(text)).center())
+
+        def marked():
+            return [found.text(0) for found in tree.selectedItems()]
+        line("Animals").setExpanded(False)
+        # only passing over it: coloured, but the list stays
+        on_tree(QEvent.Type.DragEnter, "Animals")
+        self.assertEqual((marked(), page.view, self.rows()), (["Animals (1)"], ("Cars", "", ""), ["0001"]))
+        QApplication.sendEvent(tree.viewport(), QDragLeaveEvent())
+        self.assertEqual(marked(), ["Cars (1)"])
+        # held there it opens, and its items are shown; the same for the one inside it
+        for text, place in (("Animals", ("Animals", "", "")), ("Birds", ("Animals", "Birds", ""))):
+            on_tree(QEvent.Type.DragEnter, text)
+            wait_for(lambda place=place: page.view == place, 5)
+            self.assertEqual((page.view, self.rows()), (place, ["0002"]))
+            self.assertTrue(line("Animals").isExpanded())
+        QApplication.sendEvent(tree.viewport(), QDragLeaveEvent())
+        self.assertFalse(page.tree_hold.timer.isActive())
+        self.assertEqual(marked(), ["Birds (1)"])
+        # and let go on the item, the file joins it
+        point = view.visualItemRect(view.item(0)).center()
+        over(QEvent.Type.DragEnter, view.viewport(), point)
+        self.assertEqual(page.item_mark.text(), "Add to 0002")
+        over(QEvent.Type.Drop, view.viewport(), point)
+        QTest.qWait(50)
+        self.gallery_idle()
+        self.assertEqual([path.name for path in (root / "0002" / "versions").iterdir()], ["other.png"])
+        # let go on a category, the Add window starts there; on All it starts at the category shown
+        starts = []
+
+        def ask(dialog):
+            starts.append((dialog.ui.categoryCombo.currentText(), dialog.ui.subcategoryCombo.currentText()))
+        with patch.object(gallery_page.AddDialog, "ask", ask):
+            for text in ("Cars", "Birds", "All"):
+                self.choose_category("Birds" if text == "All" else "All")
+                on_tree(QEvent.Type.DragEnter, text)
+                on_tree(QEvent.Type.Drop, text)
+                QTest.qWait(50)
+        self.assertEqual(starts, [("Cars", ""), ("Animals", "Birds"), ("Animals", "Birds")])
+        self.assertFalse(page.tree_hold.timer.isActive())
+
     def test_the_add_window_has_three_levels(self):
         data = {"categories": ["Animals", "Cars"], "subcategories": {"Animals": ["Birds", "Cats"], "Cars": []},
                 "subsubcategories": {"Animals": {"Birds": ["Parrots", "Owls"]}}, "items": []}
