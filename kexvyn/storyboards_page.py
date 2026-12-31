@@ -21,7 +21,7 @@ from .gallery import NO_CATEGORY, TRASH_NAME, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .projects import copy_name
 from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
-from .storyboard_window import BoardWindow, scene_name
+from .storyboard_window import DOTS, BoardWindow, scene_name
 from .widgets import FloatingMessage, load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the storyboard's folder, as text
@@ -292,8 +292,8 @@ class StoryboardsPage(CategoryList, QObject):
             text = " ".join(scene.description.split())
             item = QListWidgetItem(f"{number}. {text}")
             item.setIcon(card_picture(board.small(picture) if picture else "", SCENE_PICTURE, self.row.frame,
-                                      ui.devicePixelRatioF()))
-            item.setToolTip(f"Scene {number}, {length_text(scene.seconds)}\n{scene.description}".strip())
+                                      ui.devicePixelRatioF(), DOTS.get(scene.status, "")))
+            item.setToolTip(f"Scene {number}, {length_text(scene.seconds)}, {storyboards.STATUSES[scene.status]}\n{scene.description}".strip())
             ui.storyboardScenesList.addItem(item)
 
     def notes_typed(self):

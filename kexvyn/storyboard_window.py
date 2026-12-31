@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QLocale, QObject, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QListView, QListWidgetItem, QMenu, QMessageBox
 
 from . import images, menus, theme
@@ -22,7 +22,8 @@ from .gallery import IMAGE_EXTS, TRASH_NAME, is_image, system_trash_usable, tras
 from .gallery_page import show_in_folder
 from .projects import find_moved
 from .projects_page import SAVE_PAUSE, card_picture
-from .storyboards import Scene
+from .marks import dot_icon
+from .storyboards import DONE, GENERATED, STATUSES, Scene
 from .viewer import Kept
 from .widgets import copy_text, flash_saved, load_ui
 
@@ -31,6 +32,7 @@ CHOICE = QSize(112, 63)  # the scene's images below the large one
 CARD = QSize(160, 90)  # the images on the scenes' cards
 CHOSEN = {"colour": "#4ade80", "size": 3}  # the green frame around the image that is used
 NO_FRAME = {"colour": "#000000", "size": 0}
+DOTS = {GENERATED: "blue", DONE: "green"}  # the dot on a scene that is more than planned (colours of marks.py)
 ASKED = {"colour": "#3b82f6", "size": 3}  # a blue one while an image's menu is open
 
 
@@ -42,6 +44,15 @@ def seconds_text(seconds):
 def keep_place(label, texts):
     """Give a label room for the widest of these texts, so what is beside it stays still when its own text changes."""
     label.setMinimumWidth(max(label.fontMetrics().horizontalAdvance(text) for text in texts) + 2)
+
+
+def status_icon(status):
+    """The dot of a status. For Planned an empty one, so the names in the box stay in line."""
+    if status in DOTS:
+        return dot_icon(DOTS[status])
+    empty = QPixmap(16, 16)
+    empty.fill(Qt.GlobalColor.transparent)
+    return QIcon(empty)
 
 
 def scene_name(number, scene):
@@ -158,6 +169,9 @@ class BoardWindow(QObject):
             box.setTabChangesFocus(True)
             box.textChanged.connect(self.typed)
         ui.sceneLengthSpin.valueChanged.connect(self.length_changed)
+        for status, name in STATUSES.items():
+            ui.sceneStatusCombo.addItem(status_icon(status), name, status)
+        ui.sceneStatusCombo.activated.connect(lambda _row: self.set_status(ui.sceneStatusCombo.currentData()))
         self.length_box = ui.sceneLengthSpin.lineEdit()
         self.length_box.installEventFilter(self)  # a click selects the whole number
         ui.scenesList.currentRowChanged.connect(lambda _row: self.show_scene())
@@ -232,7 +246,8 @@ class BoardWindow(QObject):
         """The card of one scene: its image, length, description and how many images it has."""
         scene, item = self.board.scenes[row], self.ui.scenesList.item(row)
         picture = scene.picture()
-        item.setIcon(card_picture(self.board.small(picture) if picture else "", CARD, NO_FRAME, self.ui.devicePixelRatioF()))
+        item.setIcon(card_picture(self.board.small(picture) if picture else "", CARD, NO_FRAME, self.ui.devicePixelRatioF(),
+                                  DOTS.get(scene.status, "")))
         self.write_scene(row)
 
     def write_scene(self, row):
@@ -242,7 +257,7 @@ class BoardWindow(QObject):
         number = len(scene.pictures)
         short = self.ui.scenesList.fontMetrics().elidedText(about, Qt.TextElideMode.ElideRight, CARD.width() - 6)
         item.setText(f"Scene {row + 1} · {seconds_text(scene.seconds)}\n{short or ' '}\n"
-                     f"{number} image{'' if number == 1 else 's'}")
+                     f"{number} image{'' if number == 1 else 's'}{f' · {STATUSES[scene.status]}' if scene.status in DOTS else ''}")
         item.setToolTip(scene.description)
         self.show_total()
 
@@ -253,8 +268,9 @@ class BoardWindow(QObject):
         self.draw_images()
 
     def show_total(self):
-        number = len(self.board.scenes)
-        self.ui.boardTotalLabel.setText(f"{number} scene{'' if number == 1 else 's'} · {length_text(self.board.seconds())}")
+        number, done = len(self.board.scenes), sum(scene.status == DONE for scene in self.board.scenes)
+        self.ui.boardTotalLabel.setText(f"{number} scene{'' if number == 1 else 's'} · {length_text(self.board.seconds())}"
+                                        f"{f' · {done} done' if done else ''}")
 
     def add_scene(self):
         self.insert_scene(len(self.board.scenes))
@@ -429,6 +445,11 @@ class BoardWindow(QObject):
             menu.addAction("Copy prompt", self.copy_prompt)
         if not self.picture.isNull():
             menu.addAction("Copy image", self.copy_image)
+        choices = menu.addMenu("Status")
+        for status, name in STATUSES.items():
+            choice = choices.addAction(name, lambda status=status: self.set_status(status))
+            choice.setCheckable(True)
+            choice.setChecked(status == self.scene.status)
         menu.addSeparator()
         menu.addAction("Add scene before", lambda: self.insert_scene(row))
         menu.addAction("Add scene after", lambda: self.insert_scene(row + 1))
@@ -609,8 +630,9 @@ class BoardWindow(QObject):
         ui.sceneLengthSpin.blockSignals(True)
         ui.sceneLengthSpin.setValue(scene.seconds if scene else 0)
         ui.sceneLengthSpin.blockSignals(False)
+        ui.sceneStatusCombo.setCurrentIndex(ui.sceneStatusCombo.findData(scene.status) if scene else -1)
         ui.sceneTitleLabel.setText(f"Scene {row + 1}" if scene else "No scene selected")
-        for part in (*(box for box, _name in boxes), ui.sceneLengthSpin, ui.deleteSceneButton):
+        for part in (*(box for box, _name in boxes), ui.sceneLengthSpin, ui.sceneStatusCombo, ui.deleteSceneButton):
             part.setEnabled(scene is not None)
         self.fill_images()
         self.left = None  # another scene: its whole length
@@ -699,6 +721,15 @@ class BoardWindow(QObject):
             self.scene.seconds = seconds
             self.write_scene(self.ui.scenesList.currentRow())
             self.changed()
+
+    def set_status(self, status):
+        """How far the selected scene is: chosen in the box, or in the scene's menu."""
+        if self.scene is None or self.scene.status == status:
+            return
+        self.scene.status = status
+        self.ui.sceneStatusCombo.setCurrentIndex(self.ui.sceneStatusCombo.findData(status))
+        self.draw_scene(self.ui.scenesList.currentRow())
+        self.changed()
 
     def typed(self):
         """The user typed something on the right."""

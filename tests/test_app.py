@@ -5814,9 +5814,9 @@ class AppTest(unittest.TestCase):
 
         # a scene
         self.assertEqual(menu_of(own, scenes, 0), [
-            "Copy prompt", "Copy image", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
+            "Copy prompt", "Copy image", "Status", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
             "Copy to storyboard", "Move to storyboard", "-", "Delete scene"])
-        self.assertEqual(menu_of(own, scenes, 2)[:4], ["-", "Add scene before", "Add scene after", "Duplicate scene"])  # Qt hides a first line
+        self.assertEqual(menu_of(own, scenes, 2)[:4], ["Status", "-", "Add scene before", "Add scene after"])
         self.assertEqual(scenes.currentRow(), 2)
         menu_of(own, scenes, 2, "Move to the start")
         self.assertEqual(words(board), ["End", "Waves", "Fox"])
@@ -6029,6 +6029,51 @@ class AppTest(unittest.TestCase):
             page.ui.projectsList.setFocus()
             QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Return)  # on its card it does
             self.assertTrue(opened.called)
+
+    def test_storyboard_scene_status(self):
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Film", True)
+        board.scenes = [storyboards.Scene("One"), storyboards.Scene("Two")]
+        board.save()
+        page.reload()
+        page.ui.storyboardsList.setCurrentRow(0)
+        self.click(page.ui.storyboardOpenButton)
+        (window,) = page.windows.values()
+        own, board = window.ui, window.board
+        combo, corner = own.sceneStatusCombo, lambda row: own.scenesList.item(row).icon().pixmap(160, 90).toImage()
+        plain = corner(0)
+        own.resize(own.minimumSize())  # the box fits in the narrowest window
+        QTest.qWait(20)
+        self.assertLessEqual(combo.geometry().right(), own.sceneNotesEdit.geometry().right())
+
+        def pick(name):
+            combo.setCurrentIndex(combo.findText(name))
+            combo.activated.emit(combo.currentIndex())
+        self.assertEqual((combo.currentText(), own.boardTotalLabel.text()), ("Planned", "2 scenes · 0:10"))
+        pick("Generated")
+        self.assertTrue(own.scenesList.item(0).text().endswith("0 images · Generated"))
+        self.assertNotEqual(corner(0), plain)
+        # in the scene's menu, which shows the one it has
+        shown = {}
+
+        def answer(_window, menu):
+            choices = next(action.menu() for action in menu.actions() if action.text() == "Status")
+            shown.update({action.text(): action.isChecked() for action in choices.actions()})
+            next(action for action in choices.actions() if action.text() == "Done").trigger()
+        with patch.object(type(window), "show_menu", answer):
+            own.scenesList.customContextMenuRequested.emit(own.scenesList.visualItemRect(own.scenesList.item(0)).center())
+        self.assertEqual(shown, {"Planned": False, "Generated": True, "Done": False})
+        self.assertEqual((combo.currentText(), own.boardTotalLabel.text()), ("Done", "2 scenes · 0:10 · 1 done"))
+        own.scenesList.setCurrentRow(1)
+        self.assertEqual(combo.currentText(), "Planned")  # each scene its own
+        window.save_now()
+        self.assertEqual([scene.status for scene in storyboards.load_all(root)[0].scenes], ["done", "planned"])
+        self.assertIn("Done", page.ui.storyboardScenesList.item(0).toolTip())
+        own.scenesList.setCurrentRow(0)
+        pick("Planned")
+        self.assertEqual((corner(0), own.boardTotalLabel.text()), (plain, "2 scenes · 0:10"))
 
     def test_storyboard_seconds_stay_in_place(self):
         page, root = self.window.storyboards, self.dir / "boards"

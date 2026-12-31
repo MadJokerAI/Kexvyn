@@ -25,6 +25,9 @@ from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Fil
 STORYBOARDS_FOLDER = "Storyboards"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Storyboards"  # the one suggested the first time, in Documents
 SECONDS = 5.0  # how long a new scene is
+# how far a scene is: its name in the file -> what Kexvyn calls it. A new one, and one from before 0.17.0, is planned
+PLANNED, GENERATED, DONE = "planned", "generated", "done"
+STATUSES = {PLANNED: "Planned", GENERATED: "Generated", DONE: "Done"}
 
 
 @dataclass
@@ -42,6 +45,7 @@ class Scene:
     seconds: float = SECONDS
     pictures: list = field(default_factory=list)
     chosen: int = 0  # which of the pictures is the one to use
+    status: str = PLANNED  # one of STATUSES
 
     def picture(self):
         """The chosen picture, or None when it has none."""
@@ -66,17 +70,18 @@ class Scene:
     def data(self):
         return {"description": self.description, "prompt": self.prompt, "notes": self.notes, "seconds": self.seconds,
                 "pictures": [{"file": picture.file, "thumb": picture.thumb} for picture in self.pictures],
-                "chosen": self.chosen}
+                "chosen": self.chosen, "status": self.status}
 
 
 def read_scene(data):
     """The scene written in the file. Anything missing or unusable gets its usual value."""
-    seconds, chosen, found = data.get("seconds"), data.get("chosen"), data.get("pictures")
+    seconds, chosen, found, status = (data.get(name) for name in ("seconds", "chosen", "pictures", "status"))
     pictures = [Picture(entry["file"], str(entry.get("thumb") or "")) for entry in (found if isinstance(found, list) else [])
                 if isinstance(entry, dict) and isinstance(entry.get("file"), str) and entry["file"]]
     return Scene(*(str(data.get(name) or "") for name in ("description", "prompt", "notes")),
                  float(seconds) if type(seconds) in (int, float) and 0 < seconds < 86400 else SECONDS,
-                 pictures, chosen if type(chosen) is int and 0 <= chosen < len(pictures) else 0)
+                 pictures, chosen if type(chosen) is int and 0 <= chosen < len(pictures) else 0,
+                 status if isinstance(status, str) and status in STATUSES else PLANNED)
 
 
 @dataclass
@@ -187,7 +192,7 @@ class Storyboard(notes.Note, Filed):
         scene with just this image. Gives back the new scene, and the names of images that could not be copied."""
         new, failed = Scene(), []
         if only is None:
-            new = Scene(scene.description, scene.prompt, scene.notes, scene.seconds)
+            new = Scene(scene.description, scene.prompt, scene.notes, scene.seconds, status=scene.status)
         for picture in scene.pictures if only is None else [only]:
             try:
                 self.copy_picture(new, source, picture)

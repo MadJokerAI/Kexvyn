@@ -56,6 +56,23 @@ class StoryboardsTest(unittest.TestCase):
         for words, there in (("film", True), ("SUNSET waves", True), ("summer owl", True), ("rain", False)):
             self.assertEqual(found.matches(words), there, words)
 
+    def test_status(self):
+        board = self.board()
+        self.assertEqual([scene.status for scene in board.scenes], ["planned", "planned"])
+        board.scenes[0].status = "done"
+        board.save()
+        found = self.again()
+        self.assertEqual([scene.status for scene in found.scenes], ["done", "planned"])
+        new, _failed = found.copy_scene(found, found.scenes[0], 1)
+        self.assertEqual(new.status, "done")
+        # a storyboard from before there was a status, and a value this version doesn't know
+        file = found.folder / "storyboard.json"
+        data = json.loads(file.read_text(encoding="utf-8"))
+        del data["scenes"][0]["status"]
+        data["scenes"][1]["status"] = ["odd"]
+        file.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual([scene.status for scene in self.again().scenes], ["planned", "planned"])
+
     def test_linked_images_stay_where_they_are(self):
         board, mine = self.board(copies=False), self.picture()
         board.add_picture(board.scenes[0], mine)

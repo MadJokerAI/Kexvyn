@@ -12,6 +12,11 @@ QLabel#sceneTitleLabel { font-size: 15px; font-weight: bold; }
 QWidget#playTimePart { background: transparent; }
 QPlainTextEdit { padding: 6px 8px; }
 QDoubleSpinBox { background: #2a2e37; color: #e8eaf0; border: 1px solid #2a2e37; border-radius: 8px; padding: 4px 8px; }
+QComboBox#sceneStatusCombo { combobox-popup: 0; padding: 4px 4px 4px 10px; }
+QComboBox#sceneStatusCombo:hover { background: #363b46; }
+QComboBox#sceneStatusCombo QAbstractItemView { padding: 4px; outline: none; }
+QComboBox#sceneStatusCombo QAbstractItemView::item { color: #e8eaf0; padding: 6px 8px; border-radius: 6px; }
+QComboBox#sceneStatusCombo QAbstractItemView::item:selected { background: #2563eb; color: #ffffff; }
 QDoubleSpinBox:focus { border: 1px solid #3b82f6; }
 QDoubleSpinBox:disabled { color: #6b7280; }
 QListWidget#sceneImagesList, QListWidget#scenesList { outline: none; }
@@ -53,7 +58,7 @@ QListWidget#scenesList::item:selected { background: #2a2e37; border: 2px solid #
      </layout></item>
      <item><widget class="QListWidget" name="sceneImagesList"><property name="minimumSize"><size><width>0</width><height>96</height></size></property><property name="maximumSize"><size><width>16777215</width><height>96</height></size></property><property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property></widget></item>
     </layout></widget></item>
-    <item><widget class="QFrame" name="sceneDetailsCard"><property name="minimumSize"><size><width>330</width><height>0</height></size></property><property name="maximumSize"><size><width>330</width><height>16777215</height></size></property><layout class="QVBoxLayout" name="sceneDetailsLayout"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
+    <item><widget class="QFrame" name="sceneDetailsCard"><property name="minimumSize"><size><width>350</width><height>0</height></size></property><property name="maximumSize"><size><width>330</width><height>16777215</height></size></property><layout class="QVBoxLayout" name="sceneDetailsLayout"><property name="spacing"><number>8</number></property><property name="leftMargin"><number>14</number></property><property name="topMargin"><number>14</number></property><property name="rightMargin"><number>14</number></property><property name="bottomMargin"><number>14</number></property>
      <item><layout class="QHBoxLayout" name="sceneTitleRow" stretch="1,0"><property name="spacing"><number>8</number></property>
       <item><widget class="QLabel" name="sceneTitleLabel"><property name="text"><string>No scene selected</string></property></widget></item>
       <item><widget class="QPushButton" name="deleteSceneButton"><property name="text"><string/></property><property name="minimumSize"><size><width>40</width><height>30</height></size></property><property name="toolTip"><string>Delete this scene (Delete key, when its card is selected). Undo puts it back. Your own images are not touched</string></property><property name="accessibleName"><string>Delete scene</string></property><property name="iconName" stdset="0"><string>bin</string></property></widget></item>
@@ -70,6 +75,8 @@ QListWidget#scenesList::item:selected { background: #2a2e37; border: 2px solid #
       <item><widget class="QLabel" name="sceneLengthLabel"><property name="text"><string>Length</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
       <item><widget class="QDoubleSpinBox" name="sceneLengthSpin"><property name="minimumSize"><size><width>90</width><height>32</height></size></property><property name="buttonSymbols"><enum>QAbstractSpinBox::ButtonSymbols::NoButtons</enum></property><property name="toolTip"><string>How long this scene is planned to be. Type it, or use the mouse wheel or the up and down keys</string></property><property name="suffix"><string> s</string></property><property name="decimals"><number>1</number></property><property name="minimum"><double>0.5</double></property><property name="maximum"><double>3600</double></property><property name="singleStep"><double>0.5</double></property></widget></item>
       <item><spacer name="sceneLengthSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>10</height></size></property></spacer></item>
+      <item><widget class="QLabel" name="sceneStatusLabel"><property name="text"><string>Status</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
+      <item><widget class="QComboBox" name="sceneStatusCombo"><property name="minimumSize"><size><width>120</width><height>32</height></size></property><property name="toolTip"><string>How far this scene is. A scene that is generated gets a blue dot on its card, and one that is done a green dot</string></property></widget></item>
      </layout></item>
      <item><widget class="QLabel" name="sceneNotesLabel"><property name="text"><string>Notes</string></property><property name="muted" stdset="0"><bool>true</bool></property></widget></item>
      <item><widget class="QPlainTextEdit" name="sceneNotesEdit"><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>2</verstretch></sizepolicy></property><property name="minimumSize"><size><width>0</width><height>54</height></size></property><property name="placeholderText"><string>Notes about this scene</string></property></widget></item>

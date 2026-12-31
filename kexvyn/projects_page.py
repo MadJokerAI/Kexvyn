@@ -17,17 +17,20 @@ from .category_list import CategoryList
 from .find import FindBar, TextFinder
 from .gallery import TRASH_NAME, trash_file, untrash_file
 from .gallery_page import draw_frame, frame_edge, show_in_folder
+from .marks import draw_dot
 from .widgets import FloatingMessage, load_ui
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the list: the project's folder, as text
 SIZES = (90, 135, 200)  # the pictures' heights: Small, Medium and Large
 SAVE_PAUSE = 600  # milliseconds after the last key before the notes are saved
+DOT = 16  # pixels across: the dot in a picture's corner
 TIP_NOTES = 300  # letters of the notes shown when the mouse is over a card
 
 
-def card_picture(path, size, frame, ratio):
+def card_picture(path, size, frame, ratio, dot=""):
     """A project's (or a prompt's) picture in the middle of a dark field (light grey in light mode), so every card is the same size, with the
-    Gallery's line around it. ratio: the screen's real pixels for each pixel."""
+    Gallery's line around it. ratio: the screen's real pixels for each pixel. dot: a colour of marks.py, for a dot in the
+    corner."""
     size = size * ratio
     edge = frame_edge(frame, ratio)
     field = QPixmap(size)
@@ -40,6 +43,9 @@ def card_picture(path, size, frame, ratio):
     if not picture.isNull():
         painter.drawPixmap((size.width() - picture.width()) // 2, (size.height() - picture.height()) // 2, picture)
     draw_frame(painter, size.width(), size.height(), frame, ratio)
+    if dot:
+        side = round(DOT * ratio)
+        draw_dot(painter, size.width() - side - side // 3, side // 3, side, dot, ratio)
     painter.end()
     field.setDevicePixelRatio(ratio)
     icon = QIcon(field)
