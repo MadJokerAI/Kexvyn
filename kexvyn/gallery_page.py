@@ -336,6 +336,7 @@ class GalleryPage(QObject):
         self.view = ALL  # category, subcategory, sub-subcategory; "" from some level on: everything in the one above
         self.removed = []  # for undo: (gallery, what its remove() returned)
         self.undo_offered = False  # the Undo button is there for a while after something was removed
+        self.marked_place = "bottom"  # where Marked is among the categories, or "top": chosen in Settings
         self.undo_seconds = 10  # how long, and its message: chosen in Settings
         self.everywhere = False  # searching every gallery folder, with All folders
         self.others = {}  # folder -> Gallery, for the other folders' items found while searching
@@ -698,7 +699,7 @@ class GalleryPage(QObject):
         return {"gallery": str(self.gallery.root) if self.gallery else "", "gallery_folders": self.folders,
                 "gallery_search_all_folders": self.ui.galleryFindFoldersButton.isChecked(),
                 "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
-                "gallery_comments_open": self.comments_open,
+                "gallery_comments_open": self.comments_open, "gallery_marked_place": self.marked_place,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
                 **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()},
                 **{f"gallery_frame_{part}": value for part, value in self.frame.items()}}
@@ -720,6 +721,8 @@ class GalleryPage(QObject):
                     look[part] = colour
             if data.get(f"{kind}_badge_size") in BADGE_SIZES:
                 look["size"] = int(data[f"{kind}_badge_size"])
+        if data.get("gallery_marked_place") in ("top", "bottom"):
+            self.marked_place = data["gallery_marked_place"]
         colour = data.get("gallery_frame_colour")
         if isinstance(colour, str) and QColor.isValidColorName(colour):
             self.frame["colour"] = colour
@@ -1568,15 +1571,20 @@ class GalleryPage(QObject):
             nodes[view] = QTreeWidgetItem(parent, [f"{name} ({count})"])
             nodes[view].setData(0, ROLE, view)
             return nodes[view]
-        marks = [mark for mark in map(mark_of, items) if mark]
-        top = node(tree, "Marked", (MARKED, "", ""), len(marks))  # always there, above everything
-        for mark in MARKS:
-            if mark in marks:  # only the colours in use
-                line = node(top, "", (MARKED, mark, ""), marks.count(mark))
-                line.setText(0, f"({marks.count(mark)})")
-                line.setIcon(0, dot_icon(mark))
-                line.setToolTip(0, mark.capitalize())
-        top.setExpanded((MARKED, "", "") not in closed)
+
+        def add_marked():
+            """Always there, first or last, as chosen in Settings."""
+            marks = [mark for mark in map(mark_of, items) if mark]
+            top = node(tree, "Marked", (MARKED, "", ""), len(marks))
+            for mark in MARKS:
+                if mark in marks:  # only the colours in use
+                    line = node(top, "", (MARKED, mark, ""), marks.count(mark))
+                    line.setText(0, f"({marks.count(mark)})")
+                    line.setIcon(0, dot_icon(mark))
+                    line.setToolTip(0, mark.capitalize())
+            top.setExpanded((MARKED, "", "") not in closed)
+        if self.marked_place == "top":
+            add_marked()
         node(tree, "All", ALL, len(items))
         # numbers and signs first, then A to Z
         order = lambda name: (name[:1].isalpha(), name.casefold())  # noqa: E731
@@ -1593,6 +1601,8 @@ class GalleryPage(QObject):
                     line.setExpanded((category, sub, "") not in closed)
             if parent:
                 parent.setExpanded((category, "", "") not in closed)
+        if self.marked_place == "bottom":
+            add_marked()
         if self.view not in nodes:  # also a colour that was taken off its last item
             self.view = (MARKED, "", "") if self.shows_marked() else ALL
         tree.setCurrentItem(nodes[self.view])
@@ -1777,6 +1787,13 @@ class GalleryPage(QObject):
         if self.badges[kind] != self.badges[kind] | look:
             self.badges[kind] |= look
             self.fill_list()
+            self.changed.emit()
+
+    def set_marked_place(self, place):
+        """Marked first ("top") or last ("bottom") in the category list, from Settings."""
+        if self.marked_place != place:
+            self.marked_place = place
+            self.fill_tree()
             self.changed.emit()
 
     def set_frame(self, **look):

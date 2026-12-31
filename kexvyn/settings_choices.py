@@ -70,6 +70,9 @@ CHOICES = {
         ("show", "Show", "In a box beside the prompts"),
         *UNDER_PROMPTS[1:]),
     "gallerySettingsCombo": UNDER_PROMPTS,
+    "markedPlaceCombo": (
+        ("bottom", "Bottom", "Below all the categories"),
+        ("top", "Top", "Above All and the categories")),
     "feedSettingsCombo": UNDER_PROMPTS,
     "badgeSizeCombo": BADGE_CHOICES,
     "editBadgeSizeCombo": BADGE_CHOICES,

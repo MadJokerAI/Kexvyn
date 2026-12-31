@@ -3938,7 +3938,21 @@ class AppTest(unittest.TestCase):
                                 if colour else top)
             self.gallery_idle()
 
-        # always at the top, also with nothing in it, and it isn't a category to change
+        # always there: last, or first when that is picked in Settings, which is remembered
+        self.assertEqual(tops(), ["All (4)", "Boats (2)", "Cars (2)", "Uncategorized (0)", "Marked (0)"])
+        tree.setCurrentItem(tree.topLevelItem(4))
+        self.click(ui.appSettingsButton)
+        combo = self.window.settings_dialog.markedPlaceCombo
+        self.assertEqual(combo.currentData(), "bottom")
+        self.choose(combo, "top")
+        self.assertEqual((page.view[0], tree.currentItem().text(0)), (gallery_page.MARKED, "Marked (0)"))  # still selected
+        self.window.settings_dialog.close()
+        self.assertEqual(page.save()["gallery_marked_place"], "top")
+        page.marked_place = "bottom"
+        page.restore(page.save() | {"gallery_marked_place": "top"})
+        self.assertEqual(page.marked_place, "top")
+        page.restore(page.save() | {"gallery_marked_place": "left"})  # not one of the two: as it was
+        # also with nothing in it, and it isn't a category to change
         self.assertEqual((tops(), colours()), (["Marked (0)", "All (4)", "Boats (2)", "Cars (2)", "Uncategorized (0)"], []))
         pick(0)
         self.assertEqual((self.rows(), ui.galleryEmptyLabel.text()), ([], "Nothing is marked yet. Right-click an item and choose Mark."))

@@ -1401,6 +1401,46 @@ QLabel:disabled { color: #6b7280; }</string>
              </item>
             </layout>
            </item>
+           <item row="9" column="0">
+            <widget class="QLabel" name="markedPlaceLabel">
+             <property name="text">
+              <string>Marked category</string>
+             </property>
+             <property name="toolTip">
+              <string>Where Marked is in the Gallery's list of categories</string>
+             </property>
+            </widget>
+           </item>
+           <item row="9" column="1">
+            <layout class="QHBoxLayout" name="markedPlaceLayout">
+             <item>
+              <widget class="QComboBox" name="markedPlaceCombo">
+               <property name="toolTip">
+                <string>Where Marked is in the Gallery's list of categories</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>100</width>
+                 <height>32</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="settingsGapMarked">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
           </layout>
          </item>
          <item>
