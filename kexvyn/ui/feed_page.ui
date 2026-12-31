@@ -321,7 +321,7 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
       </item>
       <item>
        <widget class="QListWidget" name="feedFolderList">
-        <property name="toolTip"><string>Pick a folder to show only its files</string></property>
+        <property name="toolTip"><string>Pick a folder to show only its files. Right-click one to give it a name of your own (F2)</string></property>
        </widget>
       </item>
       <item>

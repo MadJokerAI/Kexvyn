@@ -27,7 +27,7 @@ from time import localtime, strftime
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut)
-from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QStyle,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem)
 
 from . import civitai, comfy, icons, menus, overlay, shapes, theme, video, win_thumbs
@@ -318,6 +318,7 @@ class FeedPage(QObject):
         self.fill_quick_clip_menu = lambda *_: None
         self.ui = ui = load_ui("feed_page.ui", parent_ui)
         self.folders = []  # the watched folders, as text
+        self.folder_names = {}  # a watched folder -> the user's own name for it, only in Kexvyn
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
         self.thumbs = {}  # file_key(path) -> (time changed, thumbnail)
         self.shapes = shapes.Shapes()  # how wide each file is compared with its height
@@ -407,6 +408,9 @@ class FeedPage(QObject):
         ui.feedFolderList.currentRowChanged.connect(lambda _row: self.fill_list())
         ui.feedAddFolderButton.clicked.connect(self.add_folder)
         ui.feedRemoveFolderButton.clicked.connect(self.remove_folder)
+        ui.feedFolderList.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        ui.feedFolderList.customContextMenuRequested.connect(self.folder_menu)
+        QShortcut(QKeySequence(Qt.Key.Key_F2), ui.feedFolderList, self.rename_folder, context=Qt.ShortcutContext.WidgetShortcut)
         # the search row, as in the Gallery
         self.search_bar = FindBar(ui, "feed", self)
         self.finder = TextFinder([ui.feedPositiveView, ui.feedNegativeView, ui.feedSettingsView, self.sheet.view],
@@ -603,7 +607,7 @@ class FeedPage(QObject):
     def save(self):
         ui = self.ui
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
-        return {"feed_folders": self.folders, "feed_size": ui.feedSizeSlider.value(),
+        return {"feed_folders": self.folders, "feed_folder_names": self.folder_names, "feed_size": ui.feedSizeSlider.value(),
                 "feed_names": ui.feedNamesCheck.isChecked(), "feed_spacing": ui.feedSpacingSlider.value(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
@@ -624,6 +628,9 @@ class FeedPage(QObject):
         ui = self.ui
         if isinstance(data.get("feed_folders"), list):
             self.folders = [folder for folder in data["feed_folders"] if isinstance(folder, str) and folder]
+        if isinstance(data.get("feed_folder_names"), dict):
+            self.folder_names = {folder: name for folder, name in data["feed_folder_names"].items()
+                                 if folder in self.folders and isinstance(name, str) and name.strip()}
         if isinstance(data.get("feed_names"), bool):
             ui.feedNamesCheck.setChecked(data["feed_names"])
         if type(data.get("feed_spacing")) is int:
@@ -741,15 +748,58 @@ class FeedPage(QObject):
         folder = row.data(PATH_ROLE) if row else ALL
         if folder == ALL:
             return
+        name = self.folder_name(folder)
         self.folders.remove(folder)
+        self.folder_names.pop(folder, None)
         self.show_folders()
         self.watch()
         self.rescan()
-        self.say(f"Stopped watching {Path(folder).name}. Nothing was deleted.")
+        self.say(f"Stopped watching {name}. Nothing was deleted.")
         self.changed.emit()
 
+    def folder_name(self, folder):
+        """What a watched folder is called here: the user's own name for it, or else the folder's."""
+        return self.folder_names.get(folder) or Path(folder).name or folder
+
+    def rename_folder(self):
+        """Give the chosen folder another name in Kexvyn. Without a name it has the folder's own again."""
+        folder = self.chosen_folder()
+        if folder == ALL:
+            return
+        name, accepted = QInputDialog.getText(self.ui, "Rename folder", "Name, only in Kexvyn. The folder itself keeps its own:",
+                                              text=self.folder_name(folder))
+        if accepted:
+            self.name_folder(folder, name.strip()[:100])
+
+    def name_folder(self, folder, name=""):
+        if name and name != Path(folder).name:
+            self.folder_names[folder] = name
+        else:
+            self.folder_names.pop(folder, None)
+        self.show_folders()
+        self.show_details()  # it is named there too
+        self.changed.emit()
+
+    def folder_menu(self, place):
+        """The right-click menu of a watched folder."""
+        view = self.ui.feedFolderList
+        row = view.itemAt(place)
+        folder = row.data(PATH_ROLE) if row else ALL
+        if folder == ALL:
+            return
+        view.setCurrentItem(row)
+        menu = QMenu(view)
+        menu.addAction("Rename…\tF2", self.rename_folder)
+        if folder in self.folder_names:
+            menu.addAction(f"Use its own name, {Path(folder).name[:40]}", lambda: self.name_folder(folder))
+        menu.addAction("Open folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(folder))).setEnabled(Path(folder).is_dir())
+        menu.addSeparator()
+        menu.addAction("Stop watching", self.remove_folder)
+        self.show_menu(menu)
+        menu.deleteLater()
+
     def show_folders(self, select=None):
-        """The folder list: All folders first, then each watched folder by name, with its whole path on hover."""
+        """The folder list: All folders first, then each watched folder by its name here, with its whole path on hover."""
         view = self.ui.feedFolderList
         before = view.currentItem().data(PATH_ROLE) if view.currentItem() else ALL
         select = before if select is None else select
@@ -758,7 +808,7 @@ class FeedPage(QObject):
         if self.folders:
             QListWidgetItem("All folders", view).setData(PATH_ROLE, ALL)
         for folder in self.folders:
-            row = QListWidgetItem(Path(folder).name or folder, view)
+            row = QListWidgetItem(self.folder_name(folder), view)
             row.setData(PATH_ROLE, folder)
             row.setToolTip(folder if Path(folder).is_dir() else f"Not found: {folder}")
             if not Path(folder).is_dir():
@@ -1432,7 +1482,7 @@ class FeedPage(QObject):
         if found:
             _path, root, changed, size = found
             inside = Path(path).parent
-            parts.append(Path(root).name + ("" if same_folder(inside, root) else f" / {inside.relative_to(root)}"))
+            parts.append(self.folder_name(root) + ("" if same_folder(inside, root) else f" / {inside.relative_to(root)}"))
             parts.append(strftime("%Y-%m-%d %H:%M", localtime(changed)))
             parts.append(f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} KB")
         where = self.where(path)

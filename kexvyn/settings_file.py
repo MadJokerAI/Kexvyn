@@ -114,6 +114,8 @@ def fit(data, here):
     for key, name in FOLDER_LISTS.items():
         told = data.get(key) if isinstance(data.get(key), list) else []
         data[key] = list(dict.fromkeys([folder for folder in told if there(folder, name)] + list(here.get(key) or [])))
+    names = [had["feed_folder_names"] for had in (here, data) if isinstance(had.get("feed_folder_names"), dict)]
+    data["feed_folder_names"] = {folder: name for had in names for folder, name in had.items()}  # the exported ones first
     for key, name in FOLDERS.items():
         if not there(data.get(key), name):
             data[key] = here.get(key) or ""

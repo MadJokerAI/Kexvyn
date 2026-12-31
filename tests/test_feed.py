@@ -2935,6 +2935,61 @@ class FeedTest(unittest.TestCase):
         QApplication.processEvents()
         return rows
 
+    def test_a_watched_folder_has_a_name_of_its_own(self):
+        other = self.dir / "other"
+        other.mkdir()
+        self.picture("one.png", folder=self.output / "day")
+        self.open_feed()
+        self.watch(self.output)
+        self.watch(other)
+        view, own = self.f.feedFolderList, self.output.name
+        shown = lambda: [view.item(i).text() for i in range(view.count())]  # noqa: E731
+        rows = []
+
+        def menu(row, choose=None):
+            def answer(_page, menu):
+                rows[:] = [action.text().split("\t")[0] for action in menu.actions() if not action.isSeparator()]
+                if choose:
+                    next(action for action in menu.actions() if action.text().split("\t")[0] == choose).trigger()
+            rows.clear()
+            with patch.object(feed_page.FeedPage, "show_menu", answer):
+                view.customContextMenuRequested.emit(view.visualItemRect(view.item(row)).center())
+            QApplication.processEvents()
+            return list(rows)
+
+        def typed(name, accepted=True):
+            return patch.object(feed_page.QInputDialog, "getText", lambda *a, **k: (name, accepted))
+        self.assertEqual(menu(0), [])  # All folders
+        self.assertEqual(menu(1), ["Rename…", "Open folder", "Stop watching"])
+        with typed("  My renders "):
+            menu(1, "Rename…")
+        self.assertEqual(shown(), ["All folders", "My renders", other.name])
+        self.assertEqual((view.currentRow(), view.item(1).toolTip()), (1, str(self.output)))  # still chosen, with its path
+        self.assertTrue(self.output.is_dir())  # the folder itself is as it was
+        wait_for(lambda: self.f.feedList.count() == 1)
+        self.select("one.png")
+        self.assertTrue(self.f.feedMeta.text().startswith("My renders / day"), self.f.feedMeta.text())
+        self.restart()
+        self.open_feed()
+        view = self.f.feedFolderList
+        self.assertEqual(shown(), ["All folders", "My renders", other.name])
+        view.setCurrentRow(1)
+        with typed("Other", accepted=False):
+            QTest.keyClick(view, Qt.Key.Key_F2)
+        self.assertEqual(shown()[1], "My renders")
+        with typed(""):  # no name: its own again
+            QTest.keyClick(view, Qt.Key.Key_F2)
+        self.assertEqual((shown()[1], self.feed.folder_names), (own, {}))
+        with typed("Again"):
+            QTest.keyClick(view, Qt.Key.Key_F2)
+        self.assertEqual(menu(1, f"Use its own name, {own}")[1], f"Use its own name, {own}")
+        self.assertEqual(shown()[1], own)
+        with typed("Gone soon"):
+            QTest.keyClick(view, Qt.Key.Key_F2)
+        menu(1, "Stop watching")
+        self.assertEqual((shown(), self.feed.folder_names), (["All folders", other.name], {}))
+        self.assertIn("Stopped watching Gone soon", self.f.feedStatus.text())
+
     def test_two_pictures_are_compared(self):
         self.picture("one.png", prompt=json.dumps(GRAPH))
         self.picture("two.png", age=10)

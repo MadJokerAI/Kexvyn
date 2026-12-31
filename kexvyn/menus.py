@@ -13,7 +13,7 @@ from .gallery import NO_CATEGORY
 # what a row says (without its key, as in "Delete  Del") -> its icon in icons.py
 ICONS = {
     "Save a copy…": "folder", "Copy": "copy", "E-mail…": "mail", "Add a website…": "globe",
-    "Open saved file": "eye", "View": "eye", "Show in folder": "folder", "Choose where projects are saved…": "folder",
+    "Open saved file": "eye", "View": "eye", "Show in folder": "folder", "Open folder": "folder", "Choose where projects are saved…": "folder",
     "Show all metadata": "info", "Show the original's metadata": "info", "Show the saved file's metadata": "info",
     "Why it wasn't saved": "alert", "Delete": "bin", "Remove…": "bin", "Set volume…": "sound",
     "Compare": "compare", "Compare with…": "compare",
