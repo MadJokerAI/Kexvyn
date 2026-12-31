@@ -6052,7 +6052,8 @@ class AppTest(unittest.TestCase):
         scene = board.scenes[0]
         self.assertEqual((scene.clip.file, scene.status, board.files), ("one.mp4", "generated", ["one.mp4"]))
         self.assertTrue(board.path("one.mp4").is_file() and board.small(scene.clip).suffix == ".jpg")
-        self.assertEqual((button.text(), own.sceneStatusCombo.currentText()), ("Clip", "Generated"))
+        self.assertEqual((button.text(), own.sceneStatusCombo.currentText()), ("Clip options ▾", "Generated"))
+        self.assertIn("Clip options", own.boardMessageLabel.text())
         self.assertTrue(own.scenesList.item(0).text().endswith("Clip · Generated"))
         self.assertFalse(window.picture.isNull() or own.copySceneImageButton.isEnabled())  # a frame of it is shown
         # another one dropped on the window takes its place, and Undo puts the first one back

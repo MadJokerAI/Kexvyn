@@ -646,7 +646,7 @@ class BoardWindow(QObject):
             self.add_scene()
         scene, before = self.scene, self.scene.clip
         if self.page.set_clip(self.board, scene, path, self.ui):
-            self.say("Replaced the clip. Undo puts the old one back" if before else f"Added the clip to scene {self.board.row_of(scene) + 1}")
+            self.say("Replaced the clip. Undo puts the old one back" if before else "Clip added. View or change it under Clip options")
 
     def remove_clip(self):
         self.pause()
@@ -941,8 +941,8 @@ class BoardWindow(QObject):
         self.ui.copyScenePromptButton.setEnabled(bool(scene and scene.prompt.strip()))
         self.ui.copySceneImageButton.setEnabled(bool(scene and scene.pictures) and not self.picture.isNull())
         clip, button = scene.clip if scene else None, self.ui.sceneClipButton
-        button.setText("Clip" if clip else "+ Clip")
-        button.setToolTip(f"The finished clip of this scene: {self.board.file(clip).name}" if clip else
+        button.setText("Clip options ▾" if clip else "+ Clip")
+        button.setToolTip(f"{self.board.file(clip).name}\nClick to view, replace or remove this scene's finished clip" if clip else
                           "Add the finished clip of this scene. You can also drop it on the window")
 
     def copy_prompt(self):
