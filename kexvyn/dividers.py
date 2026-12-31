@@ -1,4 +1,4 @@
-"""Named dividers between subcategories, in the lists of the Gallery, Prompts, Projects and Audio pages.
+"""Named dividers between subcategories, in the lists of the Gallery, Projects, Storyboard, Prompts and Audio pages.
 
 In a category that has subcategories, the items are grouped by subcategory, and a line with its name stands above each
 group. It is off until turned on in Settings, which also has its colour. A divider is a row in the list, as the items

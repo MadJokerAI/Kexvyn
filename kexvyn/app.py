@@ -1599,6 +1599,9 @@ class MainWindow(QObject):
         dialog.feedSaveAskCheck.blockSignals(True)
         dialog.feedSaveAskCheck.setChecked(self.feed.save_ask)
         dialog.feedSaveAskCheck.blockSignals(False)
+        # wide enough for every row: Qt opens a window at most two thirds as wide as the screen, which is too little on a
+        # small one
+        dialog.setMinimumWidth(dialog.minimumSizeHint().width())
         dialog.show()
         # tall enough for the longest section: texts on several lines are not counted by themselves
         pages = dialog.settingsPages

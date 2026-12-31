@@ -1,4 +1,4 @@
-"""Three levels of categories, for a page of cards (Prompts, Projects and Audio).
+"""Three levels of categories, for a page of cards (Projects, Storyboard, Prompts and Audio).
 
 A place is (category, subcategory, sub-subcategory), with "" from some level on for "not in one". The names are kept as
 dictionaries inside each other: {category: {subcategory: {sub-subcategory: {}}}}.

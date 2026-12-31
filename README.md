@@ -87,6 +87,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
   and those in ComfyUI files when you choose your models folder (also on a network drive)
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
+- **Mark** items with a color, one of ten, from the right-click menu. **Marked** in the category list shows the marked items,
+  all of them or one color. Settings puts it at the bottom or the top of the list
 - Open a file in the viewer, where pictures can be edited too
 - **Share with a thumbnail**: save or copy a thumbnail picture together with a file, in the same size. Use one frame of a
   clip, or two: half and half, or cut from corner to corner, with a line between them. Add your logo and a text
@@ -138,6 +140,17 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Open, rename, duplicate and delete projects, and write notes for each
 - If clips were moved, Kexvyn helps you find them again
 
+**Storyboard**
+- Plan a video before you make its clips: each storyboard is a row of scenes, each with images to choose from, a description,
+  the prompt, a planned length and notes
+- Plan the scenes in a large window of its own: drag them into order, and **Play** shows each scene's image for its planned length
+- Copy a scene's prompt or image to the program that makes the clip
+- Each storyboard links to your images where they are, or keeps copies of them: you choose
+- **Add to storyboard** in the right-click menus of the Gallery and the Feed puts images straight into a scene
+- Categories, search, sorting and sizes as on the other pages; duplicate a storyboard, and Delete with Undo
+
+![A storyboard: scenes with their images, and the description, prompt and length of the chosen one](docs/screenshots/storyboard.png)
+
 **Prompts**
 - Save prompts to use again: a positive and a negative one, with a title and copies of pictures and clips made with them
 - Sort them into categories, up to three levels deep, and search them, with the matches marked. Show only those with pictures or
@@ -168,14 +181,17 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Keep clips and pictures with a note, added from File Explorer, the Gallery or the Feed
 
 **And also**
+- **Right-click menus** on the Gallery, Feed, Projects, Storyboard, Prompts, Audio and Notes & Ideas pages, with what you can do
+  with the item, such as **Move to category**
 - Dark and light mode
+- Every setting says what it is for when you hold the mouse over it
 - The first time, choose one folder for everything or a folder for each page. You can change it later in Settings
 - Choose which page Kexvyn starts on, the order of the pages, and what happens when a job is done
 - Drag and drop files onto the window; hold a file over a page button to open that page
-- One kind of search row on the Gallery, Feed, Projects and Prompts pages (the magnifier button or Ctrl+F), and what you
+- One kind of search row on the Gallery, Feed, Projects, Storyboard and Prompts pages (the magnifier button or Ctrl+F), and what you
   search for is highlighted in the texts
 - The resolution on the thumbnails can be turned off, or given another color and size, in Settings
-- Dividers with the subcategories' names, in the Gallery, Prompts, Projects and Audio, can be turned on in Settings, with
+- Dividers with the subcategories' names, in the Gallery, Projects, Storyboard, Prompts and Audio, can be turned on in Settings, with
   the color you like and the name on the left, centered or on the right, and a shaded or colored background behind each one
 - Starting Kexvyn again brings the open window to the front
 - Checks for new versions in Settings (Windows)
@@ -288,9 +304,11 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/audio_page.py`: the Audio page, with its own layout `kexvyn/ui/audio_page.ui`; `kexvyn/audio_library.py` reads
   and writes the saved sounds
 - `kexvyn/audio_track.py`: your own audio on the timeline with Merge / Edit
-- `kexvyn/dividers.py`: the named dividers between subcategories, in the Gallery, Prompts, Projects and Audio
-- `kexvyn/category_list.py`: the categories, three levels deep, for the Prompts, Projects and Audio pages
-- `kexvyn/card_row.py`: Sort, the thumbnail sizes and the spacing above the cards on the Projects and Prompts pages
+- `kexvyn/dividers.py`: the named dividers between subcategories, in the Gallery, Projects, Storyboard, Prompts and Audio
+- `kexvyn/category_list.py`: the categories, three levels deep, for the Projects, Storyboard, Prompts and Audio pages
+- `kexvyn/card_row.py`: Sort, the thumbnail sizes and the spacing above the cards on the Projects, Storyboard and Prompts pages
+- `kexvyn/marks.py`: the colors an item in the Gallery can be marked with
+- `kexvyn/drag_label.py`: the small label with the name at the mouse while an item is dragged
 - `kexvyn/find.py` and `kexvyn/highlight.py`: the search fields, and marking what is searched for
 - `kexvyn/presets.py`: the presets of the Video page and the Image page (the question when settings differ from one is `kexvyn/ui/preset_changed.ui`)
 - `kexvyn/single.py`: only one Kexvyn at a time; `kexvyn/outside.py` handles files opened from outside it
@@ -306,6 +324,9 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/projects_page.py`: the Projects page, with its own layout `kexvyn/ui/projects_page.ui` and tests
   `tests/test_projects.py`; `kexvyn/projects.py` reads and writes the projects, and `kexvyn/project_bar.py` is Open project
   and Save project in Merge / Edit
+- `kexvyn/storyboards_page.py`: the Storyboard page (`kexvyn/ui/storyboards_page.ui`), and `kexvyn/storyboard_window.py` the window
+  where the scenes are planned (`kexvyn/ui/storyboard_window.ui`); `kexvyn/storyboards.py` reads and writes the storyboards.
+  Tests in `tests/test_storyboards.py`
 - `kexvyn/notes_page.py`: the Notes & Ideas page, with its own layout `kexvyn/ui/notes_page.ui` and tests `tests/test_notes.py`; `kexvyn/notes.py` reads and writes the notes (each note is a folder with note.json and copies of its clips and pictures)
 - `kexvyn/win_thumbs.py`: on Windows, takes the Feed's thumbnails from Windows' own thumbnail cache when it has them
 - `kexvyn/ui/quality_info.ui`: the text behind the information icon on the Quality & Motion tab
@@ -331,7 +352,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/settings_file.py`: exports and imports the settings (Settings, General). Tests in `tests/test_settings_file.py`
 - `kexvyn/error_log.py`: writes unexpected errors to `.kexvyn-qt.errors.txt` in your home folder (Settings, General, Show
   error log). Tests in `tests/test_error_log.py`
-- `packaging/check_user_data.py`: makes Gallery, Notes, Prompts and Projects folders with the last release and checks that this
+- `packaging/check_user_data.py`: makes Gallery, Notes, Prompts, Projects and Storyboard folders with the last release and checks that this
   version opens them without changing anything (`build.py` runs it first)
 
 The code finds widgets by `objectName`. Move and restyle them freely, but keep those names.
@@ -341,7 +362,7 @@ Light mode swaps each dark color for its partner in `kexvyn/theme.py`, so give a
 
 ## Build the Windows program
 
-`py packaging/build.py` first checks that this version can't harm the Gallery, Notes, Prompts and Projects folders
+`py packaging/build.py` first checks that this version can't harm the Gallery, Notes, Prompts, Projects and Storyboard folders
 made by the last release (`packaging/check_user_data.py`), then makes `dist/Kexvyn` (the program), tests it, and makes
 `dist/Kexvyn-Setup.exe`.
 It needs PyInstaller, FFmpeg and Inno Setup.

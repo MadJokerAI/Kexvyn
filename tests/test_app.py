@@ -4770,6 +4770,13 @@ class AppTest(unittest.TestCase):
             self.window.show_app_settings()
         self.assertEqual((dialog.whenDoneCombo.currentData(), sound.called), ("sound", False))
 
+    def test_settings_is_never_too_narrow(self):
+        """Every row has room, also on a small screen, where the window opens narrower."""
+        self.click(self.ui.appSettingsButton)
+        dialog = self.window.settings_dialog
+        dialog.resize(600, dialog.height())
+        self.assertGreaterEqual(dialog.width(), dialog.minimumSizeHint().width())
+
     def test_every_setting_has_an_explanation(self):
         """With the mouse over a setting's name, or over what you click, a text says what it is for."""
         self.click(self.ui.appSettingsButton)
@@ -7268,6 +7275,31 @@ class AppTest(unittest.TestCase):
         window.change_thumb_frame(size=0)
         self.assertNotEqual(edge(), "#ff8800")
         self.assertEqual(drawn().pixelColor(0, 50).name(), "#00ff00")
+
+    def test_larger_cards_do_not_overlap(self):
+        """Also when something has the cards placed halfway, while some still have the old size: a program that reads the
+        screen does."""
+        ui, page = self.ui, self.window.projects_page
+        self.merge_clips()
+        self.window.projects.set_root(self.dir / "Projects")
+        for name in "abc":
+            self.save_project(name)
+            self.window.projects.forget()
+        self.click(ui.projectsPageButton)
+        view, draw_card = page.ui.projectsList, page.draw_card
+        self.click(page.ui.projectsSmallButton)
+        QTest.qWait(50)
+
+        def draw_and_place(item, project):
+            draw_card(item, project)
+            view.visualItemRect(item)  # places the cards now
+        with patch.object(page, "draw_card", draw_and_place):
+            self.click(page.ui.projectsMediumButton)
+        QTest.qWait(50)
+        places = [view.visualItemRect(view.item(row)) for row in range(view.count())]
+        self.assertEqual(len(places), 3)
+        for row, place in enumerate(places):
+            self.assertFalse(any(place.intersects(other) for other in places[:row]), places)
 
     def test_project_notes(self):
         ui, window, bar, page = self.ui, self.window, self.window.projects, self.window.projects_page

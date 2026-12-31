@@ -106,6 +106,9 @@ class CardRow(QObject):
         self.timer.stop()
         if always or self.picture_size() != self.drawn:
             self.redraw.emit()
+            # The cards get their pictures one at a time. Something may have placed them halfway (a program that reads the
+            # screen does), some still with the old size: so they are placed again now that all have the new one
+            self.cards.scheduleDelayedItemsLayout()
 
     def started(self):
         """The page is drawing its cards: the size they get."""

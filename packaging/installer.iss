@@ -30,17 +30,21 @@ RestartApplications=no
 ChangesAssociations=yes
 
 [Tasks]
+Name: "startmenuicon"; Description: "Create a &Start menu shortcut"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [InstallDelete]
 ; parts of an older version that the new one no longer has
 Type: filesandordirs; Name: "{app}\_internal"
+; the Start menu shortcut of an earlier version, when it is not wanted now
+Type: files; Name: "{group}\Kexvyn.lnk"; Tasks: not startmenuicon
+Type: dirifempty; Name: "{group}"; Tasks: not startmenuicon
 
 [Files]
 Source: "..\dist\Kexvyn\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Kexvyn"; Filename: "{app}\Kexvyn.exe"
+Name: "{group}\Kexvyn"; Filename: "{app}\Kexvyn.exe"; Tasks: startmenuicon
 Name: "{autodesktop}\Kexvyn"; Filename: "{app}\Kexvyn.exe"; Tasks: desktopicon
 
 ; "Open with": Kexvyn is offered for pictures and clips. It never becomes the default by itself: that is the

@@ -1093,7 +1093,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Frame on thumbnails</string>
              </property>
              <property name="toolTip">
-              <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects and Prompts pages</string>
+              <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects, Storyboard and Prompts pages</string>
              </property>
             </widget>
            </item>
@@ -1120,7 +1120,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string></string>
                </property>
                <property name="toolTip">
-                <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects and Prompts pages</string>
+                <string>The thin frame around clips and pictures in the Gallery, and on the Feed, Projects, Storyboard and Prompts pages</string>
                </property>
               </widget>
              </item>
@@ -1283,7 +1283,7 @@ QLabel:disabled { color: #6b7280; }</string>
               <string>Subcategory dividers</string>
              </property>
              <property name="toolTip">
-              <string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Prompts, Projects and Audio pages</string>
+              <string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Projects, Storyboard, Prompts and Audio pages</string>
              </property>
             </widget>
            </item>
@@ -1298,13 +1298,13 @@ QLabel:disabled { color: #6b7280; }</string>
                 <string>Show</string>
                </property>
                <property name="toolTip">
-                <string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Prompts, Projects and Audio pages</string>
+                <string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Projects, Storyboard, Prompts and Audio pages</string>
                </property>
               </widget>
              </item>
              <item>
               <widget class="QLabel" name="dividersPreview">
-               <property name="toolTip"><string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Prompts, Projects and Audio pages</string></property>
+               <property name="toolTip"><string>A line with the subcategory's name above its items, when you look at a category that has subcategories. In the Gallery and on the Projects, Storyboard, Prompts and Audio pages</string></property>
                <property name="text">
                 <string></string>
                </property>
