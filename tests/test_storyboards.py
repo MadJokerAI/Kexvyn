@@ -56,6 +56,39 @@ class StoryboardsTest(unittest.TestCase):
         for words, there in (("film", True), ("SUNSET waves", True), ("summer owl", True), ("rain", False)):
             self.assertEqual(found.matches(words), there, words)
 
+    def test_clips(self):
+        board = self.board()
+        clips = [self.root.parent / name for name in ("one.mp4", "two.mp4")]
+        for clip in clips:
+            clip.write_bytes(b"not really a clip")  # no small picture then: the scene still has it
+        scene = board.scenes[0]
+        scene.clip = board.bring_in(clips[0])
+        board.save()
+        found = self.again()
+        self.assertEqual((found, found.scenes[0].clip.file, found.scenes[1].clip), (board, "one.mp4", None))
+        self.assertEqual((found.size(), found.matches("one.mp4")), (17, True))
+        self.assertIsNotNone(found.cover())
+        self.assertEqual(found.unlist([]), [])
+        new, failed = found.copy_scene(found, found.scenes[0], 1)  # with a copy of its own
+        self.assertEqual((new.clip.file, failed), ("one_2.mp4", []))
+        twin = storyboards.duplicate(found, self.root, "Twin")
+        self.assertTrue(twin.path("one.mp4").is_file() and twin.path("one_2.mp4").is_file())
+        self.assertEqual(found.remove_scene(1)[1], ["one_2.mp4"])
+        # linked, and then moved
+        linked = storyboards.new_storyboard(self.root, "Linked", False)
+        linked.scenes = [storyboards.Scene("a", clip=linked.bring_in(clips[1]))]
+        where = str(clips[1].resolve())
+        self.assertEqual((linked.scenes[0].clip.file, linked.files, linked.missing()), (where, [], []))
+        moved = clips[1].rename(clips[1].with_name("moved.mp4"))
+        self.assertEqual(linked.missing(), [where])
+        linked.relink({where: moved})
+        self.assertEqual(linked.missing(), [])
+        # the storyboard's file is gone: the clip comes back as a clip, not as an image
+        for path in twin.folder.glob("storyboard*"):
+            path.unlink()
+        lost = next(board for board in storyboards.load_all(self.root) if board.folder == twin.folder)
+        self.assertEqual([(scene.clip.file, scene.pictures) for scene in lost.scenes], [("one.mp4", []), ("one_2.mp4", [])])
+
     def test_status(self):
         board = self.board()
         self.assertEqual([scene.status for scene in board.scenes], ["planned", "planned"])

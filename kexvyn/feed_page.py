@@ -538,10 +538,11 @@ class FeedPage(QObject):
         menu.addAction("Add to item…", ui.feedToItemButton.click)
         menu.addAction("Add to note…", ui.feedNoteButton.click)
         pictures = [path for path in paths if is_image(path)]
-        if pictures:
-            number = len(pictures)
-            self.fill_storyboard_menu(menu.addMenu("Add to storyboard" if one else f"Add {number} image{'s' if number > 1 else ''} "
-                                                   "to storyboard"), pictures, self.say)
+        chosen, kind = (pictures, "image") if pictures else ([path for path in paths if is_video(path)], "clip")
+        if chosen:
+            number = len(chosen)
+            self.fill_storyboard_menu(menu.addMenu("Add to storyboard" if one else f"Add {number} {kind}{'s' if number > 1 else ''} "
+                                                   "to storyboard"), chosen, self.say)
         menu.addAction("Save as prompt", ui.feedPromptButton.click)
         menu.addSeparator()
         if one and ui.feedPositiveView.toPlainText():

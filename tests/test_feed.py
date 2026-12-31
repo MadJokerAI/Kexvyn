@@ -2973,7 +2973,7 @@ class FeedTest(unittest.TestCase):
         rows = self.right_click("owl.png")
         self.assertNotIn("Copy positive prompt", rows)
         self.assertNotIn("Quick-Clip", rows)
-        self.assertNotIn("Add to storyboard", self.right_click("bee.mp4"))  # images only
+        self.assertIn("Add to storyboard", self.right_click("bee.mp4"))  # as a finished clip
         # Generate again: only with Connect to ComfyUI on, and a workflow in the file
         self.feed.comfy_on = True
         self.assertNotIn("Generate again…", self.right_click("owl.png"))

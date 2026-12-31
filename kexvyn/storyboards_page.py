@@ -17,7 +17,7 @@ from .audio_page import length_text
 from .card_row import CardRow
 from .category_list import CategoryList
 from .find import FindBar
-from .gallery import NO_CATEGORY, TRASH_NAME, trash_file, untrash_file
+from .gallery import NO_CATEGORY, TRASH_NAME, is_video, seconds_of, system_trash_usable, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .projects import copy_name
 from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
@@ -288,7 +288,7 @@ class StoryboardsPage(CategoryList, QObject):
         ui.storyboardScenesLabel.setText(f"Scenes ({len(scenes)})" if scenes else "Scenes")
         ui.storyboardScenesList.clear()
         for number, scene in enumerate(scenes, 1):
-            picture = scene.picture()
+            picture = scene.face()
             text = " ".join(scene.description.split())
             item = QListWidgetItem(f"{number}. {text}")
             item.setIcon(card_picture(board.small(picture) if picture else "", SCENE_PICTURE, self.row.frame,
@@ -323,6 +323,67 @@ class StoryboardsPage(CategoryList, QObject):
         except OSError as exc:
             QMessageBox.warning(window or over(self.ui), "Storyboard", f"It could not be saved:\n{board.folder}\n\n{exc}")
             return False
+
+    def discard(self, board, own, title, what, window=None):
+        """Something was taken out of a storyboard: save it, and move its own copies that aren't used now (own) to the
+        Recycle Bin. The user's own files are never touched. Gives back None when nothing was done, because it could not be
+        saved or the user said no, or else (copy -> where it is in the Recycle Bin, or None when it is still in the folder;
+        whether Undo can bring it all back). window: the one to ask over, or else Kexvyn's own."""
+        window, bin_there = window or over(self.ui), system_trash_usable(board.folder)
+        if own and not bin_there and QMessageBox.question(
+                window, title, f"This drive has no {TRASH_NAME}, so the storyboard's own copies of {what} will be deleted for "
+                "good. Delete them?\n\nYour own files are not touched.") != QMessageBox.StandardButton.Yes:
+            return None
+        if own and not self.close_viewer():  # it has unsaved changes, and Cancel was picked
+            return None
+        if not self.write(board, window):  # not saved, so nothing is deleted
+            return None
+        places, failed = {}, []
+        for name in own:
+            try:
+                if bin_there:
+                    places[name] = trash_file(board.path(name))
+                else:
+                    board.path(name).unlink()
+            except OSError as exc:
+                places[name] = None
+                failed.append(f"{name}: {exc}")
+        if failed:
+            QMessageBox.warning(window, title, "It is taken out, but these copies are still in the storyboard's folder:\n\n"
+                                + "\n".join(failed))
+        return places, bin_there or not own
+
+    def set_clip(self, board, scene, path, window=None):
+        """Make this the scene's finished clip, or take its clip out (path None). A planned scene is generated then. The clip
+        it had can be put back with Undo in the storyboard's window. False when nothing was changed."""
+        new = None
+        if path is not None:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # a large one takes a moment
+            try:
+                if not Path(path).is_file():
+                    raise OSError("It is no longer there.")
+                new = board.bring_in(path)
+            except OSError as exc:
+                QMessageBox.warning(window or over(self.ui), "Storyboard", f"The clip could not be added:\n\n{Path(path).name}: {exc}")
+                return False
+            finally:
+                QApplication.restoreOverrideCursor()
+        old, status, files = scene.clip, scene.status, list(board.files)
+        scene.clip = new
+        if new and status == storyboards.PLANNED:
+            scene.status = storyboards.GENERATED
+        done = self.discard(board, board.unlist([old]) if old else [], "Replace clip" if new else "Remove clip", "the clip", window)
+        if done is None:  # as if nothing was done
+            scene.clip, scene.status, board.files = old, status, files
+            if new and new.file in files:
+                board.files.remove(new.file)
+                board.path(new.file).unlink(missing_ok=True)  # a copy made a moment ago
+            return False
+        places, can_undo = done
+        if old and can_undo:
+            board.steps.append(("clip", scene, old, places))
+        self.received(board)
+        return True
 
     def shut_down(self):
         """The program is closing: keep what was typed in the last moment."""
@@ -369,19 +430,19 @@ class StoryboardsPage(CategoryList, QObject):
 
     # ----- Add to storyboard, in the Gallery's and the Feed's menus
     def fill_add_menu(self, menu, paths, say):
-        """A menu for each storyboard, with New scene and its scenes, and New storyboard…. paths: the images. say: shows a
-        short message on the page the menu is on."""
+        """A menu for each storyboard, with New scene and its scenes, and New storyboard…. paths: the images, or clips: each
+        is the finished clip of its own scene. say: shows a short message on the page the menu is on."""
         if self.chosen and not self.boards:  # the page wasn't opened yet since Kexvyn started
             self.reread_items()
-        several = len(paths) > 1
-        ways = ((f"New scene with all {len(paths)}", False), (f"{len(paths)} new scenes", True)) if several else (("New scene", False),)
+        several, clips = len(paths) > 1, is_video(paths[0])
+        ways = ((f"{len(paths)} new scenes", True),) if several and clips else ((f"New scene with all {len(paths)}", False), (f"{len(paths)} new scenes", True)) if several else (("New scene", False),)
         for board in sorted(self.boards, key=lambda board: board.name().lower()):
             inside = menu.addMenu(board.name()[:60].replace("&", "&&"))
             inside.menuAction().setProperty("plain", True)  # a storyboard named View doesn't get that icon
             for text, each in ways:
                 inside.addAction(text, lambda board=board, each=each: self.add_files(board, paths, say, each=each))
             inside.addSeparator()
-            for number, scene in enumerate(board.scenes, 1):
+            for number, scene in enumerate(board.scenes if not (several and clips) else (), 1):
                 inside.addAction(scene_name(number, scene), lambda board=board, scene=scene: self.add_files(board, paths, say, scene)
                                  ).setProperty("plain", True)
         menu.addSeparator()
@@ -399,6 +460,9 @@ class StoryboardsPage(CategoryList, QObject):
 
     def add_files(self, board, paths, say, scene=None, each=False):
         """Add these images to a scene, or to a new one at the end. each: a new scene for every image."""
+        if is_video(paths[0]):
+            self.add_clips(board, paths, say, scene)
+            return
         before = [(own, list(own.pictures)) for own in board.scenes], list(board.files)
         added, failed = 0, []
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # large ones take a moment
@@ -430,6 +494,25 @@ class StoryboardsPage(CategoryList, QObject):
             say(f"Added {'the image' if added == 1 else f'{added} images'} to “{board.name()[:40]}”")
         if failed:
             QMessageBox.warning(over(self.ui), "Storyboard", "These images could not be added:\n\n" + "\n".join(failed[:10]))
+
+    def add_clips(self, board, paths, say, scene=None):
+        """Finished clips, each for a new scene as long as the clip. Or one for a scene that is there already."""
+        added = 0
+        if scene is not None and scene.clip and QMessageBox.question(
+                over(self.ui), "Storyboard", f"This scene already has a clip:\n{board.file(scene.clip).name}\n\nReplace it?"
+                ) != QMessageBox.StandardButton.Yes:
+            return
+        for path in paths:
+            target = scene
+            if scene is None:
+                target = storyboards.Scene(seconds=min(3600.0, max(0.5, seconds_of(path) or storyboards.SECONDS)))
+                board.scenes.append(target)
+            if self.set_clip(board, target, path):
+                added += 1
+            elif scene is None:
+                board.scenes.pop(board.row_of(target))
+        if added:
+            say(f"Added {'the clip' if added == 1 else f'{added} clips'} to “{board.name()[:40]}”")
 
     def picture_saved(self, board, scene, edited):
         """An edited copy from the viewer was saved in the storyboard's folder: add it to its scene."""

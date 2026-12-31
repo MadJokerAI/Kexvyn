@@ -872,7 +872,7 @@ class GalleryPage(QObject):
             add("Add files to item…", ui.galleryAddFileButton)
         menu.addSeparator()
         add("Add to note…", ui.galleryNoteButton)
-        if is_image(path) and path.is_file():
+        if (is_image(path) or is_video(path)) and path.is_file():
             self.fill_storyboard_menu(menu.addMenu("Add to storyboard"), [str(path)], self.say)
         add("Save as prompt", ui.galleryPromptButton)
         add("Copy positive prompt", ui.galleryCopyPositiveButton)

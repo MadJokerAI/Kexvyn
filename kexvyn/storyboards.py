@@ -1,8 +1,8 @@
 """Storyboards: how they are kept, read and written. The page is storyboards_page.py.
 
-A storyboard plans a video: scenes in order, each with images to choose from and what should happen in it. It is kept as
-a note is (notes.py does the work): a numbered folder with a small file. Its images are copies in that folder, or the
-user's own files, "linked". Which of the two is chosen when it is made. The user's files are never changed or deleted.
+A storyboard plans a video: scenes in order, each with images to choose from, what should happen in it, and the finished clip
+once there is one. It is kept as a note is (notes.py does the work): a numbered folder with a small file. Its images and clips
+are copies in that folder, or the user's own files, "linked". Which of the two is chosen when it is made. The user's files are never changed or deleted.
 
     Kexvyn Storyboards/
         categories.json          the names of the categories and subcategories, so an empty one is remembered too
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import notes
-from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Filed, free_path, read_place
+from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Filed, free_path, is_video, read_place
 
 STORYBOARDS_FOLDER = "Storyboards"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Storyboards"  # the one suggested the first time, in Documents
@@ -32,7 +32,7 @@ STATUSES = {PLANNED: "Planned", GENERATED: "Generated", DONE: "Done"}
 
 @dataclass
 class Picture:
-    """One of a scene's images."""
+    """One of a scene's images, or its clip."""
     file: str  # the copy's name in the storyboard's folder, or the whole path of a linked file
     thumb: str  # the name of its small picture in .thumbs
 
@@ -46,10 +46,19 @@ class Scene:
     pictures: list = field(default_factory=list)
     chosen: int = 0  # which of the pictures is the one to use
     status: str = PLANNED  # one of STATUSES
+    clip: Picture | None = None  # the finished clip
 
     def picture(self):
         """The chosen picture, or None when it has none."""
         return self.pictures[self.chosen] if self.pictures else None
+
+    def face(self):
+        """What its card shows: the chosen picture, or its clip when it has no pictures. None without either."""
+        return self.picture() or self.clip
+
+    def media(self):
+        """All its pictures, and its clip."""
+        return [*self.pictures, self.clip] if self.clip else list(self.pictures)
 
     def take(self, index):
         """Take one of its pictures out: (the picture, whether it was the one to use)."""
@@ -68,20 +77,26 @@ class Scene:
             self.chosen += 1
 
     def data(self):
+        written = lambda picture: {"file": picture.file, "thumb": picture.thumb}  # noqa: E731
         return {"description": self.description, "prompt": self.prompt, "notes": self.notes, "seconds": self.seconds,
-                "pictures": [{"file": picture.file, "thumb": picture.thumb} for picture in self.pictures],
-                "chosen": self.chosen, "status": self.status}
+                "pictures": [written(picture) for picture in self.pictures], "chosen": self.chosen, "status": self.status,
+                "clip": written(self.clip) if self.clip else None}
+
+
+def read_pictures(found):
+    """The pictures in this part of the file. What isn't one is skipped."""
+    return [Picture(entry["file"], str(entry.get("thumb") or "")) for entry in (found if isinstance(found, list) else [])
+            if isinstance(entry, dict) and isinstance(entry.get("file"), str) and entry["file"]]
 
 
 def read_scene(data):
     """The scene written in the file. Anything missing or unusable gets its usual value."""
-    seconds, chosen, found, status = (data.get(name) for name in ("seconds", "chosen", "pictures", "status"))
-    pictures = [Picture(entry["file"], str(entry.get("thumb") or "")) for entry in (found if isinstance(found, list) else [])
-                if isinstance(entry, dict) and isinstance(entry.get("file"), str) and entry["file"]]
+    seconds, chosen, status = (data.get(name) for name in ("seconds", "chosen", "status"))
+    pictures, clips = read_pictures(data.get("pictures")), read_pictures([data.get("clip")])
     return Scene(*(str(data.get(name) or "") for name in ("description", "prompt", "notes")),
                  float(seconds) if type(seconds) in (int, float) and 0 < seconds < 86400 else SECONDS,
                  pictures, chosen if type(chosen) is int and 0 <= chosen < len(pictures) else 0,
-                 status if isinstance(status, str) and status in STATUSES else PLANNED)
+                 status if isinstance(status, str) and status in STATUSES else PLANNED, clips[0] if clips else None)
 
 
 @dataclass
@@ -126,14 +141,15 @@ class Storyboard(notes.Note, Filed):
         return small if picture.thumb and small.is_file() else self.file(picture)
 
     def cover(self):
-        """The small picture for its card: of the first scene that has an image. None when there isn't one."""
-        picture = next((scene.picture() for scene in self.scenes if scene.pictures), None)
+        """The small picture for its card: of the first scene that has an image, or else a clip. None when there isn't one."""
+        picture = next((scene.picture() for scene in self.scenes if scene.pictures),
+                       next((scene.clip for scene in self.scenes if scene.clip), None))
         return self.small(picture) if picture else None
 
     def size(self):
-        """How many bytes its images have, each counted once."""
+        """How many bytes its images and clips have, each counted once."""
         total = 0
-        for path in {self.file(picture) for scene in self.scenes for picture in scene.pictures}:
+        for path in {self.file(picture) for scene in self.scenes for picture in scene.media()}:
             try:
                 total += path.stat().st_size
             except OSError:
@@ -144,13 +160,17 @@ class Storyboard(notes.Note, Filed):
         """True when every word is in its name, notes, categories or scenes (case doesn't matter)."""
         parts = [self.name(), self.text, *self.place]
         for scene in self.scenes:
-            parts += [scene.description, scene.prompt, scene.notes, *(Path(picture.file).name for picture in scene.pictures)]
+            parts += [scene.description, scene.prompt, scene.notes, *(Path(picture.file).name for picture in scene.media())]
         found = " ".join(parts).lower()
         return all(word in found for word in words.lower().split())
 
     def add_picture(self, scene, source, copies=None):
-        """Add an image to this scene, as a copy or linked. save() is still to be called. copies: when not the storyboard's
-        usual way."""
+        """Add an image to this scene. See bring_in()."""
+        scene.pictures.append(self.bring_in(source, copies))
+
+    def bring_in(self, source, copies=None):
+        """A new Picture of this image or clip, as a copy or linked, for a scene. save() is still to be called. copies: when
+        not the storyboard's usual way."""
         copies = self.copies if copies is None else copies
         source = Path(source).resolve()
         thumbs = self.folder / notes.THUMBS
@@ -161,8 +181,8 @@ class Storyboard(notes.Note, Filed):
             self.files.append(copy.name)
         small = free_path(thumbs, f"{copy.name if copies else source.name}.jpg")
         notes.make_thumb(source, small)
-        scene.pictures.append(Picture(copy.name if copies else str(source), small.name))
         self.changed = time.time()
+        return Picture(copy.name if copies else str(source), small.name)
 
     def add_saved(self, scene, name):
         """Add an image that was saved in the storyboard's folder already: an edited copy from the viewer."""
@@ -172,24 +192,28 @@ class Storyboard(notes.Note, Filed):
 
     def copy_picture(self, scene, source, picture):
         """Copy an image of another storyboard (source), or of this one, to this scene. Raises OSError when it is gone."""
+        scene.pictures.append(self.copied(source, picture))
+
+    def copied(self, source, picture):
+        """A new Picture for an image or clip of another storyboard (source), or of this one."""
         path = source.file(picture)
         if picture.file in source.files:  # the other one's own copy goes when it is deleted there: always copied
-            self.add_picture(scene, path, copies=True)
-        elif path.is_file() or self.copies:
-            self.add_picture(scene, path)
-        else:  # linked, and gone for now: still linked here too, with its small picture
-            thumbs = self.folder / notes.THUMBS
-            thumbs.mkdir(exist_ok=True)
-            small = free_path(thumbs, f"{path.name}.jpg")
-            old = source.folder / notes.THUMBS / picture.thumb
-            if picture.thumb and old.is_file():
-                shutil.copy2(old, small)
-            scene.pictures.append(Picture(picture.file, small.name))
-            self.changed = time.time()
+            return self.bring_in(path, copies=True)
+        if path.is_file() or self.copies:
+            return self.bring_in(path)
+        # linked, and gone for now: still linked here too, with its small picture
+        thumbs = self.folder / notes.THUMBS
+        thumbs.mkdir(exist_ok=True)
+        small = free_path(thumbs, f"{path.name}.jpg")
+        old = source.folder / notes.THUMBS / picture.thumb
+        if picture.thumb and old.is_file():
+            shutil.copy2(old, small)
+        self.changed = time.time()
+        return Picture(picture.file, small.name)
 
     def copy_scene(self, source, scene, row, only=None):
         """Put a copy of another storyboard's scene (or of one of its own) at this place in the order. only: a new, empty
-        scene with just this image. Gives back the new scene, and the names of images that could not be copied."""
+        scene with just this image. Gives back the new scene, and the names of images and clips that could not be copied."""
         new, failed = Scene(), []
         if only is None:
             new = Scene(scene.description, scene.prompt, scene.notes, scene.seconds, status=scene.status)
@@ -200,20 +224,25 @@ class Storyboard(notes.Note, Filed):
                     new.chosen = len(new.pictures) - 1
             except OSError:
                 failed.append(source.file(picture).name)
+        if only is None and scene.clip:
+            try:
+                new.clip = self.copied(source, scene.clip)
+            except OSError:
+                failed.append(source.file(scene.clip).name)
         self.scenes.insert(row, new)
         self.changed = time.time()
         return new, failed
 
     def missing(self):
         """The linked files that are no longer where they were, each once."""
-        files = dict.fromkeys(picture.file for scene in self.scenes for picture in scene.pictures
+        files = dict.fromkeys(picture.file for scene in self.scenes for picture in scene.media()
                               if picture.file not in self.files)
         return [file for file in files if not Path(file).is_file()]
 
     def relink(self, found):
         """Point to where linked files are now. found: {where it was: where it is}, from projects.find_moved."""
         for scene in self.scenes:
-            for picture in scene.pictures:
+            for picture in scene.media():
                 if picture.file in found:
                     picture.file = str(Path(found[picture.file]))
         self.changed = time.time()
@@ -230,7 +259,7 @@ class Storyboard(notes.Note, Filed):
     def unlist(self, pictures):
         """These were taken out: the names of the storyboard's own copies that nothing in it uses any more, off its list.
         They are still in the folder: storyboard_window.py moves them to the Recycle Bin. Linked files are never among them."""
-        used = {picture.file for scene in self.scenes for picture in scene.pictures}
+        used = {picture.file for scene in self.scenes for picture in scene.media()}
         own = [name for name in self.files if name in {picture.file for picture in pictures} - used]
         self.files = [name for name in self.files if name not in own]
         self.changed = time.time()
@@ -239,7 +268,7 @@ class Storyboard(notes.Note, Filed):
     def remove_scene(self, row):
         """Take a scene out. Gives back the scene, and the names of the storyboard's own copies that only it used."""
         scene = self.scenes.pop(row)
-        return scene, self.unlist(scene.pictures)
+        return scene, self.unlist(scene.media())
 
 
 def place_for(chosen):
@@ -263,12 +292,14 @@ def load_all(root):
 
 
 def find_lost(board):
-    """Its file was gone or damaged: copies in its folder that no scene has get a scene of their own, so none is lost."""
-    used = {picture.file for scene in board.scenes for picture in scene.pictures}
-    lost = [name for name in board.files if name not in used]
-    if lost:
-        board.scenes.append(Scene("Recovered images", pictures=[
-            Picture(name, f"{name}.jpg" if board.thumb(name).is_file() else "") for name in lost]))
+    """Its file was gone or damaged: copies in its folder that no scene has get a scene of their own, so none is lost. Images
+    together in one, and each clip in its own."""
+    used = {picture.file for scene in board.scenes for picture in scene.media()}
+    lost = [Picture(name, f"{name}.jpg" if board.thumb(name).is_file() else "") for name in board.files if name not in used]
+    pictures = [picture for picture in lost if not is_video(picture.file)]
+    if pictures:
+        board.scenes.append(Scene("Recovered images", pictures=pictures))
+    board.scenes += [Scene("Recovered clip", status=GENERATED, clip=picture) for picture in lost if is_video(picture.file)]
 
 
 def duplicate(board, root, name):
@@ -282,7 +313,7 @@ def duplicate(board, root, name):
                 shutil.copy2(board.path(file), new.path(file))
                 new.files.append(file)
         (new.folder / notes.THUMBS).mkdir(exist_ok=True)
-        for small in {picture.thumb for scene in board.scenes for picture in scene.pictures if picture.thumb}:
+        for small in {picture.thumb for scene in board.scenes for picture in scene.media() if picture.thumb}:
             if (board.folder / notes.THUMBS / small).is_file():
                 shutil.copy2(board.folder / notes.THUMBS / small, new.folder / notes.THUMBS / small)
         new.save()

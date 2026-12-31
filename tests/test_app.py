@@ -5814,9 +5814,9 @@ class AppTest(unittest.TestCase):
 
         # a scene
         self.assertEqual(menu_of(own, scenes, 0), [
-            "Copy prompt", "Copy image", "Status", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
+            "Copy prompt", "Copy image", "Clip", "Status", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
             "Copy to storyboard", "Move to storyboard", "-", "Delete scene"])
-        self.assertEqual(menu_of(own, scenes, 2)[:4], ["Status", "-", "Add scene before", "Add scene after"])
+        self.assertEqual(menu_of(own, scenes, 2)[:4], ["Clip", "Status", "-", "Add scene before"])
         self.assertEqual(scenes.currentRow(), 2)
         menu_of(own, scenes, 2, "Move to the start")
         self.assertEqual(words(board), ["End", "Waves", "Fox"])
@@ -6029,6 +6029,88 @@ class AppTest(unittest.TestCase):
             page.ui.projectsList.setFocus()
             QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Return)  # on its card it does
             self.assertTrue(opened.called)
+
+    def test_storyboard_finished_clips(self):
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        for name, copies in (("Linked", False), ("Own", True)):
+            board = storyboards.new_storyboard(root, name, copies)
+            board.scenes = [storyboards.Scene("One"), storyboards.Scene("Two")]
+            board.save()
+        page.reload()
+        one, two = self.clip("one.mp4"), self.clip("two.mp4", seconds=3)
+        board = next(board for board in page.boards if board.name() == "Own")
+        page.ui.storyboardsList.setCurrentItem(page.card_of(board))
+        self.click(page.ui.storyboardOpenButton)
+        (window,) = page.windows.values()
+        own, button = window.ui, window.ui.sceneClipButton
+        self.assertEqual(button.text(), "+ Clip")
+        # chosen with the button: a copy, and the scene is generated
+        with patch.object(storyboard_window.QFileDialog, "getOpenFileName", lambda *a: (str(one), "")):
+            self.click(button)
+        scene = board.scenes[0]
+        self.assertEqual((scene.clip.file, scene.status, board.files), ("one.mp4", "generated", ["one.mp4"]))
+        self.assertTrue(board.path("one.mp4").is_file() and board.small(scene.clip).suffix == ".jpg")
+        self.assertEqual((button.text(), own.sceneStatusCombo.currentText()), ("Clip", "Generated"))
+        self.assertTrue(own.scenesList.item(0).text().endswith("Clip · Generated"))
+        self.assertFalse(window.picture.isNull() or own.copySceneImageButton.isEnabled())  # a frame of it is shown
+        # another one dropped on the window takes its place, and Undo puts the first one back
+        window.set_status("done")
+        window.add_images([str(two)])
+        self.assertEqual((scene.clip.file, scene.status, board.files), ("two.mp4", "done", ["two.mp4"]))
+        self.assertFalse(board.path("one.mp4").exists())
+        window.undo()
+        self.assertEqual((scene.clip.file, board.files), ("one.mp4", ["one.mp4"]))
+        self.assertTrue(board.path("one.mp4").is_file())
+        self.assertFalse(board.path("two.mp4").exists())
+        # its menu: the button opens it, and it is in the scene's menu
+        rows = []
+
+        def answer(_window, menu):
+            rows.extend(action.text() for action in menu.actions() if action.text())
+            next(action for action in menu.actions() if action.text() == "Remove from scene").trigger()
+        with patch.object(type(window), "show_menu", answer):
+            self.click(button)
+        self.assertEqual(rows, ["View", "Show in folder", "Choose another clip…", "Remove from scene"])
+        self.assertEqual((scene.clip, board.files, button.text()), (None, [], "+ Clip"))
+        window.undo()
+        self.assertEqual(scene.clip.file, "one.mp4")
+        # deleted with its scene, and back with it
+        window.delete_scene()
+        self.assertFalse(board.path("one.mp4").exists())
+        window.undo()
+        self.assertTrue(board.path("one.mp4").is_file())
+        # it can't be saved: nothing changes, and no copy is left behind
+        with patch.object(storyboards.Storyboard, "save", side_effect=OSError("full")):
+            window.set_clip(str(two))
+        self.assertIn("could not be saved", self.boxes.pop())
+        self.assertEqual((board.scenes[0].clip.file, board.files), ("one.mp4", ["one.mp4"]))
+        self.assertFalse(board.path("two.mp4").exists())
+        # what was typed just before is still saved when a clip can't be added
+        own.sceneNotesEdit.setPlainText("typed")
+        window.set_clip(str(self.dir / "gone.mp4"))
+        self.assertIn("could not be added", self.boxes.pop())
+        self.assertTrue(window.save_timer.isActive())
+        window.add_images([str(one), str(two)])
+        self.assertIn("A scene has one clip", self.boxes.pop())
+        own.close()
+        # from the menus of the Gallery and the Feed: a linked one, for new scenes and for a scene that has one
+        linked, said = next(board for board in page.boards if board.name() == "Linked"), []
+        page.add_files(linked, [str(one), str(two)], said.append, each=True)
+        self.assertEqual([(scene.clip.file if scene.clip else None, scene.seconds) for scene in linked.scenes][2:],
+                         [(str(one.resolve()), 2.0), (str(two.resolve()), 3.0)])
+        self.assertEqual((said.pop(), linked.files), ("Added 2 clips to “Linked”", []))
+        for reply, file in ((storyboards_page.QMessageBox.StandardButton.No, one),
+                            (storyboards_page.QMessageBox.StandardButton.Yes, two)):
+            with patch.object(storyboards_page.QMessageBox, "question", lambda *a, reply=reply: reply):
+                page.add_files(linked, [str(two)], said.append, linked.scenes[2])
+            self.assertEqual(linked.scenes[2].clip.file, str(file.resolve()))
+        self.assertTrue(one.is_file() and two.is_file())  # the user's own are never touched
+        menu = QMenu()
+        page.fill_add_menu(menu, [str(one), str(two)], said.append)
+        inside = next(action.menu() for action in menu.actions() if action.text() == "Linked")
+        self.assertEqual([action.text() for action in inside.actions() if action.text()], ["2 new scenes"])
 
     def test_storyboard_scene_status(self):
         page, root = self.window.storyboards, self.dir / "boards"
