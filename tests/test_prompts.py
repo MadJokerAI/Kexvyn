@@ -12,12 +12,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QDragLeaveEvent, QDropEvent, QImage
+from PySide6.QtGui import QColor, QDragLeaveEvent, QDropEvent, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator, QWidget
 
 import quiet  # noqa: E402,F401  no sound, and the tests wait as the app does
-from kexvyn import add_window, category_list, gallery, notes, prompts, prompts_page, widgets
+from kexvyn import drag_label, add_window, category_list, gallery, notes, prompts, prompts_page, widgets
 
 APP = QApplication.instance() or QApplication([])
 
@@ -874,7 +874,17 @@ class PromptsTest(unittest.TestCase):
 
     def test_drag_a_prompt_to_a_category(self):
         self.three()
-        self.assertTrue(self.ui.promptsList.dragEnabled())
+        cards, started = self.ui.promptsList, []
+        place = cards.visualItemRect(cards.item(0)).center()
+        with patch.object(drag_label.QDrag, "exec", lambda drag, *_: started.append(drag.mimeData().hasFormat(prompts_page.CARD_DRAG))):
+            QTest.mousePress(cards.viewport(), Qt.MouseButton.LeftButton, pos=place)
+            for far in (2, 60):
+                where = QPointF(place) + QPointF(far, 0)
+                QApplication.sendEvent(cards.viewport(), QMouseEvent(
+                    QEvent.Type.MouseMove, where, QPointF(cards.viewport().mapToGlobal(where)), Qt.MouseButton.NoButton,
+                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+            QTest.mouseRelease(cards.viewport(), Qt.MouseButton.LeftButton, pos=place)
+        self.assertEqual(started, [True])  # moving the mouse over a card drags it
         self.assertFalse(self.drag(0) or self.drag(1))  # All isn't a category, and it is in no category already
         self.assertTrue(self.drag(2, QEvent.Type.DragMove))  # only held over it: marked
         view = self.ui.promptCategoriesTree

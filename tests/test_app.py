@@ -54,7 +54,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import dividers, lossless, moving_logo, shapes, sound_line
+from kexvyn import dividers, drag_label, lossless, moving_logo, shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
@@ -5438,6 +5438,79 @@ class AppTest(unittest.TestCase):
         own_window.show_scene()
         self.assertFalse(own_window.ui.imageGoneLabel.isHidden())
         self.assertTrue(own_window.ui.findImagesButton.isHidden())
+
+    def drag_card(self, view, number, during=lambda drag: None):
+        """Drag a card with the mouse. Gives the text of each label it showed; during: called while it is dragged."""
+        texts, area, left, none = [], view.viewport(), Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        draw = drag_label.draw_label
+
+        def drawn(text, view):
+            texts.append(text)
+            return draw(text, view)
+        start = QPointF(view.visualItemRect(view.item(number)).center())
+        steps = [(QEvent.Type.MouseButtonPress, 0, left, left), *[(QEvent.Type.MouseMove, far, none, left) for far in (2, 40, 60)],
+                 (QEvent.Type.MouseButtonRelease, 60, left, none)]
+        with patch.object(drag_label, "draw_label", drawn), patch.object(drag_label.QDrag, "exec", lambda drag, *_: during(drag)):
+            for kind, far, button, buttons in steps:
+                where = start + QPointF(far, 0)
+                QApplication.sendEvent(area, QMouseEvent(kind, where, QPointF(area.mapToGlobal(where)), button, buttons,
+                                                         Qt.KeyboardModifier.NoModifier))
+        return texts
+
+    def test_a_dragged_card_shows_its_name(self):
+        window, board_root = self.window, self.dir / "boards"
+        page = window.storyboards
+        page.set_root(board_root)
+        for name in ("Beach", "City"):
+            storyboards.new_storyboard(board_root, name, True)
+        with patch.object(kexvyn_app.QInputDialog, "getText", lambda *a, **k: ("Films", True)):
+            page.new_category()
+        self.click(self.ui.storyboardsPageButton)
+        page.view = None
+        page.reload()
+        view, tree = page.ui.storyboardsList, page.tree
+        number = next(i for i in range(view.count()) if view.item(i).text().startswith("Beach"))
+        seen = []
+
+        def onto_category(drag):
+            """What Windows does when it is let go on the category Films."""
+            picture = drag.pixmap().toImage()
+            seen.append((picture.pixelColor(2, 2).alpha(), picture.pixelColor(picture.width() // 2, picture.height() - 8).alpha(),
+                         drag.pixmap().deviceIndependentSize().height() < 60, drag.hotSpot()))
+            row = next(row for row in (tree.topLevelItem(i) for i in range(tree.topLevelItemCount())) if row.text(0).startswith("Films"))
+            args = Qt.DropAction.CopyAction, drag.mimeData(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+            place = tree.visualItemRect(row).center()
+            QApplication.sendEvent(tree.viewport(), QDragEnterEvent(place, *args))
+            QApplication.sendEvent(tree.viewport(), QDropEvent(QPointF(place), *args))
+        self.assertEqual(self.drag_card(view, number, onto_category), ["Beach"])
+        self.assertEqual(seen, [(0, 255, True, QPoint(0, 0))])  # empty at the pointer, and not taller than a label
+        QTest.qWait(50)
+        self.assertEqual({board.name(): board.place[0] for board in storyboards.load_all(board_root)}, {"Beach": "Films", "City": ""})
+        # pressed beside the cards, or let go without moving: no drag
+        with patch.object(drag_label.QDrag, "exec", lambda *_: self.fail("a drag")):
+            QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.visualItemRect(view.item(0)).center())
+        # a long name is cut, and a file keeps its ending
+        wide = drag_label.draw_label("x" * 500 + ".png", view).deviceIndependentSize().width()
+        self.assertLessEqual(wide, drag_label.WIDEST + drag_label.ASIDE.x() + 20)
+
+        # a project, whose name isn't kept in the same way
+        row = {"file": str(self.logo), "piece": 0, "start": None, "end": None, "ticked": True}
+        projects.save(str(self.dir / "projects"), "Film å", {"rows": [row], "cuts": [], "fills": [], "logo": "", "music": "",
+                                                             "settings": {}}, False)
+        window.projects.set_root(self.dir / "projects")
+        self.click(self.ui.projectsPageButton)
+        window.projects_page.reload()
+        self.assertEqual(self.drag_card(window.projects_page.ui.projectsList, 0), ["Film å"])
+
+        # the Gallery: the file's name, or the title when it has one
+        self.open_gallery()
+        self.gallery_add(self.picture("fox.png"))
+        gallery = window.gallery
+        self.assertEqual(self.drag_card(self.ui.galleryList, 0), ["fox.png"])
+        gallery.gallery.set_text(gallery.current()["id"], "A red fox", "")
+        gallery.refresh()
+        self.gallery_idle()
+        self.assertEqual(self.drag_card(self.ui.galleryList, 0), ["A red fox"])
 
     def test_storyboard_menus(self):
         window, page = self.window, self.window.storyboards

@@ -81,7 +81,6 @@ class ProjectsPage(CategoryList, QObject):
         self.row.redraw.connect(self.draw_cards)
         self.row.changed.connect(lambda: bar.window.save_timer.start())
         cards.setWordWrap(False)
-        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
         self.set_up_categories(ui.projectCategoriesTree, ui.newProjectCategoryButton, ui.newProjectSubcategoryButton,
                                ui.renameProjectCategoryButton, ui.deleteProjectCategoryButton)
         self.shown_root = ""  # the folder the categories shown belong to

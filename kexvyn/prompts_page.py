@@ -76,7 +76,6 @@ class PromptsPage(CategoryList, QObject):
         self.row.ordered.connect(lambda: self.fill(always=True))
         self.row.redraw.connect(self.draw_cards)
         self.row.changed.connect(self.changed)
-        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
         files.setWrapping(False)  # one row that scrolls sideways
         files.setTextElideMode(Qt.TextElideMode.ElideMiddle)
 

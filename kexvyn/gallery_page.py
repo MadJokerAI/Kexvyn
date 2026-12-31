@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDi
 
 from . import civitai, comfy, dividers, highlight, icons, menus, overlay, shapes, theme
 from .find import FindBar, TextFinder
+from .drag_label import put_label
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, in_place, place_of, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
 from .video import VIDEO_EXTS
@@ -890,7 +891,7 @@ class GalleryPage(QObject):
         data.setData(GALLERY_DRAG, QByteArray(b"1"))
         drag = QDrag(self.ui.galleryList)
         drag.setMimeData(data)
-        drag.setPixmap(row.icon().pixmap(96, 96))
+        put_label(drag, str(item.get("title") or "").strip() or Path(path).name, self.ui.galleryList)
         self.dragged = item
         try:
             drag.exec(Qt.DropAction.CopyAction)

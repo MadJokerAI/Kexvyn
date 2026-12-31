@@ -74,7 +74,6 @@ class StoryboardsPage(CategoryList, QObject):
         cards.setResizeMode(QListView.ResizeMode.Adjust)
         cards.setMovement(QListView.Movement.Static)
         cards.setWordWrap(False)
-        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
         # Sort, the sizes and the spacing. + Storyboard is in the same row
         self.row = CardRow(ui, "storyboards", cards, ui.storyboardsCard, SIZES, 16 / 9, (ui.newStoryboardButton,))
         self.row.ordered.connect(self.fill)

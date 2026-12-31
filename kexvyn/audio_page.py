@@ -123,7 +123,6 @@ class AudioPage(CategoryList, QObject):
         cards.setIconSize(PICTURE)
         cards.setSpacing(8)
         cards.setWordWrap(False)
-        cards.setDragDropMode(QListView.DragDropMode.DragOnly)  # onto a category; eventFilter() takes it from there
         self.set_up_categories(ui.audioCategoriesTree, ui.newAudioCategoryButton, ui.newAudioSubcategoryButton,
                                ui.renameAudioCategoryButton, ui.deleteAudioCategoryButton)
         ui.audioSearchEdit.textChanged.connect(self.search)

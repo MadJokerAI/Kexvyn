@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox, QTreeWidgetItem
 
 from . import dividers, menus, notes
 from .gallery import NO_CATEGORY, free_path, same
+from .drag_label import CardDrag
 from .widgets import TreeHold, over
 
 CATEGORIES_FILE = "categories.json"
@@ -162,6 +163,7 @@ class CategoryList:
         self.view_before = None  # the one to go back to when the search ends
         self.tree = tree
         self.set_up_dividers()
+        self.card_drag = CardDrag(getattr(self.ui, self.CARDS), self.dragged_name)  # a card onto a category
         self.category_buttons = new_button, sub_button, rename_button, delete_button
         self.tree_hold = TreeHold(tree, lambda row: self.mark_category(row if self.takes_card(row) else None))
         tree.viewport().setAcceptDrops(True)
@@ -372,6 +374,12 @@ class CategoryList:
         item, place = self.shown_item(), self.place_of(row) if row else None
         return (item is not None and place is not None and not self.categories_locked()
                 and not all(same(own, other) for own, other in zip(item.place, place)))
+
+    def dragged_name(self):
+        """What the label at the mouse says while the selected card is dragged."""
+        item = self.shown_item()
+        name = getattr(item, "name", "")
+        return name() if callable(name) else name  # a project has its name as a text
 
     def card_over_tree(self, event):
         """A card dragged over the categories: the one under the mouse is marked, and takes it when it is let go."""

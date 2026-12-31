@@ -33,6 +33,7 @@ from . import civitai, comfy, icons, menus, overlay, shapes, theme, video, win_t
 from .add_window import ItemWindow
 from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
+from .drag_label import put_label
 from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_video, kept_in, trash_file, untrash_file
 from .gallery_page import Task, draw_frame, frame_edge, same_folder, show_in_folder
 from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, FOLLOW_EACH, FOLLOW_STAY, HEARD_ALL, HEARD_FRONT, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
@@ -587,7 +588,7 @@ class FeedPage(QObject):
         data.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
         drag = QDrag(self.ui.feedList)
         drag.setMimeData(data)
-        drag.setPixmap(row.icon().pixmap(96, 96))
+        put_label(drag, Path(paths[0]).name if len(paths) == 1 else f"{len(paths)} files", self.ui.feedList)
         drag.exec(Qt.DropAction.CopyAction)
 
     # ----- remembered between runs
