@@ -146,6 +146,10 @@ class Storyboard(notes.Note, Filed):
                        next((scene.clip for scene in self.scenes if scene.clip), None))
         return self.small(picture) if picture else None
 
+    def clips(self):
+        """The finished clips in the order of the scenes, those that are there now."""
+        return [str(self.file(scene.clip)) for scene in self.scenes if scene.clip and self.file(scene.clip).is_file()]
+
     def size(self):
         """How many bytes its images and clips have, each counted once."""
         total = 0

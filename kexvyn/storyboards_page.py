@@ -59,6 +59,8 @@ class StoryboardsPage(CategoryList, QObject):
         self.deleted = []  # for Undo, until Kexvyn is closed: (where it is in the Recycle Bin, its folder, its name)
         self.windows = {}  # the open storyboard windows: folder as text -> its window (storyboard_window.py)
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.let_go = lambda _path: True  # takes files off the other pages' lists before they are removed. Set by app.py
+        self.send_to_merge = None  # puts clips on the Merge / Edit list: app.py's clips_to_merge()
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before files are removed
         self.gallery_place = lambda path: None  # a file -> (gallery folder, item) when it is in the Gallery. Set by app.py
         self.show_in_gallery = lambda root, item: None  # set by app.py
@@ -336,6 +338,10 @@ class StoryboardsPage(CategoryList, QObject):
             return None
         if own and not self.close_viewer():  # it has unsaved changes, and Cancel was picked
             return None
+        for name in own:  # it may be on the Merge / Edit list, and open in the player there
+            if not self.let_go(board.path(name)):
+                QMessageBox.information(window, title, "Wait until saving has finished, and try again.")
+                return None
         if not self.write(board, window):  # not saved, so nothing is deleted
             return None
         places, failed = {}, []
@@ -352,6 +358,19 @@ class StoryboardsPage(CategoryList, QObject):
             QMessageBox.warning(window, title, "It is taken out, but these copies are still in the storyboard's folder:\n\n"
                                 + "\n".join(failed))
         return places, bin_there or not own
+
+    def send_clips(self, board, window=None):
+        """The finished clips of all scenes, in order, to the Merge / Edit list."""
+        clips = board.clips()
+        if not clips:
+            QMessageBox.information(window or over(self.ui), "Storyboard",
+                                    "The clips were moved or deleted. Use Find moved files in the storyboard's window.")
+            return
+        without = sum(scene.clip is None for scene in board.scenes)
+        gone = len(board.scenes) - without - len(clips)
+        notes = ([f"{without} scene{' has' if without == 1 else 's have'} no clip yet"] if without else []) + (
+            [f"{gone} clip{' was' if gone == 1 else 's were'} moved or deleted"] if gone else [])
+        self.send_to_merge(board.name(), clips, ". ".join(notes))
 
     def set_clip(self, board, scene, path, window=None):
         """Make this the scene's finished clip, or take its clip out (path None). A planned scene is generated then. The clip
@@ -535,6 +554,9 @@ class StoryboardsPage(CategoryList, QObject):
         ui.storyboardsList.setCurrentItem(card)
         menu = QMenu(ui)
         menu.addAction("Open", self.open)
+        board = self.current()
+        if any(scene.clip for scene in board.scenes):
+            menu.addAction("Send clips to Merge / Edit", lambda: self.send_clips(board))
         menu.addSeparator()
         menu.addAction("Rename\tF2", self.rename)
         menu.addAction("Duplicate", self.duplicate)
@@ -644,6 +666,9 @@ class StoryboardsPage(CategoryList, QObject):
             return
         if str(board.folder) in self.windows:
             self.windows[str(board.folder)].ui.close()  # it saves first
+        if not self.let_go(board.folder):  # its own clips may be on the Merge / Edit list
+            self.say("Wait until saving has finished, and try again")
+            return
         try:
             if bin_there:
                 self.deleted.append((trash_file(board.folder), str(board.folder), name))

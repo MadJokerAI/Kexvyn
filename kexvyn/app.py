@@ -341,6 +341,8 @@ class MainWindow(QObject):
         self.feed.fill_storyboard_menu = self.gallery.fill_storyboard_menu = self.storyboards.fill_add_menu
         self.storyboards.open_in_viewer = self.feed.open_kept
         self.storyboards.close_viewer = self.feed.close_kept_viewer
+        self.storyboards.let_go = self.projects.let_go
+        self.storyboards.send_to_merge = self.clips_to_merge
         self.storyboards.gallery_place = self.gallery_place
         self.storyboards.show_in_gallery = self.show_gallery_item
         ui.pages.addWidget(self.storyboards.ui)
@@ -2916,6 +2918,65 @@ class MainWindow(QObject):
                 item.setCheckState(Qt.CheckState.Checked)
                 self.ui.fileList.setCurrentItem(item)
         self.ui.preview.highlight()  # a logo or text still on from last time is easy to miss
+
+    def clips_to_merge(self, name, paths, note="", choice=None):
+        """A storyboard's finished clips, in order, on the Merge / Edit list. name: the storyboard's. note: said after it.
+        choice: "new" or "add", when it was answered before."""
+        ui = self.ui
+        if self.worker is not None or self.sample is not None:  # the list must not change while saving
+            QMessageBox.information(QApplication.activeWindow() or self.ui, "Merge / Edit", "Wait until saving has finished, and try again.")
+            return
+        self.go_to_video_page()
+        ui.mergeIntoOneButton.click()
+        if not self.merging() or ui.pages.currentWidget() is not ui.videoPage:
+            return  # a viewer with unsaved changes stayed open
+        same = lambda path: os.path.normcase(os.path.abspath(path))  # noqa: E731
+        if ui.fileList.count():
+            choice = choice or self.clips_dialog(name)
+            if choice == "cancel":
+                return
+            if choice == "new":
+                if not self.projects.ask_unsaved(f"The clips of “{name}” replace those on the list.",
+                                                 lambda: self.clips_to_merge(name, paths, note, "new")):
+                    return
+                self.projects.forget()
+                self.clear_videos()
+        listed = {same(item.data(PATH_ROLE)) for item in self.items()}
+        there = [path for path in paths if same(path) in listed]
+        paths = [path for path in paths if same(path) not in listed]
+        self.piece_undo.clear()
+        used, first = set(), None
+        for path in paths:
+            key = path
+            if same(path) in used:  # two scenes with the same clip: it is there twice, as a copied piece is
+                self.piece_count += 1
+                key = f"{path}{PIECE}{self.piece_count}"
+            used.add(same(path))
+            item = self.new_row(path, key)
+            ui.fileList.addItem(item)
+            first = first or item
+        if first:
+            ui.fileList.setCurrentItem(first)
+            self.probe_clips()
+            self.load_frames()
+        said = [f"Added {len(paths)} clip{'' if len(paths) == 1 else 's'} from “{name[:40]}”"]
+        if there:
+            said.append(f"{len(there)} {'was' if len(there) == 1 else 'were'} on the list already")
+        ui.statusLabel.setText(". ".join(said + ([note] if note else [])))
+
+    def clips_dialog(self, name):
+        """There are clips on the list already: "new", "add" or "cancel". Tests answer it in its place."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Merge / Edit", "There are clips on the Merge / Edit list already.",
+                          parent=self.ui)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(f"Replace them with the clips of “{name}”, or add these after them?")
+        replace_them = box.addButton("Replace", QMessageBox.ButtonRole.DestructiveRole)
+        add = box.addButton("Add after them", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(add)
+        box.exec()
+        clicked = box.clickedButton()
+        return "new" if clicked is replace_them else "add" if clicked is add else "cancel"
 
     def add_videos(self):
         if self.mode == "image":

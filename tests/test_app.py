@@ -6113,6 +6113,66 @@ class AppTest(unittest.TestCase):
         inside = next(action.menu() for action in menu.actions() if action.text() == "Linked")
         self.assertEqual([action.text() for action in inside.actions() if action.text()], ["2 new scenes"])
 
+    def test_storyboard_clips_to_merge(self):
+        page, ui, root = self.window.storyboards, self.ui, self.dir / "boards"
+        page.set_root(root)
+        self.click(ui.storyboardsPageButton)
+        one, two, other = (self.clip(name, seconds=1) for name in ("one.mp4", "two.mp4", "other.mp4"))
+        board = storyboards.new_storyboard(root, "Film", False)
+        board.scenes = [storyboards.Scene(str(number)) for number in range(4)]
+        own = storyboards.new_storyboard(root, "Own", True)
+        own.scenes = [storyboards.Scene("a", clip=own.bring_in(one))]
+        for each in (board, own):
+            each.save()
+        page.reload()
+        board, own = (next(each for each in page.boards if each.name() == name) for name in ("Film", "Own"))
+        page.ui.storyboardsList.setCurrentItem(page.card_of(board))
+        self.click(page.ui.storyboardOpenButton)
+        (window,) = page.windows.values()
+        button = window.ui.sendClipsButton
+        self.assertFalse(button.isEnabled())  # no clips yet
+        for scene, clip in zip(board.scenes, (two, one, two)):
+            page.set_clip(board, scene, str(clip))
+        self.assertTrue(button.isEnabled())
+        names = lambda: [Path(item.data(kexvyn_app.PATH_ROLE)).name for item in self.window.items()]
+        # an empty list: in the order of the scenes, and a clip that two scenes have is there twice
+        self.click(button)
+        self.assertTrue(self.window.merging() and ui.pages.currentWidget() is ui.videoPage)
+        self.assertEqual(names(), ["two.mp4", "one.mp4", "two.mp4"])
+        self.assertEqual(len({self.window.key_of(item) for item in self.window.items()}), 3)
+        self.assertEqual(ui.statusLabel.text(), "Added 3 clips from “Film”. 1 scene has no clip yet")
+        # clips are there already: cancel, add those that are new, or replace them
+        self.window.clear_videos()
+        self.window.add_paths([str(other), str(one)])
+        for answer, wanted in (("cancel", ["other.mp4", "one.mp4"]), ("add", ["other.mp4", "one.mp4", "two.mp4", "two.mp4"]),
+                               ("new", ["two.mp4", "one.mp4", "two.mp4"])):
+            with patch.object(self.window, "clips_dialog", lambda _name, answer=answer: answer):
+                self.click(button)
+            self.assertEqual(names(), wanted, answer)
+        # an open project with changes: asked about first, and Cancel leaves the list alone
+        with patch.object(self.window, "clips_dialog", lambda _name: "new"), \
+                patch.object(self.window.projects, "ask_unsaved", lambda *a: False):
+            page.send_clips(own)
+        self.assertEqual(len(names()), 3)
+        # a storyboard's own copy leaves the list before it goes to the Recycle Bin
+        with patch.object(self.window, "clips_dialog", lambda _name: "new"):
+            page.send_clips(own)
+        self.assertEqual(Path(self.window.items()[0].data(kexvyn_app.PATH_ROLE)), own.path("one.mp4"))
+        page.set_clip(own, own.scenes[0], None)
+        self.assertEqual((names(), own.path("one.mp4").exists()), ([], False))
+        # while something is being saved, the list stays as it is, and so do the storyboard's files
+        page.set_clip(own, own.scenes[0], str(one))
+        with patch.object(self.window, "worker", object()):
+            page.send_clips(own)
+            self.assertIn("Wait until saving", self.boxes.pop())
+            self.assertFalse(page.set_clip(own, own.scenes[0], None))
+            self.assertIn("Wait until saving", self.boxes.pop())
+        self.assertTrue(own.scenes[0].clip and own.path("one.mp4").is_file())
+        # the files are gone
+        two.unlink(), one.unlink()
+        page.send_clips(board)
+        self.assertIn("moved or deleted", self.boxes.pop())
+
     def test_storyboard_scene_status(self):
         page, root = self.window.storyboards, self.dir / "boards"
         page.set_root(root)

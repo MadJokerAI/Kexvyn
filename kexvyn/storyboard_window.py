@@ -184,6 +184,7 @@ class BoardWindow(QObject):
         ui.findImagesButton.clicked.connect(self.find_images)
         ui.deleteSceneButton.clicked.connect(lambda: self.delete_scene())
         ui.undoSceneButton.clicked.connect(self.undo)
+        ui.sendClipsButton.clicked.connect(self.send_clips)
         ui.playScenesButton.clicked.connect(self.play_or_pause)
         ui.previousSceneButton.clicked.connect(lambda: self.step(-1))
         ui.nextSceneButton.clicked.connect(lambda: self.step(1))
@@ -277,6 +278,11 @@ class BoardWindow(QObject):
         number, done = len(self.board.scenes), sum(scene.status == DONE for scene in self.board.scenes)
         self.ui.boardTotalLabel.setText(f"{number} scene{'' if number == 1 else 's'} · {length_text(self.board.seconds())}"
                                         f"{f' · {done} done' if done else ''}")
+        self.ui.sendClipsButton.setEnabled(any(scene.clip for scene in self.board.scenes))
+
+    def send_clips(self):
+        self.pause()
+        self.page.send_clips(self.board, self.ui)
 
     def add_scene(self):
         self.insert_scene(len(self.board.scenes))
@@ -376,9 +382,10 @@ class BoardWindow(QObject):
             self.throw_away(board, own)
         return board.row_of(scene)
 
-    @staticmethod
-    def throw_away(board, own):
+    def throw_away(self, board, own):
         """Extra copies that nothing uses any more. One that can't be moved stays in its folder."""
+        for name in own:
+            self.page.let_go(board.path(name))
         for name in own:
             try:
                 trash_file(board.path(name)) if system_trash_usable(board.folder) else board.path(name).unlink()
