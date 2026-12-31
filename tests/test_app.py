@@ -157,6 +157,16 @@ class AppTest(unittest.TestCase):
         self.ui.close()
         self.open_window()
 
+    def delete_clip(self, path):
+        """A clip just shown is held by the player a moment longer. Kexvyn itself waits for that too, in trash_file()."""
+        def deleted():
+            try:
+                Path(path).unlink()
+            except PermissionError:
+                return False
+            return True
+        wait_for(deleted)
+
     def clip(self, name="clip.mp4", size="640x360", seconds=2, audio=True, extra=()):
         path = self.dir / name
         sound = ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-shortest"] if audio else []
@@ -6223,7 +6233,7 @@ class AppTest(unittest.TestCase):
             self.assertIn("Wait until saving", self.boxes.pop())
         self.assertTrue(own.scenes[0].clip and own.path("one.mp4").is_file())
         # the files are gone
-        two.unlink(), one.unlink()
+        self.delete_clip(two), self.delete_clip(one)
         page.send_clips(board)
         self.assertIn("moved or deleted", self.boxes.pop())
 
@@ -7129,7 +7139,7 @@ class AppTest(unittest.TestCase):
         self.assertNotEqual(first, second)
         # a missing clip is named, the rest opens, and the saved project keeps it
         window.let_go(b)
-        Path(b).unlink()
+        self.delete_clip(b)
         with self.unsaved("cancel"):
             bar.open(second)  # the list was changed: Cancel keeps it
             self.assertEqual(self.boxes, [])
@@ -7809,7 +7819,7 @@ class AppTest(unittest.TestCase):
         window.let_go(b)
         with self.unsaved("discard"):  # a clip less on the list is a change
             self.click(ui.clearButton)
-        Path(b).unlink()
+        self.delete_clip(b)
         self.click(ui.projectsPageButton)
         page.reload(folder)
         with patch.object(project_bar.ProjectBar, "moved_dialog", lambda *_: "cancel"):
