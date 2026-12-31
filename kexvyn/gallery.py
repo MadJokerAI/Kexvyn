@@ -395,9 +395,15 @@ class Gallery:
             (self.root / item_id / "info.json").write_text(json.dumps(info | changes, indent=2), encoding="utf-8")
 
     def set_text(self, item_id, title, comments):
-        """An item's title and comments, kept in the list (so its backup has them) and in info.json (so Rebuild finds
-        them). An empty one is left out. The clip or picture itself is not touched."""
-        texts = {"title": title, "comments": comments}
+        """An item's title and comments. The clip or picture itself is not touched."""
+        self._set_texts(item_id, {"title": title, "comments": comments})
+
+    def set_mark(self, item_id, mark):
+        """The colour an item is marked with, one of marks.MARKS, or "" for none."""
+        self._set_texts(item_id, {"mark": mark})
+
+    def _set_texts(self, item_id, texts):
+        """Kept in the list (so its backup has them) and in info.json (so Rebuild finds them). An empty one is left out."""
         with self._lock:
             data = self.load()
             item = next((item for item in data["items"] if item["id"] == item_id), None)
@@ -1024,7 +1030,7 @@ class Gallery:
         if info.get("made_from"):
             entry["merged"] = True
             entry["made_from"] = info["made_from"]
-        for name in ("title", "comments"):
+        for name in ("title", "comments", "mark"):
             if isinstance(info.get(name), str) and info[name].strip():
                 entry[name] = info[name]
         return entry

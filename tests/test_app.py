@@ -54,7 +54,7 @@ from kexvyn import app as kexvyn_app
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
-from kexvyn import dividers, drag_label, lossless, moving_logo, shapes, sound_line
+from kexvyn import dividers, drag_label, lossless, marks, moving_logo, shapes, sound_line
 from kexvyn.color import LUMA, Grade, apply
 from kexvyn.gallery import Gallery, place_of
 from kexvyn.add_window import ItemWindow
@@ -2670,7 +2670,8 @@ class AppTest(unittest.TestCase):
         while stack:
             node = stack.pop()
             stack += reversed([node.child(i) for i in range(node.childCount())])
-            found.append(node.text(0))
+            if not node.text(0).startswith("Marked ("):  # always there: tested in test_gallery_marks
+                found.append(node.text(0))
         return found[1:]
 
     def choose_category(self, text):
@@ -3922,6 +3923,97 @@ class AppTest(unittest.TestCase):
         self.gallery_idle()
         return rows
 
+    def test_gallery_marks(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")
+        self.gallery_add(self.picture("c.png"), self.clip("d.mp4"), category="Boats")
+        view, tree = ui.galleryList, ui.galleryTree
+        tops = lambda: [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())]  # noqa: E731
+        colours = lambda: [(top.child(i).toolTip(0), top.child(i).text(0)) for top in [tree.topLevelItem(0)]  # noqa: E731
+                           for i in range(top.childCount())]
+
+        def pick(row, colour=None):
+            top = tree.topLevelItem(row)
+            tree.setCurrentItem(next(top.child(i) for i in range(top.childCount()) if top.child(i).toolTip(0) == colour)
+                                if colour else top)
+            self.gallery_idle()
+
+        # always at the top, also with nothing in it, and it isn't a category to change
+        self.assertEqual((tops(), colours()), (["Marked (0)", "All (4)", "Boats (2)", "Cars (2)", "Uncategorized (0)"], []))
+        pick(0)
+        self.assertEqual((self.rows(), ui.galleryEmptyLabel.text()), ([], "Nothing is marked yet. Right-click an item and choose Mark."))
+        self.assertFalse(ui.newSubcategoryButton.isEnabled() or ui.renameCategoryButton.isEnabled() or ui.deleteCategoryButton.isEnabled())
+        self.assertTrue(ui.newCategoryButton.isEnabled())
+
+        # marked from the menu; the list on the left follows, in the order of the colours, and the category stays
+        pick(1)
+        ids = [item["id"] for item in (row.data(gallery_page.ROLE) for row in (view.item(i) for i in range(4)))]
+        rows = lambda *choose: self.gallery_menu(view, 0, *choose)  # noqa: E731
+        texts = [mark.capitalize() for mark in marks.MARKS]
+        self.assertEqual(len(texts), 10)
+        self.assertEqual(rows("Mark", "Green")[4:6], ["Move to category", "Mark"])
+        self.gallery_menu(view, 1, "Mark", "Red")
+        self.gallery_menu(view, 2, "Mark", "Green")
+        self.assertEqual((tops()[:2], colours()), (["Marked (3)", "All (4)"], [("Red", "(1)"), ("Green", "(2)")]))
+        self.assertEqual({item["id"]: item.get("mark") for item in Gallery(root).load()["items"]},
+                         dict(zip(ids, ("green", "red", "green", None))))
+        self.assertEqual(Gallery(root).info(ids[0])["mark"], "green")
+        self.assertEqual(len(self.rows()), 4)
+
+        # the dot is on the card
+        picture = page.picture(view.item(1).data(gallery_page.ROLE)).toImage()
+        red = QColor(marks.MARKS["red"]).rgb()
+        self.assertTrue(any(picture.pixel(x, y) == red for x in range(picture.width() // 2, picture.width())
+                            for y in range(picture.height() // 3)))
+        plain = page.picture(view.item(3).data(gallery_page.ROLE)).toImage()
+        self.assertFalse(any(plain.pixel(x, y) in {QColor(colour).rgb() for colour in marks.MARKS.values()}
+                             for x in range(plain.width() // 2, plain.width()) for y in range(plain.height() // 3)))
+
+        # Marked shows them all, a colour only its own; another colour takes the item out of it, and the next is selected
+        pick(0)
+        self.assertEqual(len(self.rows()), 3)
+        pick(0, "Green")
+        self.assertEqual(len(self.rows()), 2)
+        self.gallery_menu(view, 0, "Mark", "Blue")
+        self.assertEqual((len(self.rows()), page.current()["id"]), (1, ids[2]))
+        self.assertEqual(colours(), [("Red", "(1)"), ("Green", "(1)"), ("Blue", "(1)")])
+        self.gallery_menu(view, 0, "Mark", "No mark")  # the last green one: back to everything marked
+        self.assertEqual((page.view, len(self.rows()), colours()), ((gallery_page.MARKED, "", ""), 2, [("Red", "(1)"), ("Blue", "(1)")]))
+        self.assertNotIn("mark", Gallery(root).info(ids[2]))
+
+        # moving to a category, a new category and deleting work from there, and an undone delete has its mark
+        self.gallery_menu(view, 0, "Move to category", "Cars")
+        self.assertEqual((page.view[0], len(self.rows())), (gallery_page.MARKED, 2))
+        gone = page.current()["id"]
+        entry = page.gallery.remove(gone)
+        page.refresh()
+        self.assertEqual(tops()[0], "Marked (1)")
+        page.gallery.restore(entry)
+        page.refresh()
+        self.assertEqual(tops()[0], "Marked (2)")
+
+        # only what is shown is counted, but Marked stays; adding a file shows it in its category
+        ui.galleryVideosCheck.setChecked(True)
+        self.assertEqual(tops()[0], "Marked (0)")
+        ui.galleryVideosCheck.setChecked(False)
+        pick(0)
+        self.gallery_add(self.picture("e.png"), category="Boats")
+        self.assertEqual(page.view, ("Boats", "", ""))
+        # an item can't be dragged onto it
+        page.dragged = page.current()
+        self.assertIsNone(page.place_for_dragged(tree.topLevelItem(0)))
+        page.dragged = None
+
+        # a list made again from the folders has the marks, and one from a newer Kexvyn is left alone
+        (root / "gallery.json").unlink()
+        (root / "gallery.json.bak").unlink(missing_ok=True)
+        page.refresh()
+        self.assertEqual(sorted(item["mark"] for item in Gallery(root).load()["items"] if "mark" in item), ["blue", "red"])
+        page.gallery.set_mark(ids[3], "silver")
+        page.refresh()
+        self.assertEqual(tops()[0], "Marked (2)")
+        self.gallery_idle()
+
     def test_gallery_right_click_menus(self):
         ui, page, root = self.ui, self.window.gallery, self.open_gallery()
         self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")
@@ -3934,7 +4026,7 @@ class AppTest(unittest.TestCase):
         # an item: it is selected first
         rows = self.gallery_menu(view, 1)
         self.assertNotEqual(page.current()["id"], first)
-        self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Move to category", "Rename file…", "Add files to item…",
+        self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Move to category", "Mark", "Rename file…", "Add files to item…",
                                 "-", "Add to note…", "Add to storyboard", "Save as prompt", "-", "Metadata…", "Export…", "Share", "-",
                                 "Delete item"])
         # Move to category lists every place, and the one it is in is grey

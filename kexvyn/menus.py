@@ -39,7 +39,7 @@ def dress(menu):
 def add_icons(menu):
     off = theme.color(theme.OFF).name()
     for action in menu.actions():
-        if action.isSeparator() or not action.text():
+        if action.isSeparator() or not action.text() or action.property("own_icon"):
             continue
         name, colour = action.property("icon_name") or ICONS.get(action.text().split("\t")[0]), theme.TEXT
         if action.property("plain"):

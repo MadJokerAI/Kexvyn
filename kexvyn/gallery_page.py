@@ -19,6 +19,7 @@ from .find import FindBar, TextFinder
 from .drag_label import put_label
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, in_place, place_of, export_file, export_name,
                       grab_frame, is_image, is_video, same, seconds_of)
+from .marks import MARKS, dot_icon, draw_dot, mark_of
 from .video import VIDEO_EXTS
 from .viewer import Kept
 from .prompt_panel import EDGE, HEADER, SettingsSheet, show_borrowed
@@ -27,6 +28,7 @@ from .widgets import (FOLDER_ROLE, ClickOpens, FloatingMessage, FolderCombo, Pro
 
 ROLE = Qt.ItemDataRole.UserRole
 ALL = "", "", ""  # in the tree: every category, see GalleryPage.view
+MARKED = "\0marked"  # in place of a category there: every marked item, or with a colour after it only those. No category is called this
 KINDS = ("items", "images", "videos")  # the All files dropdown, for the find bar's count
 NO_POSITIVE = "No prompt found in this file"
 NO_NEGATIVE = "No negative prompt found in this file"
@@ -634,7 +636,7 @@ class GalleryPage(QObject):
     def place_for_dragged(self, row):
         """The place of this line in the tree, if the dragged item can move there. Otherwise None."""
         place = tuple(row.data(0, ROLE)) if row else ALL
-        fits = self.dragged and place != ALL and not self.everywhere and place != place_of(self.dragged)
+        fits = self.dragged and place != ALL and place[0] != MARKED and not self.everywhere and place != place_of(self.dragged)
         return place if fits else None
 
     def drag_on_tree(self, event):
@@ -671,10 +673,20 @@ class GalleryPage(QObject):
 
     def move_to(self, item, place):
         """Put an item in this place. The category shown stays, so several can be moved one after the other."""
+        self.change_and_go_on(lambda: self.gallery.refile(item["id"], place),
+                              f"Moved {item['id']} to {' › '.join(name[:30] for name in place if name)}")
+
+    def mark(self, item, mark):
+        """Mark an item with a colour, or with "" take its mark away."""
+        self.change_and_go_on(lambda: self.gallery_of(item).set_mark(item["id"], mark),
+                              f"Marked {item['id']} {mark}" if mark else f"{item['id']} is no longer marked")
+
+    def change_and_go_on(self, action, text):
+        """Change the selected item in a way that can take it out of the list."""
         rows = self.ui.galleryList
         number = dividers.number_of_current(rows)
-        if self.change(lambda: self.gallery.refile(item["id"], place)):
-            self.say(f"Moved {item['id']} to {' › '.join(name[:30] for name in place if name)}")
+        if self.change(action):
+            self.say(text)
         if self.current() is None and rows.count():  # it left this category: the next one is selected, to go on with
             dividers.select(rows, number)
 
@@ -820,6 +832,7 @@ class GalleryPage(QObject):
             if not self.everywhere:  # an item found in another gallery folder isn't moved from here, as with dragging
                 menus.fill_places(menu.addMenu("Move to category"), self.places(), place_of(item),
                                   lambda place: self.move_to(item, place), lambda: self.move_to_new(item))
+            self.fill_marks(menu.addMenu("Mark"), item)
             if is_video(gallery.shown(item)):  # for a picture it would only be the category again
                 add("Category and thumbnails…", ui.galleryFilingButton)
         elif not ui.galleryVersionsBox.isHidden():
@@ -856,6 +869,17 @@ class GalleryPage(QObject):
     def show_menu(self, menu):
         """Open a menu where the mouse is. The tests answer it in its place."""
         menus.open_menu(menu, QCursor.pos())
+
+    def fill_marks(self, menu, item):
+        """A row for each colour, with a tick in the one the item has."""
+        now = mark_of(item)
+        for mark in MARKS:
+            row = menu.addAction(dot_icon(mark, mark == now), mark.capitalize(), lambda mark=mark: self.mark(item, mark))
+            row.setIconVisibleInMenu(True)
+            row.setProperty("own_icon", True)
+        if now:
+            menu.addSeparator()
+            menu.addAction("No mark", lambda: self.mark(item, ""))
 
     def places(self):
         """Every category, each followed by what is inside it, in the order of the list on the left."""
@@ -1539,11 +1563,20 @@ class GalleryPage(QObject):
         nodes = {}
 
         def node(parent, name, view, count):
-            if filtered and not count and view[0]:
+            if filtered and not count and view[0] and view[0] != MARKED:
                 return None
             nodes[view] = QTreeWidgetItem(parent, [f"{name} ({count})"])
             nodes[view].setData(0, ROLE, view)
             return nodes[view]
+        marks = [mark for mark in map(mark_of, items) if mark]
+        top = node(tree, "Marked", (MARKED, "", ""), len(marks))  # always there, above everything
+        for mark in MARKS:
+            if mark in marks:  # only the colours in use
+                line = node(top, "", (MARKED, mark, ""), marks.count(mark))
+                line.setText(0, f"({marks.count(mark)})")
+                line.setIcon(0, dot_icon(mark))
+                line.setToolTip(0, mark.capitalize())
+        top.setExpanded((MARKED, "", "") not in closed)
         node(tree, "All", ALL, len(items))
         # numbers and signs first, then A to Z
         order = lambda name: (name[:1].isalpha(), name.casefold())  # noqa: E731
@@ -1560,10 +1593,20 @@ class GalleryPage(QObject):
                     line.setExpanded((category, sub, "") not in closed)
             if parent:
                 parent.setExpanded((category, "", "") not in closed)
-        if self.view not in nodes:
-            self.view = ALL
+        if self.view not in nodes:  # also a colour that was taken off its last item
+            self.view = (MARKED, "", "") if self.shows_marked() else ALL
         tree.setCurrentItem(nodes[self.view])
         self.filling = False
+
+    def shows_marked(self):
+        """True while Marked or one of its colours is selected in place of a category."""
+        return self.view[0] == MARKED
+
+    def in_view(self, item):
+        """Whether the item is in the category, or has the mark, that is selected."""
+        if self.shows_marked():
+            return bool(mark_of(item)) and self.view[1] in ("", mark_of(item))
+        return in_place(item, self.view)
 
     def in_order(self, items):
         """The items in the order picked in the sort dropdown."""
@@ -1608,7 +1651,7 @@ class GalleryPage(QObject):
         chosen = None
         blank = QPixmap(QSize(*(round(side * self.ui.gallerySizeSlider.value()) for side in (16 / 9, 1))))
         blank.fill(theme.color("#1d2027"))
-        shown = [item for item in self.data["items"] if self.wanted(item) and in_place(item, self.view)]
+        shown = [item for item in self.data["items"] if self.wanted(item) and self.in_view(item)]
         for name, group in self.dividers.groups(self.in_order(shown), self.view, place_of):
             dividers.add(view, name)
             for item in group:
@@ -1631,6 +1674,8 @@ class GalleryPage(QObject):
                                           if self.ui.galleryEditedCheck.isChecked() and self.gallery else
                                           "No merged clips here yet. Merge clips with Merge / Edit and choose "
                                           "Add to the Gallery." if self.ui.galleryMergedCheck.isChecked() and self.gallery else
+                                          "Nothing is marked yet. Right-click an item and choose Mark."
+                                          if self.shows_marked() and self.gallery else
                                           "Nothing saved here yet. Add a file, or drop one on this page." if self.gallery
                                           else "Choose a folder to keep your videos and pictures in."))
         self.ui.galleryEmptyLabel.setVisible(not self.waiting)
@@ -1674,13 +1719,24 @@ class GalleryPage(QObject):
             x += image.width() + gap
         draw_frame(painter, whole.width(), height, self.frame, ratio)  # one around a clip's three together
         painter.translate(edge, edge)  # the badges sit inside the frame
-        self.draw_badges(painter, item, width, inside, ratio)
+        taken = self.draw_mark(painter, item, width, inside, ratio)
+        self.draw_badges(painter, item, width - taken, inside, ratio)
         painter.end()
         whole.setDevicePixelRatio(ratio)
         return whole
 
+    @staticmethod
+    def draw_mark(painter, item, width, height, ratio):
+        """The mark's dot in the top right corner. Returns how much of the width it takes, for the badges beside it."""
+        mark = mark_of(item)
+        if not mark:
+            return 0
+        size, pad = max(10 * ratio, min(20 * ratio, height * 0.15)), min(6 * ratio, height * 0.05)
+        draw_dot(painter, width - pad - size, pad, size, mark, 1.5 * ratio)
+        return round(size + pad)
+
     def draw_badges(self, painter, item, width, height, ratio):
-        """In the top right corner: a merged clip's badge, and to the left of it, for a file with edited
+        """In the top right corner, left of the mark: a merged clip's badge, and to the left of it, for a file with edited
         versions, a pencil with how many. On a small thumbnail they get smaller, so the picture still shows."""
         count = len(self.versions_of(item))
         shown = [("merge", 1)] if item.get("merged") else []
@@ -1777,7 +1833,7 @@ class GalleryPage(QObject):
 
     def show_details(self):
         ui, item = self.ui, self.current()
-        category, sub, third = self.view
+        category, sub, third = ALL if self.shows_marked() else self.view  # nothing to rename or delete there
         ui.newSubcategoryButton.setEnabled(bool(category) and not third)  # three levels at most
         own = bool(sub) or bool(category) and not same(category, NO_CATEGORY)
         ui.renameCategoryButton.setEnabled(own)
@@ -1942,7 +1998,7 @@ class GalleryPage(QObject):
         if self.problem:
             self.complain(self.problem)
             return False
-        answer = AddDialog(over(self.ui), paths, self.data, self.view).ask()
+        answer = AddDialog(over(self.ui), paths, self.data, ALL if self.shows_marked() else self.view).ask()
         if answer is None:
             return False
         place, times = answer
@@ -1976,7 +2032,7 @@ class GalleryPage(QObject):
             # show it, also when it went into another category
             items = {item["id"]: item for item in self.reload()}
             item = items.get(self.selected)
-            if item and not in_place(item, self.view):
+            if item and not self.in_view(item):
                 self.view = place_of(item)
             self.show_kinds([items[name] for name in added if name in items])
         self.refresh()
@@ -2208,7 +2264,7 @@ class GalleryPage(QObject):
 
         def refile():
             now = gallery.refile(item["id"], place, times)
-            if any(shown and shown != new for shown, new in zip(self.view, now)):
+            if not self.shows_marked() and any(shown and shown != new for shown, new in zip(self.view, now)):
                 self.view = now  # follow it, when the category shown no longer has it
         if self.change(refile):
             self.say(f"Saved {item['id']}")
