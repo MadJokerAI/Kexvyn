@@ -6184,6 +6184,31 @@ class AppTest(unittest.TestCase):
         page.send_clips(board)
         self.assertIn("moved or deleted", self.boxes.pop())
 
+    def test_storyboard_own_copies_are_saved_elsewhere(self):
+        window, ui, saved = self.window, self.ui, self.dir / "saved"
+        saved.mkdir()
+        mine = self.clip("mine.mp4", seconds=1)
+        board = storyboards.new_storyboard(self.dir / "boards", "Own", True)
+        board.scenes = [storyboards.Scene("a", clip=board.bring_in(self.clip("one.mp4", seconds=1)))]
+        board.save()
+        own, before = board.path("one.mp4"), sorted(path.name for path in board.folder.iterdir())
+        self.click(ui.saveEachButton)
+        self.add(own, mine)
+        ui.useLogoCheck.setChecked(False)
+        beside = set(self.dir.glob("*.mp4"))
+        # Cancel, or the storyboard's own folder: nothing is saved
+        for answer in ("", str(board.folder)):
+            with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a, answer=answer: answer):
+                self.click(ui.startButton)
+            self.assertIsNone(window.worker)
+        self.assertIn("storyboard's own folder", self.boxes.pop())
+        # a folder: only the storyboard's copy goes there, the user's own clip is saved beside itself as usual
+        with patch.object(kexvyn_app.QFileDialog, "getExistingDirectory", lambda *a: str(saved)):
+            self.export()
+        self.assertEqual(len(list(saved.glob("*.mp4"))), 1)
+        self.assertEqual(len(set(self.dir.glob("*.mp4")) - beside), 1)
+        self.assertEqual(sorted(path.name for path in board.folder.iterdir()), before)
+
     def test_storyboard_scene_status(self):
         page, root = self.window.storyboards, self.dir / "boards"
         page.set_root(root)

@@ -55,6 +55,12 @@ def is_image(name):
     return str(name).lower().endswith(IMAGE_EXTS)
 
 
+def in_a_storyboard(path):
+    """True for a storyboard's own copy: a file in its folder. New files are never saved there."""
+    folder = Path(path).parent
+    return any((folder / name).is_file() for name in (STORYBOARD_FILE, STORYBOARD_FILE + ".bak"))
+
+
 def in_a_gallery(path):
     """True for a file kept in a gallery folder (0001/the file, beside its info.json and the gallery.json)."""
     folder = Path(path).parent

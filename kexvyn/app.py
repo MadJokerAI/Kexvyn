@@ -24,7 +24,7 @@ from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, 
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
-from .gallery import (IMAGE_EXTS, STORYBOARD_FILE, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
+from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery, in_a_storyboard,
                       inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
 from .merge_preview import Preview
@@ -4648,6 +4648,19 @@ class MainWindow(QObject):
         self.version_where = choice[0]
         return "item" if choice[0] == "item" else self.outside_gallery
 
+    def ask_where_to_save_own(self, own):
+        """Saving a storyboard's own copies: the folder the user chooses for them, or None when cancelled."""
+        folder = QFileDialog.getExistingDirectory(
+            self.ui, "Save the storyboard's file to" if len(own) == 1 else f"Save the storyboard's {len(own)} files to",
+            self.outside_gallery or str(Path.home()))
+        if not folder:
+            return None
+        if inside_a_gallery(folder) or in_a_storyboard(Path(folder, "file")):
+            QMessageBox.information(self.ui, "Kexvyn", "Choose a folder outside the gallery and the storyboard's own folder.")
+            return None
+        self.outside_gallery = folder  # suggested the next time
+        return folder
+
     def ask_where_to_merge(self, chosen, settings):
         """Before merging: into the Gallery, into a chosen folder, or into the first clip's folder.
         Returns the folder to save in, or None when cancelled. Sets self.merge_to_gallery: the gallery
@@ -4658,10 +4671,9 @@ class MainWindow(QObject):
         # a Gallery copy's folder is a gallery item's own, and that of a storyboard's own copy is the storyboard's: never
         # saved into, so that choice isn't offered
         from_gallery = any(self.gallery_item_of(path) for path in chosen)
-        in_storyboard = any((first / name).is_file() for name in (STORYBOARD_FILE, STORYBOARD_FILE + ".bak"))
         buttons = {"gallery": dialog.galleryButton, "custom": dialog.customButton, "original": dialog.originalButton}
         offered = [key for key in buttons if not (key == "gallery" and not galleries)
-                   and not (key == "original" and (from_gallery or in_storyboard))]
+                   and not (key == "original" and (from_gallery or in_a_storyboard(chosen[0])))]
         group = QButtonGroup(dialog)
         for key, button in buttons.items():
             group.addButton(button)
@@ -4895,6 +4907,12 @@ class MainWindow(QObject):
                            for path in chosen if self.gallery_item_of(path)}
             else:
                 settings = replace(settings, outdir=where)
+        own = [path for path in chosen if in_a_storyboard(path)]
+        if not self.merging() and not settings.outdir and own:  # nor among the storyboard's own files
+            where = self.ask_where_to_save_own(own)
+            if where is None:
+                return
+            folders |= {path: where for path in own}
         if settings.outdir:
             try:
                 if not Path(settings.outdir).is_absolute():
