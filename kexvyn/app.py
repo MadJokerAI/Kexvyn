@@ -24,7 +24,7 @@ from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, 
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
-from .gallery import (IMAGE_EXTS, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
+from .gallery import (IMAGE_EXTS, STORYBOARD_FILE, VERSIONS, Gallery, default_times, free_path, grab_frame, in_a_gallery,
                       inside_a_gallery, is_video, seconds_of)
 from .find import FindBar, TextFinder
 from .merge_preview import Preview
@@ -4655,11 +4655,13 @@ class MainWindow(QObject):
         dialog = load_ui("merge_save.ui", self.ui)
         first = Path(chosen[0]).parent
         galleries = list(self.gallery.folders)
-        # a Gallery copy's folder is a gallery item's own: never saved into, so that choice isn't offered
+        # a Gallery copy's folder is a gallery item's own, and that of a storyboard's own copy is the storyboard's: never
+        # saved into, so that choice isn't offered
         from_gallery = any(self.gallery_item_of(path) for path in chosen)
+        in_storyboard = any((first / name).is_file() for name in (STORYBOARD_FILE, STORYBOARD_FILE + ".bak"))
         buttons = {"gallery": dialog.galleryButton, "custom": dialog.customButton, "original": dialog.originalButton}
         offered = [key for key in buttons if not (key == "gallery" and not galleries)
-                   and not (key == "original" and from_gallery)]
+                   and not (key == "original" and (from_gallery or in_storyboard))]
         group = QButtonGroup(dialog)
         for key, button in buttons.items():
             group.addButton(button)

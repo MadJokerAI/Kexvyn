@@ -6158,6 +6158,17 @@ class AppTest(unittest.TestCase):
         with patch.object(self.window, "clips_dialog", lambda _name: "new"):
             page.send_clips(own)
         self.assertEqual(Path(self.window.items()[0].data(kexvyn_app.PATH_ROLE)), own.path("one.mp4"))
+        # merging it: the storyboard's own folder isn't offered to save in. The folder of the user's own clips is
+        self.window.merge_where, self.window.merge_custom_folder, offered = "original", str(self.dir), []
+
+        def look(dialog):
+            offered.append([dialog.originalButton.isVisibleTo(dialog), dialog.originalFolder.isVisibleTo(dialog),
+                            dialog.customButton.isChecked()])
+            return 0
+        with patch.object(kexvyn_app.QDialog, "exec", look):
+            for path in (own.path("one.mp4"), one):
+                self.window.ask_where_to_merge([str(path)], self.window.settings())
+        self.assertEqual(offered, [[False, False, True], [True, True, False]])
         page.set_clip(own, own.scenes[0], None)
         self.assertEqual((names(), own.path("one.mp4").exists()), ([], False))
         # while something is being saved, the list stays as it is, and so do the storyboard's files
