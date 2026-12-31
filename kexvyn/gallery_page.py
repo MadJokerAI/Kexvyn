@@ -9,12 +9,13 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QItemSelectionModel, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QLinearGradient, QPainter, QPen,
-                           QPixmap)
+from PySide6.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QKeySequence, QLinearGradient, QPainter,
+                           QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QInputDialog, QListWidgetItem, QMessageBox,
                                QSizePolicy, QLabel, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QWidget)
 
 from . import civitai, comfy, dividers, highlight, icons, menus, overlay, shapes, theme
+from .compare import Picture
 from .find import FindBar, TextFinder
 from .drag_label import put_label
 from .gallery import (IMAGE_EXTS, NO_CATEGORY, THUMBS, TRASH_NAME, VERSIONS, Gallery, default_times, in_place, place_of, export_file, export_name,
@@ -327,12 +328,15 @@ class GalleryPage(QObject):
         self.ui = ui
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
+        self.open_compare = lambda _pictures: None  # the Feed's too
         self.fill_share_menu = lambda *_: None  # put the rows of the Share menu in a menu, set by app.py
         self.fill_storyboard_menu = lambda *_: None  # put the storyboards in a menu: storyboards_page.py's, set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
         self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
         self.selected = None  # the selected item's key(): its id, with its folder when that isn't the one shown
         self.tree_area = ui.galleryTree.viewport()  # kept for eventFilter(), which is called from here on
+        self.list_area, self.strip_area = ui.galleryList.viewport(), ui.galleryVersionsList.viewport()
+        self.compare_first = None  # Compare with…: the picture chosen first, while the click on the other one is waited for
         self.view = ALL  # category, subcategory, sub-subcategory; "" from some level on: everything in the one above
         self.removed = []  # for undo: (gallery, what its remove() returned)
         self.undo_offered = False  # the Undo button is there for a while after something was removed
@@ -516,6 +520,7 @@ class GalleryPage(QObject):
         ui.galleryModelsClearButton.clicked.connect(self.show_every_use)
         self.drag_from = None  # where the mouse was pressed on a thumbnail, to drag the file out
         ui.galleryList.viewport().installEventFilter(self)
+        self.set_up_compare()
         RowWheel(ui.galleryList)
         self.set_up_details_drop()
         self.set_up_list_drop()
@@ -776,6 +781,13 @@ class GalleryPage(QObject):
                 return self.drag_on_details(event)
             return False
         kind = event.type()
+        if watched is self.strip_area or watched is self.list_area and self.compare_first:
+            # Compare with… waits for a click on the other picture
+            if self.compare_first and kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                self.compare_picked(watched, event.position().toPoint())
+                return True
+            if watched is self.strip_area:
+                return False
         if watched is self.ui.galleryListCard:
             if kind == QEvent.Type.Resize:
                 self.fit_row()
@@ -841,6 +853,9 @@ class GalleryPage(QObject):
         if ui.galleryOpenButton.isEnabled():
             menu.addAction("View", lambda: self.open_item(alone=not whole))  # as a double-click there
         add("Edit", ui.galleryEditButton)
+        seen = gallery.shown(item) if whole else path  # what its thumbnail shows
+        if seen and is_image(seen) and Path(seen).is_file():
+            menu.addAction("Compare with…", lambda: self.compare_with(item, seen))
         add("Show in folder", ui.gallerySourceButton)
         menu.addSeparator()
         if whole:
@@ -880,6 +895,58 @@ class GalleryPage(QObject):
             menu.actions()[-1].setProperty("icon_name", "bin")
         self.show_menu(menu)
         menu.deleteLater()
+
+    # ----- Compare with…
+    def set_up_compare(self):
+        self.strip_area.installEventFilter(self)
+        self.compare_escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self.ui, self.cancel_compare)
+        self.compare_escape.setEnabled(False)
+
+    def compare_picture(self, item, path):
+        gallery = self.gallery_of(item)
+        return Picture(str(path), f"{item['id']}: {Path(path).name}", lambda: self.texts_in(gallery, item, str(path)))
+
+    def compare_with(self, item, path):
+        """The other picture is the next one clicked, in the list or the Versions strip."""
+        first = self.compare_picture(item, path)
+        self.stop_comparing()
+        self.compare_first = first
+        self.compare_escape.setEnabled(True)
+        for area in (self.list_area, self.strip_area):
+            area.setCursor(Qt.CursorShape.CrossCursor)
+        self.message.show(f"Click the picture to compare {item['id']} with. Esc cancels.", 0)
+
+    def stop_comparing(self):
+        if self.compare_first:
+            self.compare_first = None
+            self.compare_escape.setEnabled(False)
+            for area in (self.list_area, self.strip_area):
+                area.unsetCursor()
+
+    def cancel_compare(self):
+        self.stop_comparing()
+        self.message.show("", 0)
+
+    def compare_picked(self, area, point):
+        """Clicked while the other picture is waited for. Between the pictures, or on something that can't be compared, it
+        goes on waiting."""
+        if area is self.strip_area:
+            row, item = self.ui.galleryVersionsList.itemAt(point), self.current()
+            path = row and Path(row.data(ROLE))
+        else:
+            row = dividers.card_at(self.ui.galleryList, point)
+            item = row and row.data(ROLE)
+            path = item and self.gallery_of(item).shown(item)  # the one its thumbnail shows
+        if not row or not item or not path:
+            return
+        if not is_image(path) or not Path(path).is_file():
+            self.message.show("Only pictures can be compared. Click a picture, or press Esc to cancel.", 0)
+        elif str(path) == self.compare_first.path:
+            self.message.show("That is the same picture. Click another one, or press Esc to cancel.", 0)
+        else:
+            pictures = [self.compare_first, self.compare_picture(item, path)]
+            self.cancel_compare()
+            QTimer.singleShot(0, self, lambda: self.open_compare(pictures))  # when the click is over
 
     def show_menu(self, menu):
         """Open a menu where the mouse is. The tests answer it in its place."""
@@ -945,6 +1012,7 @@ class GalleryPage(QObject):
     def say(self, text):
         """A message for a few seconds, with Undo beside it for longer when there is something to put back. One
         ending in … stays until the next."""
+        self.stop_comparing()  # something else is done now, and its message takes the place of that one
         self.undo_offered = bool(self.removed)
         self.ui.galleryUndoButton.setVisible(self.undo_offered)
         self.message.show(text, 0 if text.endswith("…") else self.undo_seconds if self.undo_offered else 5)
@@ -2135,6 +2203,17 @@ class GalleryPage(QObject):
             elif not self.show_in_viewer(path, alone):  # Settings says the Windows program
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
+    @staticmethod
+    def texts_in(gallery, item, path):
+        """(positive, negative, settings, borrowed) of one of an item's files. borrowed: they are the original's."""
+        if path == str(gallery.media(item)):
+            info, borrowed = gallery.details(item), False
+        else:
+            info, borrowed = gallery.version_details(item, path)
+        rows = info.get("settings")
+        return (str(info.get("positive") or ""), str(info.get("negative") or ""),
+                [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [], borrowed)
+
     def show_in_viewer(self, chosen, alone=False):
         """Kexvyn's viewer with the files shown here, in their order, each followed by its edited versions. It starts at
         the chosen one (the selected item's file, or its picked version). alone: only the selected item's files.
@@ -2184,15 +2263,7 @@ class GalleryPage(QObject):
                     strip.setCurrentRow(number)
 
         def prompt_of(path):
-            gallery, item = items[path]
-            if path == str(gallery.media(item)):
-                info, borrowed = gallery.details(item), False
-            else:
-                info, borrowed = gallery.version_details(item, path)
-            rows = info.get("settings")
-            return (str(info.get("positive") or ""), str(info.get("negative") or ""),
-                    [row for row in rows if isinstance(row, list) and len(row) == 2] if isinstance(rows, list) else [],
-                    borrowed)
+            return self.texts_in(*items[path], path)
 
         def versions_folder(path):
             gallery, item = items[path]

@@ -2927,6 +2927,31 @@ class FeedTest(unittest.TestCase):
         QApplication.processEvents()
         return rows
 
+    def test_two_pictures_are_compared(self):
+        self.picture("one.png", prompt=json.dumps(GRAPH))
+        self.picture("two.png", age=10)
+        self.picture("three.png", age=20)
+        self.open_feed()
+        self.watch(self.output)
+        self.assertNotIn("Compare", self.right_click("one.png"))  # one alone
+        self.select("one.png", "two.png", "three.png")
+        self.assertNotIn("Compare", self.right_click("one.png"))
+        self.select("one.png", "two.png")
+        self.assertIn("Compare", self.right_click("one.png", choose="Compare"))
+        window, = self.feed.compares
+        self.assertTrue(window.isVisible())
+        self.assertEqual([picture.name for picture in window.pictures], ["one.png", "two.png"])
+        window.differences_button.click()
+        self.assertIn("Seed", window.text.toPlainText())
+        before = window.styleSheet()
+        self.window.theme_mode = "Light"  # it follows light and dark mode
+        self.window.apply_theme()
+        self.assertNotEqual(window.styleSheet(), before)
+        self.window.theme_mode = "Dark"
+        self.window.apply_theme()
+        self.window.ui.close()  # and closes with Kexvyn
+        self.assertEqual(self.feed.compares, [])
+
     def test_right_click_menu(self):
         self.make_gallery("Cats")
         fox = self.picture("fox.png", prompt=json.dumps(GRAPH))

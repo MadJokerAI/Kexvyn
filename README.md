@@ -109,6 +109,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
   own file. Kexvyn uploads nothing itself
 - **+ Gallery**, **+ Note** and **+ Prompt** put a copy of a file where you want to keep it. The button turns green when
   it is saved
+- **Compare** two pictures: side by side, or on top of each other with a line you drag across them, and see what differs in their prompts and settings
 - **+ To item** adds files to an item that is already in the Gallery. You can also drag them from the Feed onto the item
 - Files dragged from the Feed or a folder: hold them over a category to open it and see its items, then let go on an item, or on the category itself to add them there
 - Drag files from the Feed to another program or a folder; they are copied there
@@ -296,6 +297,7 @@ Kexvyn is written in Python with PySide6 (Qt).
   holds its Edit controls, `kexvyn/photo_edit.py` does the corrections, undo and saving, and `kexvyn/brushes.py` the
   touch-up brushes. `kexvyn/prompt_panel.py` is its Prompt panel, `kexvyn/clip_bar.py` the bar for playing clips, and
   `kexvyn/viewer_keys.py` the list of keys
+- `kexvyn/compare.py`: the window that compares two pictures (tests: `tests/test_compare.py`)
 - `kexvyn/sounds.py`: the viewer's short sounds at the first and last file (made by `packaging/make_sounds.py`)
 - `kexvyn/menus.py`: the look of every menu: an icon or a dot on each row that can be clicked
 - `kexvyn/share.py`: the Share menu: a copy without the prompt, the workflow or other hidden data. `kexvyn/websites.py`

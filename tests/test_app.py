@@ -3965,7 +3965,7 @@ class AppTest(unittest.TestCase):
         rows = lambda *choose: self.gallery_menu(view, 0, *choose)  # noqa: E731
         texts = [mark.capitalize() for mark in marks.MARKS]
         self.assertEqual(len(texts), 10)
-        self.assertEqual(rows("Mark", "Green")[4:6], ["Move to category", "Mark"])
+        self.assertEqual(rows("Mark", "Green")[5:7], ["Move to category", "Mark"])
         self.gallery_menu(view, 1, "Mark", "Red")
         self.gallery_menu(view, 2, "Mark", "Green")
         self.assertEqual((tops()[:2], colours()), (["Marked (3)", "All (4)"], [("Red", "(1)"), ("Green", "(2)")]))
@@ -4043,7 +4043,7 @@ class AppTest(unittest.TestCase):
         # an item: it is selected first
         rows = self.gallery_menu(view, 1)
         self.assertNotEqual(page.current()["id"], first)
-        self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Move to category", "Mark", "Rename file…", "Add files to item…",
+        self.assertEqual(rows, ["View", "Edit", "Compare with…", "Show in folder", "-", "Move to category", "Mark", "Rename file…", "Add files to item…",
                                 "-", "Add to note…", "Add to storyboard", "Save as prompt", "-", "Metadata…", "Export…", "Share", "-",
                                 "Delete item"])
         # Move to category lists every place, and the one it is in is grey
@@ -4074,7 +4074,7 @@ class AppTest(unittest.TestCase):
         view.setCurrentRow(0)
         row = {Path(strip.item(i).data(gallery_page.ROLE)).name: i for i in range(strip.count())}
         rows = self.gallery_menu(strip, row["inside.png"])
-        self.assertEqual(rows, ["View", "Edit", "Show in folder", "-", "Use as thumbnail", "Rename file…", "-", "Add to note…",
+        self.assertEqual(rows, ["View", "Edit", "Compare with…", "Show in folder", "-", "Use as thumbnail", "Rename file…", "-", "Add to note…",
                                 "Add to storyboard", "Save as prompt", "-", "Metadata…", "Share", "-", "Delete this version"])
         self.assertEqual(page.version(), inside)
         self.assertEqual(self.gallery_menu(strip, row["outside.png"])[-1], "Remove this version")
@@ -4220,6 +4220,51 @@ class AppTest(unittest.TestCase):
                 QTest.qWait(50)
         self.assertEqual(starts, [("Cars", ""), ("Animals", "Birds"), ("Animals", "Birds")])
         self.assertFalse(page.tree_hold.timer.isActive())
+
+    def test_compare_with_waits_for_the_other_picture(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")
+        self.gallery_add(self.clip("c.mp4"), category="Cars")
+        self.choose_category("Cars")
+        view, strip, opened = ui.galleryList, ui.galleryVersionsList, []
+        page.open_compare = opened.append
+        row = {view.item(i).data(gallery_page.ROLE)["id"]: i for i in range(view.count())}
+
+        def click(area_of, number):
+            place = area_of.visualItemRect(area_of.item(number)).center()
+            QTest.mouseClick(area_of.viewport(), Qt.MouseButton.LeftButton, pos=place)
+            QTest.qWait(20)
+        self.assertNotIn("Compare with…", self.gallery_menu(view, row["0003"]))  # a clip
+        self.gallery_menu(view, row["0001"], "Compare with…")
+        self.assertIn("compare 0001 with", ui.galleryStatus.text())
+        click(view, row["0003"])
+        self.assertIn("Only pictures", ui.galleryStatus.text())
+        click(view, row["0001"])
+        self.assertIn("the same picture", ui.galleryStatus.text())
+        self.assertEqual(opened, [])
+        click(view, row["0002"])
+        self.assertEqual([picture.name for picture in opened.pop()], ["0001: a.png", "0002: b.png"])
+        self.assertIsNone(page.compare_first)
+        self.assertEqual(page.current()["id"], "0001")  # the click only chose the picture
+        click(view, row["0002"])  # and now a click selects again
+        self.assertEqual((page.current()["id"], opened), ("0002", []))
+        # Esc cancels, and so does doing something else
+        self.gallery_menu(view, row["0001"], "Compare with…")
+        page.compare_escape.activated.emit()
+        self.assertEqual((page.compare_first, ui.galleryStatus.text()), (None, ""))
+        self.gallery_menu(view, row["0001"], "Compare with…")
+        page.say("Moved")
+        self.assertIsNone(page.compare_first)
+        # an edited version with its original, in the strip
+        view.setCurrentRow(row["0001"])
+        page.add_to(page.current(), [str(self.picture("a_edit.png"))])
+        self.gallery_idle()
+        view.setCurrentRow(row["0001"])
+        names = [Path(strip.item(i).data(gallery_page.ROLE)).name for i in range(strip.count())]
+        QTest.qWait(50)
+        self.gallery_menu(strip, names.index("a_edit.png"), "Compare with…")
+        click(strip, 0)
+        self.assertEqual([picture.name for picture in opened.pop()], ["0001: a_edit.png", "0001: a.png"])
 
     def test_the_add_window_has_three_levels(self):
         data = {"categories": ["Animals", "Cars"], "subcategories": {"Animals": ["Birds", "Cats"], "Cars": []},

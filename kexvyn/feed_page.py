@@ -20,6 +20,7 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from time import localtime, strftime
 
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QListView, QListWidget
 
 from . import civitai, comfy, icons, menus, overlay, shapes, theme, video, win_thumbs
 from .add_window import ItemWindow
+from .compare import CompareWindow, Picture
 from .find import FindBar, TextFinder
 from .search_texts import SearchTexts
 from .drag_label import put_label
@@ -358,6 +360,7 @@ class FeedPage(QObject):
         self.save_ask = True  # the viewer's Save asks: over the original, or as a new file
         self.save_mode = SAVE_NEW  # where Save puts it when it doesn't ask
         self.viewers = []  # the open viewers, the one in front last
+        self.compares = []  # the open Compare windows
         self.delete_ask = False  # Delete asks before one file too (several at once always ask)
         self.message = FloatingMessage(ui.feedMessage, ui.feedStatus, ui.feedListCard)
         # the ComfyUI settings: "show" (a box under the prompts), "hide", or "expand" (a bar that opens upwards)
@@ -524,6 +527,10 @@ class FeedPage(QObject):
             menu.addAction("View", self.double_clicked)
             menu.addAction("Show in folder", self.show_file)
             menu.addSeparator()
+        elif len(paths) == 2 and all(is_image(path) and Path(path).is_file() for path in paths):
+            menu.addAction("Compare", lambda: self.open_compare(
+                [Picture(path, Path(path).name, partial(self.texts_in, path)) for path in paths]))
+            menu.addSeparator()
         menu.addAction("Add to gallery" if one else f"Add {len(paths)} files to gallery", ui.feedAddButton.click)
         if added:
             menu.addAction("Remove from gallery" if one else
@@ -685,6 +692,7 @@ class FeedPage(QObject):
         self.closing = True
         for viewer in list(self.viewers):
             viewer.close()
+        self.close_compares()
         self.scan_timer.stop()
         self.sharp_timer.stop()
         self.refill_timer.stop()
@@ -1479,6 +1487,14 @@ class FeedPage(QObject):
         self.prompt = (path, positive, negative, settings)
         return positive, negative, settings
 
+    @staticmethod
+    def texts_in(path):
+        """As read_prompt(), for a file that isn't the selected one: the Feed's own details don't change."""
+        try:
+            return comfy.read_all(path)[:3]
+        except Exception:  # noqa: BLE001  as above
+            return "", "", []
+
     def prompt_of(self, path):
         """The file's positive and negative prompt and settings, for the viewer. Mostly read already, for the Feed."""
         return self.prompt[1:] if self.prompt[0] == path else self.read_prompt(path)
@@ -1611,6 +1627,17 @@ class FeedPage(QObject):
             return False
         self.show_viewer(paths, start, kept)
         return True
+
+    def open_compare(self, pictures):
+        """Two pictures in a Compare window, for the Feed and the Gallery."""
+        window = CompareWindow(self.ui.window(), pictures)
+        self.compares.append(window)
+        window.closed.connect(lambda: self.compares.remove(window) if window in self.compares else None)
+        window.show()
+
+    def close_compares(self):
+        for window in list(self.compares):
+            window.close()
 
     def close_kept_viewer(self):
         """The Gallery or the Notes page is about to move or rename files: Windows can't do that with one a viewer holds open.

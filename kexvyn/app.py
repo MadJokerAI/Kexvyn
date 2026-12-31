@@ -317,6 +317,7 @@ class MainWindow(QObject):
         self.feed.letGoWanted.connect(self.let_go)
         self.feed.kexvynWanted.connect(self.open_kexvyn)
         self.gallery.open_in_viewer = self.feed.open_kept
+        self.gallery.open_compare = self.feed.open_compare
         self.gallery.close_viewer = self.feed.close_kept_viewer
         self.notes.open_in_viewer = self.feed.open_kept
         self.notes.close_viewer = self.feed.close_kept_viewer
@@ -1083,6 +1084,8 @@ class MainWindow(QObject):
                        *filter(None, (self.settings_dialog, self.about_dialog, self.quality_dialog)))
         for viewer in self.feed.viewers:
             viewer.setStyleSheet(self.ui.styleSheet())  # windows of their own: styled by hand
+        for window in self.feed.compares:
+            window.redraw()
         for window in self.storyboards.windows.values():
             window.redraw()
         self.prompts.comfy.show_state()
@@ -2501,6 +2504,7 @@ class MainWindow(QObject):
                 event.ignore()  # Cancel, because of unsaved changes
                 return True
             self.storyboards.close_windows()
+            self.feed.close_compares()
         if watched is self.left_panel:
             if event.type() == QEvent.Type.Resize:
                 self.fit_clip_list()

@@ -16,6 +16,7 @@ ICONS = {
     "Open saved file": "eye", "View": "eye", "Show in folder": "folder", "Choose where projects are saved…": "folder",
     "Show all metadata": "info", "Show the original's metadata": "info", "Show the saved file's metadata": "info",
     "Why it wasn't saved": "alert", "Delete": "bin", "Remove…": "bin", "Set volume…": "sound",
+    "Compare": "compare", "Compare with…": "compare",
 }
 BLUE = "#60a5fa"
 STYLE = """
