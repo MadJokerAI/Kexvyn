@@ -2195,9 +2195,12 @@ class GalleryPage(QObject):
 
     # ----- the chosen item
     def open_item(self, alone=False):
+        """From its card: the file its thumbnail shows, and the viewer has the other items too. alone: from the Versions
+        strip or the button, the file picked there, and the viewer has only this item's files."""
         item = self.current()
         if item:
-            path = self.version() or self.gallery_of(item).media(item)
+            gallery = self.gallery_of(item)
+            path = (self.version() or gallery.media(item)) if alone else gallery.shown(item)
             if not path.is_file():
                 self.complain("That file is no longer there.")
             elif not self.show_in_viewer(path, alone):  # Settings says the Windows program

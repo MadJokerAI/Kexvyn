@@ -1009,9 +1009,17 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(shown, {"a.png", "a_edit.png", "b.mp4", "c.png"})
         v.close()
         self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)  # only read
-        # a picked version opens itself, and stays picked
+        # the card opens the file its thumbnail shows, whatever is picked in the strip: here a version chosen as thumbnail
         pick("0001")
         ui.galleryVersionsList.setCurrentRow(1)
+        page.open_item()
+        self.assertEqual(Path(self.feed.viewer.path()), root / "0001" / "a.png")
+        self.feed.viewer.close()
+        page.gallery.set_thumbnail("0001", str(version))
+        page.refresh()
+        self.gallery_idle()
+        pick("0001")
+        self.assertIsNone(page.version())
         page.open_item()
         v = self.feed.viewer
         self.assertEqual(Path(v.path()), version)

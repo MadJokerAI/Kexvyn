@@ -115,7 +115,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Drag files from the Feed to another program or a folder; they are copied there
 - Choose how large the thumbnails are and the space between them, and hide the file names
 - Delete files, with Undo
-- **Viewer**: double-click a file to see it large. It isn't a normal picture viewer: it's made for AI pictures and clips.
+- **Viewer**: double-click a file to see it large. A Gallery card opens the file its thumbnail shows. It isn't a normal picture viewer: it's made for AI pictures and clips.
   - See the prompt, the negative prompt and the settings (model, LoRA, seed), each prompt with a Copy button
   - Play clips, with a bar to jump with, pause and volume
   - Step through the files, zoom, see a picture in its real size, and go full screen. The **?** button lists all the keys
