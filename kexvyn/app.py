@@ -20,6 +20,8 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect, QVide
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QToolTip, QWidget)
 
+import starter
+
 from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, settings_file, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
@@ -1142,6 +1144,14 @@ class MainWindow(QObject):
             self.updater.check(quiet=True)
 
     # ----- a picture or clip opened from outside (outside.py)
+    def started(self):
+        """The window is there: tell the starter that this version works, and the user when a newer one didn't."""
+        broken = starter.ready()
+        if broken:
+            QMessageBox.information(QApplication.activeWindow() or self.ui, "Kexvyn",
+                                    f"Kexvyn {broken} could not start on this computer, so Kexvyn {__version__} is used "
+                                    "instead.\n\nYour files and settings are not changed.")
+
     def open_outside(self, path):
         """Show this file in a viewer of its own, with the other pictures and clips of its folder. When Kexvyn's window
         isn't shown, Kexvyn ends once that viewer is closed."""
@@ -5188,6 +5198,9 @@ LOG_HINT = ("If something in Kexvyn goes wrong unexpectedly, it is written to a 
             "It is never sent anywhere. You can add it when you report a problem.")
 
 
+STARTED = 1000  # this long after the window opened, in ms, this version of Kexvyn counts as one that works
+
+
 def main():
     app = KexvynApp(sys.argv)
     app.setApplicationName("Kexvyn")
@@ -5223,6 +5236,7 @@ def main():
                     QTimer.singleShot(0, lambda: QMessageBox.warning(window.ui, "Kexvyn", window.settings_damaged))
                 if first or window.folders_unasked:
                     QTimer.singleShot(0, window.ask_folders)  # once the program runs and its window is there
+            QTimer.singleShot(STARTED, window.started)
         if sys.platform == "darwin" and not file:
             QTimer.singleShot(MAC_FILE_WAIT, begin)  # a moment for Finder to say which file, so no window flashes by
         else:

@@ -296,6 +296,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/shapes.py`: the shapes of pictures and clips, so the Feed can lay them out before their thumbnails are made
 - `kexvyn/overlay.py`: the resolution and length on the thumbnails of the Feed and the Gallery
 - `kexvyn/search_texts.py`: what the Feed's search has read, kept in a file only when you ask for that
+- `starter.py`: starts the newest version, the installed one or a small update of it, and goes back when an update can't start
 - `kexvyn/viewer.py`: the window a double-click on the Feed, the Gallery and the other pages opens; `kexvyn/edit_panel.py`
   holds its Edit controls, `kexvyn/photo_edit.py` does the corrections, undo and saving, and `kexvyn/brushes.py` the
   touch-up brushes. `kexvyn/prompt_panel.py` is its Prompt panel, `kexvyn/clip_bar.py` the bar for playing clips, and

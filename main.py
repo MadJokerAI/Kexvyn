@@ -1,5 +1,5 @@
 """Start Kexvyn:  py main.py"""
-from kexvyn.app import main
+import starter
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(starter.run())

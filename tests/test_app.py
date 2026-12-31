@@ -6209,6 +6209,14 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(set(self.dir.glob("*.mp4")) - beside), 1)
         self.assertEqual(sorted(path.name for path in board.folder.iterdir()), before)
 
+    def test_told_when_a_small_update_could_not_start(self):
+        with patch.object(kexvyn_app.starter, "ready", return_value=""):
+            self.window.started()
+        self.assertEqual(self.boxes, [])
+        with patch.object(kexvyn_app.starter, "ready", return_value="9.9.9"):
+            self.window.started()
+        self.assertIn(f"Kexvyn 9.9.9 could not start on this computer, so Kexvyn {__version__} is used", self.boxes.pop())
+
     def test_storyboard_scene_status(self):
         page, root = self.window.storyboards, self.dir / "boards"
         page.set_root(root)

@@ -86,6 +86,7 @@ class CivitaiTest(unittest.TestCase):
             self.window.shut_down()
             self.window.ui.close()
             self.window = None
+            widgets._shown.clear()  # or the next test would ask for this window's names too
 
     def open(self):
         self.close()

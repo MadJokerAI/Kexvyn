@@ -43,6 +43,11 @@ Type: dirifempty; Name: "{group}"; Tasks: not startmenuicon
 [Files]
 Source: "..\dist\Kexvyn\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; the small updates (starter.py), which are Kexvyn's own files. The user's folders and settings are elsewhere, and stay
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\Kexvyn Qt\updates"
+Type: dirifempty; Name: "{localappdata}\Kexvyn Qt"
+
 [Icons]
 Name: "{group}\Kexvyn"; Filename: "{app}\Kexvyn.exe"; Tasks: startmenuicon
 Name: "{autodesktop}\Kexvyn"; Filename: "{app}\Kexvyn.exe"; Tasks: desktopicon
