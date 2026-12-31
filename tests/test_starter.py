@@ -2,6 +2,7 @@
 program of its own, as the real start is."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,8 @@ class StarterTest(unittest.TestCase):
 
     def package(self, folder, version, code):
         (folder / "kexvyn").mkdir(parents=True, exist_ok=True)
+        # Python's prepared copy of the version before: it isn't noticed as old within the same second
+        shutil.rmtree(folder / "kexvyn" / "__pycache__", ignore_errors=True)
         (folder / "kexvyn" / "__init__.py").write_text(f'__version__ = "{version}"\n')
         (folder / "kexvyn" / "app.py").write_text(code.format(version))
 
