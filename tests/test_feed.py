@@ -3058,9 +3058,11 @@ class FeedTest(unittest.TestCase):
         self.select("owl.png")
         rows = self.right_click("fox.png", "Copy positive prompt")
         self.assertEqual(self.feed.chosen(), [str(fox)])
-        self.assertEqual(rows, ["View", "Show in folder", "-", "Add to gallery", "Add to item…", "Add to note…",
+        self.assertEqual(rows, ["View", "Show in folder", "Copy path", "-", "Add to gallery", "Add to item…", "Add to note…",
                                 "Add to storyboard", "Save as prompt", "-", "Copy positive prompt", "Copy negative prompt", "Share", "-", "Delete"])
         self.assertEqual(QApplication.clipboard().text(), self.f.feedPositiveView.toPlainText())
+        self.right_click("fox.png", "Copy path")
+        self.assertEqual(QApplication.clipboard().text(), f'"{fox}"')
         # what doesn't fit the file is left out
         rows = self.right_click("owl.png")
         self.assertNotIn("Copy positive prompt", rows)
@@ -3094,7 +3096,10 @@ class FeedTest(unittest.TestCase):
         with patch.object(feed_page.FeedPage, "sure", lambda page, text: asked.append(text)):
             rows = self.right_click("owl.png", "Delete 3 files")
         self.assertEqual(rows, ["Add 3 files to gallery", "Remove 1 file from gallery", "Add to item…", "Add to note…",
-                                "Add 2 images to storyboard", "Save as prompt", "-", "Quick-Clip (1 clip)", "Share", "-", "Delete 3 files"])
+                                "Add 2 images to storyboard", "Save as prompt", "-", "Copy 3 paths", "Quick-Clip (1 clip)", "Share", "-", "Delete 3 files"])
+        self.right_click("owl.png", "Copy 3 paths")
+        self.assertEqual(QApplication.clipboard().text(), "\n".join(f'"{path}"' for path in self.feed.chosen()))
+        self.assertEqual(QApplication.clipboard().text().count("\n"), 2)  # a line for each
         self.assertEqual(len(self.feed.chosen()), 3)
         self.assertIn("Delete 3 files?", asked[-1])  # it asks; the answer was no
         self.assertTrue(fox.is_file())

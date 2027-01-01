@@ -569,6 +569,7 @@ class FeedPage(QObject):
         if one:
             menu.addAction("View", self.double_clicked)
             menu.addAction("Show in folder", self.show_file)
+            menus.add_copy_path(menu, *paths)
             menu.addSeparator()
         elif len(paths) == 2 and all(is_image(path) and Path(path).is_file() for path in paths):
             menu.addAction("Compare", lambda: self.open_compare(
@@ -588,6 +589,8 @@ class FeedPage(QObject):
                                                    "to storyboard"), chosen, self.say)
         menu.addAction("Save as prompt", ui.feedPromptButton.click)
         menu.addSeparator()
+        if not one:
+            menus.add_copy_path(menu, *paths)
         if one and ui.feedPositiveView.toPlainText():
             menu.addAction("Copy positive prompt", ui.feedPositiveCopy.click)
         if one and ui.feedNegativeView.toPlainText():

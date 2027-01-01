@@ -859,6 +859,8 @@ class GalleryPage(QObject):
         if seen and is_image(seen) and Path(seen).is_file():
             menu.addAction("Compare with…", lambda: self.compare_with(item, seen))
         add("Show in folder", ui.gallerySourceButton)
+        if path.is_file():
+            menus.add_copy_path(menu, path)
         menu.addSeparator()
         if whole:
             if not self.everywhere:  # an item found in another gallery folder isn't moved from here, as with dragging

@@ -4,15 +4,18 @@ Each row gets an icon when its text is in ICONS below, and otherwise a small blu
 choice in use now, that row has a check in place of the dot. The row under the mouse changes colour a little.
 A row that can't be used now is grey, without a dot.
 """
+from pathlib import Path
+
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMenu
 
 from . import icons, theme
 from .gallery import NO_CATEGORY
+from .widgets import copy_text
 
 # what a row says (without its key, as in "Delete  Del") -> its icon in icons.py
 ICONS = {
-    "Save a copy…": "folder", "Copy": "copy", "E-mail…": "mail", "Add a website…": "globe",
+    "Save a copy…": "folder", "Copy": "copy", "Copy path": "copy", "E-mail…": "mail", "Add a website…": "globe",
     "Open saved file": "eye", "View": "eye", "Show in folder": "folder", "Open folder": "folder", "Choose where projects are saved…": "folder",
     "Show all metadata": "info", "Show the original's metadata": "info", "Show the saved file's metadata": "info",
     "Why it wasn't saved": "alert", "Delete": "bin", "Remove…": "bin", "Set volume…": "sound",
@@ -67,6 +70,14 @@ def fill_places(menu, places, here, choose, new):
         row.setProperty("plain", True)  # a category named Copy or View doesn't get that icon
     menu.addSeparator()
     menu.addAction("New category…", new)
+
+
+def add_copy_path(menu, *paths, text="Copy path"):
+    """A row that copies where the file is, whole and in quotation marks: "D:\\ComfyUI\\output\\fox.mp4", as Windows' own
+    Copy as path does. Several files: a line for each."""
+    row = menu.addAction(text if len(paths) == 1 else f"Copy {len(paths)} paths",
+                         lambda: copy_text("\n".join(f'"{Path(path)}"' for path in paths)))
+    row.setProperty("icon_name", "copy")
 
 
 def open_menu(menu, where):

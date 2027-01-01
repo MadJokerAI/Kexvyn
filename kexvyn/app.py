@@ -1838,12 +1838,14 @@ class MainWindow(QObject):
         if mark and mark[0] == "saved":
             menu.addAction("Open saved file", lambda: self.open_saved(item))
             menu.addAction("Show in folder", lambda: self.show_in_folder(mark[1]))
+            menus.add_copy_path(menu, mark[1], text="Copy the saved file's path")
             menu.addAction("Show the saved file's metadata", lambda: self.show_metadata(mark[1]))
             menu.addSeparator()
         elif mark:
             menu.addAction("Why it wasn't saved", lambda: QMessageBox.warning(
                 self.ui, "Kexvyn", f"{item.text()} was not saved:\n\n{mark[1]}"))
             menu.addSeparator()
+        menus.add_copy_path(menu, file_of(item.data(PATH_ROLE)), text="Copy the original's path" if mark and mark[0] == "saved" else "Copy path")
         menu.addAction("Show the original's metadata" if mark and mark[0] == "saved" else "Show all metadata",
                        lambda: self.show_metadata(item.data(PATH_ROLE)))
         menus.open_menu(menu, files.viewport().mapToGlobal(where))
@@ -4394,6 +4396,7 @@ class MainWindow(QObject):
             return
         menu = QMenu(self.ui)
         menu.addAction("Show in folder").triggered.connect(lambda: self.show_in_folder(file_of(path)))
+        menus.add_copy_path(menu, file_of(path))
         menu.addAction("Leave out of the merge").triggered.connect(lambda: item.setCheckState(Qt.CheckState.Unchecked))
         menu.addSeparator()
         menu.addAction("Copy\tCtrl+C").triggered.connect(lambda: self.copy_piece(path))

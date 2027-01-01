@@ -4025,7 +4025,7 @@ class AppTest(unittest.TestCase):
         rows = lambda *choose: self.gallery_menu(view, 0, *choose)  # noqa: E731
         texts = [mark.capitalize() for mark in marks.MARKS]
         self.assertEqual(len(texts), 10)
-        self.assertEqual(rows("Mark", "Green")[5:7], ["Move to category", "Mark"])
+        self.assertEqual(rows("Mark", "Green")[6:8], ["Move to category", "Mark"])
         self.gallery_menu(view, 1, "Mark", "Red")
         self.gallery_menu(view, 2, "Mark", "Green")
         self.assertEqual((tops()[:2], colours()), (["Marked (3)", "All (4)"], [("Red", "(1)"), ("Green", "(2)")]))
@@ -4103,9 +4103,11 @@ class AppTest(unittest.TestCase):
         # an item: it is selected first
         rows = self.gallery_menu(view, 1)
         self.assertNotEqual(page.current()["id"], first)
-        self.assertEqual(rows, ["View", "Edit", "Compare with…", "Show in folder", "-", "Move to category", "Mark", "Rename file…", "Add files to item…",
+        self.assertEqual(rows, ["View", "Edit", "Compare with…", "Show in folder", "Copy path", "-", "Move to category", "Mark", "Rename file…", "Add files to item…",
                                 "-", "Add to note…", "Add to storyboard", "Save as prompt", "-", "Metadata…", "Export…", "Share", "-",
                                 "Delete item"])
+        self.gallery_menu(view, 1, "Copy path")
+        self.assertEqual(self.copied.pop(), f'"{other.media(page.current())}"')
         # Move to category lists every place, and the one it is in is grey
         self.assertEqual(page.places(), [("Animals", "", ""), ("Animals", "Birds", ""), ("Animals", "Birds", "Parrots"),
                                          ("Cars", "", ""), ("Uncategorized", "", "")])
@@ -4134,9 +4136,11 @@ class AppTest(unittest.TestCase):
         view.setCurrentRow(0)
         row = {Path(strip.item(i).data(gallery_page.ROLE)).name: i for i in range(strip.count())}
         rows = self.gallery_menu(strip, row["inside.png"])
-        self.assertEqual(rows, ["View", "Edit", "Compare with…", "Show in folder", "-", "Use as thumbnail", "Rename file…", "-", "Add to note…",
+        self.assertEqual(rows, ["View", "Edit", "Compare with…", "Show in folder", "Copy path", "-", "Use as thumbnail", "Rename file…", "-", "Add to note…",
                                 "Add to storyboard", "Save as prompt", "-", "Metadata…", "Share", "-", "Delete this version"])
         self.assertEqual(page.version(), inside)
+        self.gallery_menu(strip, row["inside.png"], "Copy path")
+        self.assertEqual(self.copied.pop(), f'"{inside}"')  # of the version, not of the item
         self.assertEqual(self.gallery_menu(strip, row["outside.png"])[-1], "Remove this version")
         # on the original there is nothing to delete but the whole item: that is in the item's own menu
         self.assertFalse([text for text in self.gallery_menu(strip, 0) if "Delete" in text or "Remove" in text])
@@ -6041,8 +6045,10 @@ class AppTest(unittest.TestCase):
         QTest.mouseClick(pictures.viewport(), Qt.MouseButton.RightButton, pos=pictures.visualItemRect(pictures.item(0)).center())
         rows = menu_of(own, pictures, 0)
         self.assertEqual(rows, ["Use this image", "View", "Copy image", "-", "Copy to scene", "Move to scene", "Copy to storyboard",
-                                "-", "Show in folder", "-", "Remove from scene"])
+                                "-", "Show in folder", "Copy path", "-", "Remove from scene"])
         scene = board.scenes[0]
+        menu_of(own, pictures, 0, "Copy path")
+        self.assertEqual(self.copied.pop(), f'"{board.file(scene.pictures[0])}"')
         self.assertEqual((scene.chosen, menu_of(own, pictures, 1)[0]), (1, "View"))
         menu_of(own, pictures, 0, "Use this image")
         self.assertEqual(scene.chosen, 0)
@@ -6234,7 +6240,7 @@ class AppTest(unittest.TestCase):
             next(action for action in menu.actions() if action.text() == "Remove from scene").trigger()
         with patch.object(type(window), "show_menu", answer):
             self.click(button)
-        self.assertEqual(rows, ["View", "Show in folder", "Choose another clip…", "Remove from scene"])
+        self.assertEqual(rows, ["View", "Show in folder", "Copy path", "Choose another clip…", "Remove from scene"])
         self.assertEqual((scene.clip, board.files, button.text()), (None, [], "+ Clip"))
         window.undo()
         self.assertEqual(scene.clip.file, "one.mp4")
@@ -6902,6 +6908,26 @@ class AppTest(unittest.TestCase):
         self.assertIn("8pt", self.ui.metadataView.styleSheet())
 
     @unittest.skipUnless(exiftool.EXIFTOOL, "ExifTool is not installed")
+    def test_copy_path_in_the_list_of_files(self):
+        """On the Video page: where the file is, and after saving, where the saved one is too."""
+        window, files, clip = self.window, self.ui.fileList, self.clip()
+        self.add(clip)
+        offered = []
+
+        def pick(text):
+            def answer(menu, _where):
+                offered[:] = [action.text() for action in menu.actions() if action.text()]
+                next(action for action in menu.actions() if action.text() == text).trigger()
+            with patch.object(kexvyn_app.menus, "open_menu", answer):
+                window.file_menu(files.visualItemRect(files.item(0)).center())
+            return self.copied.pop()
+        self.assertEqual(pick("Copy path"), f'"{Path(clip)}"')
+        self.assertEqual(offered, ["Copy path", "Show all metadata"])
+        saved = self.dir / "a folder" / "clip_done.mp4"
+        files.item(0).setData(widgets.MARK_ROLE, ("saved", str(saved)))
+        self.assertEqual(pick("Copy the saved file's path"), f'"{saved}"')
+        self.assertEqual(pick("Copy the original's path"), f'"{Path(clip)}"')
+
     def test_metadata_window_search(self):
         first = self.clip("one.mp4", extra=("-metadata", "title=Foxglove", "-metadata", "comment=a foxglove and a FOXGLOVE"))
         second = self.clip("two.mp4", extra=("-metadata", "title=foxglove"))
@@ -8775,11 +8801,15 @@ class AppTest(unittest.TestCase):
         start = strip.clip_rect(b).center()  # a click is not a drag
         QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=start.toPoint())
         self.assertEqual(self.names_in_list(), ["a.mp4", "b.mp4", "c.mp4"])
+        patcher, offered = self.choose_in_menu("Copy path")
+        with patcher:
+            self.right_click(strip.clip_rect(b))
+        self.assertEqual(self.copied.pop(), f'"{Path(b)}"')
         # unticked clips are not on the timeline, and a clip menu can leave one out
         patcher, offered = self.choose_in_menu("Leave out of the merge")
         with patcher:
             self.right_click(strip.clip_rect(b))
-        self.assertEqual(offered[0], ["Show in folder", "Leave out of the merge", "", "Copy\tCtrl+C", "Paste after\tCtrl+V",
+        self.assertEqual(offered[0], ["Show in folder", "Copy path", "Leave out of the merge", "", "Copy\tCtrl+C", "Paste after\tCtrl+V",
                                       "Delete\tDel",
                                      "", "Fade in", "Fade out", "Set volume…", "Reset sound"])
         self.assertEqual([clip.name for clip in strip.clips], ["a.mp4", "c.mp4"])

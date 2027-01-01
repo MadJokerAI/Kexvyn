@@ -833,6 +833,7 @@ class PromptsPage(CategoryList, QObject):
         menu.addSeparator()
         menu.addAction("View").triggered.connect(self.open_file)
         menu.addAction("Show in folder").triggered.connect(lambda: show_in_folder(self.file_path()))
+        menus.add_copy_path(menu, self.file_path())
         menu.addAction("Remove…").triggered.connect(self.remove_file)
         self.show_menu(menu)
 

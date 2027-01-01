@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
 
-from kexvyn import notes, notes_page, video
+from kexvyn import menus, notes, notes_page, video
 
 APP = QApplication.instance() or QApplication([])
 
@@ -261,11 +261,14 @@ class NotesTest(unittest.TestCase):
         # a clip or picture in it
         page.open_in_viewer = lambda paths, at, _kept: opened.append(Path(paths[at]).name) or True
         opened = []
-        self.assertEqual(menu_of(ui.noteFilesList, 1, "View"), ["View", "Show in folder", "-", "Remove from note"])
+        self.assertEqual(menu_of(ui.noteFilesList, 1, "View"), ["View", "Show in folder", "Copy path", "-", "Remove from note"])
         self.assertEqual(opened, ["fox.png"])
         with patch.object(notes_page, "show_in_folder") as shown:
             menu_of(ui.noteFilesList, 0, "Show in folder")
         shown.assert_called_once_with(page.note.path("waves.png"))
+        with patch.object(menus, "copy_text") as copied:
+            menu_of(ui.noteFilesList, 0, "Copy path")
+        copied.assert_called_once_with(f'"{page.note.path("waves.png")}"')
         menu_of(ui.noteFilesList, 1, "Remove from note")
         self.assertEqual(page.note.files, ["waves.png", "more.png"])
         self.assertTrue((self.bin / "fox.png").is_file())

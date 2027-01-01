@@ -505,6 +505,7 @@ class BoardWindow(QObject):
             menu.addAction("Show in Gallery", lambda: self.page.show_in_gallery(*item))
         if there:
             menu.addAction("Show in folder", lambda: show_in_folder(path))
+            menus.add_copy_path(menu, path)
         menu.addSeparator()
         menu.addAction("Remove from scene\tDel", lambda: self.remove_image(row)).setProperty("icon_name", "bin")
         self.draw_choice(row, ASKED)
@@ -644,6 +645,7 @@ class BoardWindow(QObject):
         if there:
             menu.addAction("View", self.view_clip)
             menu.addAction("Show in folder", lambda: show_in_folder(self.board.file(clip)))
+            menus.add_copy_path(menu, self.board.file(clip))
         menu.addAction("Choose another clip…" if clip else "Choose a clip…", self.pick_clip)
         if clip:
             menu.addSeparator()

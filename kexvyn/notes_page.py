@@ -322,6 +322,7 @@ class NotesPage(QObject):
         if self.file_path().is_file():  # else there is nothing to look at
             menu.addAction("View", ui.openNoteFileButton.click)
             menu.addAction("Show in folder", ui.showNoteFileButton.click)
+            menus.add_copy_path(menu, self.file_path())
             menu.addSeparator()
         menu.addAction("Remove from note", ui.removeNoteFileButton.click).setProperty("icon_name", "bin")
         self.show_menu(menu)

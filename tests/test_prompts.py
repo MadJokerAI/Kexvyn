@@ -18,7 +18,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator, QWidget
 
 import quiet  # noqa: E402,F401  no sound, and the tests wait as the app does
-from kexvyn import drag_label, add_window, category_list, gallery, notes, prompts, prompts_page, subcategory_window, widgets
+from kexvyn import drag_label, add_window, category_list, gallery, menus, notes, prompts, prompts_page, subcategory_window, widgets
 
 APP = QApplication.instance() or QApplication([])
 
@@ -273,6 +273,9 @@ class PromptsTest(unittest.TestCase):
         self.answer = QMessageBox.StandardButton.No
         self.page.add_files([self.workflow_picture(drawn=False), self.workflow_picture("other.png", "a hill")])
         self.assertFalse(self.ui.promptWorkflowButton.isEnabled())  # nothing is taken by itself
+        with patch.object(menus, "copy_text") as copied:
+            self.choose(1, "Copy path")
+        copied.assert_called_once_with(f'"{self.page.file_path()}"')
         self.choose(0, "Use its prompts")
         kept = self.page.prompt.workflow()
         self.assertEqual(list(kept), ["prompt"])
@@ -483,7 +486,7 @@ class PromptsTest(unittest.TestCase):
             next(action for action in menu.actions() if action.text() == text).trigger()
         with patch.object(self.page, "show_menu", pick):
             self.page.file_menu(view.visualItemRect(view.item(row)).center())
-        self.assertEqual(offered, ["Use its prompts", "Show its prompts", "View", "Show in folder", "Remove…"])
+        self.assertEqual(offered, ["Use its prompts", "Show its prompts", "View", "Show in folder", "Copy path", "Remove…"])
 
     def texts(self):
         return self.ui.promptPositiveEdit.toPlainText(), self.ui.promptNegativeEdit.toPlainText()
