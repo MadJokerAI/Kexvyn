@@ -2139,7 +2139,7 @@ class FeedPage(QObject):
                 flash_saved(self.ui.feedToItemButton)
         self.gallery.add_to(item, paths, then=added)
 
-    def add_to_gallery(self, paths=None, button=None):
+    def add_to_gallery(self, paths=None, button=None, from_viewer=False):
         """Add the selected files (or these) to the chosen gallery folder. The Gallery asks for the category,
         and copies them in the background; files_added() then ticks them here. button: the one clicked, when it
         isn't this page's; it turns green when every file is saved."""
@@ -2151,7 +2151,7 @@ class FeedPage(QObject):
         def saved(ids):
             if len(ids) == len(paths):
                 flash_saved(button or self.ui.feedAddButton)
-        if not self.gallery.add(paths, then=saved):
+        if not self.gallery.add(paths, then=saved, from_viewer=from_viewer):
             self.say("")  # cancelled in the category window
 
     def files_added(self, root, pairs):

@@ -340,6 +340,8 @@ class GalleryPage(QObject):
         self.view = ALL  # category, subcategory, sub-subcategory; "" from some level on: everything in the one above
         self.removed = []  # for undo: (gallery, what its remove() returned)
         self.undo_offered = False  # the Undo button is there for a while after something was removed
+        self.last_places = {}  # a gallery folder -> the category, subcategory and sub-subcategory last saved in
+        self.viewer_last_place = True  # files added from the viewer start with that one: chosen in Settings
         self.marked_place = "bottom"  # where Marked is among the categories, or "top": chosen in Settings
         self.undo_seconds = 10  # how long, and its message: chosen in Settings
         self.everywhere = False  # searching every gallery folder, with All folders
@@ -720,6 +722,7 @@ class GalleryPage(QObject):
                 "gallery_split": self.widths, "gallery_prompt_split": self.divider.share,
                 "gallery_comments_open": self.comments_open, "gallery_marked_place": self.marked_place,
                 "gallery_export_folder": self.export_folder, "gallery_export_how": self.export_how,
+                "gallery_last_places": self.last_places, "viewer_last_category": self.viewer_last_place,
                 **{f"{kind}_badge_{part}": value for kind, look in self.badges.items() for part, value in look.items()},
                 **{f"gallery_frame_{part}": value for part, value in self.frame.items()}}
 
@@ -742,6 +745,11 @@ class GalleryPage(QObject):
                 look["size"] = int(data[f"{kind}_badge_size"])
         if data.get("gallery_marked_place") in ("top", "bottom"):
             self.marked_place = data["gallery_marked_place"]
+        if isinstance(data.get("gallery_last_places"), dict):
+            self.last_places = {root: place for root, place in data["gallery_last_places"].items() if isinstance(place, list)
+                                and len(place) == 3 and all(isinstance(name, str) for name in place)}
+        if isinstance(data.get("viewer_last_category"), bool):
+            self.viewer_last_place = data["viewer_last_category"]
         colour = data.get("gallery_frame_colour")
         if isinstance(colour, str) and QColor.isValidColorName(colour):
             self.frame["colour"] = colour
@@ -2086,10 +2094,27 @@ class GalleryPage(QObject):
             return
         self.add(paths)
 
-    def add(self, paths, made_from=None, root=None, then=None, place=None):
+    def last_place(self):
+        """The category, subcategory and sub-subcategory last saved in, in this gallery folder. None when nothing was saved
+        yet or the category is gone. Without a part below it that is gone."""
+        kept = self.last_places.get(str(self.gallery.root)) if self.gallery else None
+        if not kept:
+            return None
+        category, sub, third = kept
+        if not category or same(category, NO_CATEGORY):
+            return ALL
+        if not any(same(category, name) for name in self.data["categories"]):
+            return None
+        if not any(same(sub, name) for name in AddDialog.inside(self.data["subcategories"], category, [])):
+            return category, "", ""
+        thirds = AddDialog.inside(AddDialog.inside(self.data["subsubcategories"], category, {}), sub, [])
+        return category, sub, third if any(same(third, name) for name in thirds) else ""
+
+    def add(self, paths, made_from=None, root=None, then=None, place=None, from_viewer=False):
         """Ask for a category, then copy the files in, in the background. False if nothing was started.
         then: called with the new ids once the copying is done.
-        place: the category chosen at first, otherwise the one that is shown.
+        place: the category chosen at first, otherwise the one that is shown. from_viewer: the one used last, when
+        Settings says so.
         For a merged clip: made_from (what it was made of, see Gallery.add), root (the gallery folder it
         goes into, which is then shown)."""
         paths = [path for path in paths if (is_video(path) or is_image(path)) and Path(path).is_file()]
@@ -2100,11 +2125,15 @@ class GalleryPage(QObject):
         if self.problem:
             self.complain(self.problem)
             return False
+        if from_viewer and self.viewer_last_place:
+            place = place or self.last_place()
         answer = AddDialog(over(self.ui), paths, self.data, place or (ALL if self.shows_marked() else self.view)).ask()
         if answer is None:
             return False
         place, times = answer
         gallery = self.gallery
+        self.last_places[str(gallery.root)] = list(place)
+        self.changed.emit()
         self.say("Saving…")
 
         def work():

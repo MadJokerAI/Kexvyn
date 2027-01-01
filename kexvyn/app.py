@@ -1264,6 +1264,10 @@ class MainWindow(QObject):
         self.back_to_gallery = on
         self.save_timer.start()
 
+    def pick_viewer_category(self, on):
+        self.gallery.viewer_last_place = on
+        self.save_timer.start()
+
     def play_done_sound(self):
         if self.sound is None:
             self.sound = QSoundEffect(self)
@@ -1565,6 +1569,7 @@ class MainWindow(QObject):
             dialog.comfy_list = comfy_server.ServerList(dialog)
             dialog.comfy_list.changed.connect(self.prompts.set_servers)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
+            dialog.viewerCategoryCheck.toggled.connect(self.pick_viewer_category)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
             dialog.endSoundPlayButton.clicked.connect(lambda: self.feed.end_sound.play())
             dialog.endVolumeSlider.valueChanged.connect(self.pick_end_volume)
@@ -1614,6 +1619,7 @@ class MainWindow(QObject):
         dialog.comfyOnCheck.setChecked(self.prompts.comfy_on)
         dialog.comfyAddresses.setEnabled(self.prompts.comfy_on)
         self.show_viewer_sides()
+        dialog.viewerCategoryCheck.setChecked(self.gallery.viewer_last_place)
         dialog.viewerSoundCheck.blockSignals(True)
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)
         dialog.viewerSoundCheck.blockSignals(False)

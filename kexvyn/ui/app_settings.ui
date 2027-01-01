@@ -2062,6 +2062,18 @@ QLabel:disabled { color: #6b7280; }</string>
              <item><spacer name="endVolumeGap"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property></spacer></item>
             </layout>
            </item>
+           <item row="11" column="0">
+            <widget class="QLabel" name="viewerCategoryLabel">
+             <property name="toolTip"><string>When you add a file from the viewer, the window starts with the category and subcategories you saved in last. Off: with the category open on the Gallery page</string></property>
+             <property name="text"><string>Adding to the Gallery</string></property>
+            </widget>
+           </item>
+           <item row="11" column="1">
+            <widget class="QCheckBox" name="viewerCategoryCheck">
+             <property name="toolTip"><string>When you add a file from the viewer, the window starts with the category and subcategories you saved in last. Off: with the category open on the Gallery page</string></property>
+             <property name="text"><string>Start with the category used last</string></property>
+            </widget>
+           </item>
           </layout>
          </item>
          <item>
