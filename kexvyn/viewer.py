@@ -1119,7 +1119,7 @@ class Viewer(QDialog):
             return
         if (self.edit.unsaved() or self.last_saved is None) and not self.save_edit():
             return
-        self.feed.add_to_gallery([str(self.last_saved)], self.panel.gallery_button, from_viewer=True)
+        self.feed.add_to_gallery([str(self.last_saved)], self.panel.gallery_button)
 
     def save_pressed(self):
         """Save, Ctrl+S: over the original or as a new file beside it; asks first unless told not to.
@@ -1197,7 +1197,7 @@ class Viewer(QDialog):
     # ----- what the buttons do
     def add_to_gallery(self):
         if self.path():
-            self.feed.add_to_gallery([self.path()], self.add_button, from_viewer=True)
+            self.feed.add_to_gallery([self.path()], self.add_button)
 
     def remove_from_gallery(self):
         if self.path():

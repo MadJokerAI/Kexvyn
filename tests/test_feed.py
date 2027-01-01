@@ -1141,7 +1141,7 @@ class FeedTest(unittest.TestCase):
             self.assertTrue(button.isHidden())
         with patch.object(self.feed, "add_to_gallery") as add:
             self.click(v.add_button)
-        add.assert_called_once_with([str(folder / "a.png")], v.add_button, from_viewer=True)
+        add.assert_called_once_with([str(folder / "a.png")], v.add_button)
         QTest.keyClick(v, Qt.Key.Key_P)
         self.assertIn("a red fox", v.prompt_panel.positive.toPlainText())
         QTest.keyClick(v, Qt.Key.Key_Right)
@@ -1819,8 +1819,8 @@ class FeedTest(unittest.TestCase):
         wait_for(lambda: percent() == 100)
         v.close()
 
-    def test_viewer_starts_with_the_category_used_last(self):
-        """+ Gallery in the viewer: the category and subcategories last saved in, for each gallery folder."""
+    def test_adding_starts_with_the_category_used_last(self):
+        """+ Gallery on the Feed and in the viewer: the category and subcategories last saved in, for each gallery folder."""
         for name in "abcdefg":
             self.picture(f"{name}.png")
         self.make_gallery("Pets")
@@ -1837,7 +1837,7 @@ class FeedTest(unittest.TestCase):
                 offered.append(tuple(c.currentText() for c in (ui.categoryCombo, ui.subcategoryCombo, ui.subsubcategoryCombo)))
                 return answer and (answer, None)
             with patch.object(gallery_page.AddDialog, "ask", ask):
-                self.feed.add_to_gallery([str(self.output / f"{name}.png")], v.add_button, from_viewer=True)
+                self.feed.add_to_gallery([str(self.output / f"{name}.png")], v.add_button)
             self.gallery_idle()
             return offered[-1]
         none = (gallery.NO_CATEGORY, "", "")
@@ -1849,21 +1849,26 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(add("c", none), ("Cars", "", ""))
         page.view = ("Animals", "", "")
         self.assertEqual(add("d"), none)
-        # the viewer's own button asks for it, the Feed's doesn't
+        # the viewer's own button, the Feed's, and its right-click menu
         asked = []
-        with patch.object(page, "add", lambda *_, **how: asked.append(how["from_viewer"])):
+
+        def choose(menu):
+            next(action for action in menu.actions() if action.text().startswith("Add to gallery")).trigger()
+        with patch.object(page, "add", lambda *_, **how: asked.append(how["use_last"])), patch.object(self.feed, "show_menu", choose):
             v.add_to_gallery()
-            self.feed.add_to_gallery([str(self.output / "d.png")])
-        self.assertEqual(asked, [True, False])
+            self.click(self.f.feedAddButton)
+            row = self.f.feedList.currentItem()
+            self.feed.file_menu(self.f.feedList.visualItemRect(row).center())
+        self.assertEqual(asked, [True, True, True])
         # off in Settings: the category that the Gallery page shows
         self.window.show_app_settings()
-        box = self.window.settings_dialog.viewerCategoryCheck
+        box = self.window.settings_dialog.lastCategoryCheck
         self.assertTrue(box.isChecked())
         box.click()
         page.view = ("Animals", "", "")
         self.assertEqual(add("d"), ("Animals", "", ""))
         kept = page.save()
-        self.assertEqual((kept["viewer_last_category"], list(kept["gallery_last_places"].values())), (False, [list(none)]))
+        self.assertEqual((kept["gallery_start_with_last"], list(kept["gallery_last_places"].values())), (False, [list(none)]))
         # parts that are gone, another gallery folder, and damaged settings
         root = str(page.gallery.root)
         for place, expected in ((["animals", "foxes", "gone"], ("animals", "foxes", "")), (["Animals", "gone", "Red"], ("Animals", "", "")),
@@ -1872,8 +1877,8 @@ class FeedTest(unittest.TestCase):
             self.assertEqual(page.last_place(), expected)
         page.last_places = {"C:/another": ["Animals", "", ""]}
         self.assertIsNone(page.last_place())
-        page.restore({"gallery_last_places": {root: ["Animals", 1, ""], "x": "y", "z": ["Cars", "", ""]}, "viewer_last_category": "no"})
-        self.assertEqual((page.last_places, page.viewer_last_place), ({"z": ["Cars", "", ""]}, False))
+        page.restore({"gallery_last_places": {root: ["Animals", 1, ""], "x": "y", "z": ["Cars", "", ""]}, "gallery_start_with_last": "no"})
+        self.assertEqual((page.last_places, page.start_with_last), ({"z": ["Cars", "", ""]}, False))
 
     def test_viewer_gallery_buttons(self):
         root = self.make_gallery("Pets")
@@ -2529,7 +2534,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(v.path(), files[-1])
         with patch.object(self.feed, "add_to_gallery") as add:  # the viewer's buttons are about its own file
             self.click(v.add_button)
-        add.assert_called_once_with([files[-1]], v.add_button, from_viewer=True)
+        add.assert_called_once_with([files[-1]], v.add_button)
         pick("each")  # with the viewer open: the page goes to its file at once
         self.assertEqual(self.feed.chosen(), [files[-1]])
         QTest.keyClick(v, Qt.Key.Key_Home)

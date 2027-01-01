@@ -113,6 +113,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - **+ Gallery**, **+ Note** and **+ Prompt** put a copy of a file where you want to keep it. The button turns green when
   it is saved
 - **Compare** two pictures: side by side, or on top of each other with a line you drag across them, and see what differs in their prompts and settings
+- **+ Gallery**, here and in the viewer, starts with the category you used last (can be turned off in Settings)
 - **+ To item** adds files to an item that is already in the Gallery. You can also drag them from the Feed onto the item
 - Files dragged from the Feed or a folder: hold them over a category to open it and see its items, then let go on an item, or on the category itself to add them there
 - Drag files from the Feed to another program or a folder; they are copied there
@@ -126,7 +127,6 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
   - Step through the files, zoom, see a picture in its real size, and go full screen. The **?** button lists all the keys
   - The arrow beside it hides the row of buttons; move the mouse to get it back
   - Add the file to the Gallery, a note or your prompts, save a copy to share, or drag it out to ComfyUI or a folder
-  - **+ Gallery** starts with the category you used last (can be turned off in Settings)
   - Open several viewers at once, each with its own taskbar button, and choose whether only the one in front plays
     sound. Or set Settings to open your Windows program instead
   - Choose whether the page behind it selects each file you go to, or stays on the item you had selected

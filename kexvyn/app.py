@@ -1264,8 +1264,8 @@ class MainWindow(QObject):
         self.back_to_gallery = on
         self.save_timer.start()
 
-    def pick_viewer_category(self, on):
-        self.gallery.viewer_last_place = on
+    def pick_last_category(self, on):
+        self.gallery.start_with_last = on
         self.save_timer.start()
 
     def play_done_sound(self):
@@ -1569,7 +1569,6 @@ class MainWindow(QObject):
             dialog.comfy_list = comfy_server.ServerList(dialog)
             dialog.comfy_list.changed.connect(self.prompts.set_servers)
             dialog.viewerSoundCheck.toggled.connect(self.feed.set_viewer_sound)
-            dialog.viewerCategoryCheck.toggled.connect(self.pick_viewer_category)
             dialog.volumeFixedSlider.valueChanged.connect(self.pick_viewer_volume)
             dialog.endSoundPlayButton.clicked.connect(lambda: self.feed.end_sound.play())
             dialog.endVolumeSlider.valueChanged.connect(self.pick_end_volume)
@@ -1583,9 +1582,11 @@ class MainWindow(QObject):
             dialog.mergeFolderChange.clicked.connect(self.change_merge_folder)
             dialog.feedSaveAskCheck.toggled.connect(lambda on: self.feed.set_save_choice(ask=on))
             dialog.feedDeleteAskCheck.toggled.connect(self.feed.set_delete_ask)
+            dialog.lastCategoryCheck.toggled.connect(self.pick_last_category)
             dialog.closeButton.clicked.connect(dialog.accept)
         dialog = self.settings_dialog
         dialog.feedDeleteAskCheck.setChecked(self.feed.delete_ask)
+        dialog.lastCategoryCheck.setChecked(self.gallery.start_with_last)
         self.show_badges()
         self.show_thumb_frame()
         self.show_overlay()
@@ -1619,7 +1620,6 @@ class MainWindow(QObject):
         dialog.comfyOnCheck.setChecked(self.prompts.comfy_on)
         dialog.comfyAddresses.setEnabled(self.prompts.comfy_on)
         self.show_viewer_sides()
-        dialog.viewerCategoryCheck.setChecked(self.gallery.viewer_last_place)
         dialog.viewerSoundCheck.blockSignals(True)
         dialog.viewerSoundCheck.setChecked(self.feed.viewer_sound_start)
         dialog.viewerSoundCheck.blockSignals(False)
