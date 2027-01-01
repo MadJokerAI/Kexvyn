@@ -3053,7 +3053,7 @@ class FeedTest(unittest.TestCase):
             tries.clear()
             with patch.object(feed_page, "make_thumb", lambda path, *_: (tries.append(path), QImage())[1]):
                 (self.output / "broken.png").write_bytes(b"not a picture")
-                wait_for(lambda: tries and not feed.again_timer.isActive(), 15)
+                wait_for(lambda: len(tries) > 3 and not feed.again_timer.isActive(), 30)
                 self.assertEqual(len(tries), 4)
                 QTest.qWait(700)
                 self.assertEqual(len(tries), 4)
