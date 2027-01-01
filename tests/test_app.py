@@ -50,7 +50,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QScrollArea, QSlider, QStyle, QStyleOptionComboBox, QWidget)
 
-from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboard_window, storyboards_page
+from kexvyn import audio_track, audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboard_window, storyboards_page
 from kexvyn import app as kexvyn_app
 from kexvyn import viewer as viewer_module
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
@@ -8751,6 +8751,39 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: window.playing and ui.fileList.currentRow() == 2, 15)
         wait_for(lambda: not window.playing and not window.playing_all, 15)
         self.assertEqual(played, ["c.mp4", "a.mp4"])  # a was open already; at the end the line goes back to it
+
+    def test_play_all_keeps_the_added_audio_in_time(self):
+        """A transition lies over two clips. Play all shows a plain cut, and what was heard isn't played once more after it."""
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()  # a and b: 2 s, with the usual transition of 1 s
+        self.assertEqual([window.clip_starts[key] for key in (a, b, c)], [0, 1, 2])
+        wait_for(lambda: ui.previewButton.isEnabled())
+        tone = self.dir / "tone.wav"
+        ffmpeg("-f", "lavfi", "-i", "sine=duration=9", tone)
+        window.audio_blocks = (audio_track.Block(1, str(tone), 0.0, 0.0, 2.0),)  # as long as the first clip
+        places, heard = {a: [], b: [], c: []}, []
+
+        def moved(at):
+            if window.playing and not window.loading and at:
+                places[window.current_key()].append(at)
+                if window.block_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                    heard.append(window.current_key())
+        window.player.positionChanged.connect(moved)
+        self.click(ui.playAllButton)
+        wait_for(lambda: not window.playing_all, 20)
+        self.assertEqual(set(heard), {a})
+        self.assertLess(min(places[a]), 500)
+        for key in (b, c):
+            self.assertGreaterEqual(min(places[key]), 990)
+            self.assertLess(min(places[key]), 1500)
+        # started on a clip itself, or after a plain cut: from its very beginning
+        window.pick_transition("Cut")
+        for key in (b, c):
+            places[key].clear()
+        ui.fileList.setCurrentRow(1)
+        self.click(ui.playAllButton)
+        wait_for(lambda: not window.playing_all, 20)
+        self.assertLess(max(min(places[b]), min(places[c])), 500)
 
     def test_play_all_starts_at_the_line(self):
         ui, window = self.ui, self.window

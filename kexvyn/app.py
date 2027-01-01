@@ -290,6 +290,7 @@ class MainWindow(QObject):
         self.loading = False
         self.still_ms = 0
         self.first_still = 0  # the still shown when a clip is selected: nobody put the line there
+        self.all_skip = 0.0  # Play all: seconds of the next piece that the transition before it takes
         self.all_from = None  # Play all: (the piece, the still_ms) to go back to when everything has played
         self.show_tags("Select a video to see its metadata.")
         self.prompt_path = ""
@@ -3209,7 +3210,7 @@ class MainWindow(QObject):
             self.set_volume()
             self.ui.previewButton.setEnabled(self.worker is None)
             if self.playing_all:  # the next piece of Play all
-                self.start_playing()
+                self.start_playing(self.preview_span()[0] + self.all_skip)
             else:
                 self.show_still()
         elif status == QMediaPlayer.MediaStatus.EndOfMedia:
@@ -3279,6 +3280,7 @@ class MainWindow(QObject):
             return
         self.stop_playback()
         first, at = self.play_all_start(rows)
+        self.all_skip = 0.0
         self.playing_all = True
         self.style_play_button()
         if first is self.ui.fileList.currentItem() and not self.loading and self.player.duration() > 0:
@@ -3327,6 +3329,11 @@ class MainWindow(QObject):
             current = self.ui.fileList.currentItem()
             later = rows[rows.index(current) + 1:] if current in rows else []
             if later:
+                # in the merged video a transition lies over the end of this piece and the start of the next. This one was
+                # played to its end, so that part of the next is over: else the added audio would play it once more
+                starts, here = self.clip_starts, self.current_key()
+                end = starts.get(here, 0.0) + (self.piece_seconds(current) or 0.0)
+                self.all_skip = max(0.0, end - starts.get(self.key_of(later[0]), end))
                 self.next_piece = True
                 self.ui.fileList.setCurrentItem(later[0])
                 self.next_piece = False
@@ -3521,7 +3528,7 @@ class MainWindow(QObject):
     def play_blocks(self):
         """The timeline's audio with the preview: the block at this moment of the merged video, at its place in its
         file and as loud as its sound line says. Called again and again while playing, so it follows from clip to
-        clip with Play all. Play all has no transitions, so there it can be a little off after one."""
+        clip with Play all."""
         player, block, at = self.block_player, None, 0.0
         if self.playing and not self.paused and not self.loading and self.merging():
             start = self.clip_starts.get(self.current_key())
