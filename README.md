@@ -106,7 +106,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - **Search** the prompts, settings and file names of one file or all of them, in one watched folder or all. Turn on
   "Remember what has been read" in Settings to read each file only once (off at first: nothing is written to disk)
 - See a file's prompt, copy it with a button, and add one or several to the Gallery; files already added get a tick
-- **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page
+- **Quick-Clip** saves the selected clips with a preset in one click, without changing the Video page. It is also in the
+  Gallery's right-click menus, where the new clip becomes a version of the item
 - **Share** makes a copy without the prompt, the workflow and other hidden data: save it, copy it to paste somewhere,
   or go to your e-mail or your own websites with it. The picture or clip itself stays exactly the same, and so does your
   own file. Kexvyn uploads nothing itself

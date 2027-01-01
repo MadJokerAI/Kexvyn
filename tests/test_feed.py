@@ -3263,7 +3263,7 @@ class FeedTest(unittest.TestCase):
             self.assertIn("Generate again…", self.right_click("fox.png"))
         # the menus inside it: Quick-Clip's presets, and Share
         asked = []
-        with patch.object(self.window, "quick_clip", lambda paths, preset, _window: asked.append((paths, preset["name"]))):
+        with patch.object(self.window, "quick_clip", lambda paths, preset, _window, _item: asked.append((paths, preset["name"]))):
             self.right_click("bee.mp4", ["Quick-Clip", "Quick"])
         self.assertEqual(asked, [([str(clip)], "Quick")])
         with patch.object(self.window.share, "copy", lambda paths, *a: asked.append(paths)):

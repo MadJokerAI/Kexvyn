@@ -55,7 +55,7 @@ from .sounds import OFF
 from .error_log import log as error_log
 from .model_files import models
 from .widgets import (MARK_ROLE, WARN_ROLE, RemoveButtonDelegate, SettingGlow, StartProgress, TabGlow, TabScroll, copy_setting, copy_text,
-                      draw_grip, load_ui, redraw_settings, settings_text, show_settings, shown_settings)
+                      draw_grip, load_ui, over, redraw_settings, settings_text, show_settings, shown_settings)
 
 HERE = Path(__file__).resolve().parent
 ICON_FILE = HERE / "assets" / "app.ico"
@@ -335,6 +335,7 @@ class MainWindow(QObject):
         self.feed.shareWanted.connect(self.share.show_menu)
         self.feed.fill_share_menu = self.share.fill_menu  # the same two menus, inside the Feed's right-click menu
         self.feed.fill_quick_clip_menu = self.fill_quick_clip_menu
+        self.gallery.fill_quick_clip_menu = self.fill_quick_clip_menu
         self.gallery.fill_share_menu = lambda *wanted: self.share.fill_menu(*wanted, thumbnails=True)
         self.projects = ProjectBar(self)  # Open and Save project with Merge / Edit: in project_bar.py
         self.projects_page = ProjectsPage(self.projects, ui)
@@ -379,6 +380,7 @@ class MainWindow(QObject):
         self.audio_page.undo_seconds = lambda: self.gallery.undo_seconds
         self.audio_page.changed.connect(self.save_timer.start)
         self.audio_page.useWanted.connect(self.use_as_music)
+        self.quick_page = self.feed  # the page that says how far it is: the Feed, or the Gallery when it was started there
         self.quick = None  # the Quick-Clip being saved: (its ExportThread, preset name, saved, failed, skipped, gallery)
         self.metadata_window = None
         self.meta_points = 10  # text size of the metadata lists
@@ -2369,16 +2371,16 @@ class MainWindow(QObject):
         dialog.deleteLater()
         return go_on
 
-    # ----- Quick-Clip: the Feed's selected clips saved with a preset, without changing the Video page
+    # ----- Quick-Clip: clips from the Feed or the Gallery saved with a preset, without changing the Video page
     def quick_clip_menu(self, paths, button):
         menu = QMenu(button)
         self.fill_quick_clip_menu(menu, paths, button.window())
         self.show_menu(menu, button.mapToGlobal(QPoint(0, button.height())))
 
-    def fill_quick_clip_menu(self, menu, paths, window):
-        """Put the presets in this menu: the button's own, or the one inside a right-click menu."""
+    def fill_quick_clip_menu(self, menu, paths, window, item=None):
+        """Put the presets in this menu: the button's own, or the one inside a right-click menu. item: see quick_clip."""
         for preset in self.presets:
-            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset, window))
+            menu.addAction(preset["name"], lambda preset=preset: self.quick_clip(paths, preset, window, item))
         if not self.presets:
             menu.addAction("Make a preset on the Video page first").setEnabled(False)
             menu.addAction("Go to the Video page", self.go_to_video_page)
@@ -2445,7 +2447,8 @@ class MainWindow(QObject):
             start.rmdir()  # made for the window only
         return found
 
-    def quick_clip(self, paths, preset, window=None):
+    def quick_clip(self, paths, preset, window=None, item=None):
+        """item: (gallery folder, item id) when it is started on the Gallery page. The new clip becomes a version of it."""
         feed, window = self.feed, window or self.feed.ui
         clips = [path for path in paths if is_video(path)]
         if self.quick is not None:
@@ -2458,6 +2461,8 @@ class MainWindow(QObject):
         if problem:
             QMessageBox.information(window, "Quick-Clip", problem)
             return
+        if item:
+            self.from_gallery[os.path.normcase(os.path.abspath(clips[0]))] = item
         where = self.ask_quick_clip_target(clips, settings, window) if clips else {}
         if not where:
             return
@@ -2469,6 +2474,7 @@ class MainWindow(QObject):
         worker = ExportThread(clips, clips, settings, self, **({"targets": where} if len(clips) == 1 else
                                                               {"folders": where}))
         saved, failed = [], []
+        self.quick_page = self.gallery if item else self.feed
         self.quick = (worker, preset["name"], saved, failed, len(paths) - len(clips), preset["gallery"])
         worker.progress.connect(lambda fraction: self.quick_clip_progress(preset["name"], round(fraction * 100)))
         worker.saved.connect(lambda source, made: self.quick_clip_saved(source, made, saved))
@@ -2478,7 +2484,7 @@ class MainWindow(QObject):
         worker.start()
 
     def quick_clip_progress(self, name, percent):
-        self.feed.say(f"Quick-Clip with “{name}”: {percent}%", busy=True, percent=percent)
+        self.quick_page.say(f"Quick-Clip with “{name}”: {percent}%", busy=True, percent=percent)
         for viewer in self.feed.viewers:
             viewer.quick_said(f"{percent}%")
 
@@ -2500,7 +2506,7 @@ class MainWindow(QObject):
             words = f"Quick-Clip stopped: {words}"
         if skipped:
             words += f". {skipped} {'picture was' if skipped == 1 else 'pictures were'} left out: Quick-Clip is for clips"
-        self.feed.say(words)
+        self.quick_page.say(words)
         for viewer in self.feed.viewers:
             viewer.quick_said(SAVED if saved and not failed and not worker.cancelled else "")
         if not worker.cancelled:
@@ -2508,7 +2514,7 @@ class MainWindow(QObject):
         if any(self.gallery_item_of(path) for path in worker.files):
             self.gallery.refresh()  # the new versions' badges
         if failed:
-            QMessageBox.warning(self.feed.ui, "Quick-Clip", "Some clips were not saved:\n\n" + "\n\n".join(failed))
+            QMessageBox.warning(over(self.quick_page.ui), "Quick-Clip", "Some clips were not saved:\n\n" + "\n\n".join(failed))
         if saved and to_gallery and not worker.cancelled:
             self.gallery.add(saved)
 

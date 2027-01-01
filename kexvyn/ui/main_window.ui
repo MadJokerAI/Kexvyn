@@ -6446,9 +6446,22 @@ QDialog { background: #13151a; }</string>
                <property name="rightMargin"><number>14</number></property>
                <property name="bottomMargin"><number>8</number></property>
                <item>
-                <widget class="QLabel" name="galleryStatus">
-                 <property name="text"><string/></property>
-                </widget>
+                <layout class="QVBoxLayout" name="galleryStatusLayout">
+                 <property name="spacing"><number>6</number></property>
+                 <item>
+                  <widget class="QLabel" name="galleryStatus">
+                   <property name="text"><string/></property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QProgressBar" name="galleryProgress">
+                   <property name="minimumSize"><size><width>0</width><height>10</height></size></property>
+                   <property name="maximumSize"><size><width>16777215</width><height>10</height></size></property>
+                   <property name="value"><number>0</number></property>
+                   <property name="textVisible"><bool>false</bool></property>
+                  </widget>
+                 </item>
+                </layout>
                </item>
                <item>
                 <widget class="QPushButton" name="galleryUndoButton">
@@ -6712,7 +6725,7 @@ QDialog { background: #13151a; }</string>
              </item>
              <item>
               <widget class="QPushButton" name="galleryAddFileButton">
-               <property name="text"><string>+ To item</string></property>
+               <property name="text"><string>+ Item</string></property>
                <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
                <property name="toolTip"><string>Add other clips or pictures to this item. They are copied into it</string></property>
               </widget>

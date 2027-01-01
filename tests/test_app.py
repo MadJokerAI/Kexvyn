@@ -3986,6 +3986,66 @@ class AppTest(unittest.TestCase):
         self.gallery_idle()
         return rows
 
+    def test_quick_clip_in_the_gallery(self):
+        ui, page, root = self.ui, self.window.gallery, self.open_gallery()
+        self.gallery_add(self.picture("still.png"), self.clip("fox.mp4", seconds=1), category="Animals")
+        view, strip, says = ui.galleryList, ui.galleryVersionsList, []
+        self.window.presets = [{"name": "Quick", "gallery": False, "settings": self.window.preset_settings() | {
+            "use_logo": False, "use_text": False, "suffix": "_quick"}}]
+
+        def pick(name):
+            row = next(i for i in range(view.count()) if view.item(i).data(gallery_page.ROLE)
+                       and Path(page.gallery.media(view.item(i).data(gallery_page.ROLE))).name == name)
+            view.setCurrentRow(row)
+            self.gallery_idle()
+            return row
+
+        def quick(where, row, folder=None):
+            """Quick-Clip from the menu of this row. The Save as window gives its own suggestion, or the name in folder."""
+            asked = []
+
+            def save_as(_window, _title, suggested, _kinds):
+                asked.append(Path(suggested))
+                return str(folder / Path(suggested).name if folder else suggested), ""
+            with patch.object(kexvyn_app.QFileDialog, "getSaveFileName", save_as), \
+                    patch.object(kexvyn_app, "show_in_folder"):
+                self.gallery_menu(where, row, "Quick-Clip", "Quick")
+                wait_for(lambda: self.window.quick is None, 60)
+            self.gallery_idle()
+            return asked[0]
+        self.assertNotIn("Quick-Clip", self.gallery_menu(view, pick("still.png")))
+        row = pick("fox.mp4")
+        rows = self.gallery_menu(view, row)
+        self.assertEqual(rows[rows.index("Quick-Clip") + 1], "Share")
+        item = page.current()["id"]
+        show = page.message.show
+        with patch.object(page.message, "show", lambda *a: (says.append(a), show(*a))), \
+                patch.object(self.window.feed, "say") as feed_says:
+            first = quick(view, row)
+        feed_says.assert_not_called()  # it was started here
+        self.assertEqual(says[0][1:], (0, 0))  # with the bar, and it stays
+        self.assertIn("1 clip saved with “Quick”", says[-1][0])
+        self.assertTrue(ui.galleryProgress.isHidden())
+        self.assertEqual(first.parent, root / item / "versions")
+        self.assertTrue(first.is_file())
+
+        def versions():
+            pick("fox.mp4")
+            return {Path(strip.item(i).data(gallery_page.ROLE)).name: i for i in range(1, strip.count())}
+        self.assertEqual(list(versions()), [first.name])
+        # of a version, and saved in another folder: still a version of the item
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        second = quick(strip, versions()[first.name], elsewhere)
+        self.assertIn(second.name, versions())
+        self.assertTrue((elsewhere / second.name).is_file())
+        self.assertEqual(self.boxes, [])
+        # one that can't be saved says so
+        with patch.object(kexvyn_app.video.Exporter, "export", side_effect=RuntimeError("no room")), \
+                patch.object(kexvyn_app.QMessageBox, "warning") as warned:
+            quick(view, pick("fox.mp4"))
+        self.assertIn("no room", warned.call_args.args[2])
+
     def test_gallery_marks(self):
         ui, page, root = self.ui, self.window.gallery, self.open_gallery()
         self.gallery_add(self.picture("a.png"), self.picture("b.png"), category="Cars")
@@ -9817,7 +9877,7 @@ class AppTest(unittest.TestCase):
         self.open_gallery()
         shown = []
         for owner in (page, window.prompts, window.projects_page, window.audio_page):
-            self.enterContext(patch.object(owner.message, "show", lambda text, seconds=5: shown.append((text, seconds))))
+            self.enterContext(patch.object(owner.message, "show", lambda text, seconds=5, _percent=None: shown.append((text, seconds))))
         hints = lambda: [found for found in shown if found[0] == dividers.HINT]  # noqa: E731
         names = iter(("Animals", "Cats", "Birds"))
         with patch.object(page, "ask_name", lambda *_a: next(names)):

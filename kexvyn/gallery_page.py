@@ -329,7 +329,8 @@ class GalleryPage(QObject):
         self.gallery = None
         self.open_in_viewer = None  # the Feed's open_kept(), set by app.py
         self.open_compare = lambda _pictures: None  # the Feed's too
-        self.fill_share_menu = lambda *_: None  # put the rows of the Share menu in a menu, set by app.py
+        self.fill_share_menu = lambda *_: None  # put the rows of the Share and Quick-Clip menus in a menu: set by app.py
+        self.fill_quick_clip_menu = lambda *_: None
         self.fill_storyboard_menu = lambda *_: None  # put the storyboards in a menu: storyboards_page.py's, set by app.py
         self.close_viewer = lambda: True  # the Feed's close_kept_viewer(): before a file is renamed or moved
         self.data = {"categories": [], "subcategories": {}, "subsubcategories": {}, "items": []}
@@ -500,7 +501,8 @@ class GalleryPage(QObject):
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)  # a text box keeps its own
         ui.galleryUndoButton.hide()
         # messages float over the bottom of the list, with Undo for a while when there is something to put back
-        self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton)
+        self.message = FloatingMessage(ui.galleryMessage, ui.galleryStatus, ui.galleryListCard, keep=ui.galleryUndoButton,
+                                       bar=ui.galleryProgress)
         self.message.timer.timeout.connect(self.undo_time_up)
         for name in SIZES:
             getattr(ui, name).clicked.connect(lambda _=False, name=name: self.pick_size(name))
@@ -552,7 +554,7 @@ class GalleryPage(QObject):
         return mark
 
     def drag_on_details(self, event):
-        """Files held over the details are added to the selected item, like its + To item button does. With nothing
+        """Files held over the details are added to the selected item, like its + Item button does. With nothing
         selected they become new items, as anywhere else on the page. An item dragged from the Gallery is ignored."""
         kind = event.type()
         if kind == QEvent.Type.DragLeave:
@@ -894,6 +896,8 @@ class GalleryPage(QObject):
         add("Metadata…", ui.galleryMetadataButton)
         if whole:
             add("Export…", ui.galleryExportButton)
+        if is_video(path) and path.is_file():
+            self.fill_quick_clip_menu(menu.addMenu("Quick-Clip"), [str(path)], ui.window(), (str(gallery.root), item["id"]))
         if path.is_file():
             self.fill_share_menu(menu.addMenu("Share"), ui.window(), lambda: [str(path)],
                                  lambda text, _state: self.say(text))
@@ -1021,13 +1025,15 @@ class GalleryPage(QObject):
         self.complete()
 
     # ----- helpers
-    def say(self, text):
+    def say(self, text, busy=False, percent=None):
         """A message for a few seconds, with Undo beside it for longer when there is something to put back. One
-        ending in … stays until the next."""
+        ending in …, or a busy one, stays until the next. percent: with a progress bar."""
+        if percent and self.compare_first:
+            return  # the next step of a clip being saved: the message of Compare with… stays
         self.stop_comparing()  # something else is done now, and its message takes the place of that one
         self.undo_offered = bool(self.removed)
         self.ui.galleryUndoButton.setVisible(self.undo_offered)
-        self.message.show(text, 0 if text.endswith("…") else self.undo_seconds if self.undo_offered else 5)
+        self.message.show(text, 0 if busy or text.endswith("…") else self.undo_seconds if self.undo_offered else 5, percent)
 
     def undo_time_up(self):
         self.undo_offered = False  # Ctrl+Z still puts it back
@@ -2189,7 +2195,7 @@ class GalleryPage(QObject):
         self.changed.emit()
 
     def add_to_item(self):
-        """+ To item: choose other clips or pictures for the selected item."""
+        """+ Item: choose other clips or pictures for the selected item."""
         item = self.current()
         if item:
             paths, _ = QFileDialog.getOpenFileNames(self.ui, f"Add files to {item['id']}", "", FILTER)
