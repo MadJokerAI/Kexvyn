@@ -37,6 +37,7 @@ CHOSEN = {"colour": "#4ade80", "size": 3}  # the green frame around the image th
 NO_FRAME = {"colour": "#000000", "size": 0}
 # the dot on a scene that is more than planned: blue and green, dark enough for a white number on them
 DOTS = {GENERATED: "#2563eb", DONE: "#15803d"}
+PROMPTS = {"image_prompt": "image", "prompt": "clip"}  # a scene's two prompts, and what each one makes
 ASKED = {"colour": "#3b82f6", "size": 3}  # a blue one while an image's menu is open
 
 
@@ -198,6 +199,9 @@ class BoardWindow(QObject):
             box.setAcceptDrops(False)  # images dropped there go into the scene, not as text into the box
             box.setTabChangesFocus(True)
             box.textChanged.connect(self.typed)
+        self.prompt_buttons = {"image_prompt": ui.imagePromptButton, "prompt": ui.clipPromptButton}
+        for name, button in self.prompt_buttons.items():
+            button.clicked.connect(lambda _on, name=name: self.show_prompt(name))
         ui.sceneLengthSpin.valueChanged.connect(self.length_changed)
         for status, name in STATUSES.items():
             ui.sceneStatusCombo.addItem(status_icon(status), name, status)
@@ -234,7 +238,7 @@ class BoardWindow(QObject):
         self.drag = SceneDrag(ui.scenesList, self.move_scene)
         self.file_drags = (FileDrag(ui.sceneView, lambda _point: self.face_file()),  # to other programs
                            FileDrag(self.images_area, self.image_at, self.image_clicked))
-        ui.copyScenePromptButton.clicked.connect(self.copy_prompt)
+        ui.copyScenePromptButton.clicked.connect(lambda: self.copy_prompt())
         ui.copySceneImageButton.clicked.connect(self.copy_image)
         ui.setAcceptDrops(True)
         ui.installEventFilter(self)
@@ -474,8 +478,9 @@ class BoardWindow(QObject):
         self.pause()
         view.setCurrentRow(row)
         menu = QMenu(self.ui)
-        if self.scene.prompt.strip():
-            menu.addAction("Copy prompt", self.copy_prompt)
+        for name, kind in PROMPTS.items():
+            if getattr(self.scene, name).strip():
+                menu.addAction(f"Copy {kind} prompt", lambda name=name: self.copy_prompt(name))
         if self.scene.pictures and not self.picture.isNull():
             menu.addAction("Copy image", self.copy_image)
         self.clip_rows(menu.addMenu("Clip"))
@@ -711,7 +716,8 @@ class BoardWindow(QObject):
     def show_scene(self):
         ui, row = self.ui, self.ui.scenesList.currentRow()
         self.scene = scene = self.board.scenes[row] if row >= 0 else None
-        boxes = ((ui.sceneDescriptionEdit, "description"), (ui.scenePromptEdit, "prompt"), (ui.sceneNotesEdit, "notes"))
+        boxes = ((ui.sceneDescriptionEdit, "description"), (ui.sceneNotesEdit, "notes"))
+        self.fill_prompt()
         for box, name in boxes:
             box.blockSignals(True)  # filling it in isn't typing
             box.setPlainText(getattr(scene, name) if scene else "")
@@ -721,7 +727,8 @@ class BoardWindow(QObject):
         ui.sceneLengthSpin.blockSignals(False)
         ui.sceneStatusCombo.setCurrentIndex(ui.sceneStatusCombo.findData(scene.status) if scene else -1)
         ui.sceneTitleLabel.setText(f"Scene {row + 1}" if scene else "No scene selected")
-        for part in (*(box for box, _name in boxes), ui.sceneLengthSpin, ui.sceneStatusCombo, ui.sceneClipButton, ui.deleteSceneButton):
+        for part in (*(box for box, _name in boxes), ui.scenePromptEdit, ui.sceneLengthSpin, ui.sceneStatusCombo, ui.sceneClipButton, ui.deleteSceneButton,
+                     *self.prompt_buttons.values()):
             part.setEnabled(scene is not None)
         self.fill_images()
         self.left = None  # another scene: its whole length
@@ -830,7 +837,7 @@ class BoardWindow(QObject):
             return
         ui, scene = self.ui, self.scene
         scene.description = ui.sceneDescriptionEdit.toPlainText()
-        scene.prompt = ui.scenePromptEdit.toPlainText()
+        setattr(scene, self.page.shown_prompt, ui.scenePromptEdit.toPlainText())
         scene.notes = ui.sceneNotesEdit.toPlainText()
         self.write_scene(ui.scenesList.currentRow())
         self.show_buttons()
@@ -1016,16 +1023,41 @@ class BoardWindow(QObject):
     # ----- the buttons on the right
     def show_buttons(self):
         scene = self.scene
-        self.ui.copyScenePromptButton.setEnabled(bool(scene and scene.prompt.strip()))
+        name, button = self.page.shown_prompt, self.ui.copyScenePromptButton
+        button.setText(f"Copy {PROMPTS[name]} prompt")
+        button.setToolTip(f"Copy this prompt, to paste in the program that makes the {PROMPTS[name]}")
+        button.setEnabled(bool(scene and getattr(scene, name).strip()))
         self.ui.copySceneImageButton.setEnabled(bool(scene and scene.pictures) and not self.picture.isNull())
         clip, button = scene.clip if scene else None, self.ui.sceneClipButton
         button.setText("Clip options ▾" if clip else "+ Clip")
         button.setToolTip(f"{self.board.file(clip).name}\nClick to view, replace or remove this scene's finished clip" if clip else
                           "Add the finished clip of this scene. You can also drop it on the window")
 
-    def copy_prompt(self):
-        copy_text(self.scene.prompt)
-        flash_saved(self.ui.copyScenePromptButton)
+    def show_prompt(self, name):
+        """Show the scene's prompt for its image, or the one for its clip, in the box. It stays so for the other scenes,
+        and the next time a storyboard is opened."""
+        if name == self.page.shown_prompt:
+            return
+        self.page.shown_prompt = name
+        for window in self.page.windows.values():  # other storyboards that are open show the same one
+            window.fill_prompt()
+        self.page.changed.emit()
+
+    def fill_prompt(self):
+        """The chosen prompt of the scene, in the box."""
+        box, name = self.ui.scenePromptEdit, self.page.shown_prompt
+        self.prompt_buttons[name].setChecked(True)
+        box.setPlaceholderText(f"The prompt to make the {PROMPTS[name]} with")
+        box.blockSignals(True)  # filling it in isn't typing
+        box.setPlainText(getattr(self.scene, name) if self.scene else "")
+        box.blockSignals(False)
+        self.show_buttons()
+
+    def copy_prompt(self, name=None):
+        """Copy the prompt that is shown, or this one."""
+        copy_text(getattr(self.scene, name or self.page.shown_prompt))
+        if name in (None, self.page.shown_prompt):
+            flash_saved(self.ui.copyScenePromptButton)
 
     def copy_image(self):
         """The chosen image itself, to paste in another program."""

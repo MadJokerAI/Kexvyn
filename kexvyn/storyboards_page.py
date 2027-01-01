@@ -65,6 +65,7 @@ class StoryboardsPage(CategoryList, QObject):
         self.gallery_place = lambda path: None  # a file -> (gallery folder, item) when it is in the Gallery. Set by app.py
         self.show_in_gallery = lambda root, item: None  # set by app.py
         self.window_place = ""  # the size and place the last one had
+        self.shown_prompt = "prompt"  # which of a scene's prompts the windows show: this one (the clip's) or "image_prompt"
         self.undo_seconds = lambda: 10  # how long Undo is shown: the one chosen in Settings, set by app.py
         self.notes_timer = QTimer(self, singleShot=True, interval=SAVE_PAUSE)
         self.notes_timer.timeout.connect(self.save_notes)
@@ -163,7 +164,7 @@ class StoryboardsPage(CategoryList, QObject):
         if any(splitter.sizes()):  # all 0 until the page has been opened: then the width from last time is kept
             self.widths = splitter.saveState().toBase64().toStdString()
         return {"storyboards_folder": self.chosen, "storyboards_split": self.widths,
-                "storyboard_window": self.window_place} | self.row.save()
+                "storyboard_window": self.window_place, "storyboard_prompt": self.shown_prompt} | self.row.save()
 
     def restore(self, data):
         self.row.restore(data)
@@ -175,6 +176,8 @@ class StoryboardsPage(CategoryList, QObject):
             self.chosen = data["storyboards_folder"]
         if isinstance(data.get("storyboard_window"), str):
             self.window_place = data["storyboard_window"]
+        if data.get("storyboard_prompt") in ("prompt", "image_prompt"):
+            self.shown_prompt = data["storyboard_prompt"]
 
     # ----- the cards
     def say(self, text, undo=False):

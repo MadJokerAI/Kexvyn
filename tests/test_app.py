@@ -5985,7 +5985,7 @@ class AppTest(unittest.TestCase):
 
         # a scene
         self.assertEqual(menu_of(own, scenes, 0), [
-            "Copy prompt", "Copy image", "Clip", "Status", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
+            "Copy clip prompt", "Copy image", "Clip", "Status", "-", "Add scene before", "Add scene after", "Duplicate scene", "-", "Move to the end", "-",
             "Copy to storyboard", "Move to storyboard", "-", "Delete scene"])
         self.assertEqual(menu_of(own, scenes, 2)[:4], ["Clip", "Status", "-", "Add scene before"])
         self.assertEqual(scenes.currentRow(), 2)
@@ -6255,6 +6255,59 @@ class AppTest(unittest.TestCase):
             page.ui.projectsList.setFocus()
             QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Return)  # on its card it does
             self.assertTrue(opened.called)
+
+    def test_image_prompt_and_clip_prompt(self):
+        """A scene has a prompt for its image and one for its clip. The switch above the box chooses which one it shows."""
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Film", True)
+        board.scenes = [storyboards.Scene("One", "the fox jumps"), storyboards.Scene("Two")]
+        board.save()
+        file = next(path for path in board.folder.iterdir() if path.suffix == ".json")
+        written = json.loads(file.read_text(encoding="utf-8"))
+        for scene in written["scenes"]:
+            del scene["image_prompt"]  # as written by an older version
+        file.write_text(json.dumps(written), encoding="utf-8")
+        page.reload(board.folder)
+        page.open()
+        (window,) = page.windows.values()
+        own, box = window.ui, window.ui.scenePromptEdit
+        saved = lambda: [(scene.image_prompt, scene.prompt) for scene in storyboards.load_all(root)[0].scenes]  # noqa: E731
+        # the clip's prompt first, as before there were two
+        self.assertEqual((box.toPlainText(), own.clipPromptButton.isChecked(), own.imagePromptButton.isChecked()),
+                         ("the fox jumps", True, False))
+        self.click(own.imagePromptButton)
+        self.assertEqual((box.toPlainText(), own.copyScenePromptButton.text(), own.copyScenePromptButton.isEnabled()),
+                         ("", "Copy image prompt", False))
+        self.assertIn("image", box.placeholderText())
+        QTest.keyClicks(box, "a red fox")
+        self.click(own.copyScenePromptButton)
+        self.assertEqual(self.copied.pop(), "a red fox")
+        own.scenesList.setCurrentRow(1)  # the switch stays for the other scenes
+        self.assertEqual((box.toPlainText(), own.imagePromptButton.isChecked()), ("", True))
+        QTest.keyClicks(box, "a lake")
+        self.click(own.clipPromptButton)
+        self.assertEqual((box.toPlainText(), own.copyScenePromptButton.text()), ("", "Copy clip prompt"))
+        window.save()
+        self.assertEqual(saved(), [("a red fox", "the fox jumps"), ("a lake", "")])
+        # the menu copies either one, whichever is shown
+        own.scenesList.setCurrentRow(0)
+        for text, prompt in (("Copy image prompt", "a red fox"), ("Copy clip prompt", "the fox jumps")):
+            with patch.object(type(window), "show_menu", lambda _window, menu: next(row for row in menu.actions() if row.text() == text).trigger()):
+                window.scene_menu(own.scenesList.visualItemRect(own.scenesList.item(0)).center())
+            self.assertEqual(self.copied.pop(), prompt)
+        window.duplicate_scene()
+        self.assertEqual(saved()[1], ("a red fox", "the fox jumps"))
+        self.assertTrue(window.board.matches("lake"))  # found by it
+        # a storyboard opened later shows the one chosen last, also after a restart
+        self.click(own.imagePromptButton)
+        self.assertEqual(page.save()["storyboard_prompt"], "image_prompt")
+        for wrong in ("notes", None, 3):
+            page.restore({"storyboard_prompt": wrong})
+            self.assertEqual(page.shown_prompt, "image_prompt")
+        page.restore({"storyboard_prompt": "prompt"})
+        self.assertEqual(page.shown_prompt, "prompt")
 
     def test_number_on_a_scene_with_several_files(self):
         """In the top right corner of its image, in the window and on the page: on black, or on the colour of its status."""

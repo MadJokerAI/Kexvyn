@@ -40,13 +40,14 @@ class Picture:
 @dataclass
 class Scene:
     description: str = ""
-    prompt: str = ""
+    prompt: str = ""  # for making the clip
     notes: str = ""
     seconds: float = SECONDS
     pictures: list = field(default_factory=list)
     chosen: int = 0  # which of the pictures is the one to use
     status: str = PLANNED  # one of STATUSES
     clip: Picture | None = None  # the finished clip
+    image_prompt: str = ""  # for making the image
 
     def picture(self):
         """The chosen picture, or None when it has none."""
@@ -80,7 +81,7 @@ class Scene:
         written = lambda picture: {"file": picture.file, "thumb": picture.thumb}  # noqa: E731
         return {"description": self.description, "prompt": self.prompt, "notes": self.notes, "seconds": self.seconds,
                 "pictures": [written(picture) for picture in self.pictures], "chosen": self.chosen, "status": self.status,
-                "clip": written(self.clip) if self.clip else None}
+                "clip": written(self.clip) if self.clip else None, "image_prompt": self.image_prompt}
 
 
 def read_pictures(found):
@@ -96,7 +97,8 @@ def read_scene(data):
     return Scene(*(str(data.get(name) or "") for name in ("description", "prompt", "notes")),
                  float(seconds) if type(seconds) in (int, float) and 0 < seconds < 86400 else SECONDS,
                  pictures, chosen if type(chosen) is int and 0 <= chosen < len(pictures) else 0,
-                 status if isinstance(status, str) and status in STATUSES else PLANNED, clips[0] if clips else None)
+                 status if isinstance(status, str) and status in STATUSES else PLANNED, clips[0] if clips else None,
+                 str(data.get("image_prompt") or ""))
 
 
 @dataclass
@@ -164,7 +166,7 @@ class Storyboard(notes.Note, Filed):
         """True when every word is in its name, notes, categories or scenes (case doesn't matter)."""
         parts = [self.name(), self.text, *self.place]
         for scene in self.scenes:
-            parts += [scene.description, scene.prompt, scene.notes, *(Path(picture.file).name for picture in scene.media())]
+            parts += [scene.description, scene.image_prompt, scene.prompt, scene.notes, *(Path(picture.file).name for picture in scene.media())]
         found = " ".join(parts).lower()
         return all(word in found for word in words.lower().split())
 
@@ -221,7 +223,8 @@ class Storyboard(notes.Note, Filed):
         scene with just this image. Gives back the new scene, and the names of images and clips that could not be copied."""
         new, failed = Scene(), []
         if only is None:
-            new = Scene(scene.description, scene.prompt, scene.notes, scene.seconds, status=scene.status)
+            new = Scene(scene.description, scene.prompt, scene.notes, scene.seconds, status=scene.status,
+                        image_prompt=scene.image_prompt)
         for picture in scene.pictures if only is None else [only]:
             try:
                 self.copy_picture(new, source, picture)
