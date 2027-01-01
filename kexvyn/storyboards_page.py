@@ -98,6 +98,7 @@ class StoryboardsPage(CategoryList, QObject):
         ui.storyboardOpenButton.clicked.connect(self.open)
         ui.storyboardDuplicateButton.clicked.connect(self.duplicate)
         ui.storyboardScenesList.setIconSize(SCENE_PICTURE)
+        ui.storyboardScenesList.itemDoubleClicked.connect(lambda item: self.open_scene(ui.storyboardScenesList.row(item)))
         ui.newStoryboardButton.clicked.connect(self.new_storyboard)
         ui.storyboardNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
         ui.storyboardFolderButton.clicked.connect(self.show_folder)
@@ -420,6 +421,13 @@ class StoryboardsPage(CategoryList, QObject):
         if window is None:
             window = self.windows[str(board.folder)] = BoardWindow(self, board, self.window_place)
         window.show()
+
+    def open_scene(self, row):
+        """The same, with this scene selected: double-clicked in the list on the right."""
+        self.open()
+        window = self.windows.get(str(self.current().folder))
+        window.pause()  # a window that was playing would go on to the next scene
+        window.ui.scenesList.setCurrentRow(row)
 
     def window_closed(self, window):
         """Its last changes are saved."""

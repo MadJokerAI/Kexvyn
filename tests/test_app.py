@@ -5467,6 +5467,39 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.window.storyboards.window_place, page.window_place)
         self.assertTrue(page.window_place)
 
+    def test_storyboard_scene_is_double_clicked(self):
+        """On the page, in the list on the right: the window opens with that scene."""
+        page = self.window.storyboards
+        page.set_root(self.dir / "boards å")
+        self.click(self.ui.storyboardsPageButton)
+        with patch.object(page, "ask_new", lambda: ("Beach", ("", "", ""), False)):
+            self.click(page.ui.newStoryboardButton)
+        board, scenes = page.current(), page.ui.storyboardScenesList
+        board.scenes = [storyboards.Scene(f"Scene {number}", seconds=5) for number in range(1, 21)]
+        board.save()
+        page.refresh(board)
+
+        def double_click(row):
+            scenes.scrollToItem(scenes.item(row))
+            place = scenes.visualItemRect(scenes.item(row)).center()
+            QTest.mouseClick(scenes.viewport(), Qt.MouseButton.LeftButton, pos=place)
+            QTest.mouseDClick(scenes.viewport(), Qt.MouseButton.LeftButton, pos=place)
+            QTest.qWait(50)
+        QTest.keyClicks(page.ui.storyboardNotesEdit, "typed just before")
+        double_click(17)
+        (board_window,) = page.windows.values()
+        own = board_window.ui
+        self.assertTrue(own.isVisible())
+        self.assertEqual((own.scenesList.currentRow(), own.sceneDescriptionEdit.toPlainText()), (17, "Scene 18"))
+        self.assertTrue(own.scenesList.viewport().rect().contains(own.scenesList.visualItemRect(own.scenesList.item(17)).center()))
+        self.assertEqual(storyboards.load_all(page.chosen)[0].text, "typed just before")
+        board_window.start()  # open already, and playing: it stops, and shows the other scene
+        double_click(2)
+        self.assertEqual(list(page.windows.values()), [board_window])
+        self.assertEqual((own.scenesList.currentRow(), board_window.play_timer.isActive()), (2, False))
+        self.click(page.ui.storyboardOpenButton)  # Open leaves the selected scene as it is
+        self.assertEqual(own.scenesList.currentRow(), 2)
+
     def test_storyboard_scenes_are_dragged_and_deleted(self):
         window, page = self.window, self.window.storyboards
         root = self.dir / "boards å"
