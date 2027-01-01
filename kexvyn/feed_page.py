@@ -63,6 +63,8 @@ THUMB_SIDE = 320  # pixels: thumbnails are made this big, then drawn at the size
 ICON_ROOM = 200_000_000  # bytes: the memory drawn files may take; the ones not seen for longest are dropped first
 MOST_SHOWN = 3000  # newest files shown; a folder with years of output would otherwise make a huge list
 MOST_WATCHED = 300  # subfolders watched for changes, at most
+AGAIN = (1, 2, 4, 8, 15, 30)  # seconds to wait before each new try of a thumbnail that couldn't be made
+FRESH = 10  # seconds: a file changed this short ago may still be being written
 SCAN_PAUSE = 700  # ms to wait after a change before reading the folders: files often arrive in a burst
 ALL = ""  # the folder list's first row: every watched folder
 VIEWER, WINDOWS = "viewer", "windows"  # what a double-click opens a file in (chosen in Settings)
@@ -192,6 +194,14 @@ class SmallPicture:
         return QImage.fromData(self.data)
 
 
+class Again:
+    """A file to look at once more (see look_again)."""
+    def __init__(self, path, changed):
+        self.path, self.changed = path, changed
+        self.state = None  # its time and size when it was looked at last
+        self.tries, self.due = 0, time.monotonic() + AGAIN[0]
+
+
 class ThumbMaker(QThread):
     """Makes thumbnails in the background, a few at a time, in the order asked for."""
     AT_ONCE = max(1, min(4, (os.cpu_count() or 2) // 2))  # more is hardly quicker, and other programs need the processor too
@@ -211,6 +221,13 @@ class ThumbMaker(QThread):
         with self.lock:
             self.wanted = list(files)
             self.lock.notify_all()
+
+    def add(self, file):
+        """One more, after the others."""
+        with self.lock:
+            if file not in self.wanted:
+                self.wanted.append(file)
+                self.lock.notify_all()
 
     def first(self, paths):
         """Make these before the others: they are in view."""
@@ -377,6 +394,7 @@ class FeedPage(QObject):
         self.shape_task = None  # reading shapes in the background
         self.usual_shape = 1.0  # for a file whose shape isn't known yet
         self.failed = {}  # file_key(path) -> (time changed, size) of files whose thumbnail couldn't be made yet
+        self.again = {}  # file_key(path) -> Again: files to look at once more, as they may have been still being written
         self.known = {}  # file_key(source) -> (gallery folder, id): files already in a gallery
         self.rows = {}  # file_key(path) -> its row in the list
         self.drawn = {}  # drawn once, used for every file: placeholder squares and badge marks
@@ -426,6 +444,8 @@ class FeedPage(QObject):
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
         self.scan_timer = QTimer(self, singleShot=True, interval=SCAN_PAUSE)
         self.scan_timer.timeout.connect(self.rescan)
+        self.again_timer = QTimer(self, interval=500)  # runs only while there are files to look at again
+        self.again_timer.timeout.connect(self.look_again)
         self.maker = ThumbMaker(self, pack=True)
         self.maker.made.connect(self.thumb_made)
         self.maker.start()
@@ -1367,16 +1387,24 @@ class FeedPage(QObject):
         self.ui.feedList.viewport().update(self.ui.feedList.visualItemRect(row))
 
     def thumb_made(self, path, small, changed, _side):
-        key = file_key(path)
+        key, row = file_key(path), self.rows.get(file_key(path))
+        if row is not None and row.data(CHANGED_ROLE) != changed:
+            return  # the file has changed since, and its new thumbnail is asked for
         if not small.data:
-            self.failed[key] = (changed, None)  # tried again when the file changes (still being written)
+            self.failed[key] = (changed, None)
+        known = self.again.get(key)
+        if small.data and time.time() - changed > FRESH:
+            self.again.pop(key, None)
+        elif known is None or known.changed != changed:
+            self.again[key] = Again(path, changed)
+            self.again_timer.start()
+        if not small.data:
             return
         self.thumbs[key] = (changed, small)
         self.failed.pop(key, None)
         known, shape = self.shapes.get(key, changed), small.width / small.height
         if known is None or abs(drawn_shape(shape) / drawn_shape(known) - 1) > SAME_SHAPE:
             self.shapes.put(key, changed, shape)  # its shape isn't read yet, or not right
-        row = self.rows.get(key)
         if row is not None:
             if row.sizeHint() != self.cell(path, changed):
                 row.setSizeHint(self.cell(path, changed))
@@ -1386,6 +1414,36 @@ class FeedPage(QObject):
             self.look_soon()
             if row is self.ui.feedList.currentItem():
                 self.show_preview(path)
+
+    def look_again(self):
+        """The Feed often sees a file while ComfyUI is still writing it, or while another program holds it, and Windows
+        doesn't tell when that is over. So look at such a file again, a few times, with longer and longer pauses."""
+        now = time.monotonic()
+        for key, file in list(self.again.items()):
+            if file.due is None or file.due > now:
+                continue
+            try:
+                found = os.stat(file.path)
+            except OSError:  # it is gone
+                del self.again[key]
+                continue
+            state, failed = (found.st_mtime, found.st_size), key in self.failed
+            if state != file.state and (file.state or found.st_mtime != file.changed):  # it grows: wait until it is finished
+                file.tries, file.due = 0, now + AGAIN[0]
+            elif found.st_mtime == file.changed and not failed:
+                del self.again[key]  # finished, and its thumbnail is there
+                continue
+            else:
+                file.tries += 1
+                file.due = now + AGAIN[file.tries] if file.tries < len(AGAIN) else None  # None: that was the last time
+                if found.st_mtime != file.changed:
+                    self.scan_timer.start()  # finished since: read it as a changed file
+                elif file.changed == self.failed[key][0]:
+                    del self.failed[key]
+                    self.maker.add((file.path, file.changed, THUMB_SIDE))
+            file.state = state
+        if not any(file.due for file in self.again.values()):
+            self.again_timer.stop()
 
     # ----- sharp pictures: drawn larger than its thumbnail, a file in view is read again, at the size it is shown
     def sharp_side(self, path, changed):

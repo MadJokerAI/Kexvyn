@@ -3021,6 +3021,46 @@ class FeedTest(unittest.TestCase):
         self.assertEqual((shown(), self.feed.folder_names), (["All folders", other.name], {}))
         self.assertIn("Stopped watching Gone soon", self.f.feedStatus.text())
 
+    def test_a_file_still_being_written_gets_its_thumbnail_later(self):
+        """Read too early, or while another program holds it: looked at again until its thumbnail is there."""
+        self.picture("old.png", age=60)
+        whole = self.picture("source.png", folder=self.dir).read_bytes()
+        self.open_feed()
+        self.watch(self.output)
+        feed, real = self.feed, feed_page.make_thumb
+        key = lambda name: feed_page.file_key(self.output / name)  # noqa: E731
+
+        def has_thumb(name):
+            row, thumb = feed.rows.get(key(name)), feed.thumbs.get(key(name))
+            return bool(row and thumb and thumb[0] == row.data(feed_page.CHANGED_ROLE) == (self.output / name).stat().st_mtime)
+        with patch.object(feed_page, "AGAIN", (0.3, 0.3, 0.3)):
+            with open(self.output / "slow.png", "wb") as file:
+                file.write(whole[:len(whole) // 2])
+                file.flush()
+                wait_for(lambda: key("slow.png") in feed.failed, 15)
+                file.write(whole[len(whole) // 2:])
+            wait_for(lambda: has_thumb("slow.png"), 15)  # no other file came to start a new look at the folder
+            # finished, but it can't be read the first two times
+            tries = []
+
+            def held(path, *rest):
+                tries.append(Path(path).name)
+                return QImage() if tries.count("held.png") < 3 and Path(path).name == "held.png" else real(path, *rest)
+            with patch.object(feed_page, "make_thumb", held):
+                (self.output / "held.png").write_bytes(whole)
+                wait_for(lambda: has_thumb("held.png"), 15)
+            # one that is really broken is left alone after the last try
+            tries.clear()
+            with patch.object(feed_page, "make_thumb", lambda path, *_: (tries.append(path), QImage())[1]):
+                (self.output / "broken.png").write_bytes(b"not a picture")
+                wait_for(lambda: tries and not feed.again_timer.isActive(), 15)
+                self.assertEqual(len(tries), 4)
+                QTest.qWait(700)
+                self.assertEqual(len(tries), 4)
+        # a thumbnail of how the file was before doesn't take the place of the newer one
+        feed.thumb_made(str(self.output / "held.png"), feed_page.SmallPicture(QImage(10, 10, QImage.Format.Format_RGB32)), 1.0, 320)
+        self.assertTrue(has_thumb("held.png"))
+
     def test_a_folder_without_its_subfolders(self):
         """Include subfolders in a watched folder's menu: on as always, and off for that folder alone."""
         other = self.dir / "other"
