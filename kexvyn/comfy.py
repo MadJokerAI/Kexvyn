@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QImageReader
 
-from . import parameters, video
+from . import civitai, model_files, parameters, video
 
 # how the two kinds of ComfyUI data begin, for finding them in the middle of a file
 START = re.compile(r'\{\s*"[^"{}]{1,60}"\s*:\s*\{\s*"(?:inputs|class_type|_meta)"'
@@ -456,6 +456,30 @@ def names_used(rows):
     return list(dict.fromkeys(models)), list(dict.fromkeys(loras))
 
 
+def _with_fingerprints(rows, others):
+    """ComfyUI's settings, with the fingerprints of its model and LoRAs. Some of its save nodes also write the settings as
+    Automatic1111 does, and those have them. others: these settings. They are matched by name, without folder and ending."""
+    def key(label, name):
+        name = _file_name(name).casefold()
+        ending = next((ending for ending in model_files.ENDINGS if name.endswith(ending)), "")
+        return label, name.removesuffix(ending)
+
+    prints = {key(*row): fingerprint for row, fingerprint in zip(others, civitai.hashes(others))
+              if civitai.HASH.fullmatch(fingerprint.lower())}
+    found, waiting = [], None  # waiting: the fingerprint's row, which goes after all the rows about its model
+    for label, value in rows:
+        if waiting and not label.startswith(waiting[0].removesuffix("hash")):
+            found.append(waiting)
+            waiting = None
+        if label in ("Model", "LoRA"):
+            if waiting:
+                found.append(waiting)
+            fingerprint = prints.get(key(label, value))
+            waiting = (label + " hash", fingerprint) if fingerprint else None
+        found.append((label, value))
+    return found + [waiting] if waiting else found
+
+
 def read(path):
     """(positive prompt, negative prompt, [(setting, value), ...]), empty where nothing was found."""
     return read_all(path)[:3]
@@ -481,7 +505,10 @@ def read_all(path):
     if workflow and not positives:
         drawn_rows, positives, drawn_negatives = _settings_from_workflow(workflow)
         rows, negatives = rows or drawn_rows, negatives or drawn_negatives
-    if not positives and (found := parameters.find(tags)):  # not ComfyUI's, or no prompt was found in its data
-        positives, negatives, rows = [found[0]], [found[1]], found[2]
+    if found := parameters.find(tags):
+        if positives:
+            rows = _with_fingerprints(rows, found[2])
+        else:  # not ComfyUI's, or no prompt was found in its data
+            positives, negatives, rows = [found[0]], [found[1]], found[2]
     graphs = {name: graph for name, graph in (("workflow", workflow), ("prompt", prompt)) if graph}
     return "\n\n".join(positives), "\n\n".join(negatives), rows, graphs

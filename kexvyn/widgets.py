@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QLayout, QScrollAre
 
 from . import icons, theme
 from .civitai import HINT_ASKING, hashes, names
-from .model_files import HINT_MISSING, HINT_READING, models
+from .model_files import ENDINGS, HINT_MISSING, HINT_READING, models
 from .color import LUMA, apply
 from .dividers import is_divider
 from .text import render
@@ -634,13 +634,15 @@ def show_settings(view, rows):
 def setting_line(line, fingerprint="", is_model=False):
     """One line of a setting's value, as HTML. fingerprint: of the model or LoRA it names, when the file has it. When it
     hasn't, a ComfyUI model's own file is looked for (model_files.py)."""
+    from_comfy = is_model and names.on and line.strip().lower().endswith(ENDINGS)
     text = names.named(line, ask=True)
     hint = names.hint(text)
     page, after = names.page(line), ""  # after: a small picture behind the name
-    if not page and not hint and fingerprint:  # the file has a name of its own: that stays, and Civitai's is in the tip
+    if not page and not hint and fingerprint and not from_comfy:  # the file has a name of its own: that stays, and Civitai's is in the tip
         page, hint = names.of_hash(fingerprint, ask=True)
     elif is_model and names.on and not page and not hint:
-        fingerprint, hint = models.fingerprint(line)
+        if not fingerprint:
+            fingerprint, hint = models.fingerprint(line)
         if fingerprint:
             page, hint = names.of_hash(fingerprint, ask=True)
             hint = hint or names.hash_hint(fingerprint)

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import test_civitai  # its stand-in for Civitai and its window
-from kexvyn import civitai, model_files, widgets
+from kexvyn import civitai, comfy, model_files, widgets
 from kexvyn.model_files import models
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog
@@ -123,6 +123,49 @@ class ModelFilesTest(unittest.TestCase):
             models.shut_down()
             thread.join(5)
         self.assertFalse(thread.is_alive() or self.kept.exists())
+
+    def test_fingerprints_from_a_save_node(self):
+        """Some of ComfyUI's save nodes also write Automatic1111's text, with fingerprints: no models folder is needed."""
+        graph = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sub\\Big.v2.safetensors"}},
+                 "2": {"class_type": "LoraLoader", "inputs": {"lora_name": "Mine.safetensors", "strength_model": 1}},
+                 "3": {"class_type": "LoraLoader", "inputs": {"lora_name": "other.safetensors", "strength_model": 1}},
+                 "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "a red fox"}}}
+        start = "a red fox\nNegative prompt: \nSteps: 20, Sampler: euler, "
+        names = [("LoRA", "Mine.safetensors"), ("LoRA strength", "1"), ("LoRA", "other.safetensors"), ("LoRA strength", "1"),
+                 ("Model", "Big.v2.safetensors")]
+        whole = names[:2] + [("LoRA hash", "0123456789")] + names[2:] + [("Model hash", "ABCDEF1234")]
+        texts = {  # as three of them write it: Image Saver, Prompt Reader Node, SaveImageWithMetaData
+            'Model hash: ABCDEF1234, Model: Big.v2, Hashes: {"LORA:mine":"0123456789","model":"ABCDEF1234"}, Version: ComfyUI': whole,
+            'Model hash: ABCDEF1234, Model: Big.v2, Lora hashes: "Mine: 0123456789", Version: ComfyUI': whole,
+            'Model: sub\\Big.v2.safetensors, Model hash: ABCDEF1234, Lora_0 Model name: Mine.safetensors, '
+            'Lora_0 Model hash: 0123456789, Hashes: {"model": "ABCDEF1234", "lora:Mine": "0123456789"}': whole,
+            "Model hash: ABCDEF1234, Model: another": names,  # not the model that ComfyUI used
+            "Model hash: 7460a6fa, Model: Big.v2": names,  # the old kind, which several models share
+            "Model hash: N/A, Model: Big.v2": names}
+        for text, rows in texts.items():
+            with self.subTest(text):
+                path = self.picture("a.png", prompt=json.dumps(graph), parameters=start + text)
+                found = comfy.read_all(path)
+                self.assertEqual((found[0], [(name, str(value)) for name, value in found[2]][:len(rows)]), ("a red fox", rows))
+                self.assertEqual(sum(name.endswith("hash") for name, _value in found[2]), len(rows) - len(names))
+                self.assertIn("prompt", found[3])
+        graph["5"] = {"class_type": "UNETLoader", "inputs": {"unet_name": "second.safetensors"}}
+        path = self.picture("b.png", prompt=json.dumps(graph), parameters=start + next(iter(texts)))
+        self.assertNotIn("Model hash", dict(comfy.read(path)[2]))  # two models: it isn't said whose it is
+
+        test_civitai.ANSWERS["by-hash/abcdef1234"] = (200, {"id": 9, "name": "v2", "model": {"name": "Krea"}})
+        test_civitai.ANSWERS["by-hash/0123456789"] = (404, {})
+        window = self.open()
+        window.go_to_page("metadata")
+        window.show_app_settings()
+        window.settings_dialog.civitaiNamesCheck.click()
+        del graph["5"]
+        window.read_prompts(str(self.picture("c.png", prompt=json.dumps(graph), parameters=start + next(iter(texts)))))
+        view = window.ui.promptSettingsView
+        wait_for(lambda: "civitai:9" in view.toHtml() and self.tip(view, "Mine") == civitai.HINT_UNKNOWN)
+        self.assertIn("Krea v2", self.tip(view, "Big"))
+        self.assertEqual((models.folder, models.thread), ("", None))
+        self.assertEqual({path for path, _headers in self.asked}, {"/by-hash/abcdef1234", "/by-hash/0123456789"})
 
     def test_in_the_window(self):
         self.model("diffusion_models/big.safetensors", b"big")

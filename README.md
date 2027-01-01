@@ -85,7 +85,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Files from Civitai can have only a number for a model or LoRA. Kexvyn can look up the names, if you turn that on in
   Settings. A click on the name then opens the model's page in your browser, on civitai.com or
   civitai.red. Models in Automatic1111 and Forge files get such a link too, when Civitai knows them,
-  and those in ComfyUI files when you choose your models folder (also on a network drive)
+  and those in ComfyUI files when you choose your models folder (also on a network drive), or when the save node
+  wrote the models' fingerprints into the file
 - Edited versions and merged clips are kept with the gallery, each with its own mark and filter. A version shows its own
   prompt
 - **Mark** items with a color, one of ten, from the right-click menu. **Marked** in the category list shows the marked items,
@@ -257,8 +258,8 @@ There are two other uses of the network:
   the whole installer.
 - **Look up model names on Civitai** (off at first): some files have only a number for a model or LoRA. With this on,
   Kexvyn asks civitai.com for its name and remembers it. Files from Automatic1111 and Forge often have a fingerprint
-  (hash) of the model, which Kexvyn asks about too, to link to it. For files from ComfyUI, choose your models folder: Kexvyn calculates the fingerprint from the
-  model's own file there. Only the number or fingerprint is sent. Like any website, Civitai sees your IP
+  (hash) of the model, which Kexvyn asks about too, to link to it. So do files from some of ComfyUI's save nodes. For
+  other files from ComfyUI, choose your models folder: Kexvyn calculates the fingerprint from the model's own file there. Only the number or fingerprint is sent. Like any website, Civitai sees your IP
   address, and here also which models you look up.
 
 If something goes wrong unexpectedly, Kexvyn writes the error to a text file on your computer (Settings, General, **Show

@@ -3072,7 +3072,7 @@ QLabel:disabled { color: #6b7280; }</string>
                 </item>
                 <item>
                  <widget class="QLabel" name="modelsFolderHint">
-                  <property name="text"><string>ComfyUI's files only have the model's file name. Kexvyn reads that file in the background to calculate its fingerprint, and sends only that. The first time a model is read can take a while: minutes for a large one, above all from a network drive. After that it is remembered.</string></property>
+                  <property name="text"><string>Most ComfyUI files only have the model's file name. Kexvyn reads that file in the background to calculate its fingerprint, and sends only that. The first time a model is read can take a while: minutes for a large one, above all from a network drive. After that it is remembered.</string></property>
                   <property name="wordWrap"><bool>true</bool></property>
                   <property name="muted" stdset="0"><bool>true</bool></property>
                  </widget>

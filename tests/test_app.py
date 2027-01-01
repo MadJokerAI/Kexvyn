@@ -3136,6 +3136,7 @@ class AppTest(unittest.TestCase):
         with patch.object(page, "confirm", lambda *a: True):
             self.click(ui.galleryRemoveButton)
         self.gallery_idle()
+        self.assertEqual(self.boxes, [])  # such as: another program is using the file
         self.assertEqual(color(), ("red", 1))
         page.undo()
         self.gallery_idle()
