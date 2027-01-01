@@ -7,8 +7,8 @@ belong to project_bar.py ("bar" here), which the Video page's buttons use too.
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QCursor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import QListView, QListWidgetItem, QMenu, QMessageBox
 
 from . import category_list, dividers, gallery, highlight, menus, projects, theme
@@ -24,13 +24,32 @@ FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the list: the project's folder, as 
 SIZES = (90, 135, 200)  # the pictures' heights: Small, Medium and Large
 SAVE_PAUSE = 600  # milliseconds after the last key before the notes are saved
 DOT = 16  # pixels across: the dot in a picture's corner
+NUMBER = 19  # how tall the ring of a number there is
 TIP_NOTES = 300  # letters of the notes shown when the mouse is over a card
 
 
-def card_picture(path, size, frame, ratio, dot=""):
+def draw_number(painter, right, y, high, number, colour, line):
+    """A white number on a field with round ends, black or in this colour. right: where the field ends. high: how tall it is.
+    Its dark edge, line wide, keeps it visible on every picture, as a dot's does."""
+    font = QFont(painter.font())
+    font.setPixelSize(round(high * 0.66))
+    font.setBold(True)
+    digits = QPainterPath()  # the shape of the digits: drawn as text, they'd have room for a letter's tail below them
+    digits.addText(0, 0, font, str(number))
+    wide = max(high, digits.boundingRect().width() + high * 0.6)
+    field = QRectF(right - wide, y, wide, high).adjusted(line / 2, line / 2, -line / 2, -line / 2)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#13151a"), line))
+    painter.setBrush(QColor(colour or "#000000"))
+    painter.drawRoundedRect(field, high / 2, high / 2)
+    digits.translate(field.center() - digits.boundingRect().center())  # exactly in the middle
+    painter.fillPath(digits, QColor("#ffffff"))
+
+
+def card_picture(path, size, frame, ratio, dot="", number=0):
     """A project's (or a prompt's) picture in the middle of a dark field (light grey in light mode), so every card is the same size, with the
-    Gallery's line around it. ratio: the screen's real pixels for each pixel. dot: a colour of marks.py, for a dot in the
-    corner."""
+    Gallery's line around it. ratio: the screen's real pixels for each pixel. dot: a colour, for a dot in the
+    top right corner. number: how many files it stands for. When there are several, it is written there, with the dot's colour behind it."""
     size = size * ratio
     edge = frame_edge(frame, ratio)
     field = QPixmap(size)
@@ -43,8 +62,10 @@ def card_picture(path, size, frame, ratio, dot=""):
     if not picture.isNull():
         painter.drawPixmap((size.width() - picture.width()) // 2, (size.height() - picture.height()) // 2, picture)
     draw_frame(painter, size.width(), size.height(), frame, ratio)
-    if dot:
-        side = round(DOT * ratio)
+    side = round(DOT * ratio)
+    if number > 1:
+        draw_number(painter, size.width() - side // 4, side // 4, round(NUMBER * ratio), number, dot, ratio)
+    elif dot:
         draw_dot(painter, size.width() - side - side // 3, side // 3, side, dot, ratio)
     painter.end()
     field.setDevicePixelRatio(ratio)

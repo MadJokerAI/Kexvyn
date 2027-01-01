@@ -296,7 +296,7 @@ class StoryboardsPage(CategoryList, QObject):
             text = " ".join(scene.description.split())
             item = QListWidgetItem(f"{number}. {text}")
             item.setIcon(card_picture(board.small(picture) if picture else "", SCENE_PICTURE, self.row.frame,
-                                      ui.devicePixelRatioF(), DOTS.get(scene.status, "")))
+                                      ui.devicePixelRatioF(), DOTS.get(scene.status, ""), len(scene.media())))
             item.setToolTip(f"Scene {number}, {length_text(scene.seconds)}, {storyboards.STATUSES[scene.status]}\n{scene.description}".strip())
             ui.storyboardScenesList.addItem(item)
 

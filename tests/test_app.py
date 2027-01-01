@@ -1,5 +1,6 @@
 """Runs real exports and drives the real window:  py -m unittest discover tests"""
 import base64
+import itertools
 import json
 import zipfile
 import os
@@ -6254,6 +6255,63 @@ class AppTest(unittest.TestCase):
             page.ui.projectsList.setFocus()
             QTest.keyClick(page.ui.projectsList, Qt.Key.Key_Return)  # on its card it does
             self.assertTrue(opened.called)
+
+    def test_number_on_a_scene_with_several_files(self):
+        """In the top right corner of its image, in the window and on the page: on black, or on the colour of its status."""
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Film", True)
+        board.scenes = [storyboards.Scene("One")]
+        board.save()
+        page.reload(board.folder)
+        page.open()
+        (window,) = page.windows.values()
+        scene, pictures = window.scene, window.ui.sceneImagesList
+        size = {window.ui.scenesList: storyboard_window.CARD, page.ui.storyboardScenesList: storyboards_page.SCENE_PICTURE}
+        drawn = []
+        real = projects_page.draw_number
+
+        def seen():
+            """The numbers drawn now, in the window's list and the page's, and the colour behind each."""
+            drawn.clear()
+            with patch.object(projects_page, "draw_number", lambda *a: (drawn.append(a[4]), real(*a))):
+                window.draw_scene(0)
+                page.show_scenes(window.board)
+            behind = [view.item(0).icon().pixmap(size[view]).toImage().pixelColor(size[view].width() - 13, 7).name() for view in size]
+            return list(drawn), behind
+        self.assertEqual(seen()[0], [])
+        window.add_images([str(self.picture("a.png"))])
+        self.assertEqual(seen()[0], [])  # one: no number
+        with patch.object(projects_page, "draw_number", lambda *a: drawn.append(a[4])):
+            window.add_images([str(self.picture("b.png"))])
+        self.assertIn(2, drawn)  # at once, without asking for it
+        self.assertEqual(seen(), ([2, 2], ["#000000", "#000000"]))
+        window.set_status("generated")
+        self.assertEqual(seen(), ([2, 2], [storyboard_window.DOTS["generated"]] * 2))
+        window.set_clip(str(self.clip()))
+        window.set_status("done")
+        self.assertEqual(seen(), ([3, 3], [storyboard_window.DOTS["done"]] * 2))  # its finished clip counts too
+        with patch.object(projects_page, "draw_number", lambda *a: drawn.append(a[4])):
+            drawn.clear()
+            window.remove_image(0)
+        self.assertEqual((pictures.count(), set(drawn), len(scene.media())), (1, {2}, 2))
+        window.ui.close()
+
+    def test_the_number_is_in_the_middle_of_its_ring(self):
+        """In every font: how much room one has above and below its digits differs."""
+        for ratio, family in itertools.product((1, 1.5, 2), (QApplication.font().family(), "Segoe UI", "Verdana", "Georgia")):
+            for number in (2, 4, 7, 12):
+                high = round(projects_page.NUMBER * ratio)
+                image = QImage(high * 2, high, QImage.Format.Format_RGB32)
+                image.fill(QColor("#000000"))
+                painter = QPainter(image)
+                painter.setFont(QFont(family))
+                projects_page.draw_number(painter, image.width(), 0, high, number, "", ratio)
+                painter.end()
+                white = [(x, y) for x in range(image.width()) for y in range(high) if image.pixelColor(x, y).red() > 100]
+                top, bottom = min(y for _x, y in white), max(y for _x, y in white)
+                self.assertLessEqual(abs(top - (high - 1 - bottom)), 1, (family, ratio, number))  # as much room above as below
 
     def test_storyboard_finished_clips(self):
         page, root = self.window.storyboards, self.dir / "boards"

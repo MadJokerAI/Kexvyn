@@ -16,10 +16,10 @@ def mark_of(item):
 
 
 def draw_dot(painter, x, y, size, mark, line):
-    """A dot in the mark's colour. Its dark edge, line wide, keeps it visible on every picture."""
+    """A dot in the mark's colour. mark: a name in MARKS, or a colour itself ("#2563eb"). Its dark edge, line wide, keeps it visible on every picture."""
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor("#13151a"), line))
-    painter.setBrush(QColor(MARKS[mark]))
+    painter.setBrush(QColor(MARKS.get(mark, mark)))
     painter.drawEllipse(QRectF(x + line / 2, y + line / 2, size - line, size - line))
 
 

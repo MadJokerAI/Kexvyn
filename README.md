@@ -148,7 +148,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
   the prompt, a planned length and notes
 - Plan the scenes in a large window of its own: drag them into order, and **Play** shows each scene's image for its planned length
 - Copy a scene's prompt or image to the program that makes the clip
-- Give each scene a **status**: Planned, Generated or Done, shown with a dot on its card
+- Give each scene a **status**: Planned, Generated or Done, shown with a colored dot on its card. With several images and clips, the dot has their number in it
 - Keep the **finished clip** with its scene: add it in the storyboard, or right-click it on the Feed or in the Gallery and choose **Add to storyboard**
 - **Send to Merge / Edit**: all the finished clips on the list, in the order of the scenes
 - Each storyboard links to your images where they are, or keeps copies of them: you choose

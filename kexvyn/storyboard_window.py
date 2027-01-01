@@ -34,7 +34,8 @@ CHOICE = QSize(112, 63)  # the scene's images below the large one
 CARD = QSize(160, 90)  # the images on the scenes' cards
 CHOSEN = {"colour": "#4ade80", "size": 3}  # the green frame around the image that is used
 NO_FRAME = {"colour": "#000000", "size": 0}
-DOTS = {GENERATED: "blue", DONE: "green"}  # the dot on a scene that is more than planned (colours of marks.py)
+# the dot on a scene that is more than planned: blue and green, dark enough for a white number on them
+DOTS = {GENERATED: "#2563eb", DONE: "#15803d"}
 ASKED = {"colour": "#3b82f6", "size": 3}  # a blue one while an image's menu is open
 
 
@@ -260,7 +261,7 @@ class BoardWindow(QObject):
         scene, item = self.board.scenes[row], self.ui.scenesList.item(row)
         picture = scene.face()
         item.setIcon(card_picture(self.board.small(picture) if picture else "", CARD, NO_FRAME, self.ui.devicePixelRatioF(),
-                                  DOTS.get(scene.status, "")))
+                                  DOTS.get(scene.status, ""), len(scene.media())))
         self.write_scene(row)
 
     def write_scene(self, row):
