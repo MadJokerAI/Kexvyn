@@ -12,12 +12,13 @@ saved after a short pause, as on the page.
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QLocale, QObject, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QEvent, QLocale, QObject, QPointF, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QListView, QListWidgetItem, QMenu, QMessageBox
 
 from . import images, menus, theme
 from .audio_page import length_text
+from .drag_label import FileDrag
 from .gallery import IMAGE_EXTS, is_image, is_video, system_trash_usable, trash_file, untrash_file
 from .gallery_page import show_in_folder
 from .projects import find_moved
@@ -56,6 +57,23 @@ def status_icon(status):
     empty = QPixmap(16, 16)
     empty.fill(Qt.GlobalColor.transparent)
     return QIcon(empty)
+
+
+def with_play_sign(icon):
+    """The same picture with a play sign in the middle: it is a clip."""
+    picture = icon.pixmap(CHOICE)
+    wide, high = picture.deviceIndependentSize().width(), picture.deviceIndependentSize().height()
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(0, 0, 0, 170))
+    painter.drawEllipse(QPointF(wide / 2, high / 2), 13, 13)
+    painter.setBrush(QColor("#ffffff"))
+    painter.drawPolygon([QPointF(wide / 2 + x, high / 2 + y) for x, y in ((-4, -7), (8, 0), (-4, 7))])
+    painter.end()
+    signed = QIcon(picture)
+    signed.addPixmap(picture, QIcon.Mode.Disabled)  # or Qt would draw it grey: the clip can't be chosen as an image can
+    return signed
 
 
 def scene_name(number, scene):
@@ -214,6 +232,8 @@ class BoardWindow(QObject):
         self.message_timer = QTimer(self, singleShot=True, interval=5000)
         self.message_timer.timeout.connect(lambda: ui.boardMessageLabel.setText(""))
         self.drag = SceneDrag(ui.scenesList, self.move_scene)
+        self.file_drags = (FileDrag(ui.sceneView, lambda _point: self.face_file()),  # to other programs
+                           FileDrag(self.images_area, self.image_at, self.image_clicked))
         ui.copyScenePromptButton.clicked.connect(self.copy_prompt)
         ui.copySceneImageButton.clicked.connect(self.copy_image)
         ui.setAcceptDrops(True)
@@ -486,6 +506,9 @@ class BoardWindow(QObject):
         view, scene = self.ui.sceneImagesList, self.scene
         row = view.indexAt(place).row()
         if row < 0:
+            return
+        if row == len(scene.pictures):  # the clip, after the images
+            self.clip_clicked()
             return
         self.pause()
         picture = scene.pictures[row]
@@ -823,7 +846,15 @@ class BoardWindow(QObject):
             # its size is told here: the list may place it before its picture is drawn, and then they would lie in a pile
             item.setSizeHint(CHOICE + QSize(14, 13))
             path = self.board.file(picture)
-            item.setToolTip(path.name if path.is_file() else f"{path}\nIt is no longer there")
+            item.setToolTip(f"{path.name}\nClick to use it, or drag it to another program" if path.is_file() else f"{path}\nIt is no longer there")
+            view.addItem(item)
+        if scene and scene.clip:  # last, to drag it to another program
+            path = self.board.file(scene.clip)
+            item = QListWidgetItem(with_play_sign(card_picture(self.board.small(scene.clip), CHOICE, NO_FRAME, self.ui.devicePixelRatioF())), "")
+            item.setSizeHint(CHOICE + QSize(14, 13))
+            item.setFlags(Qt.ItemFlag.NoItemFlags)  # the arrow keys and Delete are for the images
+            item.setToolTip(f"{path.name}\nThis scene's finished clip. Double-click to view it, or drag it to another program"
+                            if path.is_file() else f"{path}\nIt is no longer there")
             view.addItem(item)
         view.setCurrentRow(scene.chosen if scene and scene.pictures else -1)
         view.blockSignals(False)
@@ -834,7 +865,7 @@ class BoardWindow(QObject):
         view, scene = self.ui.sceneImagesList, self.scene
         for row in range(len(scene.pictures) if scene else 0):
             self.draw_choice(row)
-        view.setVisible(bool(scene and scene.pictures))
+        view.setVisible(bool(scene and scene.media()))
         chosen = scene.picture() if scene else None
         self.picture = QPixmap()
         if chosen:
@@ -869,17 +900,41 @@ class BoardWindow(QObject):
         """The large image, as large as there is room for but never larger than it is."""
         view, ratio = self.ui.sceneView, self.ui.devicePixelRatioF()
         if self.picture.isNull():
+            view.setToolTip("")
             view.setText("No scenes yet. Click + Scene to plan the first one, or drop images here" if self.scene is None else
                          "The image can't be shown" if self.scene.pictures else
                          "This scene has a clip and no images. Click + Images, or drop some here" if self.scene.clip else
                          "No images in this scene yet. Click + Images, or drop some here")
             return
+        view.setToolTip("Drag it to another program, such as ComfyUI. The file is copied there, never moved" if self.face_file() else "")
         room = view.size() * ratio
         shown = self.picture
         if shown.width() > room.width() or shown.height() > room.height():
             shown = shown.scaled(room, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         shown.setDevicePixelRatio(ratio)
         view.setPixmap(shown)
+
+    # ----- dragging them to another program
+    def there(self, picture):
+        """Where this image or clip is, or None when it was moved or deleted."""
+        path = self.board.file(picture) if picture else None
+        return path if path and path.is_file() else None
+
+    def face_file(self):
+        """The file shown large: the chosen image, or the clip of a scene without images."""
+        return self.there(self.scene.face()) if self.scene else None
+
+    def image_at(self, point):
+        """The file of the small image there, or of the clip after them."""
+        row = self.ui.sceneImagesList.indexAt(point).row()
+        return self.there(self.scene.media()[row]) if self.scene and row >= 0 else None
+
+    def image_clicked(self, point):
+        """Only a click chooses an image to use. Dragging one leaves the choice as it is."""
+        view, row = self.ui.sceneImagesList, self.ui.sceneImagesList.indexAt(point).row()
+        if row < len(self.scene.pictures):  # not the clip
+            view.setFocus()
+            view.setCurrentRow(row)
 
     def choose(self, row):
         """This image is the one to use."""
@@ -922,7 +977,7 @@ class BoardWindow(QObject):
                 QApplication.restoreOverrideCursor()
             self.fill_images()
             images_list = self.ui.sceneImagesList
-            images_list.scrollToItem(images_list.item(images_list.count() - 1))  # the new ones
+            images_list.scrollToItem(images_list.item(len(self.scene.pictures) - 1))  # the new ones
             self.draw_scene(self.ui.scenesList.currentRow())
             self.save()  # at once: the copies are in the folder already
         if skipped or failed:
@@ -1008,6 +1063,12 @@ class BoardWindow(QObject):
                 QTimer.singleShot(0, self.ui.sceneLengthSpin.selectAll)  # when the box is done with the click
             return False
         if watched is self.images_area:
+            if kind == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+                row = self.ui.sceneImagesList.indexAt(event.position().toPoint()).row()
+                if self.scene and row == len(self.scene.pictures) and self.there(self.scene.clip):
+                    self.pause()
+                    QTimer.singleShot(0, self, self.view_clip)  # when the list is done with the click
+                    return True
             return kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton
         if kind == QEvent.Type.Close:
             self.pause()
@@ -1015,7 +1076,7 @@ class BoardWindow(QObject):
             self.page.window_closed(self)
         elif kind in (QEvent.Type.DragEnter, QEvent.Type.Drop):
             paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
-            if paths:
+            if paths and not any(drag.dragging for drag in self.file_drags):  # its own file let go here isn't a new one
                 event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are
                 event.accept()
                 if kind == QEvent.Type.Drop:  # not inside the drop itself: it would freeze the program they came from

@@ -45,7 +45,7 @@ import quiet  # noqa: E402,F401  the tests make no sound
 
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl, QVariantAnimation
-from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QIcon, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QScrollArea, QSlider, QStyle, QStyleOptionComboBox, QWidget)
@@ -6295,7 +6295,7 @@ class AppTest(unittest.TestCase):
         with patch.object(projects_page, "draw_number", lambda *a: drawn.append(a[4])):
             drawn.clear()
             window.remove_image(0)
-        self.assertEqual((pictures.count(), set(drawn), len(scene.media())), (1, {2}, 2))
+        self.assertEqual((pictures.count(), set(drawn), len(scene.media())), (2, {2}, 2))  # an image and the clip
         window.ui.close()
 
     def test_the_number_is_in_the_middle_of_its_ring(self):
@@ -6312,6 +6312,92 @@ class AppTest(unittest.TestCase):
                 white = [(x, y) for x in range(image.width()) for y in range(high) if image.pixelColor(x, y).red() > 100]
                 top, bottom = min(y for _x, y in white), max(y for _x, y in white)
                 self.assertLessEqual(abs(top - (high - 1 - bottom)), 1, (family, ratio, number))  # as much room above as below
+
+    def test_drag_files_out_of_a_storyboards_window(self):
+        """The large image, and the small ones with the clip after them: the file goes to another program, as a copy."""
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Film", True)
+        board.scenes = [storyboards.Scene("One")]
+        board.save()
+        page.reload(board.folder)
+        page.open()
+        (window,) = page.windows.values()
+        ui, board, scene = window.ui, window.board, window.scene
+        window.add_images([str(self.picture("a.png")), str(self.picture("b.png"))])
+        window.set_clip(str(self.clip()))
+        dragged, during = [], []
+
+        def run(drag, actions):
+            dragged.append(([Path(url.toLocalFile()).name for url in drag.mimeData().urls()], actions, drag.pixmap().isNull()))
+            for act in during:
+                act(drag)
+
+        def drag(widget, start, end):
+            """Press the mouse there, move it, and let go. Gives the files that were dragged."""
+            dragged.clear()
+            left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+            for kind, point, button, held in ((QEvent.Type.MouseButtonPress, start, left, left), (QEvent.Type.MouseMove, end, none, left),
+                                              (QEvent.Type.MouseButtonRelease, end, left, none)):
+                QApplication.sendEvent(widget, QMouseEvent(kind, QPointF(point), QPointF(widget.mapToGlobal(point)), button, held,
+                                                           Qt.KeyboardModifier.NoModifier))
+            for _names, actions, empty in dragged:
+                self.assertEqual((actions, empty), (Qt.DropAction.CopyAction, False))  # never moved, and with its name at the mouse
+            return [names for names, _actions, _empty in dragged]
+        self.enterContext(patch.object(drag_label.QDrag, "exec", run))
+        small, far = ui.sceneImagesList, QPoint(60, 0)
+        place = lambda row: small.visualItemRect(small.item(row)).center()  # noqa: E731
+        names = [picture.file for picture in scene.pictures]
+        self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [[names[0]]])
+        # a small one: dragging it doesn't choose it, and a click still does
+        self.assertEqual(drag(small.viewport(), place(1), place(1) + far), [[names[1]]])
+        self.assertEqual((scene.chosen, small.currentRow()), (0, 0))
+        self.assertEqual(drag(small.viewport(), place(1), place(1) + QPoint(1, 0)), [])
+        self.assertEqual((scene.chosen, small.currentRow()), (1, 1))
+        self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [[names[1]]])
+        # the clip is the last one. It can be dragged and viewed, but not chosen as the image
+        self.assertEqual(small.count(), 3)
+        self.assertEqual(drag(small.viewport(), place(2), place(2) + far), [[scene.clip.file]])
+        QTest.mouseClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(2))
+        QTest.keyClick(small, Qt.Key.Key_Right)
+        self.assertEqual((scene.chosen, small.currentRow()), (1, 1))
+        with patch.object(type(window), "view_clip") as viewed:
+            QTest.mouseDClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(1))  # an image
+            QTest.qWait(10)
+            self.assertFalse(viewed.called)
+            QTest.mouseDClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(2))
+            QTest.qWait(10)
+        viewed.assert_called_once()
+        rows = []
+        with patch.object(type(window), "show_menu", lambda _window, menu: rows.extend(action.text() for action in menu.actions())):
+            window.image_menu(place(2))
+        self.assertIn("Choose another clip…", rows)  # the same menu as its button
+        sign = small.item(2).icon().pixmap(storyboard_window.CHOICE, QIcon.Mode.Disabled).toImage()
+        self.assertEqual(sign.pixelColor(sign.width() // 2, sign.height() // 2).name(), "#ffffff")
+        # let go on its own window: nothing is added
+        def drop(drag):
+            QApplication.sendEvent(ui, QDropEvent(QPointF(50, 50), Qt.DropAction.CopyAction, drag.mimeData(), Qt.MouseButton.LeftButton,
+                                                  Qt.KeyboardModifier.NoModifier))
+        during.append(drop)
+        drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far)
+        QTest.qWait(20)
+        self.assertEqual(len(scene.pictures), 2)
+        during.clear()
+        # a file that is gone, and a scene without any, give nothing to drag
+        board.file(scene.pictures[1]).unlink()
+        window.fill_images()
+        self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [])
+        self.assertEqual(ui.sceneView.toolTip(), "")
+        self.assertEqual(drag(small.viewport(), place(1), place(1) + far), [])
+        window.add_scene()
+        self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [])
+        self.assertTrue(small.isHidden())
+        # without images the large picture is a frame of the clip, and it drags the clip
+        window.set_clip(str(self.clip("two.mp4")))
+        self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [["two.mp4"]])
+        self.assertEqual((small.count(), small.isHidden()), (1, False))
+        ui.close()
 
     def test_storyboard_finished_clips(self):
         page, root = self.window.storyboards, self.dir / "boards"

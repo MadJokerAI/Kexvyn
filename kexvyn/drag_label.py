@@ -1,6 +1,9 @@
 """What follows the mouse while something is dragged: a small label with its name. A thumbnail there covered the categories
-it is dragged onto. The Gallery and the Feed start their own drags; CardDrag does it for the cards of the other pages."""
-from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
+it is dragged onto. The Gallery and the Feed start their own drags; CardDrag does it for the cards of the other pages, and
+FileDrag for the images and clips in a storyboard's window."""
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QRectF, Qt, QUrl
 from PySide6.QtGui import QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QListView
 
@@ -37,6 +40,51 @@ def put_label(drag, text, view):
     """Show this text at the mouse during a drag that starts in view."""
     drag.setPixmap(draw_label(text, view))
     drag.setHotSpot(QPoint(0, 0))  # the picture's corner is at the pointer, and the label is inside it
+
+
+class FileDrag(QObject):
+    """Drags a file out of a part of a window (widget) to another program. It is copied there, never moved.
+    file_at(point): the file under the mouse, or None when there is nothing to drag.
+    clicked(point): what a click does. Given for a list, which would otherwise select what is only being dragged."""
+    def __init__(self, widget, file_at, clicked=None):
+        super().__init__(widget)
+        self.widget, self.file_at, self.clicked = widget, file_at, clicked
+        self.pressed = None  # where the mouse was pressed on a file
+        self.dragging = False
+        widget.installEventFilter(self)
+
+    def eventFilter(self, _watched, event):
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            point = event.position().toPoint()
+            self.pressed = point if event.button() == Qt.MouseButton.LeftButton and self.file_at(point) else None
+            return self.pressed is not None and self.clicked is not None
+        if self.pressed is None:
+            return False
+        if kind == QEvent.Type.MouseMove and event.buttons() & Qt.MouseButton.LeftButton:
+            if (event.position().toPoint() - self.pressed).manhattanLength() >= QApplication.startDragDistance():
+                path, self.pressed = self.file_at(self.pressed), None
+                if path:
+                    self.drag_out(path)
+            return True
+        if kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            point, self.pressed = self.pressed, None
+            if self.clicked is not None:
+                self.clicked(point)
+                return True
+        return False
+
+    def drag_out(self, path):
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(path))])
+        drag = QDrag(self.widget)
+        drag.setMimeData(data)
+        put_label(drag, Path(path).name, self.widget)
+        self.dragging = True
+        try:
+            drag.exec(Qt.DropAction.CopyAction)
+        finally:
+            self.dragging = False
 
 
 class CardDrag(QObject):
