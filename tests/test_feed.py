@@ -98,8 +98,10 @@ class FeedTest(unittest.TestCase):
         os.utime(path, (when, when))
         return path
 
-    def watch(self, folder):
-        with patch.object(feed_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)):
+    def watch(self, folder, subfolders=True):
+        """Add folder…, and the answer when it asks about the subfolders."""
+        with patch.object(feed_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)), \
+                patch.object(feed_page.FeedPage, "ask_subfolders", lambda *_: subfolders):
             self.click(self.f.feedAddFolderButton)
 
     def click(self, button):
@@ -2989,7 +2991,7 @@ class FeedTest(unittest.TestCase):
         def typed(name, accepted=True):
             return patch.object(feed_page.QInputDialog, "getText", lambda *a, **k: (name, accepted))
         self.assertEqual(menu(0), [])  # All folders
-        self.assertEqual(menu(1), ["Rename…", "Open folder", "Stop watching"])
+        self.assertEqual(menu(1), ["Rename…", "Open folder", "Include subfolders", "Stop watching"])
         with typed("  My renders "):
             menu(1, "Rename…")
         self.assertEqual(shown(), ["All folders", "My renders", other.name])
@@ -3018,6 +3020,90 @@ class FeedTest(unittest.TestCase):
         menu(1, "Stop watching")
         self.assertEqual((shown(), self.feed.folder_names), (["All folders", other.name], {}))
         self.assertIn("Stopped watching Gone soon", self.f.feedStatus.text())
+
+    def test_a_folder_without_its_subfolders(self):
+        """Include subfolders in a watched folder's menu: on as always, and off for that folder alone."""
+        other = self.dir / "other"
+        for folder, name in ((self.output, "a"), (other, "b")):
+            (folder / "day").mkdir(parents=True)
+            self.picture(f"{name}.png", folder=folder, age=60)
+            self.picture(f"{name}_day.png", folder=folder / "day", age=90)
+        self.open_feed()
+        self.watch(self.output)
+        self.watch(other)
+        view = self.f.feedFolderList
+
+        def click(row):
+            """Click Include subfolders in this folder's menu. Gives whether it had a check before."""
+            before = []
+
+            def answer(_page, menu):
+                action = next(action for action in menu.actions() if action.text() == "Include subfolders")
+                before.append(action.isChecked())
+                action.trigger()
+            with patch.object(feed_page.FeedPage, "show_menu", answer):
+                self.feed.folder_menu(view.visualItemRect(view.item(row)).center())
+            return before[0]
+        watched = lambda: {Path(folder).relative_to(self.dir).as_posix() for folder in self.feed.watcher.directories()}  # noqa: E731
+        view.setCurrentRow(0)
+        self.assertEqual(set(self.names()), {"a.png", "a_day.png", "b.png", "b_day.png"})
+        out = self.output.relative_to(self.dir).as_posix()
+        self.assertEqual(watched(), {out, out + "/day", "other", "other/day"})
+        self.assertTrue(click(1))
+        self.assertEqual(self.names(), ["a.png"])  # it is chosen, as a right-click does
+        self.assertIn("Without the subfolders of", self.f.feedStatus.text())
+        self.assertIn("Without its subfolders", view.item(1).toolTip())
+        view.setCurrentRow(0)
+        self.assertEqual(set(self.names()), {"a.png", "b.png", "b_day.png"})  # the other folder still has them
+        self.assertEqual(watched(), {out, "other", "other/day"})
+        self.picture("new.png")  # its own files still show up by themselves
+        wait_for(lambda: "new.png" in self.names(), 15)
+        # remembered, and on again
+        self.restart()
+        self.open_feed()
+        view = self.f.feedFolderList
+        view.setCurrentRow(0)
+        self.assertEqual(set(self.names()), {"a.png", "new.png", "b.png", "b_day.png"})
+        self.assertFalse(click(1))
+        self.assertEqual(set(self.names()), {"a.png", "new.png", "a_day.png"})
+        self.assertEqual((self.feed.alone, view.item(1).toolTip()), ([], str(self.output)))
+        # no longer watched: forgotten too
+        click(1)
+        self.feed.remove_folder()
+        self.assertEqual(self.feed.alone, [])
+
+    def test_a_new_folder_asks_about_its_subfolders(self):
+        plain = self.dir / "plain"
+        for folder in (self.output / "day", plain / ".hidden"):
+            folder.mkdir(parents=True)
+        self.picture("own.png")
+        self.picture("day.png", folder=self.output / "day")
+        self.open_feed()
+        asked, press = [], ""
+
+        def run(box):
+            asked.append(box.text())
+            next(button for button in box.buttons() if button.text().replace("&", "") == press).click()
+
+        def add(folder):
+            with patch.object(feed_page.QFileDialog, "getExistingDirectory", lambda *a: str(folder)), \
+                    patch.object(feed_page.QMessageBox, "exec", run):
+                self.click(self.f.feedAddFolderButton)
+        press = "Cancel"  # nothing is added
+        add(self.output)
+        self.assertEqual((len(asked), self.feed.folders), (1, []))
+        self.assertIn(f"“{self.output.name}” has subfolders", asked[0])
+        press = "Only this folder"
+        add(self.output)
+        self.assertEqual((self.names(), self.feed.alone), (["own.png"], [str(self.output)]))
+        add(self.output)  # it is there already: not asked, and not changed
+        self.assertEqual((len(asked), self.feed.folders, self.feed.alone), (2, [str(self.output)], [str(self.output)]))
+        self.feed.remove_folder()
+        press = "Include subfolders"
+        add(self.output)
+        self.assertEqual((set(self.names()), self.feed.alone), ({"own.png", "day.png"}, []))
+        add(plain)  # no subfolders that would be shown: nothing to ask
+        self.assertEqual((len(asked), self.feed.folders), (3, [str(self.output), str(plain)]))
 
     def test_two_pictures_are_compared(self):
         self.picture("one.png", prompt=json.dumps(GRAPH))

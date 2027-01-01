@@ -67,7 +67,8 @@ class SettingsFileTest(unittest.TestCase):
             "presets": [{"name": "Mine", "settings": {"size": 21, "logo_path": logos[1]}, "gallery": True}],
             "notes_folder": self.folder("old", "notes"), "audio_folder": self.folder("both"),
             "feed_folders": [self.folder("old", "feed"), self.folder("both")],
-            "feed_folder_names": {self.folder("both"): "Shared", self.folder("old", "feed"): "Old one"}})
+            "feed_folder_names": {self.folder("both"): "Shared", self.folder("old", "feed"): "Old one"},
+            "feed_without_subfolders": [self.folder("both")]})
         window = self.open("old")
         window.settings_dialog.exportSettingsButton.click()
         self.assertIn("Saved as mine.kexvyn", self.said.pop())
@@ -84,7 +85,7 @@ class SettingsFileTest(unittest.TestCase):
         self.folder("new")
         notes = self.folder("new", "notes")
         state.save(self.dir / "new" / "s.json", {"size": 12, "notes_folder": notes, "feed_folders": [notes],
-                                                   "feed_folder_names": {notes: "Mine"}})
+                                                   "feed_folder_names": {notes: "Mine"}, "feed_without_subfolders": [notes]})
         window = self.open("new")
         window.save_state()
         before = (self.dir / "new" / "s.json").read_bytes()
@@ -108,6 +109,7 @@ class SettingsFileTest(unittest.TestCase):
         self.assertEqual((window.notes.chosen, window.audio_page.chosen), (notes, str(self.dir / "both")))
         self.assertEqual(window.feed.folders, [str(self.dir / "both"), notes])
         self.assertEqual(window.feed.folder_names, {str(self.dir / "both"): "Shared", notes: "Mine"})
+        self.assertEqual(window.feed.alone, [str(self.dir / "both"), notes])
         # the logos came along. They have the same name, but are different pictures
         mine, preset = window.logo_slots[0], window.presets[0]["settings"]["logo_path"]
         self.assertEqual([Path(path).parent for path in (mine, preset)], [self.dir / "new" / "s.logos"] * 2)

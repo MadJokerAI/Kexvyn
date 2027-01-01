@@ -99,7 +99,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 ![The Gallery: pictures and clips in categories, and the ComfyUI prompt and settings of the chosen one](docs/screenshots/gallery-prompt.png)
 
 **Feed**
-- Watch your ComfyUI output folders, each with a name of your own if you like: new pictures and clips show up as thumbnails by
+- Watch your ComfyUI output folders, with or without their subfolders, each with a name of your own if you like: new pictures and clips show up as thumbnails by
   themselves, with their resolution and length. Sort them: Newest (at every start), Oldest, by name or by file size
 - **Search** the prompts, settings and file names of one file or all of them, in one watched folder or all. Turn on
   "Remember what has been read" in Settings to read each file only once (off at first: nothing is written to disk)

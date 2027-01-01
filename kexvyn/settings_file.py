@@ -111,6 +111,9 @@ def fit(data, here):
         if isinstance(folder, str) and folder:
             missing.append(f"{name}: {folder}")
         return False
+    told = [list(had[key]) if isinstance(had.get(key), list) else []
+            for had in (data, here) for key in ("feed_folders", "feed_without_subfolders")]
+    data["feed_without_subfolders"] = told[1] + [folder for folder in told[3] if folder not in told[0]]  # as the exported one says
     for key, name in FOLDER_LISTS.items():
         told = data.get(key) if isinstance(data.get(key), list) else []
         data[key] = list(dict.fromkeys([folder for folder in told if there(folder, name)] + list(here.get(key) or [])))

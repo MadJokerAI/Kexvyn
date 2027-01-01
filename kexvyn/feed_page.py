@@ -78,9 +78,10 @@ def file_key(path):
     return os.path.normcase(os.path.abspath(str(path)))
 
 
-def scan(folders, depth=3):
+def scan(folders, depth=3, alone=()):
     """Every picture and clip in these folders and their subfolders (up to depth levels down), as
-    (path, the watched folder it is in, time changed, size), and the subfolders found, for watching."""
+    (path, the watched folder it is in, time changed, size), and the subfolders found, for watching.
+    alone: those of the folders whose subfolders are left out."""
     files, subfolders = [], []
 
     def walk(folder, root, level):
@@ -100,11 +101,20 @@ def scan(folders, depth=3):
             except OSError:  # removed while we were looking
                 continue
     for folder in folders:
-        walk(folder, folder, 0)
+        walk(folder, folder, depth if folder in alone else 0)
     return files, subfolders
 
 
 # The orders the list can be in: (what is kept in the settings, what the dropdown says, what a file is sorted by).
+def has_subfolders(folder):
+    """Whether scan() would find a folder in this one."""
+    try:
+        with os.scandir(folder) as entries:
+            return any(entry.is_dir(follow_symlinks=False) and not entry.name.startswith(".") for entry in entries)
+    except OSError:
+        return False
+
+
 # A file is (path, watched folder, time changed, size), so nothing has to be read to sort them.
 SORTS = (("newest", "Newest", lambda found: -found[2]),
          ("oldest", "Oldest", lambda found: found[2]),
@@ -358,6 +368,7 @@ class FeedPage(QObject):
         self.ui = ui = load_ui("feed_page.ui", parent_ui)
         self.folders = []  # the watched folders, as text
         self.folder_names = {}  # a watched folder -> the user's own name for it, only in Kexvyn
+        self.alone = []  # the watched folders whose subfolders are left out
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
         self.thumbs = {}  # file_key(path) -> (time changed, its SmallPicture)
         self.shapes = shapes.Shapes()  # how wide each file is compared with its height
@@ -649,7 +660,8 @@ class FeedPage(QObject):
     def save(self):
         ui = self.ui
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
-        return {"feed_folders": self.folders, "feed_folder_names": self.folder_names, "feed_size": ui.feedSizeSlider.value(),
+        return {"feed_folders": self.folders, "feed_folder_names": self.folder_names,
+                "feed_without_subfolders": self.alone, "feed_size": ui.feedSizeSlider.value(),
                 "feed_names": ui.feedNamesCheck.isChecked(), "feed_spacing": ui.feedSpacingSlider.value(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
@@ -673,6 +685,8 @@ class FeedPage(QObject):
         if isinstance(data.get("feed_folder_names"), dict):
             self.folder_names = {folder: name for folder, name in data["feed_folder_names"].items()
                                  if folder in self.folders and isinstance(name, str) and name.strip()}
+        if isinstance(data.get("feed_without_subfolders"), list):
+            self.alone = [folder for folder in self.folders if folder in data["feed_without_subfolders"]]
         if isinstance(data.get("feed_names"), bool):
             ui.feedNamesCheck.setChecked(data["feed_names"])
         if type(data.get("feed_spacing")) is int:
@@ -779,11 +793,28 @@ class FeedPage(QObject):
             return
         folder = str(Path(folder))
         if not any(same_folder(folder, known) for known in self.folders):
+            inside = self.ask_subfolders(folder) if has_subfolders(folder) else True
+            if inside is None:
+                return  # Cancel
             self.folders.append(folder)
+            if not inside:
+                self.alone.append(folder)
         self.show_folders(select=folder)
         self.watch()
         self.rescan()
         self.changed.emit()
+
+    def ask_subfolders(self, folder):
+        """The question for a new folder: True with its subfolders, False without them, or None for Cancel."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Add folder", f"“{Path(folder).name or folder}” has subfolders. Include them too?",
+                          parent=self.ui)
+        box.setInformativeText("You can change this later: right-click the folder in the list.")
+        include = box.addButton("Include subfolders", QMessageBox.ButtonRole.AcceptRole)
+        only = box.addButton("Only this folder", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(include)
+        box.exec()
+        return {include: True, only: False}.get(box.clickedButton())
 
     def remove_folder(self):
         row = self.ui.feedFolderList.currentItem()
@@ -793,6 +824,7 @@ class FeedPage(QObject):
         name = self.folder_name(folder)
         self.folders.remove(folder)
         self.folder_names.pop(folder, None)
+        self.alone = [other for other in self.alone if other != folder]
         self.show_folders()
         self.watch()
         self.rescan()
@@ -822,6 +854,14 @@ class FeedPage(QObject):
         self.show_details()  # it is named there too
         self.changed.emit()
 
+    def include_subfolders(self, folder, on):
+        """Show the files in this folder's subfolders too, or only its own."""
+        self.alone = [other for other in self.alone if other != folder] + ([] if on else [folder])
+        self.show_folders()
+        self.rescan()
+        self.say(f"{'With' if on else 'Without'} the subfolders of {self.folder_name(folder)}")
+        self.changed.emit()
+
     def folder_menu(self, place):
         """The right-click menu of a watched folder."""
         view = self.ui.feedFolderList
@@ -835,6 +875,9 @@ class FeedPage(QObject):
         if folder in self.folder_names:
             menu.addAction(f"Use its own name, {Path(folder).name[:40]}", lambda: self.name_folder(folder))
         menu.addAction("Open folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(folder))).setEnabled(Path(folder).is_dir())
+        inside = menu.addAction("Include subfolders", lambda: self.include_subfolders(folder, folder in self.alone))
+        inside.setCheckable(True)
+        inside.setChecked(folder not in self.alone)
         menu.addSeparator()
         menu.addAction("Stop watching", self.remove_folder)
         self.show_menu(menu)
@@ -852,7 +895,8 @@ class FeedPage(QObject):
         for folder in self.folders:
             row = QListWidgetItem(self.folder_name(folder), view)
             row.setData(PATH_ROLE, folder)
-            row.setToolTip(folder if Path(folder).is_dir() else f"Not found: {folder}")
+            row.setToolTip((folder if Path(folder).is_dir() else f"Not found: {folder}") +
+                           ("\nWithout its subfolders" if folder in self.alone else ""))
             if not Path(folder).is_dir():
                 row.setText(f"{row.text()}  (not found)")
         rows = [view.item(i) for i in range(view.count())]
@@ -887,7 +931,7 @@ class FeedPage(QObject):
             return
         self.dirty = False
         self.scanned = True
-        files, subfolders = scan([folder for folder in self.folders if Path(folder).is_dir()])
+        files, subfolders = scan([folder for folder in self.folders if Path(folder).is_dir()], alone=self.alone)
         files.sort(key=lambda found: found[2], reverse=True)  # newest first
         self.files = files
         self.watch(subfolders)
