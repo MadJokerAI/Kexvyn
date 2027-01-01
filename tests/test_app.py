@@ -6217,8 +6217,10 @@ class AppTest(unittest.TestCase):
         story.ui.scenesList.setCurrentRow(1)
         story.view_clip()
         viewer = window.feed.viewer
-        with patch.object(storyboards_page.QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes):
-            choose("Film", "2. No description")
+        with patch.object(storyboards_page.QMessageBox, "question", lambda *_: kexvyn_app.QMessageBox.StandardButton.Yes):
+            with patch.object(sys, "excepthook") as failed:  # an error while a button is clicked comes here
+                self.assertEqual(choose("Film", "2. No description"), "Added the clip to “Film”")
+            self.assertEqual(failed.call_args, None)
         self.assertTrue(own.file(now()[1].clip).is_file())
         story.ui.close()
         # while cropping it says why not, and an edited picture is saved first
@@ -6233,7 +6235,26 @@ class AppTest(unittest.TestCase):
         self.click(viewer.panel.flip_h_button)
         with patch.object(viewer, "save_pressed", lambda: False):  # Cancel: nothing is added
             self.assertIsNone(choose("Film", "1. Waves"))
-        self.assertEqual(len(now()[0].pictures), 1)
+            with patch.object(page, "ask_new", lambda: ("Second", ("", "", ""), True)):
+                self.assertIsNone(choose("New storyboard…"))  # nor is an empty storyboard made
+        self.assertEqual((len(now()[0].pictures), len(storyboards.load_all(root))), (1, 1))
+        # only once a scene is chosen: not when the menu is closed again, nor when the window for a new one is cancelled
+        window.feed.set_save_choice(ask=False, mode=viewer_module.SAVE_NEW)
+        edited = self.dir / "a_edit.png"
+        with patch.object(type(viewer), "show_menu", lambda *_: None):
+            self.click(viewer.story_button)
+        with patch.object(page, "ask_new", lambda: None):
+            self.assertIsNone(choose("New storyboard…"))
+        self.assertTrue(viewer.edit.unsaved() and not edited.exists())
+        self.assertEqual(choose("Film", "1. Waves"), "Added the image to “Film”")
+        self.assertTrue(edited.is_file() and not viewer.edit.unsaved())
+        self.assertEqual(now()[0].pictures[-1].file, "a_edit.png")  # the edited one
+        self.click(viewer.panel.flip_v_button)
+        with patch.object(page, "ask_new", lambda: ("Second", ("", "", ""), True)):
+            self.assertEqual(choose("New storyboard…"), "Added the image to “Second”")
+        second = next(board for board in storyboards.load_all(root) if board.name() == "Second")
+        self.assertEqual([len(scene.pictures) for scene in second.scenes], [1])
+        self.assertFalse(viewer.edit.unsaved())
         with patch.object(viewer, "leave_ok", lambda: True):
             viewer.close()
 

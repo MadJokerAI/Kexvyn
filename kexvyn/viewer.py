@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QCursor, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
@@ -1206,16 +1207,19 @@ class Viewer(QDialog):
     def finished_file(self):
         """The file shown. While editing it is the edited picture, saved first if it isn't yet. None: not now."""
         path = self.path()
-        if not path:
-            return None
-        if self.canvas.cropping():
-            QMessageBox.information(self, "Kexvyn", "Finish the crop first: click Crop to keep what is in the box, or Cancel.")
+        if not path or not self.crop_finished():
             return None
         if self.edit is not None:
             if self.edit.unsaved() and not self.save_pressed():
                 return None
             path = str(self.last_saved or path)
         return path
+
+    def crop_finished(self):
+        """False, and said why, while the crop box is open."""
+        if self.canvas.cropping():
+            QMessageBox.information(self, "Kexvyn", "Finish the crop first: click Crop to keep what is in the box, or Cancel.")
+        return not self.canvas.cropping()
 
     def add_to_note(self):
         path = self.finished_file()
@@ -1228,13 +1232,17 @@ class Viewer(QDialog):
             self.feed.promptWanted.emit([path], self.save_prompt_button)
 
     def add_to_storyboard(self):
-        """A menu with the storyboards and their scenes, under the button. An edited picture is saved first."""
-        path = self.finished_file()
-        if path:
+        """A menu with the storyboards and their scenes, under the button. An edited picture is saved first, once a scene
+        is chosen."""
+        def find_files():
+            path = self.finished_file()
+            return [path] if path else []
+        if self.path() and self.crop_finished():
             menu = QMenu(self)
-            self.feed.fill_storyboard_menu(menu, [path], self.story_said)
+            self.feed.fill_storyboard_menu(menu, [self.path()], self.story_said, find_files)
             self.show_menu(menu)
-            menu.deleteLater()
+            if shiboken6.isValid(menu):  # replacing the clip shown closes this window, and its menu with it
+                menu.deleteLater()
 
     def show_menu(self, menu):
         """Open a menu under + Story. The tests answer it in its place."""
@@ -1242,7 +1250,8 @@ class Viewer(QDialog):
 
     def story_said(self, text):
         """It is added: the button turns green, as + Note does, and the text is where the mouse is."""
-        flash_saved(self.story_button)
+        if shiboken6.isValid(self.story_button):
+            flash_saved(self.story_button)
         QToolTip.showText(QCursor.pos(), text)
 
     def generate_again(self):

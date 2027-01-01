@@ -475,9 +475,15 @@ class StoryboardsPage(CategoryList, QObject):
         self.refresh(board)
 
     # ----- Add to storyboard, in the Gallery's and the Feed's menus
-    def fill_add_menu(self, menu, paths, say):
+    def fill_add_menu(self, menu, paths, say, find_files=None):
         """A menu for each storyboard, with New scene and its scenes, and New storyboard…. paths: the images, or clips: each
-        is the finished clip of its own scene. say: shows a short message on the page the menu is on."""
+        is the finished clip of its own scene. say: shows a short message on the page the menu is on. find_files() gives
+        the files once something is chosen, or [] to add nothing: the viewer may have to save an edited picture first."""
+        find_files = find_files or (lambda: paths)
+
+        def add(board, scene=None, each=False):
+            if files := find_files():
+                self.add_files(board, files, say, scene, each)
         if self.chosen and not self.boards:  # the page wasn't opened yet since Kexvyn started
             self.reread_items()
         several, clips = len(paths) > 1, is_video(paths[0])
@@ -486,23 +492,27 @@ class StoryboardsPage(CategoryList, QObject):
             inside = menu.addMenu(board.name()[:60].replace("&", "&&"))
             inside.menuAction().setProperty("plain", True)  # a storyboard named View doesn't get that icon
             for text, each in ways:
-                inside.addAction(text, lambda board=board, each=each: self.add_files(board, paths, say, each=each))
+                inside.addAction(text, lambda board=board, each=each: add(board, each=each))
             inside.addSeparator()
             for number, scene in enumerate(board.scenes if not (several and clips) else (), 1):
-                inside.addAction(scene_name(number, scene), lambda board=board, scene=scene: self.add_files(board, paths, say, scene)
-                                 ).setProperty("plain", True)
+                inside.addAction(scene_name(number, scene), lambda board=board, scene=scene: add(board, scene)).setProperty("plain", True)
         menu.addSeparator()
         if several:
             inside = menu.addMenu("New storyboard")
             for text, each in ways:
-                inside.addAction(text + "…", lambda each=each: self.add_to_new(paths, say, each))
+                inside.addAction(text + "…", lambda each=each: self.add_to_new(find_files, say, each))
         else:
-            menu.addAction("New storyboard…", lambda: self.add_to_new(paths, say, False))
+            menu.addAction("New storyboard…", lambda: self.add_to_new(find_files, say, False))
 
-    def add_to_new(self, paths, say, each):
-        board = self.new_storyboard()
+    def add_to_new(self, find_files, say, each):
+        files = []
+
+        def ready():
+            files[:] = find_files()
+            return bool(files)
+        board = self.new_storyboard(ready)
         if board:
-            self.add_files(board, paths, say, each=each)
+            self.add_files(board, files, say, each=each)
 
     def add_files(self, board, paths, say, scene=None, each=False):
         """Add these images to a scene, or to a new one at the end. each: a new scene for every image."""
@@ -600,12 +610,13 @@ class StoryboardsPage(CategoryList, QObject):
         menus.open_menu(menu, QCursor.pos())
 
     # ----- what the buttons do
-    def new_storyboard(self):
-        """+ Storyboard: ask for its name, category and kind of images, and make it. Gives it back, or None."""
+    def new_storyboard(self, ready=None):
+        """+ Storyboard: ask for its name, category and kind of images, and make it. Gives it back, or None. ready() is
+        called after the questions, right before it is made: False makes none."""
         if not self.ask_where():
             return
         answer = self.ask_new()
-        if answer is None:
+        if answer is None or ready and not ready():
             return
         name, place, copies = answer
         try:
