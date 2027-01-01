@@ -3,6 +3,7 @@ and Civitai write in parameters.py. read() and read_all() give both kinds."""
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 from PySide6.QtGui import QImageReader
 
@@ -71,6 +72,41 @@ def _link_id(value):
     if isinstance(value, (list, tuple)) and value and isinstance(value[0], (str, int)):
         return str(value[0])
     return None
+
+
+def _as_used(prompt):
+    """The prompt without the sides of its switches that were off. A switch has the inputs on_true and on_false, and a yes
+    or no that is typed in it or in one node behind it. Links to it then go straight to the side that was used, and the
+    nodes that nothing leads to any more are left out. A switch whose choice isn't known stays as it is."""
+    nodes = {str(name): node for name, node in prompt.items() if isinstance(node, dict) and isinstance(node.get("inputs"), dict)}
+    used = {}  # a switch -> what it passes on: a link, or a text or number typed in it
+    for name, node in nodes.items():
+        inputs = node["inputs"]
+        if "on_true" in inputs or "on_false" in inputs:
+            choice = inputs.get("switch", inputs.get("boolean"))
+            if _link_id(choice) in nodes:
+                choice = nodes[_link_id(choice)]["inputs"].get("value")
+            if isinstance(choice, bool):
+                used[name] = inputs.get("on_true" if choice else "on_false")
+    if not used:
+        return prompt
+
+    def follow(value):
+        passed = set()
+        while (name := _link_id(value)) in used and name not in passed:
+            passed.add(name)
+            value = used[name]
+        return value
+    linked = {_link_id(value) for node in nodes.values() for value in node["inputs"].values()}
+    waiting = [name for name in nodes if name not in linked]  # where the workflow ends, such as the save node
+    nodes = {name: {**node, "inputs": {key: follow(value) for key, value in node["inputs"].items()}} for name, node in nodes.items()}
+    reached = set()
+    while waiting:
+        name = waiting.pop()
+        if name in nodes and name not in reached:
+            reached.add(name)
+            waiting += filter(None, map(_link_id, nodes[name]["inputs"].values()))
+    return {name: node for name, node in nodes.items() if name in reached and name not in used}
 
 
 def _node_text(node):
@@ -199,6 +235,10 @@ def _prompt_candidates(prompt, negatives):
 def _lora_entries(node):
     inputs = node.get("inputs") or {}
     kind = str(node.get("class_type") or "").lower()
+    listed = _try_json(inputs["loras_data"]) if isinstance(inputs.get("loras_data"), str) else None
+    for item in listed if isinstance(listed, list) else ():  # the node UltimateLoraLoader: its list is written as text
+        if isinstance(item, dict) and isinstance(item.get("lora"), str):
+            yield {"lora": unquote(item["lora"]), "strength": item.get("strengthModel"), "on": item.get("enabled", True)}
     for value in inputs.values():
         if isinstance(value, dict) and (value.get("lora") or value.get("lora_name")):
             yield value
@@ -243,6 +283,7 @@ def _settings_from_prompt(prompt):
     seed = sampler = aspect = first_mp = final_mp = None
     shift_v = shift_a = fps = crf = duration = grain = size = cfg = None
     negatives = []
+    everything, prompt = prompt, _as_used(prompt)
     for node in prompt.values():
         if not isinstance(node, dict):
             continue
@@ -251,7 +292,7 @@ def _settings_from_prompt(prompt):
         title = _title(node)
         title_l = title.lower()
         inputs = node.get("inputs") or {}
-        if "checkpoint" in low or low in ("unetloader", "diffusionmodelloader", "imagemodelloader"):
+        if "checkpoint" in low or "unet" in low or low in ("diffusionmodelloader", "imagemodelloader"):
             name = inputs.get("ckpt_name") or inputs.get("unet_name") or inputs.get("model_name")
             if isinstance(name, str):
                 models.append(_file_name(name))
@@ -344,6 +385,9 @@ def _settings_from_prompt(prompt):
         if isinstance(shift_a, (int, float)):
             parts.append(f"audio {_fmt_num(shift_a)}")
         add("Shift", ", ".join(parts))
+    if fps is None:  # the clip's own speed, also when it only stands in a node on the unused side of a switch
+        found = [(node.get("inputs") or {}).get("original_fps") for node in everything.values() if isinstance(node, dict)]
+        fps = next((_fmt_num(value) for value in reversed(found) if isinstance(value, (int, float))), None)
     add("FPS", fps)
     add("CRF", crf)
     add("Grain", grain)
@@ -480,6 +524,16 @@ def _with_fingerprints(rows, others):
     return found + [waiting] if waiting else found
 
 
+def _with_missing(rows, others):
+    """ComfyUI's settings, with the model, seed and size from a save node's text (others) when ComfyUI's data doesn't show
+    them: they can come from a node that Kexvyn doesn't know. What ComfyUI's data does show is never replaced."""
+    there = {label for label, _value in rows}
+    extra = [row for row in others if row[0] in ("Model", "Seed") and row[0] not in there]
+    size = [row for row in others if row[0] == "Size" and "Size" not in there]
+    at = max((i + 1 for i, (label, _value) in enumerate(rows) if label.split(" ")[0] in ("LoRA", "Model")), default=0)
+    return rows[:at] + extra + rows[at:] + size
+
+
 def read(path):
     """(positive prompt, negative prompt, [(setting, value), ...]), empty where nothing was found."""
     return read_all(path)[:3]
@@ -506,7 +560,14 @@ def read_all(path):
         drawn_rows, positives, drawn_negatives = _settings_from_workflow(workflow)
         rows, negatives = rows or drawn_rows, negatives or drawn_negatives
     if found := parameters.find(tags):
-        if positives:
+        # written by one of ComfyUI's save nodes: these are the prompts that it was given. A text that Forge signed can be
+        # left from before the picture went through ComfyUI, so then ComfyUI's own data goes first
+        by_save_node = (prompt or workflow) and dict(found[2]).get("Version", "ComfyUI").startswith("ComfyUI")
+        if by_save_node:
+            positives = [found[0]] if found[0] else positives
+            negatives = [found[1]] if found[1] else negatives
+            rows = _with_missing(rows, found[2])
+        if by_save_node or positives:
             rows = _with_fingerprints(rows, found[2])
         else:  # not ComfyUI's, or no prompt was found in its data
             positives, negatives, rows = [found[0]], [found[1]], found[2]
