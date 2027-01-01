@@ -8,6 +8,8 @@ spread out. Each group runs in its own process with its own temporary folder, so
 A few groups run at a time; when one is done, the next starts. The groups are small because the windows of
 finished tests stay in memory and make the next tests slower: a new group starts fresh. (On GitHub's Macs,
 big groups took over 45 minutes.) At the end the results are added up, and any failure is printed in full.
+A group that crashes, in Qt say, can't tell that itself: then its exit code, the test it was at and the place in the
+code are printed.
 
     py tests/run_all.py            all the tests
     py tests/run_all.py feed       only the tests whose name contains "feed"
@@ -26,6 +28,7 @@ ROOT = HERE.parent
 AT_A_TIME = min(6, os.cpu_count() or 2)  # more than this makes them slower: they share the disk and FFmpeg
 GROUP_SIZE = 40  # about how many tests a group gets
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no console window for a group or its FFmpeg
+AT_TEST = "at test.txt"  # in a group's temporary folder: the test it is at
 TIME_LIMIT = 1200  # seconds a group may take before it is stopped and its stuck place printed. GitHub's Macs are slow
 
 
@@ -40,13 +43,22 @@ def test_ids(word=""):
             if word.lower() in name.lower()]
 
 
+class Result(unittest.TextTestResult):
+    """unittest's usual result, which also writes down the test it is at, for when the process crashes in it."""
+    def startTest(self, test):
+        Path(tempfile.gettempdir(), AT_TEST).write_text(test.id(), encoding="utf-8")
+        super().startTest(test)
+
+
 def run_group(ids):
     """In a group's own process: run these tests, and print the result in unittest's usual way."""
     import faulthandler
+    faulthandler.enable()  # a crash prints where every thread was
+    faulthandler.disable = faulthandler.enable  # Kexvyn's error log turns it off when it stops: on again for the next tests
     faulthandler.dump_traceback_later(TIME_LIMIT, exit=True)
     sys.path[:0] = [str(HERE), str(ROOT)]  # the test files, and the app they test
     suite = unittest.defaultTestLoader.loadTestsFromNames(ids)
-    result = unittest.TextTestRunner(verbosity=1).run(suite)
+    result = unittest.TextTestRunner(verbosity=1, resultclass=Result).run(suite)
     sys.exit(0 if result.wasSuccessful() else 1)
 
 
@@ -60,11 +72,23 @@ def start_group(number, ids, folder):
         code = subprocess.run([sys.executable, str(Path(__file__)), "--group", str(folder / "ids.txt")],
                               creationflags=NO_WINDOW,
                               cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT).returncode
-    print(f"  group {number}: {'OK' if code == 0 else 'FAILED'} ({len(ids)} tests, {time.time() - start:.0f} s)",
+    print(f"  group {number}: {'OK' if code == 0 else 'FAILED' if code == 1 else 'CRASHED'} ({len(ids)} tests, {time.time() - start:.0f} s)",
           flush=True)
     if code == 0:
         return ""
-    return (folder / "output.txt").read_text(encoding="utf-8", errors="replace") or f"No output (exit code {code})"
+    output = (folder / "output.txt").read_text(encoding="utf-8", errors="replace")
+    return output if code == 1 and output else output + about_crash(code, folder / "temp")
+
+
+def about_crash(code, temp):
+    """What is known when a group ended without a result. Kexvyn's error log, while a test uses it, has the place in
+    the code written to a .crash file instead of to the group's output. A crash leaves that file behind."""
+    at = temp / AT_TEST
+    lines = [f"\nThe group ended too early, with exit code {code} ({code & 0xFFFFFFFF:#010x}).",  # below 0: a signal, on Mac and Linux
+             f"It was at: {at.read_text(encoding='utf-8') if at.exists() else 'no test yet'}"]
+    for file in temp.rglob("*.crash"):
+        lines.append(f"{file.name}:\n{file.read_text(encoding='utf-8', errors='replace')}")
+    return "\n".join(lines)
 
 
 def main():
