@@ -2458,7 +2458,7 @@ class MainWindow(QObject):
         worker.start()
 
     def quick_clip_progress(self, name, percent):
-        self.feed.say(f"Quick-Clip with “{name}”: {percent}%", busy=True)
+        self.feed.say(f"Quick-Clip with “{name}”: {percent}%", busy=True, percent=percent)
         for viewer in self.feed.viewers:
             viewer.quick_said(f"{percent}%")
 

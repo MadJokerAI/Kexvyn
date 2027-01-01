@@ -795,10 +795,15 @@ class PromptDivider(QWidget):
 class FloatingMessage(QObject):
     """A short message over the bottom of a card, so nothing else has to move for it. It goes away by itself, but not while
     the mouse is on it, and not before the page it is on has been seen. In Designer it stands at the end of the card.
-    keep: a button in it (Undo). It can stand there alone, and goes with the message when the time is up."""
-    def __init__(self, box, label, card, keep=None):
+    keep: a button in it (Undo). It can stand there alone, and goes with the message when the time is up.
+    bar: a progress bar under the text, there only for a message with a percent."""
+    BAR_WIDTH = 380  # wide enough to be noticed, and the box keeps its width while the numbers change
+
+    def __init__(self, box, label, card, keep=None, bar=None):
         super().__init__(box)
-        self.box, self.label, self.card, self.keep = box, label, card, keep
+        self.box, self.label, self.card, self.keep, self.bar = box, label, card, keep, bar
+        if bar is not None:
+            bar.hide()
         card.layout().removeWidget(box)  # from now on it floats
         box.hide()
         self.seconds = 0
@@ -807,9 +812,13 @@ class FloatingMessage(QObject):
         box.installEventFilter(self)
         card.installEventFilter(self)
 
-    def show(self, text, seconds=5):
-        """seconds: how long it stays, or 0 for until the next message. An empty text takes it away."""
+    def show(self, text, seconds=5, percent=None):
+        """seconds: how long it stays, or 0 for until the next message. An empty text takes it away. percent: how far
+        something is, for the progress bar."""
         self.timer.stop()
+        if self.bar is not None:
+            self.bar.setVisible(percent is not None)
+            self.bar.setValue(percent or 0)
         self.label.setText(text)
         self.seconds = seconds
         self.update()
@@ -834,6 +843,9 @@ class FloatingMessage(QObject):
     def place(self):
         """In the middle, near the bottom. A long text gets more lines."""
         room = self.card.width() - 48
+        if self.bar is not None:
+            margins = self.box.layout().contentsMargins()
+            self.bar.setMinimumWidth(max(0, min(self.BAR_WIDTH, room - margins.left() - margins.right())))
         self.label.setWordWrap(False)
         self.box.layout().activate()
         size = self.box.sizeHint()

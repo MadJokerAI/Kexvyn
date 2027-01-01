@@ -5,6 +5,8 @@
   <property name="styleSheet">
    <string notr="true">QFrame#feedSideCard, QFrame#feedListCard, QFrame#feedDetailCard { background: #1d2027; border-radius: 14px; }
 QFrame#feedMessage { background: #2a2e37; border: 1px solid #4b5263; border-radius: 10px; }
+QProgressBar#feedProgress { background: #13151a; border: none; border-radius: 5px; }
+QProgressBar#feedProgress::chunk { background: #3b82f6; border-radius: 5px; }
 QWidget#feedSettingsRoom { background: transparent; }
 QWidget#feedSettingsSheet { background: #1d2027; }
 QListWidget#feedList { outline: none; }
@@ -473,9 +475,22 @@ QComboBox#feedGalleryCombo QAbstractItemView::item:selected, QComboBox#feedSortC
          <property name="rightMargin"><number>14</number></property>
          <property name="bottomMargin"><number>8</number></property>
          <item>
-          <widget class="QLabel" name="feedStatus">
-           <property name="text"><string/></property>
-          </widget>
+          <layout class="QVBoxLayout" name="feedMessageTexts">
+           <property name="spacing"><number>8</number></property>
+           <item>
+            <widget class="QLabel" name="feedStatus">
+             <property name="text"><string/></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QProgressBar" name="feedProgress">
+             <property name="minimumSize"><size><width>0</width><height>10</height></size></property>
+             <property name="maximumSize"><size><width>16777215</width><height>10</height></size></property>
+             <property name="value"><number>0</number></property>
+             <property name="textVisible"><bool>false</bool></property>
+            </widget>
+           </item>
+          </layout>
          </item>
          <item>
           <widget class="QPushButton" name="feedUndoButton">

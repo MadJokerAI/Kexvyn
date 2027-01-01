@@ -1695,7 +1695,8 @@ class FeedTest(unittest.TestCase):
         def widths():
             return {view.visualItemRect(view.item(i)).width() for i in range(view.count())}
         with patch.object(shapes, "quick", slowly), patch.object(feed_page, "SHAPE_TIME", -1), \
-                patch.object(feed_page, "SHAPE_BATCH", 0.2):
+                patch.object(feed_page, "SHAPE_BATCH", 0.2), \
+                patch.object(feed.maker, "want", lambda _files: None):  # no thumbnails: they tell the shapes too
             self.watch(self.output)
             self.assertEqual(view.count(), 40)
             wait_for(lambda: widths() == {200})  # also the ones not read yet: they are guessed
@@ -2907,6 +2908,7 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in out.iterdir()),
                          ["fox_quick.mp4", "fox_quick_2.mp4", "owl_quick.mp4"])
         # a preset that can't be used says why, and saves nothing
+        self.assertTrue(f.feedProgress.isHidden())  # the message that it is done has no bar
         broken = {"name": "Broken", "settings": {"use_logo": True, "logo_path": str(self.dir / "gone.png")},
                   "gallery": False}
         self.window.quick_clip([str(clip)], broken)
@@ -2919,6 +2921,32 @@ class FeedTest(unittest.TestCase):
                 [action.text() for action in menu.actions()])):
             self.click(f.feedQuickClipButton)
         self.assertEqual(self.boxes[-1], ["Make a preset on the Video page first", "Go to the Video page"])
+
+    def test_quick_clip_progress_bar(self):
+        f, card = self.f, self.f.feedListCard
+        self.open_feed()
+        self.assertTrue(f.feedMessage.isHidden() and f.feedProgress.isHidden())
+        places = set()
+        for percent in (0, 7, 40, 100):
+            self.window.quick_clip_progress("Quick", percent)
+            QTest.qWait(20)
+            self.assertTrue(f.feedMessage.isVisible() and f.feedProgress.isVisible())
+            self.assertEqual((f.feedProgress.value(), f.feedStatus.text()), (percent, f"Quick-Clip with “Quick”: {percent}%"))
+            places.add(f.feedMessage.geometry().getRect())
+        self.assertEqual(len(places), 1)  # it stands still while the numbers change
+        # a narrow list, and a long name: still inside the card, and the bar isn't pressed flat
+        for width, name in ((260, "Quick"), (260, "A preset with quite a long name " * 2)):
+            card.resize(width, card.height())
+            self.window.quick_clip_progress(name, 50)
+            QTest.qWait(20)
+            self.assertTrue(card.rect().contains(f.feedMessage.geometry()), f.feedMessage.geometry())
+            self.assertTrue(f.feedMessage.rect().contains(f.feedProgress.geometry()), f.feedProgress.geometry())
+            self.assertEqual(f.feedProgress.height(), 10)
+        # another message has no bar, and the next step of the clip brings it back
+        self.feed.say("Added 1 file")
+        self.assertTrue(f.feedMessage.isVisible() and f.feedProgress.isHidden())
+        self.window.quick_clip_progress("Quick", 60)
+        self.assertTrue(f.feedProgress.isVisible())
 
     def right_click(self, name, choose=None):
         """Right-click this file. Gives the rows of the menu ("-" is a line); choose: a row to click, or (menu, its row)."""

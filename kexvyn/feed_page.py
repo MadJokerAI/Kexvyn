@@ -363,7 +363,7 @@ class FeedPage(QObject):
         self.viewers = []  # the open viewers, the one in front last
         self.compares = []  # the open Compare windows
         self.delete_ask = False  # Delete asks before one file too (several at once always ask)
-        self.message = FloatingMessage(ui.feedMessage, ui.feedStatus, ui.feedListCard)
+        self.message = FloatingMessage(ui.feedMessage, ui.feedStatus, ui.feedListCard, bar=ui.feedProgress)
         # the ComfyUI settings: "show" (a box under the prompts), "hide", or "expand" (a bar that opens upwards)
         self.settings_mode = "expand"
         self.sheet = SettingsSheet(ui.feedDetailCard, "feedSettingsSheet")
@@ -1900,12 +1900,12 @@ class FeedPage(QObject):
         if failed:
             QMessageBox.warning(QApplication.activeWindow() or over(self.ui), "Feed", "Not put back:\n\n" + "\n".join(failed[:10]))
 
-    def say(self, text, busy=False, undo=False):
+    def say(self, text, busy=False, undo=False, percent=None):
         """A short message over the bottom of the list. busy: it stays until the next one. undo: with the Undo button, when
-        there is something to put back, and for longer. Ctrl+Z works after that too."""
+        there is something to put back, and for longer. Ctrl+Z works after that too. percent: with a progress bar."""
         undo = undo and bool(self.deleted)
         self.ui.feedUndoButton.setVisible(undo)
-        self.message.show(text, 0 if busy else self.gallery.undo_seconds if undo else 5)
+        self.message.show(text, 0 if busy else self.gallery.undo_seconds if undo else 5, percent)
 
     # ----- the Gallery
     def show_galleries(self):
