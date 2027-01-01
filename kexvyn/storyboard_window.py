@@ -853,7 +853,7 @@ class BoardWindow(QObject):
             # its size is told here: the list may place it before its picture is drawn, and then they would lie in a pile
             item.setSizeHint(CHOICE + QSize(14, 13))
             path = self.board.file(picture)
-            item.setToolTip(f"{path.name}\nClick to use it, or drag it to another program" if path.is_file() else f"{path}\nIt is no longer there")
+            item.setToolTip(f"{path.name}\nClick to use it, double-click to view it, or drag it to another program" if path.is_file() else f"{path}\nIt is no longer there")
             view.addItem(item)
         if scene and scene.clip:  # last, to drag it to another program
             path = self.board.file(scene.clip)
@@ -1100,6 +1100,11 @@ class BoardWindow(QObject):
                 if self.scene and row == len(self.scene.pictures) and self.there(self.scene.clip):
                     self.pause()
                     QTimer.singleShot(0, self, self.view_clip)  # when the list is done with the click
+                    return True
+                if self.scene and 0 <= row < len(self.scene.pictures) and self.there(self.scene.pictures[row]):
+                    self.pause()
+                    path = self.board.file(self.scene.pictures[row])
+                    QTimer.singleShot(0, self, lambda: self.view_image(path))
                     return True
             return kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton
         if kind == QEvent.Type.Close:

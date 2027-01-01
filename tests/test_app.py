@@ -6438,9 +6438,14 @@ class AppTest(unittest.TestCase):
         QTest.keyClick(small, Qt.Key.Key_Right)
         self.assertEqual((scene.chosen, small.currentRow()), (1, 1))
         with patch.object(type(window), "view_clip") as viewed:
-            QTest.mouseDClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(1))  # an image
+            # an image: the viewer opens at that one, with the scene's other images too
+            QTest.mouseDClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(1))
             QTest.qWait(10)
-            self.assertFalse(viewed.called)
+            viewer = self.window.feed.viewer
+            self.assertEqual(([Path(path).name for path in viewer.paths], viewer.index), (names, 1))
+            self.assertEqual((scene.chosen, small.currentRow(), viewed.called), (1, 1, False))
+            viewer.close()
+            QTest.qWait(10)
             QTest.mouseDClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(2))
             QTest.qWait(10)
         viewed.assert_called_once()
@@ -6464,6 +6469,10 @@ class AppTest(unittest.TestCase):
         window.fill_images()
         self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [])
         self.assertEqual(ui.sceneView.toolTip(), "")
+        with patch.object(type(window), "view_image") as viewed:
+            QTest.mouseDClick(small.viewport(), Qt.MouseButton.LeftButton, pos=place(1))
+            QTest.qWait(10)
+        self.assertFalse(viewed.called)
         self.assertEqual(drag(small.viewport(), place(1), place(1) + far), [])
         window.add_scene()
         self.assertEqual(drag(ui.sceneView, QPoint(50, 50), QPoint(50, 50) + far), [])
