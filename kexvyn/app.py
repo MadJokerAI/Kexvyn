@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QColorDia
 
 import starter
 
-from . import __version__, audio_track, civitai, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, settings_file, sound_line, state, theme, thumbnail, video, websites
+from . import __version__, browser_drag, audio_track, civitai, comfy, comfy_server, dividers, exiftool, generate, images, lossless, menus, moving_logo, overlay, page_order, presets, settings_choices, settings_file, sound_line, state, theme, thumbnail, video, websites
 from . import merge as merging
 from .audio_page import AudioPage
 from .color import Grade
@@ -2557,7 +2557,27 @@ class MainWindow(QObject):
                 if event.type() == QEvent.Type.Drop:
                     self.drop(paths)
                 return True
+            if self.ui.pages.currentWidget() is self.ui.metadataPage and browser_drag.from_browser(event.mimeData()):
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+                if event.type() == QEvent.Type.Drop:
+                    self.drop_from_browser(event.mimeData())
+                return True
         return False
+
+    def drop_from_browser(self, data):
+        """A picture from a browser, on the Metadata page."""
+        why = "Your browser only gave its address, not the picture itself."
+        try:
+            path = browser_drag.save(data, self.temp.name)
+        except OSError as exc:
+            path, why = None, str(exc)
+        if path:
+            self.read_prompts(path)
+        else:  # not inside the drop itself: the window would freeze the browser
+            QTimer.singleShot(0, self, lambda: QMessageBox.information(
+                self.ui, "Kexvyn", f"This picture could not be read from the drag.\n\n{why}\n\nSave the picture first, with the "
+                "website's download button if it has one, and drag the file here."))
 
     def drag_on_page_button(self, button, event):
         """A file held over a page button opens that page after a moment; let go on it and it opens at once,

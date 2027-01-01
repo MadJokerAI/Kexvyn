@@ -69,6 +69,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 
 **Metadata**
 - See every metadata tag of a video or picture (with ExifTool), and search in them
+- On Windows, drag a picture straight from your browser onto the page to read its prompt, when the website left it in
 
 **Gallery**
 - Keep your videos and pictures in categories, up to three levels deep, and drag items from one to another. A new subcategory can
@@ -324,6 +325,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/category_list.py`: the categories, three levels deep, for the Projects, Storyboard, Prompts and Audio pages
 - `kexvyn/card_row.py`: Sort, the thumbnail sizes and the spacing above the cards on the Projects, Storyboard and Prompts pages
 - `kexvyn/marks.py`: the colors an item in the Gallery can be marked with
+- `kexvyn/browser_drag.py`: takes a picture dragged from a browser (tests in `tests/test_browser_drag.py`)
 - `kexvyn/drag_label.py`: the small label with the name at the mouse while an item is dragged
 - `kexvyn/find.py` and `kexvyn/highlight.py`: the search fields, and marking what is searched for
 - `kexvyn/presets.py`: the presets of the Video page and the Image page (the question when settings differ from one is `kexvyn/ui/preset_changed.ui`)
