@@ -6483,6 +6483,49 @@ class AppTest(unittest.TestCase):
         self.assertEqual((small.count(), small.isHidden()), (1, False))
         ui.close()
 
+    def test_a_drag_from_the_feed_brings_the_storyboards_window_to_the_front(self):
+        page, root = self.window.storyboards, self.dir / "boards"
+        page.set_root(root)
+        board = storyboards.new_storyboard(root, "Film", False)
+        page.reload(board.folder)
+        page.open()
+        (window,) = page.windows.values()
+        ui, done = window.ui, []
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.picture("a.png")))])
+        rest = Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        # Qt knows where a drag started only when it is one of Kexvyn's own
+        self.enterContext(patch.object(storyboard_window, "drag_source", lambda _event: source[0]))
+        for name in ("raise_", "activateWindow"):
+            self.enterContext(patch.object(ui, name, lambda name=name: done.append(name)))
+        window.front_timer.timeout.disconnect()
+        window.front_timer.timeout.connect(ui.raise_)
+        window.front_timer.setInterval(30)
+
+        def over():
+            QApplication.sendEvent(ui, QDragEnterEvent(QPoint(50, 50), *rest))
+
+        def drop():
+            QApplication.sendEvent(ui, QDropEvent(QPointF(50, 50), *rest))
+            QTest.qWait(30)
+        source = [self.ui]
+        over()
+        QApplication.sendEvent(ui, QDragLeaveEvent())
+        QTest.qWait(80)
+        self.assertEqual(done, [])  # it only passed over the window
+        over()
+        QTest.qWait(80)
+        self.assertEqual(done, ["raise_"])  # seen, and the drag goes on
+        drop()
+        self.assertEqual((done, len(window.board.scenes)), (["raise_", "raise_", "activateWindow"], 1))
+        done.clear()
+        source[0] = None  # from the Explorer or a browser: added as before, and the window stays where it is
+        over()
+        QTest.qWait(80)
+        drop()
+        self.assertEqual((done, len(window.scene.pictures)), ([], 2))
+        ui.close()
+
     def test_storyboard_finished_clips(self):
         page, root = self.window.storyboards, self.dir / "boards"
         page.set_root(root)

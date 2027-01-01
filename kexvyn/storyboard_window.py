@@ -37,6 +37,7 @@ CHOSEN = {"colour": "#4ade80", "size": 3}  # the green frame around the image th
 NO_FRAME = {"colour": "#000000", "size": 0}
 # the dot on a scene that is more than planned: blue and green, dark enough for a white number on them
 DOTS = {GENERATED: "#2563eb", DONE: "#15803d"}
+REST = 300  # milliseconds: a drag that stays over the window this long brings it to the front, one that only passes doesn't
 PROMPTS = {"image_prompt": "image", "prompt": "clip"}  # a scene's two prompts, and what each one makes
 ASKED = {"colour": "#3b82f6", "size": 3}  # a blue one while an image's menu is open
 
@@ -169,6 +170,12 @@ class SceneDrag(QObject):
         return False
 
 
+def drag_source(event):
+    """The part of Kexvyn a drag came from, or None when it is another program's. Windows lets Kexvyn take the focus only
+    after its own."""
+    return event.source()
+
+
 class BoardWindow(QObject):
     def __init__(self, page, board, place=""):
         """place: the size and place the window had last, as Qt writes it down."""
@@ -240,6 +247,8 @@ class BoardWindow(QObject):
                            FileDrag(self.images_area, self.image_at, self.image_clicked))
         ui.copyScenePromptButton.clicked.connect(lambda: self.copy_prompt())
         ui.copySceneImageButton.clicked.connect(self.copy_image)
+        self.front_timer = QTimer(self, singleShot=True, interval=REST)
+        self.front_timer.timeout.connect(ui.raise_)  # only in sight: the focus comes with the drop
         ui.setAcceptDrops(True)
         ui.installEventFilter(self)
         ui.sceneView.installEventFilter(self)  # drawn again in another size
@@ -1084,6 +1093,11 @@ class BoardWindow(QObject):
     def place(self):
         return self.ui.saveGeometry().toBase64().toStdString()
 
+    def dropped(self, paths, ours):
+        if ours:
+            self.show()
+        self.add_images(paths)
+
     def eventFilter(self, watched, event):
         kind = event.type()
         if watched is self.ui.sceneView:
@@ -1116,7 +1130,13 @@ class BoardWindow(QObject):
             if paths and not any(drag.dragging for drag in self.file_drags):  # its own file let go here isn't a new one
                 event.setDropAction(Qt.DropAction.CopyAction)  # the files stay where they are
                 event.accept()
+                ours = drag_source(event) is not None
                 if kind == QEvent.Type.Drop:  # not inside the drop itself: it would freeze the program they came from
-                    QTimer.singleShot(0, self.ui, lambda: self.add_images(paths))
+                    self.front_timer.stop()
+                    QTimer.singleShot(0, self.ui, lambda: self.dropped(paths, ours))
+                elif ours:
+                    self.front_timer.start()
                 return True
+        elif kind == QEvent.Type.DragLeave:
+            self.front_timer.stop()
         return False
