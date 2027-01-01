@@ -47,7 +47,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - **Lossless picture** joins clips with plain cuts without compressing the picture again, when the clips allow it
 - **Seamless cut** hides a jump where a piece of the same shot was cut out, by making new frames with RIFE
 - **Preview with transitions** makes a small, quick version of the merged video and plays it in a window
-- **Play all** plays the ticked clips at once, one after another with plain cuts; drag the ▶ handle on the line across the clips, click it to play
+- **Play all** plays the ticked clips at once, from where the line is, one after another with plain cuts; drag the ▶ handle on the line across the clips, click it to play
 - **Your own audio on the timeline**: add music or voices as blocks under the clips. Move, trim, split, copy and fade
   them, and hear them with Play. One clip is enough, to cut and edit the sound of a single video
 - **Sound line**: change how loud a clip is along the timeline, by dragging points on a line. Fade in, Fade out and

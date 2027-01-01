@@ -289,6 +289,8 @@ class MainWindow(QObject):
         self.playing = False
         self.loading = False
         self.still_ms = 0
+        self.first_still = 0  # the still shown when a clip is selected: nobody put the line there
+        self.all_from = None  # Play all: (the piece, the still_ms) to go back to when everything has played
         self.show_tags("Select a video to see its metadata.")
         self.prompt_path = ""
         self.prompt_threads = []  # the last one is for the file being shown
@@ -3150,7 +3152,7 @@ class MainWindow(QObject):
         self.read_keep_tags(self.current)
         start, end = self.preview_span()
         length = (end if end is not None else info["duration"]) - start
-        self.still_ms = int((start + min(1.0, length * 0.1)) * 1000)
+        self.still_ms = self.first_still = int((start + min(1.0, length * 0.1)) * 1000)
         self.ui.preview.set_video((info["width"], info["height"]), "Loading", info["duration"], info["luma"])
         self.loading = True
         self.player.setSource(QUrl.fromLocalFile(self.current))
@@ -3267,7 +3269,8 @@ class MainWindow(QObject):
         self.start_music()
 
     def play_all(self):
-        """The ticked pieces one after another in the preview, as they are on the timeline (cuts, no transitions)."""
+        """The ticked pieces one after another in the preview, as they are on the timeline (cuts, no transitions), from
+        where the line is."""
         if self.playing_all:
             self.stop_playback()
             return
@@ -3275,14 +3278,31 @@ class MainWindow(QObject):
         if not rows or self.worker is not None:
             return
         self.stop_playback()
+        first, at = self.play_all_start(rows)
         self.playing_all = True
         self.style_play_button()
-        if rows[0] is self.ui.fileList.currentItem() and not self.loading and self.player.duration() > 0:
-            self.start_playing()
+        if first is self.ui.fileList.currentItem() and not self.loading and self.player.duration() > 0:
+            self.all_from = self.current_key(), self.still_ms
+            self.start_playing(at)
         else:
             self.next_piece = True
-            self.ui.fileList.setCurrentItem(rows[0])  # it plays once loaded
+            self.ui.fileList.setCurrentItem(first)  # it plays once loaded
             self.next_piece = False
+            self.all_from = self.current_key(), self.still_ms
+
+    def play_all_start(self, rows):
+        """(the first piece Play all plays, the second in its file to start at or None for the piece's start). It starts
+        where the line is. When nobody has put it in this clip, at the clip's start. With the line at a clip's end or on a
+        clip that isn't ticked: at the next ticked one, and after the last one at the first."""
+        current = self.ui.fileList.currentItem()
+        if current is None or self.loading:
+            return (current if current in rows else rows[0]), None
+        start, end = self.preview_span()
+        end, at = end if end is not None else self.player.duration() / 1000, self.still_ms / 1000
+        if current in rows and at < end - 0.1:
+            return current, None if self.still_ms == self.first_still or at < start else at
+        later = [item for item in rows if self.ui.fileList.row(item) > self.ui.fileList.row(current)]
+        return (later or rows)[0], None
 
     def preview_transitions(self):
         """The ticked clips merged into a small temporary video, played in a window of its own."""
@@ -3311,7 +3331,14 @@ class MainWindow(QObject):
                 self.ui.fileList.setCurrentItem(later[0])
                 self.next_piece = False
                 return
+        back, self.all_from = self.all_from if self.playing_all else None, None
         self.stop_playback()
+        item = next((item for item in self.items() if back and self.key_of(item) == back[0]), None)
+        if item is not None:  # everything has played: the line goes back to where it started, to play it again
+            self.ui.fileList.setCurrentItem(item)
+            self.still_ms = back[1]
+            if not self.loading:  # else it is shown once the clip is loaded
+                self.show_still()
 
     def stop_playback(self):
         if self.playing_all:

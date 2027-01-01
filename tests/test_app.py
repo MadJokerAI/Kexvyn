@@ -8741,7 +8741,8 @@ class AppTest(unittest.TestCase):
         self.assertFalse(ui.playAllButton.isHidden())
         wait_for(lambda: ui.previewButton.isEnabled())
         window.item_of(b).setCheckState(Qt.CheckState.Unchecked)  # left out: skipped
-        ui.fileList.setCurrentRow(2)
+        ui.fileList.setCurrentRow(0)
+        wait_for(lambda: not window.loading and ui.previewButton.isEnabled())
         played = []
         window.player.sourceChanged.connect(lambda url: url.isLocalFile() and played.append(Path(url.toLocalFile()).name))
         self.click(ui.playAllButton)
@@ -8749,7 +8750,41 @@ class AppTest(unittest.TestCase):
         wait_for(lambda: window.playing and ui.fileList.currentRow() == 0)
         wait_for(lambda: window.playing and ui.fileList.currentRow() == 2, 15)
         wait_for(lambda: not window.playing and not window.playing_all, 15)
-        self.assertEqual(played, ["a.mp4", "c.mp4"])
+        self.assertEqual(played, ["c.mp4", "a.mp4"])  # a was open already; at the end the line goes back to it
+
+    def test_play_all_starts_at_the_line(self):
+        ui, window = self.ui, self.window
+        a, b, c = self.merge_clips()
+        rows, player = window.items(), window.player
+
+        def put(row, seconds=None):
+            """Select this clip, and drag the line to a moment in it."""
+            ui.fileList.setCurrentRow(row)
+            wait_for(lambda: not window.loading and ui.previewButton.isEnabled())
+            if seconds is not None:
+                window.timeline_clip(window.current_key(), seconds / (3 if row == 2 else 2))
+
+        def start():
+            first, at = window.play_all_start([item for item in rows if item.checkState() == Qt.CheckState.Checked])
+            return rows.index(first), at and round(at, 1)
+        for row, seconds, expected in ((0, None, (0, None)), (1, None, (1, None)), (1, 1.5, (1, 1.5)), (1, 2, (2, None)),
+                                       (2, 1, (2, 1.0)), (2, 3, (0, None))):  # at a clip's end: the next; at the very end: the first
+            put(row, seconds)
+            self.assertEqual(start(), expected, (row, seconds))
+        rows[1].setCheckState(Qt.CheckState.Unchecked)
+        put(1, 0.5)
+        self.assertEqual(start(), (2, None))  # not ticked: the next one that is
+        rows[1].setCheckState(Qt.CheckState.Checked)
+        # it plays from there, goes on to the next clip, and then the line is back where it was
+        put(1, 1.2)
+        place, heard = window.still_ms, []
+        player.positionChanged.connect(lambda at: window.playing and window.current_key() == b and heard.append(at))
+        self.click(ui.playAllButton)
+        wait_for(lambda: window.playing and window.current_key() == c, 15)
+        self.assertGreater(min(heard), 1000)
+        wait_for(lambda: not window.playing_all and window.current_key() == b and not window.loading, 15)
+        self.assertEqual((window.still_ms, window.playing), (place, False))
+        wait_for(lambda: abs(player.position() - place) < 80)
 
     def test_merge_keeps_a_large_workflow(self):
         """A ComfyUI workflow can be longer than a whole command may be on Windows (about 32,000 characters)."""

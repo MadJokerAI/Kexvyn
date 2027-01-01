@@ -4932,7 +4932,7 @@ QDialog { background: #13151a; }</string>
                   </size>
                  </property>
                  <property name="toolTip">
-                  <string>Play all the ticked clips one after another, as they are on the timeline. The transitions show as plain cuts: Preview with transitions, the button beside this one, shows them</string>
+                  <string>Play all the ticked clips one after another, from where the line on the timeline is. The transitions show as plain cuts: Preview with transitions, the button beside this one, shows them</string>
                  </property>
                  <property name="iconName" stdset="0">
                   <string>playall</string>
