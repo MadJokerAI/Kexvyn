@@ -162,8 +162,9 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(self.f.feedCountLabel.text(), "3 files")
         self.thumbs_made()
         self.assertEqual(len(self.feed.thumbs), 3)  # the clip's too, from one of its frames
-        thumb = self.feed.thumbs[feed_page.file_key(self.output / "new.png")][1]
-        self.assertEqual(thumb.pixelColor(10, 10).name(), "#336699")
+        colour = self.feed.thumbs[feed_page.file_key(self.output / "new.png")][1].image().pixelColor(10, 10)
+        for found, real in zip(colour.getRgb(), (0x33, 0x66, 0x99)):
+            self.assertLessEqual(abs(found - real), 2)  # a JPEG is almost the same
         # Images or Videos only
         self.f.feedVideosCheck.setChecked(True)
         self.assertEqual(self.names(), ["clip.mp4"])
@@ -3199,6 +3200,67 @@ class FeedTest(unittest.TestCase):
         self.assertTrue(win_thumbs.thumbnail(self.output / "missing.png", 320).isNull())
         (self.output / "notes.txt").write_text("not a picture")
         self.assertTrue(win_thumbs.thumbnail(self.output / "notes.txt", 320).isNull())  # its icon is not wanted
+
+    def test_files_in_view_get_their_thumbnails_first(self):
+        """After scrolling far down, they don't wait for everything above them."""
+        for number in range(120):
+            self.picture(f"{number:03}.png", age=number)
+        real, made, go_on, lock = feed_page.make_thumb, [], threading.Event(), threading.Lock()
+        self.addCleanup(go_on.set)
+
+        def slowly(path, *more):
+            go_on.wait(30)  # nothing is made until the list has been scrolled
+            with lock:
+                made.append(path)
+            return real(path, *more)
+        self.open_feed()
+        view = self.f.feedList
+        with patch.object(feed_page, "make_thumb", slowly):
+            self.watch(self.output)
+            QTest.qWait(300)
+            view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
+            QTest.qWait(300)  # the Feed looks at what is in view shortly after scrolling
+            go_on.set()
+            self.thumbs_made()
+        seen = view.viewport().rect()
+        in_view = {item.data(feed_page.PATH_ROLE) for item in map(view.item, range(view.count()))
+                   if view.visualItemRect(item).intersects(seen)}
+        self.assertTrue(3 < len(in_view) < 60, len(in_view))
+        started = feed_page.ThumbMaker.AT_ONCE  # these were begun before the scrolling
+        self.assertTrue(in_view <= set(made[:started + len(in_view)]))
+        self.assertEqual(sorted(made), sorted(set(made)))  # each only once
+        self.assertEqual(len(made), 120)
+
+    def test_thumbnails_take_little_memory(self):
+        """The Feed keeps one for every file it has shown."""
+        image = QImage(320, 180, QImage.Format.Format_RGB32)
+        for x in range(320):
+            for y in range(180):
+                image.setPixelColor(x, y, QColor(x * 255 // 319, y * 255 // 179, (x + y) % 90))
+        image.setText("workflow", "a long workflow " * 20000)  # as ComfyUI writes in its PNGs
+        small = feed_page.SmallPicture(image)
+        self.assertLess(len(small.data), 30_000)  # 230,400 for its pixels alone
+        again = small.image()
+        self.assertEqual((again.width(), again.height(), again.textKeys()), (small.width, small.height, []))
+        self.assertEqual((small.width, small.height), (320, 180))
+        for x, y in ((5, 5), (160, 90), (310, 170)):
+            for found, real in zip(again.pixelColor(x, y).getRgb()[:2], image.pixelColor(x, y).getRgb()[:2]):
+                self.assertLess(abs(found - real), 12)
+        # see-through stays see-through, also in a picture with a list of colours; grey works; and one that can't be read
+        clear = QImage(40, 30, QImage.Format.Format_ARGB32)
+        clear.fill(QColor(255, 0, 0, 100))
+        listed = QImage(40, 30, QImage.Format.Format_Indexed8)
+        listed.setColorTable([QColor(0, 0, 255, 0).rgba(), QColor(0, 255, 0).rgba()])
+        listed.fill(0)
+        listed.setPixel(20, 20, 1)
+        grey = QImage(40, 30, QImage.Format.Format_Grayscale8)
+        grey.fill(120)
+        self.assertEqual(feed_page.SmallPicture(clear).image().pixelColor(5, 5).getRgb(), (255, 0, 0, 100))
+        found = feed_page.SmallPicture(listed).image()
+        self.assertEqual((found.pixelColor(5, 5).alpha(), found.pixelColor(20, 20).getRgb()), (0, (0, 255, 0, 255)))
+        self.assertLess(abs(feed_page.SmallPicture(grey).image().pixelColor(5, 5).red() - 120), 3)
+        self.assertEqual(feed_page.SmallPicture(QImage()).data, b"")
+        self.assertTrue(feed_page.SmallPicture(QImage()).image().isNull())
 
     def test_own_thumbnails_when_windows_has_none(self):
         path = self.two_colour_picture("colours.png")

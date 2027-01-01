@@ -842,7 +842,7 @@ class Viewer(QDialog):
         self.picture = QImage()
         if is_video(path):
             thumb = self.feed.thumbs.get(self.feed.key(path))  # shown until the first frame arrives
-            self.canvas.set_image(thumb[1] if thumb else QImage(), "Loading…", real=QSize())
+            self.canvas.set_image(thumb[1].image() if thumb else QImage(), "Loading…", real=QSize())
             self.set_sound(self.wants_sound())
             self.player.setSource(QUrl.fromLocalFile(path))
             self.player.play()
@@ -1305,7 +1305,7 @@ class Viewer(QDialog):
         path = self.path()
         if path and Path(path).is_file():
             thumb = self.feed.thumbs.get(self.feed.key(path))
-            picture = thumb[1].scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio,
+            picture = thumb[1].image().scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio,
                                       Qt.TransformationMode.SmoothTransformation) if thumb else None
             file_drag(self, path, QPixmap.fromImage(picture) if picture is not None else None)
 

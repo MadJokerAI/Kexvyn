@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from time import localtime, strftime
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QItemSelectionModel, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QBuffer, QEvent, QFileSystemWatcher, QIODevice, QItemSelectionModel, QMimeData, QObject, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QListView, QListWidgetItem, QMenu, QMessageBox, QStyle,
@@ -161,12 +161,36 @@ def make_thumb(path, temp, side=THUMB_SIDE):
     return image
 
 
-class ThumbMaker(QThread):
-    """Makes thumbnails in the background, one at a time, in the order asked for."""
-    made = Signal(str, QImage, float, int)  # path, its thumbnail (null: couldn't be read), time changed, side asked for
+class SmallPicture:
+    """A thumbnail, packed as a JPEG in memory: about 20 KB instead of 225, and there is one for every file the Feed has
+    shown. Unpacking it, when its file is drawn, takes less than a thousandth of a second."""
+    def __init__(self, image):
+        """Made in the background, as packing takes a little longer."""
+        self.width, self.height, self.data = image.width(), image.height(), b""
+        if image.isNull():
+            return
+        # only the pixels: Qt also keeps the text in a PNG, and ComfyUI's workflow is larger than the thumbnail itself
+        bare = QImage(image.constBits(), self.width, self.height, image.bytesPerLine(), image.format())
+        bare.setColorTable(image.colorTable())
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        bare.save(buffer, *(("PNG",) if image.hasAlphaChannel() else ("JPG", 90)))  # a JPEG can't be see-through
+        self.data = bytes(buffer.data())
 
-    def __init__(self, parent=None):
+    def image(self):
+        """The picture again. Null if it couldn't be read."""
+        return QImage.fromData(self.data)
+
+
+class ThumbMaker(QThread):
+    """Makes thumbnails in the background, a few at a time, in the order asked for."""
+    AT_ONCE = max(1, min(4, (os.cpu_count() or 2) // 2))  # more is hardly quicker, and other programs need the processor too
+    made = Signal(str, object, float, int)  # path, its thumbnail (null: couldn't be read), time changed, side asked for
+
+    def __init__(self, parent=None, pack=False):
+        """pack: the thumbnails are to be kept, so each is given as a SmallPicture instead of a QImage."""
         super().__init__(parent)
+        self.pack = pack
         self.wanted = []  # (path, time changed, how many pixels on its longer side), the first one next
         self.lock = threading.Condition()
         self.stopping = False
@@ -176,16 +200,30 @@ class ThumbMaker(QThread):
         """Replace the list of thumbnails to make: what is no longer shown is not made."""
         with self.lock:
             self.wanted = list(files)
-            self.lock.notify()
+            self.lock.notify_all()
+
+    def first(self, paths):
+        """Make these before the others: they are in view."""
+        with self.lock:
+            self.wanted.sort(key=lambda file: file[0] not in paths)  # the rest keeps its order
 
     def stop(self):
         with self.lock:
             self.stopping = True
-            self.lock.notify()
+            self.lock.notify_all()
         self.wait()
         self.temp.cleanup()
 
     def run(self):
+        helpers = [threading.Thread(target=self.work, daemon=True) for _ in range(self.AT_ONCE - 1)]
+        for helper in helpers:
+            helper.start()
+        self.work()
+        for helper in helpers:
+            helper.join()
+
+    def work(self):
+        """One of the threads: each takes the next file from the list until Kexvyn closes."""
         win_thumbs.start_thread()
         try:
             self.make_wanted()
@@ -202,9 +240,10 @@ class ThumbMaker(QThread):
                 path, changed, side = self.wanted.pop(0)
             try:
                 image = make_thumb(path, self.temp.name, side)
+                made = SmallPicture(image) if self.pack else image
             except Exception:  # noqa: BLE001  one bad file must not stop the rest
-                image = QImage()
-            self.made.emit(path, image, changed, side)
+                made = SmallPicture(QImage()) if self.pack else QImage()
+            self.made.emit(path, made, changed, side)
 
 
 def short_name(name, metrics, room):
@@ -320,7 +359,7 @@ class FeedPage(QObject):
         self.folders = []  # the watched folders, as text
         self.folder_names = {}  # a watched folder -> the user's own name for it, only in Kexvyn
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
-        self.thumbs = {}  # file_key(path) -> (time changed, thumbnail)
+        self.thumbs = {}  # file_key(path) -> (time changed, its SmallPicture)
         self.shapes = shapes.Shapes()  # how wide each file is compared with its height
         self.shapes_quick, self.shapes_slow = [], []  # (path, time changed) still to read, with shapes.quick or slow
         self.shapeless = set()  # (file_key(path), time changed) of files whose shape couldn't be read
@@ -376,7 +415,7 @@ class FeedPage(QObject):
         self.watcher.directoryChanged.connect(lambda _folder: self.scan_timer.start())
         self.scan_timer = QTimer(self, singleShot=True, interval=SCAN_PAUSE)
         self.scan_timer.timeout.connect(self.rescan)
-        self.maker = ThumbMaker(self)
+        self.maker = ThumbMaker(self, pack=True)
         self.maker.made.connect(self.thumb_made)
         self.maker.start()
         self.sharpener = ThumbMaker(self)  # reads the files in view again, at the size they are shown
@@ -1200,8 +1239,8 @@ class FeedPage(QObject):
                 return self.icons[key][0]
         kind = "film" if is_video(path) else "image"
         thumb = self.thumbs.get(file_key(path))
-        if thumb and thumb[0] == changed and not thumb[1].isNull():
-            return self.keep_icon(key, self.draw_icon(thumb[1], size, kind))
+        if thumb and thumb[0] == changed:
+            return self.keep_icon(key, self.draw_icon(thumb[1].image(), size, kind))
         shared = ("square", kind, size.width(), size.height(), ratio, theme.color("#1d2027").name())  # a new one in light or dark mode
         if shared not in self.drawn:
             self.drawn[shared] = self.draw_icon(None, size, kind)
@@ -1280,14 +1319,14 @@ class FeedPage(QObject):
     def redraw(self, row):
         self.ui.feedList.viewport().update(self.ui.feedList.visualItemRect(row))
 
-    def thumb_made(self, path, image, changed, _side):
+    def thumb_made(self, path, small, changed, _side):
         key = file_key(path)
-        if image.isNull():
+        if not small.data:
             self.failed[key] = (changed, None)  # tried again when the file changes (still being written)
             return
-        self.thumbs[key] = (changed, image)
+        self.thumbs[key] = (changed, small)
         self.failed.pop(key, None)
-        known, shape = self.shapes.get(key, changed), image.width() / image.height()
+        known, shape = self.shapes.get(key, changed), small.width / small.height
         if known is None or abs(drawn_shape(shape) / drawn_shape(known) - 1) > SAME_SHAPE:
             self.shapes.put(key, changed, shape)  # its shape isn't read yet, or not right
         row = self.rows.get(key)
@@ -1313,14 +1352,18 @@ class FeedPage(QObject):
             self.sharp_timer.start()
 
     def look_sharp(self):
-        """Ask for the files in view that aren't sharp yet. What was asked for before and has scrolled away is not read."""
-        view, wanted = self.ui.feedList, []
+        """The files in view: make their thumbnails first, and ask for those that aren't sharp yet. What was asked for
+        before and has scrolled away is not read."""
+        view, wanted, in_view = self.ui.feedList, [], set()
         if self.closing or not view.isVisible():
             return
         seen = view.viewport().rect()
         for row in self.rows.values():
+            if not view.visualItemRect(row).intersects(seen):
+                continue
             path, changed = row.data(PATH_ROLE), row.data(CHANGED_ROLE)
-            side = self.sharp_side(path, changed) if view.visualItemRect(row).intersects(seen) else 0
+            in_view.add(path)
+            side = self.sharp_side(path, changed)
             if not side:
                 continue
             key = self.icon_key(path, changed, self.picture_size(path, changed), True)
@@ -1328,6 +1371,7 @@ class FeedPage(QObject):
                 self.icons.move_to_end(key)  # in view: the last to be dropped
             elif (file_key(path), changed) not in self.unreadable:
                 wanted.append((path, changed, side))
+        self.maker.first(in_view)
         self.sharpener.want(wanted)
 
     def sharp_made(self, path, image, changed, side):
@@ -1564,7 +1608,7 @@ class FeedPage(QObject):
             image = reader.read()
         if image.isNull():
             thumb = self.thumbs.get(file_key(path))
-            image = thumb[1] if thumb else QImage()
+            image = thumb[1].image() if thumb else QImage()
         if image.isNull():
             label.setText("Loading…" if is_video(path) else "This file can't be shown")
             return
