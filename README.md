@@ -145,7 +145,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 
 **Storyboard**
 - Plan a video before you make its clips: each storyboard is a row of scenes, each with images to choose from, a description,
-  the prompt, a planned length and notes
+  its prompts, a planned length and notes
 - Plan the scenes in a large window of its own: drag them into order, and **Play** shows each scene's image for its planned length
 - Each scene has an **image prompt** and a **clip prompt**: one to make its image with, and one to turn that image into a clip
 - Copy a scene's prompts or image to the program that makes the clip, or **drag** its images and clip there
@@ -156,7 +156,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - **Add to storyboard** in the right-click menus of the Gallery and the Feed, and **+ Story** in the viewer, put images straight into a scene
 - Categories, search, sorting and sizes as on the other pages; duplicate a storyboard, and Delete with Undo
 
-![A storyboard: scenes with their images, and the description, prompt and length of the chosen one](docs/screenshots/storyboard.png)
+![A storyboard: scenes with their images, and the description, prompts and length of the chosen one](docs/screenshots/storyboard.png)
 
 **Prompts**
 - Save prompts to use again: a positive and a negative one, with a title and copies of pictures and clips made with them
