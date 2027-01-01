@@ -12,7 +12,7 @@ How a stroke works:
 """
 import math
 
-import numpy as np
+from .numbers import np
 
 SPACING = {"soften": 0.25, "smudge": 0.06, "clone": 0.15, "heal": 0.25}  # dabs are this many radii apart; a smear needs them close
 SOFT_EDGE = 0.5  # the outer half of a dab fades out

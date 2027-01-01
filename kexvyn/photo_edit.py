@@ -12,13 +12,13 @@ import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import numpy as np
 from PySide6.QtCore import QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
 from . import color, images
 from .brushes import Stroke
 from .gallery import free_path
+from .numbers import np
 
 LUMA = color.LUMA["bt709"]  # pictures on screens use the same colours as HD video
 PREVIEW_SIDE = 2048  # pixels: the longest side of the copy that is drawn while you work

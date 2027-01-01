@@ -291,6 +291,7 @@ Kexvyn is written in Python with PySide6 (Qt).
 - `kexvyn/app.py`: what the buttons do
 - `kexvyn/widgets.py`: custom widgets, such as the preview
 - `kexvyn/color.py`: brightness, contrast, saturation and warmth
+- `kexvyn/numbers.py`: loads numpy, which calculates with pictures' pixels, so it takes little memory
 - `kexvyn/comfy.py`: reads ComfyUI prompts and settings from pictures and videos. `kexvyn/parameters.py` reads those of
   Automatic1111, Forge and Civitai (tests in `tests/test_parameters.py`), and `kexvyn/civitai.py` looks up the names of
   Civitai's models (tests in `tests/test_civitai.py`). `kexvyn/model_files.py` calculates the fingerprints of the

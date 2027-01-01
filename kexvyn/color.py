@@ -5,8 +5,9 @@ picture. Both work on brightness (Y) and colour separately, the way video is sto
 Change them together: the tests compare the two."""
 from dataclasses import dataclass
 
-import numpy as np
 from PySide6.QtGui import QImage
+
+from .numbers import np
 
 # how much red and blue count towards brightness, by FFprobe's name for the colour space
 LUMA = {"bt709": (0.2126, 0.0722), "bt2020nc": (0.2627, 0.0593), "bt2020c": (0.2627, 0.0593),
