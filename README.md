@@ -152,7 +152,7 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Keep the **finished clip** with its scene: add it in the storyboard, or right-click it on the Feed or in the Gallery and choose **Add to storyboard**
 - **Send to Merge / Edit**: all the finished clips on the list, in the order of the scenes
 - Each storyboard links to your images where they are, or keeps copies of them: you choose
-- **Add to storyboard** in the right-click menus of the Gallery and the Feed puts images straight into a scene
+- **Add to storyboard** in the right-click menus of the Gallery and the Feed, and **+ Story** in the viewer, put images straight into a scene
 - Categories, search, sorting and sizes as on the other pages; duplicate a storyboard, and Delete with Undo
 
 ![A storyboard: scenes with their images, and the description, prompt and length of the chosen one](docs/screenshots/storyboard.png)

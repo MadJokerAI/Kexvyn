@@ -119,6 +119,14 @@ class StoryboardsTest(unittest.TestCase):
         self.assertTrue(found.cover().is_file())
         self.assertGreater(found.size(), 0)
 
+    def test_another_storyboards_own_copy_is_never_linked(self):
+        """It goes when it is deleted there, so a storyboard with links gets a copy of it too."""
+        board, links = self.board(), self.board(copies=False)
+        board.add_picture(board.scenes[0], self.picture())
+        links.add_picture(links.scenes[0], board.file(board.scenes[0].picture()))
+        self.assertEqual((links.files, links.scenes[0].picture().file), (["fox å.png"], "fox å.png"))
+        self.assertTrue(links.path("fox å.png").is_file())
+
     def test_a_damaged_file_loses_nothing(self):
         board = self.board()
         board.add_picture(board.scenes[0], self.picture())

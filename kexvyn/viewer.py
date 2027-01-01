@@ -12,6 +12,7 @@
 - Clips play round and round, with sound unless it is turned off (M, or in Settings). Space or a click on the clip
   pauses; on a picture Space goes to the next file. The bar over the clip (clip_bar.py) does the same, and jumps around in it.
 - + Gallery, - Gallery, + Note and Quick-Clip (clips only) work on the file shown, as the Feed's own buttons do.
+- + Story opens the same menu as Add to storyboard in the right-click menus.
 - Prompt (or P) opens a panel with the file's prompts and settings, to read and copy. It stays open from file to file.
 - Edit (pictures only) opens a panel to correct the picture: colour, auto fix, turning, flipping and cropping.
   The work is done by photo_edit.PhotoEdit; Save makes a new file beside the original (…_edit.png).
@@ -26,19 +27,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QCursor, QDrag, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap)
 from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox,
+                               QPushButton, QScrollArea, QStyle, QToolTip, QVBoxLayout, QWidget)
 
-from . import theme
+from . import menus, theme
 from .clip_bar import SHOWN_FOR, ClipBar
 from .edit_panel import EditPanel
 from .gallery import free_path, is_image, is_video, kept_in
 from .photo_edit import ENDING as EDIT_ENDING, PhotoEdit
 from .prompt_panel import PromptPanel
 from .viewer_keys import KeysWindow
+from .widgets import flash_saved
 
 BACKGROUND = QColor("#0b0f17")
 MOST_ZOOM = 16.0  # 1600%
@@ -501,6 +503,8 @@ class Viewer(QDialog):
                                        "or start a new note with it", self.add_to_note)
         self.save_prompt_button = self.button("+ Prompt", "Save the prompt stored in this file as a new prompt on the "
                                               "Prompts page, with a copy of the file", self.add_to_prompts)
+        self.story_button = self.button("+ Story", "Add this file to a storyboard: a picture to one of its scenes, or a clip "
+                                        "as a scene's finished clip", self.add_to_storyboard)
         self.generate_button = self.button("Generate…", "Generate again: change the prompts or the seed, and "
                                            "ComfyUI makes a new version. For a file that has its ComfyUI workflow in it",
                                            self.generate_again)
@@ -542,7 +546,7 @@ class Viewer(QDialog):
         bar.addWidget(self.count)
         bar.addSpacing(12)
         for widget in (self.drag_button, self.add_button, self.remove_button, self.note_button,
-                       self.save_prompt_button, self.generate_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
+                       self.save_prompt_button, self.story_button, self.generate_button, self.prompt_button, self.edit_button, self.quick_button, self.share_button, self.delete_button, self.undo_button,
                        self.keys_button, self.hide_bar_button, self.open_button):
             bar.addWidget(widget)
         self.top = QWidget(self)
@@ -943,7 +947,8 @@ class Viewer(QDialog):
         self.add_button.setEnabled(bool(path))
         self.remove_button.setEnabled(known)
         self.undo_button.setVisible(bool(self.feed.deleted) and not self.kept)
-        for button in (self.drag_button, self.note_button, self.save_prompt_button, self.share_button, self.delete_button):
+        for button in (self.drag_button, self.note_button, self.save_prompt_button, self.story_button, self.share_button,
+                       self.delete_button):
             button.setEnabled(bool(path))
         comfy = self.feed.comfy_on
         self.generate_button.setVisible(comfy)
@@ -1221,6 +1226,24 @@ class Viewer(QDialog):
         path = self.finished_file()
         if path:
             self.feed.promptWanted.emit([path], self.save_prompt_button)
+
+    def add_to_storyboard(self):
+        """A menu with the storyboards and their scenes, under the button. An edited picture is saved first."""
+        path = self.finished_file()
+        if path:
+            menu = QMenu(self)
+            self.feed.fill_storyboard_menu(menu, [path], self.story_said)
+            self.show_menu(menu)
+            menu.deleteLater()
+
+    def show_menu(self, menu):
+        """Open a menu under + Story. The tests answer it in its place."""
+        menus.open_menu(menu, self.story_button.mapToGlobal(self.story_button.rect().bottomLeft()))
+
+    def story_said(self, text):
+        """It is added: the button turns green, as + Note does, and the text is where the mouse is."""
+        flash_saved(self.story_button)
+        QToolTip.showText(QCursor.pos(), text)
 
     def generate_again(self):
         """From the file as it is: changes in the Edit panel have nothing to do with the workflow."""

@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import quiet  # noqa: E402,F401  the tests make no sound
 
 from PySide6.QtMultimedia import QMediaPlayer
-from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer, QUrl, QVariantAnimation
 from PySide6.QtGui import QColor, QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFont, QImage, QKeySequence, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog
 
 from kexvyn import audio_library, audio_page, category_list, feed_page, merge_preview, page_order, project_bar, projects, projects_page, storyboards, storyboard_window, storyboards_page
 from kexvyn import app as kexvyn_app
+from kexvyn import viewer as viewer_module
 from kexvyn import __version__, exiftool, gallery, gallery_page, icons, images, menus, notes, theme, updates, video, widgets
 from kexvyn import merge as merging
 from kexvyn import prompts as kexvyn_prompts
@@ -6176,6 +6177,63 @@ class AppTest(unittest.TestCase):
             choose(files, "New storyboard", "3 new scenes…")
             choose(files[:1], "New storyboard…")
         self.assertEqual(sorted(len(board.scenes) for board in storyboards.load_all(root) if board.name() == "Fresh"), [1, 3])
+
+    def test_story_button_in_the_viewer(self):
+        """+ Story: the storyboards and their scenes in a menu, for the picture or clip shown."""
+        window, page, root = self.window, self.window.storyboards, self.dir / "boards"
+        board = storyboards.new_storyboard(root, "Film", True)
+        board.scenes = [storyboards.Scene("Waves")]
+        board.save()
+        page.chosen = str(root)  # the page wasn't opened yet
+        picture, clip = str(self.picture("a.png")), str(self.clip())
+        window.feed.show_viewer([picture, clip], 0)
+        viewer, offered = window.feed.viewer, []
+
+        def choose(*texts):
+            def answer(_viewer, menu):
+                offered[:] = [action.text() for action in menu.actions() if action.text()]
+                for text in texts[:-1]:
+                    menu = next(action for action in menu.actions() if action.text() == text).menu()
+                next(action for action in menu.actions() if action.text() == texts[-1]).trigger()
+            with patch.object(type(viewer), "show_menu", answer), patch.object(viewer_module.QToolTip, "showText") as said:
+                self.click(viewer.story_button)
+            return said.call_args.args[1] if said.called else None
+        now = lambda: storyboards.load_all(root)[0].scenes  # noqa: E731
+        self.assertEqual(choose("Film", "1. Waves"), "Added the image to “Film”")
+        self.assertEqual(offered, ["Film", "New storyboard…"])
+        self.assertEqual([len(scene.pictures) for scene in now()], [1])
+        self.assertIsNotNone(viewer.story_button.findChild(QVariantAnimation, "flash"))  # it turns green
+        viewer.step(1)
+        self.assertEqual(choose("Film", "New scene"), "Added the clip to “Film”")
+        self.assertEqual([bool(scene.clip) for scene in now()], [False, True])
+        # the scene's own clip, in a viewer opened from the storyboard: it is replaced, and the viewer closes for that
+        own = next(iter(page.boards))
+        viewer.close()
+        page.reload(own.folder)
+        page.open()
+        (story,) = page.windows.values()
+        story.ui.scenesList.setCurrentRow(1)
+        story.view_clip()
+        viewer = window.feed.viewer
+        with patch.object(storyboards_page.QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes):
+            choose("Film", "2. No description")
+        self.assertTrue(own.file(now()[1].clip).is_file())
+        story.ui.close()
+        # while cropping it says why not, and an edited picture is saved first
+        window.feed.show_viewer([picture], 0)
+        viewer = window.feed.viewer
+        self.click(viewer.edit_button)
+        viewer.start_crop(1.0)
+        with patch.object(viewer_module.QMessageBox, "information") as told:
+            self.assertIsNone(choose("Film", "1. Waves"))
+        self.assertIn("Finish the crop first", told.call_args.args[2])
+        viewer.cancel_crop()
+        self.click(viewer.panel.flip_h_button)
+        with patch.object(viewer, "save_pressed", lambda: False):  # Cancel: nothing is added
+            self.assertIsNone(choose("Film", "1. Waves"))
+        self.assertEqual(len(now()[0].pictures), 1)
+        with patch.object(viewer, "leave_ok", lambda: True):
+            viewer.close()
 
     def test_enter_in_a_projects_name_box_does_not_open_it(self):
         row = {"file": str(self.logo), "piece": 0, "start": None, "end": None, "ticked": True}

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import notes
-from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Filed, free_path, is_video, read_place
+from .gallery import AUDIO_FILE, PROJECT_FILE, PROMPT_FILE, STORYBOARD_FILE, Filed, free_path, in_a_storyboard, is_video, read_place
 
 STORYBOARDS_FOLDER = "Storyboards"  # their own folder inside a folder that holds something else of Kexvyn's
 DOCUMENTS_FOLDER = "Kexvyn Storyboards"  # the one suggested the first time, in Documents
@@ -175,8 +175,9 @@ class Storyboard(notes.Note, Filed):
     def bring_in(self, source, copies=None):
         """A new Picture of this image or clip, as a copy or linked, for a scene. save() is still to be called. copies: when
         not the storyboard's usual way."""
-        copies = self.copies if copies is None else copies
         source = Path(source).resolve()
+        copies = self.copies if copies is None else copies
+        copies = copies or in_a_storyboard(source)  # another one's own copy goes when it is deleted there: never linked
         thumbs = self.folder / notes.THUMBS
         thumbs.mkdir(exist_ok=True)
         if copies:
