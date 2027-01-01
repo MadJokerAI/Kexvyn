@@ -2991,7 +2991,7 @@ class FeedTest(unittest.TestCase):
         def typed(name, accepted=True):
             return patch.object(feed_page.QInputDialog, "getText", lambda *a, **k: (name, accepted))
         self.assertEqual(menu(0), [])  # All folders
-        self.assertEqual(menu(1), ["Rename…", "Open folder", "Include subfolders", "Stop watching"])
+        self.assertEqual(menu(1), ["Rename…", "Open folder", "Include subfolders", "Notifications…", "Stop watching"])
         with typed("  My renders "):
             menu(1, "Rename…")
         self.assertEqual(shown(), ["All folders", "My renders", other.name])

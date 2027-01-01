@@ -318,6 +318,7 @@ class MainWindow(QObject):
         self.feed.noteWanted.connect(self.notes.add_from)
         self.feed.letGoWanted.connect(self.let_go)
         self.feed.kexvynWanted.connect(self.open_kexvyn)
+        self.feed.new_files.openWanted.connect(self.open_new_files)
         self.gallery.open_in_viewer = self.feed.open_kept
         self.gallery.open_compare = self.feed.open_compare
         self.gallery.close_viewer = self.feed.close_kept_viewer
@@ -956,6 +957,7 @@ class MainWindow(QObject):
         self.gallery.restore(data)
         self.feed.shapes.load(Path(self.state_file).with_suffix(".shapes.json"))
         self.feed.texts.file = Path(self.state_file).with_suffix(".searchtexts.json")
+        self.feed.new_files.sounds_folder = Path(self.state_file).with_suffix(".sounds")
         self.feed.restore(data)
         if isinstance(data.get("share_last_folder"), str):
             self.share.folder = data["share_last_folder"]
@@ -1122,6 +1124,7 @@ class MainWindow(QObject):
 
     def open_start_page(self):
         """Called once, when the window has been shown: opens the page chosen in Settings."""
+        self.feed.new_files.start()
         page = self.last_page if self.start_page == "last" else self.start_page
         if page != self.page_name():
             self.go_to_page(page)
@@ -1211,6 +1214,12 @@ class MainWindow(QObject):
     def open_kexvyn(self):
         """The viewer's Open Kexvyn button. The viewer stays open, behind Kexvyn's window."""
         self.show_main()
+        self.come_forward()
+
+    def open_new_files(self, folder):
+        """A notification was clicked: the Feed, which shows that folder. "": its icon was clicked, so only Kexvyn."""
+        if folder and QApplication.activeModalWidget() is None:  # else a question that is open needs its answer first
+            self.go_to_page("feed")
         self.come_forward()
 
     def asked_again(self, path):

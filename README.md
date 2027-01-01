@@ -118,6 +118,8 @@ your ComfyUI output folders. Prompts from Automatic1111, Forge and Civitai's gen
 - Drag files from the Feed to another program or a folder; they are copied there
 - Choose how large the thumbnails are and the space between them, and hide the file names
 - Delete files, with Undo
+- **Notifications** for new files, for the folders you choose: a sound (Kexvyn's or your own), a message, or both. Right-click a
+  folder and choose **Notifications…**
 - **Viewer**: double-click a file to see it large. A Gallery card opens the file its thumbnail shows. It isn't a normal picture viewer: it's made for AI pictures and clips.
   - See the prompt, the negative prompt and the settings (model, LoRA, seed), each prompt with a Copy button
   - Play clips, with a bar to jump with, pause and volume
@@ -311,7 +313,10 @@ Kexvyn is written in Python with PySide6 (Qt).
   touch-up brushes. `kexvyn/prompt_panel.py` is its Prompt panel, `kexvyn/clip_bar.py` the bar for playing clips, and
   `kexvyn/viewer_keys.py` the list of keys
 - `kexvyn/compare.py`: the window that compares two pictures (tests: `tests/test_compare.py`)
-- `kexvyn/sounds.py`: the viewer's short sounds at the first and last file (made by `packaging/make_sounds.py`)
+- `kexvyn/new_files.py`: the Feed's notifications: notices new files in the folders that have them on. `kexvyn/notify_window.py` is
+  their window, and `kexvyn/win_message.py` shows the message on Windows. Tests: `tests/test_new_files.py`
+- `kexvyn/sounds.py`: the viewer's short sounds at the first and last file (made by `packaging/make_sounds.py`), and the sounds for new
+  files, also the user's own
 - `kexvyn/menus.py`: the look of every menu: an icon or a dot on each row that can be clicked
 - `kexvyn/share.py`: the Share menu: a copy without the prompt, the workflow or other hidden data. `kexvyn/websites.py`
   is the user's own websites in it (window: `kexvyn/ui/website.ui`)

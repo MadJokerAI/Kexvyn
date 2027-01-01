@@ -40,6 +40,8 @@ from .gallery import THUMB_WIDTH, TRASH_NAME, Gallery, grab_frame, is_image, is_
 from .gallery_page import Task, draw_frame, frame_edge, same_folder, show_in_folder
 from .viewer import (AGAIN_ANOTHER, AGAIN_ASK, AGAIN_SAME, FOLLOW_EACH, FOLLOW_STAY, HEARD_ALL, HEARD_FRONT, SAVE_NEW, SAVE_ORIGINAL, SIDE_CENTER, SIDE_KEXVYN, SIDE_LEFT, SIDE_RIGHT, SIZE_LAST,
                      SIZE_MAXIMIZED, SIZE_PICTURE, SIZE_WINDOW, Viewer)
+from .new_files import NewFiles
+from .notify_window import NotifyWindow
 from .prompt_panel import SettingsSheet
 from .sounds import SOUNDS, EndSound
 from .widgets import (fit_row, FloatingMessage, PromptDivider, RowWheel, Spinner, copy_setting, copy_text, flash_saved, load_ui, over, settings_text, show_settings,
@@ -386,6 +388,8 @@ class FeedPage(QObject):
         self.folders = []  # the watched folders, as text
         self.folder_names = {}  # a watched folder -> the user's own name for it, only in Kexvyn
         self.alone = []  # the watched folders whose subfolders are left out
+        self.new_files = NewFiles(self, scan)  # the notifications, for the folders that have them
+        self.new_files.openWanted.connect(self.choose_folder)
         self.files = []  # (path, watched folder, time changed, size), newest first: everything found
         self.thumbs = {}  # file_key(path) -> (time changed, its SmallPicture)
         self.shapes = shapes.Shapes()  # how wide each file is compared with its height
@@ -681,7 +685,8 @@ class FeedPage(QObject):
         ui = self.ui
         self.keep_viewer_place()  # it may still be open when Kexvyn is closed
         return {"feed_folders": self.folders, "feed_folder_names": self.folder_names,
-                "feed_without_subfolders": self.alone, "feed_size": ui.feedSizeSlider.value(),
+                "feed_without_subfolders": self.alone, "feed_notifications": self.new_files.save(),
+                "feed_size": ui.feedSizeSlider.value(),
                 "feed_names": ui.feedNamesCheck.isChecked(), "feed_spacing": ui.feedSpacingSlider.value(),
                 "feed_images": ui.feedImagesCheck.isChecked(), "feed_videos": ui.feedVideosCheck.isChecked(),
                 "feed_hide_added": ui.feedHideAddedCheck.isChecked(), "feed_double_click": self.open_with,
@@ -707,6 +712,7 @@ class FeedPage(QObject):
                                  if folder in self.folders and isinstance(name, str) and name.strip()}
         if isinstance(data.get("feed_without_subfolders"), list):
             self.alone = [folder for folder in self.folders if folder in data["feed_without_subfolders"]]
+        self.new_files.restore(data.get("feed_notifications"))
         if isinstance(data.get("feed_names"), bool):
             ui.feedNamesCheck.setChecked(data["feed_names"])
         if type(data.get("feed_spacing")) is int:
@@ -774,6 +780,7 @@ class FeedPage(QObject):
 
     def shut_down(self):
         self.closing = True
+        self.new_files.shut_down()
         for viewer in list(self.viewers):
             viewer.close()
         self.close_compares()
@@ -845,6 +852,8 @@ class FeedPage(QObject):
         self.folders.remove(folder)
         self.folder_names.pop(folder, None)
         self.alone = [other for other in self.alone if other != folder]
+        self.new_files.choices.pop(folder, None)
+        self.new_files.refresh()
         self.show_folders()
         self.watch()
         self.rescan()
@@ -877,6 +886,7 @@ class FeedPage(QObject):
     def include_subfolders(self, folder, on):
         """Show the files in this folder's subfolders too, or only its own."""
         self.alone = [other for other in self.alone if other != folder] + ([] if on else [folder])
+        self.new_files.refresh(again=[folder])  # the files that are looked at now aren't new
         self.show_folders()
         self.rescan()
         self.say(f"{'With' if on else 'Without'} the subfolders of {self.folder_name(folder)}")
@@ -898,10 +908,29 @@ class FeedPage(QObject):
         inside = menu.addAction("Include subfolders", lambda: self.include_subfolders(folder, folder in self.alone))
         inside.setCheckable(True)
         inside.setChecked(folder not in self.alone)
+        menu.addAction("Notifications…", lambda: self.ask_notifications(folder))
         menu.addSeparator()
         menu.addAction("Stop watching", self.remove_folder)
         self.show_menu(menu)
         menu.deleteLater()
+
+    def ask_notifications(self, folder):
+        """What should happen when new files come into this folder?"""
+        window = NotifyWindow(self.ui, self.folder_name(folder), self.new_files.choice(folder), self.new_files.sounds_folder)
+        if window.exec() == NotifyWindow.DialogCode.Accepted:
+            choice = window.choice()
+            self.new_files.set_choice(folder, choice)
+            self.show_folders()  # its tip says it too
+            self.say(f"Notifications are {'on' if choice.on else 'off'} for {self.folder_name(folder)}")
+            self.changed.emit()
+        window.deleteLater()
+
+    def choose_folder(self, folder):
+        """Show this watched folder's files. From a notification."""
+        view = self.ui.feedFolderList
+        for row in range(view.count()):
+            if folder != ALL and view.item(row).data(PATH_ROLE) == folder:
+                view.setCurrentRow(row)
 
     def show_folders(self, select=None):
         """The folder list: All folders first, then each watched folder by its name here, with its whole path on hover."""
@@ -915,8 +944,9 @@ class FeedPage(QObject):
         for folder in self.folders:
             row = QListWidgetItem(self.folder_name(folder), view)
             row.setData(PATH_ROLE, folder)
+            notifies = self.new_files.tip(folder)
             row.setToolTip((folder if Path(folder).is_dir() else f"Not found: {folder}") +
-                           ("\nWithout its subfolders" if folder in self.alone else ""))
+                           ("\nWithout its subfolders" if folder in self.alone else "") + (f"\n{notifies}" if notifies else ""))
             if not Path(folder).is_dir():
                 row.setText(f"{row.text()}  (not found)")
         rows = [view.item(i) for i in range(view.count())]
