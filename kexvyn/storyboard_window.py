@@ -64,14 +64,14 @@ def scene_name(number, scene):
 
 
 class SceneDrag(QObject):
-    """Drags the cards of a one-row list into another order. Qt's own dragging can't show where a card will land in a list
-    with the picture above the text, so this does it: a blue line shows the place, near an edge the row scrolls, and Esc
-    stops it. moved: called with the card's row and the row it gets."""
-    EDGE = 40  # pixels from the left and right side where the row scrolls
+    """Drags the cards of a list into another order: a list in one row, or (down) from top to bottom. Qt's own dragging
+    can't show where a card will land in a list with the picture above the text, so this does it: a blue line shows the
+    place, near an edge the list scrolls, and Esc stops it. moved: called with the card's row and the row it gets."""
+    EDGE = 40  # pixels from the two ends of the list where it scrolls
 
-    def __init__(self, view, moved):
+    def __init__(self, view, moved, down=False):
         super().__init__(view)
-        self.view, self.moved = view, moved
+        self.view, self.moved, self.down = view, moved, down
         self.row = None  # the card the mouse was pressed on
         self.pressed = self.at = None  # where that was, and where the mouse is
         self.dragging = False
@@ -85,19 +85,28 @@ class SceneDrag(QObject):
 
     def gap(self):
         """Between which cards the mouse is: 0 is before the first."""
-        return sum(self.view.visualItemRect(self.view.item(row)).center().x() < self.at.x() for row in range(self.view.count()))
+        middles = [self.view.visualItemRect(self.view.item(row)).center() for row in range(self.view.count())]
+        return sum(self.along(middle) < self.along(self.at) for middle in middles)
+
+    def along(self, point):
+        """How far along the list this is."""
+        return point.y() if self.down else point.x()
 
     def show_line(self):
         gap = self.gap()
         self.line.setVisible(gap not in (self.row, self.row + 1))  # there it would stay where it is
         card = self.view.visualItemRect(self.view.item(min(gap, self.view.count() - 1)))
-        x = card.left() if gap < self.view.count() else card.right()
-        self.line.setGeometry(min(max(x - 1, 0), self.view.viewport().width() - 3), card.top(), 3, card.height())
+        place = self.along(card.topLeft() if gap < self.view.count() else card.bottomRight())
+        place = min(max(place - 1, 0), self.length() - 3)
+        self.line.setGeometry(*((card.left(), place, card.width(), 3) if self.down else (place, card.top(), 3, card.height())))
         self.line.raise_()
 
+    def length(self):
+        return self.view.viewport().height() if self.down else self.view.viewport().width()
+
     def scroll(self):
-        bar, width = self.view.horizontalScrollBar(), self.view.viewport().width()
-        step = -12 if self.at.x() < self.EDGE else 12 if self.at.x() > width - self.EDGE else 0
+        bar, at = self.view.verticalScrollBar() if self.down else self.view.horizontalScrollBar(), self.along(self.at)
+        step = -12 if at < self.EDGE else 12 if at > self.length() - self.EDGE else 0
         if step:
             bar.setValue(bar.value() + step)
             self.show_line()

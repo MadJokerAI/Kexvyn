@@ -502,6 +502,7 @@ QListWidget#storyboardsList::item:selected { background: #2563eb; color: #ffffff
         <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
         <property name="textElideMode"><enum>Qt::TextElideMode::ElideRight</enum></property>
         <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::NoSelection</enum></property>
+        <property name="verticalScrollMode"><enum>QAbstractItemView::ScrollMode::ScrollPerPixel</enum></property>
         <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
        </widget>
       </item>

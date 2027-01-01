@@ -5500,6 +5500,78 @@ class AppTest(unittest.TestCase):
         self.click(page.ui.storyboardOpenButton)  # Open leaves the selected scene as it is
         self.assertEqual(own.scenesList.currentRow(), 2)
 
+    def test_storyboard_scenes_are_dragged_on_the_page(self):
+        window, page = self.window, self.window.storyboards
+        root = self.dir / "boards å"
+        page.set_root(root)
+        self.click(self.ui.storyboardsPageButton)
+        board = storyboards.new_storyboard(root, "Beach", True)
+        board.scenes = [storyboards.Scene(name) for name in "ABCDEFGHIJKLMNOPQRST"]
+        board.save()
+        page.reload(board.folder)
+        board, view = page.current(), page.ui.storyboardScenesList
+        spot, bar = view.viewport(), view.verticalScrollBar()
+        order = lambda: "".join(scene.description for scene in board.scenes)  # noqa: E731
+        saved = lambda: "".join(scene.description for scene in storyboards.load_all(root)[0].scenes)  # noqa: E731
+        shown = lambda: "".join(view.item(row).text()[-1] for row in range(view.count()))  # noqa: E731
+
+        def mouse(kind, point):
+            left = Qt.MouseButton.LeftButton
+            button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else left
+            held = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else left
+            QApplication.sendEvent(spot, QMouseEvent(kind, QPointF(point), QPointF(spot.mapToGlobal(point)), button, held,
+                                                     Qt.KeyboardModifier.NoModifier))
+
+        def drag(row, y, drop=True):
+            place = view.visualItemRect(view.item(row)).center()
+            mouse(QEvent.Type.MouseButtonPress, place)
+            mouse(QEvent.Type.MouseMove, QPoint(place.x(), y))
+            if drop:
+                mouse(QEvent.Type.MouseButtonRelease, QPoint(place.x(), y))
+                QTest.qWait(20)
+        top = lambda row: view.visualItemRect(view.item(row)).top() + 5  # noqa: E731  just inside the row
+
+        drag(0, top(3))  # down: between C and D
+        self.assertEqual((order()[:5], saved(), shown()), ("BCADE", order(), order()))
+        self.assertTrue(view.item(2).text().startswith("3. A"))
+        drag(2, 1)  # to the top
+        self.assertEqual(order()[:5], "ABCDE")
+        drag(1, top(2))  # beside itself: nothing happens
+        self.assertEqual((order()[:5], len(board.steps)), ("ABCDE", 2))
+
+        # the blue line lies across the list, and Esc stops it
+        drag(1, top(3), drop=False)
+        line = page.drag.line
+        self.assertTrue(line.isVisible() and line.width() > 10 * line.height())
+        self.assertLess(abs(line.y() - view.visualItemRect(view.item(3)).top()), 3)
+        QTest.keyClick(view, Qt.Key.Key_Escape)
+        mouse(QEvent.Type.MouseButtonRelease, QPoint(20, top(3)))
+        QTest.qWait(20)
+        self.assertEqual((order()[:5], line.isVisible()), ("ABCDE", False))
+
+        # held near the bottom it scrolls, and it stays there when the scene is dropped
+        self.assertGreater(bar.maximum(), 100)
+        drag(0, spot.height() - 5, drop=False)
+        wait_for(lambda: bar.value() == bar.maximum())
+        mouse(QEvent.Type.MouseButtonRelease, QPoint(20, spot.height() - 1))
+        QTest.qWait(20)
+        self.assertEqual((order()[-3:], shown(), bar.value()), ("STA", order(), bar.maximum()))
+
+        # with its window open: that shows the new order, keeps its own scene, and can undo it
+        page.open()
+        (board_window,) = page.windows.values()
+        own = board_window.ui
+        self.assertTrue(own.undoSceneButton.isEnabled())  # for what was dragged before it was opened
+        own.scenesList.setCurrentRow(19)
+        bar.setValue(0)
+        drag(0, top(2))
+        self.assertEqual((order()[:3], own.scenesList.item(0).text().split("\n")[1]), ("CBD", "C"))
+        self.assertEqual((own.scenesList.currentRow(), own.sceneDescriptionEdit.toPlainText()), (19, "A"))
+        self.click(own.undoSceneButton)
+        self.assertEqual((order()[:3], shown(), saved()), ("BCD", order(), order()))
+        self.click(own.undoSceneButton)
+        self.assertEqual(order(), "ABCDEFGHIJKLMNOPQRST")
+
     def test_storyboard_scenes_are_dragged_and_deleted(self):
         window, page = self.window, self.window.storyboards
         root = self.dir / "boards å"

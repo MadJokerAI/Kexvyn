@@ -21,7 +21,7 @@ from .gallery import NO_CATEGORY, TRASH_NAME, is_video, seconds_of, system_trash
 from .gallery_page import show_in_folder
 from .projects import copy_name
 from .projects_page import SAVE_PAUSE, SIZES, TIP_NOTES, card_picture
-from .storyboard_window import DOTS, BoardWindow, scene_name
+from .storyboard_window import DOTS, BoardWindow, SceneDrag, scene_name
 from .widgets import FloatingMessage, load_ui, over
 
 FOLDER_ROLE = Qt.ItemDataRole.UserRole  # in the cards: the storyboard's folder, as text
@@ -99,6 +99,7 @@ class StoryboardsPage(CategoryList, QObject):
         ui.storyboardDuplicateButton.clicked.connect(self.duplicate)
         ui.storyboardScenesList.setIconSize(SCENE_PICTURE)
         ui.storyboardScenesList.itemDoubleClicked.connect(lambda item: self.open_scene(ui.storyboardScenesList.row(item)))
+        self.drag = SceneDrag(ui.storyboardScenesList, self.move_scene, down=True)
         ui.newStoryboardButton.clicked.connect(self.new_storyboard)
         ui.storyboardNameEdit.editingFinished.connect(self.save_name)  # Enter, or a click somewhere else
         ui.storyboardFolderButton.clicked.connect(self.show_folder)
@@ -429,6 +430,17 @@ class StoryboardsPage(CategoryList, QObject):
         window.pause()  # a window that was playing would go on to the next scene
         window.ui.scenesList.setCurrentRow(row)
 
+    def move_scene(self, start, end):
+        """A scene was dragged to another place in the list on the right. Its window's Undo can take it back."""
+        board = self.noted
+        board.steps.append(("order", board.scenes[start], start))
+        board.move_scene(start, end)
+        window = self.windows.get(str(board.folder))
+        if window is not None:
+            window.fill_scenes(board.row_of(window.scene))  # the scene that was selected there stays selected
+        if self.write(board):
+            self.refresh(board)
+
     def window_closed(self, window):
         """Its last changes are saved."""
         self.window_place = window.place()
@@ -446,7 +458,11 @@ class StoryboardsPage(CategoryList, QObject):
         if self.card_of(board):
             self.draw_card(self.card_of(board), board)
         if board is self.noted:
+            bar = self.ui.storyboardScenesList.verticalScrollBar()
+            scrolled = bar.value()
             self.show_scenes(board)
+            self.ui.storyboardScenesList.doItemsLayout()  # now, so it can be scrolled to where it was
+            bar.setValue(scrolled)
 
     def received(self, board):
         """Another storyboard's window put something in this one, or took it back: show it, also in its own window."""
