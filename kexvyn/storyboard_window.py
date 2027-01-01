@@ -285,7 +285,7 @@ class BoardWindow(QObject):
         scene, item = self.board.scenes[row], self.ui.scenesList.item(row)
         picture = scene.face()
         item.setIcon(card_picture(self.board.small(picture) if picture else "", CARD, NO_FRAME, self.ui.devicePixelRatioF(),
-                                  DOTS.get(scene.status, ""), len(scene.media())))
+                                  DOTS.get(scene.status, ""), len(scene.pictures)))
         self.write_scene(row)
 
     def write_scene(self, row):

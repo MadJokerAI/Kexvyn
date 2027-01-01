@@ -6309,7 +6309,7 @@ class AppTest(unittest.TestCase):
         page.restore({"storyboard_prompt": "prompt"})
         self.assertEqual(page.shown_prompt, "prompt")
 
-    def test_number_on_a_scene_with_several_files(self):
+    def test_number_on_a_scene_with_several_images(self):
         """In the top right corner of its image, in the window and on the page: on black, or on the colour of its status."""
         page, root = self.window.storyboards, self.dir / "boards"
         page.set_root(root)
@@ -6344,11 +6344,11 @@ class AppTest(unittest.TestCase):
         self.assertEqual(seen(), ([2, 2], [storyboard_window.DOTS["generated"]] * 2))
         window.set_clip(str(self.clip()))
         window.set_status("done")
-        self.assertEqual(seen(), ([3, 3], [storyboard_window.DOTS["done"]] * 2))  # its finished clip counts too
+        self.assertEqual(seen(), ([2, 2], [storyboard_window.DOTS["done"]] * 2))  # its finished clip isn't counted
         with patch.object(projects_page, "draw_number", lambda *a: drawn.append(a[4])):
             drawn.clear()
             window.remove_image(0)
-        self.assertEqual((pictures.count(), set(drawn), len(scene.media())), (2, {2}, 2))  # an image and the clip
+        self.assertEqual((pictures.count(), drawn, len(scene.media())), (2, [], 2))  # an image and the clip: no number
         window.ui.close()
 
     def test_the_number_is_in_the_middle_of_its_ring(self):
